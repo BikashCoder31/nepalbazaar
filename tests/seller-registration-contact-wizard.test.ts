@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import type { Dialog, Route } from 'playwright';
+import { continuePackagedRegistration } from '../scripts/testing/registration-browser-fixture.mjs';
 import { stubFixtureLink } from './helpers/browser-fixture-link';
 import { parseDraftAnswers, type DraftSave, type SellerDraft } from '../lib/sellers/draft-contract';
 
@@ -321,6 +322,24 @@ void test('seller registration requires the selected email and province, and res
     assert.equal(await confirm.isDisabled(), true);
     await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.equal(await storedPin.inputValue(), '');
+
+    // Run the packaged wizard driver on a new registered draft with a verified account.
+    await page.goto('about:blank');
+    saved = null;
+    registrationEmailVerified = true;
+    await page.goto(origin);
+    await page.getByRole('radio', { name: 'Registered business seller', exact: true }).check();
+    await continuePackagedRegistration(page, 0, 3);
+    const registered = saved as SellerDraft | null;
+    assert.deepEqual(registered?.answers.registrationStep, ['3']);
+    assert.deepEqual(registered?.answers.district, ['Kathmandu']);
+    assert.deepEqual(registered?.answers.pickupAddress, ['Fictional Workshop Lane, Kathmandu']);
+    assert.deepEqual(registered?.answers.returnAddress, registered?.answers.pickupAddress);
+    await page.reload();
+    await page.getByRole('heading', { name: 'Documents', exact: true }).waitFor();
+    assert.equal(await page.locator('input[name="hasBusinessTaxRegistration"][value="yes"]').isChecked(), true);
+    await continuePackagedRegistration(page, 3, 4);
+    await page.getByRole('heading', { name: 'Agree & submit', exact: true }).waitFor();
   } finally {
     await browser.close();
   }

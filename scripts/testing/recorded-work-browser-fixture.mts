@@ -166,6 +166,25 @@ async function auditActionCounts(db: Connection) {
   return new Map(rows.map(row => [row.action, Number(row.count)]));
 }
 
+// Active tools live in the full picker, including on narrow screens.
+async function checkActiveTool(page: Page, section: string, path: string, label: string) {
+  const nav = page.getByRole('navigation', { name: section + ' pages', exact: true });
+  await nav.getByRole('button', { name: /^All tools / }).click();
+  const dialog = page.getByRole('dialog', { name: section, exact: true });
+  const link = dialog.locator('a[aria-current="page"]').filter({ hasText: label });
+  assert.equal(await link.getAttribute('href'), path);
+  await dialog.getByRole('button', { name: 'Close tools', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+}
+
+async function openActivityPanel(page: Page, heading: string) {
+  const summary = page.getByText(heading, { exact: true });
+  await summary.waitFor();
+  const isOpen = () => summary.evaluate(element => element.closest('details')?.open);
+  if (!await isOpen()) await summary.click();
+  assert.equal(await isOpen(), true);
+}
+
 export async function runRecordedWorkBrowser(options: {
   db: Connection; origin: string; executablePath: string; browserEnvironment: Record<string, string>; signal: AbortSignal;
   accounts: Awaited<ReturnType<typeof prepareRecordedWorkActors>>;
@@ -224,7 +243,7 @@ export async function runRecordedWorkBrowser(options: {
     await enrollmentPage.close();
     const ownerPage = await openPage();
     await signInWithRecoveryCode(ownerPage, origin, owner, recoveryCode);
-    await ownerPage.getByRole('heading', { name: 'Business activity', exact: true }).waitFor();
+    await ownerPage.getByRole('heading', { name: 'Who changed what', exact: true }).waitFor();
     await signInPackagedBrowser(deniedPage, origin, blocked, '/admin/catalog');
     await deniedPage.waitForURL(origin + '/admin/catalog');
 
@@ -288,9 +307,9 @@ export async function runRecordedWorkBrowser(options: {
     // seller render from the final review is allowed to finish writing its audit.
     options.onStep?.('finish review-page requests before the read-only inventory');
     await ownPage.goto(origin + progress);
-    await ownPage.getByRole('heading', { name: 'Your recorded work', exact: true }).waitFor();
+    await ownPage.getByRole('heading', { name: 'My recorded work', exact: true }).waitFor();
     await ownerPage.goto(origin + activity);
-    await ownerPage.getByRole('heading', { name: 'Business activity', exact: true }).waitFor();
+    await ownerPage.getByRole('heading', { name: 'Who changed what', exact: true }).waitFor();
     const { formLoads: beforeLoads, ...beforeRead } = await readOnlyInventory(db, selectedViews);
     const auditBefore = await auditActionCounts(db);
 
@@ -303,8 +322,8 @@ export async function runRecordedWorkBrowser(options: {
       signal.throwIfAborted();
       for (const page of [ownPage, ownerPage, deniedPage]) await page.setViewportSize({ width, height: 1000 });
       await ownPage.goto(origin + progress);
-      await ownPage.getByRole('heading', { name: 'Your recorded work', exact: true }).waitFor();
-      await ownPage.getByRole('navigation', { name: 'Reports pages' }).getByRole('link', { name: 'Work log', exact: true }).waitFor();
+      await ownPage.getByRole('heading', { name: 'My recorded work', exact: true }).waitFor();
+      await checkActiveTool(ownPage, 'Reports', progress, 'Work log');
       const own = group(ownPage, reviewer.id);
       assert.equal(await groups(ownPage).getByRole('row').count(), 2);
       await own.getByRole('cell', { name: '2', exact: true }).waitFor();
@@ -321,8 +340,11 @@ export async function runRecordedWorkBrowser(options: {
 
       atWidth('check Super Admin’s two actor groups and apply the matching dates');
       await ownerPage.goto(origin + activity);
+      const openWork = () => openActivityPanel(ownerPage, 'Open work and completed steps by person');
+      await openWork();
       await group(ownerPage, reviewer.id).getByRole('cell', { name: '2', exact: true }).waitFor();
       await group(ownerPage, owner.id).getByRole('cell', { name: '1', exact: true }).waitFor();
+      await openActivityPanel(ownerPage, 'Filter all changes by date, person or action');
       const filter = ownerPage.locator('form[data-form-id="staff.activity-filter"]');
       await filter.locator('[name="actor"]').fill(reviewer.id);
       const applyDate = async (start: string, end: string) => {
@@ -334,13 +356,28 @@ export async function runRecordedWorkBrowser(options: {
       };
       await applyDate(from, to);
       atWidth('check the filtered activity entries and empty date range');
+      await openWork();
       await group(ownerPage, reviewer.id).getByRole('cell', { name: '2', exact: true }).waitFor();
       assert.equal(await groups(ownerPage).getByRole('row').count(), 2);
-      const history = ownerPage.getByRole(width < 768 ? 'list' : 'table', { name: 'Recorded actions', exact: true });
+      const history = ownerPage.getByRole('list', { name: 'Recorded actions', exact: true });
+      await history.waitFor();
+      // Each row now discloses its exact audit action and record on demand.
+      for (const action of [changesRequested, reviewStarted]) {
+        const entries = history.getByRole('listitem').filter({ has: ownerPage.getByText(action, { exact: true }) });
+        assert.equal(await entries.count(), 2);
+        for (const entry of await entries.all()) {
+          await entry.locator('summary').click();
+          await entry.getByText(action, { exact: true }).waitFor();
+        }
+        for (const application of applications.slice(0, 2)) {
+          assert.equal(await entries.getByRole('link', { name: 'seller: ' + application.id, exact: true }).count(), 1);
+        }
+      }
       assert.equal(await history.getByText(changesRequested, { exact: true }).count(), 2);
       assert.equal(await history.getByText(reviewStarted, { exact: true }).count(), 2);
       assert.equal(await history.getByRole('link', { name: 'seller: ' + applications[2].id, exact: true }).count(), 0);
       await applyDate(previousDay, previousDay);
+      await openWork();
       await ownerPage.getByText('No matching completed steps were recorded in this range.', { exact: true }).waitFor();
       await ownerPage.getByText('No recorded actions match these filters.', { exact: true }).waitFor();
 
@@ -350,9 +387,8 @@ export async function runRecordedWorkBrowser(options: {
       await ownPage.goto(origin + progress + '?from=2020-01-01&to=2022-01-01');
       await ownPage.getByRole('alert').filter({ hasText: 'Choose a date range of at most 366 days.' }).waitFor();
       await deniedPage.goto(origin + '/admin/catalog');
-      const nav = deniedPage.getByRole('navigation', { name: 'Catalog pages' });
-      await nav.getByRole('link', { name: 'Categories & occasions', exact: true }).waitFor();
-      assert.equal(await nav.locator('a[href="/admin/progress"],a[href="/admin/activity"]').count(), 0);
+      await checkActiveTool(deniedPage, 'Products & homepage', '/admin/catalog', 'Categories & occasions');
+      assert.equal(await deniedPage.locator('dialog a[href="/admin/progress"],dialog a[href="/admin/activity"]').count(), 0);
       assert.equal(await deniedPage.locator('nav a[href="/admin/progress"],nav a[href="/admin/activity"]').count(), 0);
       atWidth('verify denied direct navigation to both reports and the seller record');
       for (const [label, path] of [['Work log', progress], ['Staff history', activity], ['seller record', '/admin/sellers/' + applications[0].id]]) {

@@ -249,12 +249,24 @@ export async function openPackagedRegistration(page: Page, origin: string, accou
   await page.getByRole('button', { name: 'Save progress', exact: true }).waitFor();
 }
 
+const registrationLocation = {
+  province: 'Bagmati',
+  district: 'Kathmandu',
+  municipality: 'Kathmandu',
+  pickupAddress: 'Fictional Workshop Lane, Kathmandu',
+  returnAddress: 'Fictional Workshop Lane, Kathmandu',
+};
+
 export async function continuePackagedRegistration(page: Page, currentStep: number, targetStep: number) {
   const form = page.locator('form[data-form-id="seller.application"]');
   for (let step = currentStep + 1; step <= targetStep; step++) {
     if (step === 3) {
-      const province = form.getByLabel('Province', { exact: true });
-      if (!(await province.inputValue())) await province.selectOption('Bagmati');
+      await form.getByLabel('Province', { exact: true }).selectOption(registrationLocation.province);
+      await form.getByLabel('District', { exact: true }).selectOption(registrationLocation.district);
+      await form.getByLabel('Municipality', { exact: true }).fill(registrationLocation.municipality);
+      await form.getByLabel('Full pickup address', { exact: true }).fill(registrationLocation.pickupAddress);
+      await form.getByRole('checkbox', { name: 'Returns come back to the same address', exact: true }).check();
+      assert.equal(await form.locator('[name="returnAddress"]').inputValue(), registrationLocation.returnAddress);
     }
     await form.getByRole('button', { name: 'Continue', exact: true }).click();
     await form.locator(`[data-registration-step="${step}"]`).waitFor();
@@ -394,14 +406,19 @@ export async function runRegistrationBrowser(options: {
     assert.equal(saved.status, 200); assert.match(saved.cache!, /no-store/);
     const draft = JSON.parse(saved.body).draft;
     assert.equal(draft.answers.legalName[0], 'Fictional incomplete registration');
-    assert.equal(draft.answers.province[0], 'Bagmati');
+    assert.deepEqual(draft.answers.registrationStep, ['3']);
+    for (const [key, value] of Object.entries(registrationLocation)) assert.deepEqual(draft.answers[key], [value]);
     assert.ok(draft.files.businessRegistration.id);
     assert.equal((await get(foreign.page, '/api/seller-applications/draft', { 'X-Draft-Account': accounts[0].id })).status, 403);
     assert.equal((await get(foreign.page, '/api/seller-applications/draft?file=' + draft.files.businessRegistration.id, { 'X-Draft-Account': accounts[1].id })).status, 404);
     options.onStep?.('restore the draft and submit the exact signed application');
     await page.reload(); await page.getByText('Progress saved', { exact: true }).waitFor();
-    assert.equal(await registeredRoute.isChecked(), true);
-    await continuePackagedRegistration(page, 0, 3);
+    // A saved wizard reopens at Documents. Re-entering prior answers would hide a broken restore.
+    await page.locator('[data-registration-step="3"]').waitFor();
+    assert.equal(await page.locator('input[name="hasBusinessTaxRegistration"][value="yes"]').isChecked(), true);
+    for (const [key, value] of Object.entries(registrationLocation)) {
+      assert.equal(await page.locator('[name="' + key + '"]').inputValue(), value);
+    }
     assert.equal(await page.locator('[name="legalName"]').inputValue(), 'Fictional incomplete registration');
     await page.getByText(/Saved: fictional-registration.png/).waitFor();
     assert.equal(await page.locator('[name="phone"]').inputValue(), '');
