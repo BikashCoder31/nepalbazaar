@@ -7,7 +7,7 @@ import { getCommonFeeState } from '@/lib/commission/coordinated-policy';
 import { CommissionReport } from '@/components/admin/commission-report';
 import { requireStaffPage } from '@/lib/auth/staff';
 import { requireDatabase } from '@/lib/db/d1';
-import { getCommissionRateState } from '@/lib/db/repositories/commission-rates';
+import { getCommissionRateHistory } from '@/lib/db/repositories/commission-rates';
 import { getCommissionReport } from '@/lib/db/repositories/commission-reporting';
 import {
   commissionDate,
@@ -34,7 +34,7 @@ export default async function CommissionPage({
     page: Number(first('page') ?? 1),
   };
   const database = requireDatabase(env as unknown as { DB?: D1Database });
-  const rateState = getCommissionRateState(database);
+  const rateState = getCommissionRateHistory(database);
   const [state, result] = await Promise.all([
     rateState,
     getCommissionReport(database, filters)

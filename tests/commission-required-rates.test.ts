@@ -1,3 +1,5 @@
+import { getCommissionRateHistory, getCommissionRateState } from '../lib/db/repositories/commission-rates';
+import { getCommonFeeState } from '../lib/commission/coordinated-policy';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { commissionDatabase } from './helpers/commission-database';
@@ -60,5 +62,21 @@ void test('published zero is a real configured rate and invalid stored data is n
       await f.database.prepare("UPDATE business_setting_versions SET value_json='\"invalid\"' WHERE setting_key=?").bind(key).run();
       await assert.rejects(getBusinessSettingForManagement(f.database,key,effectiveFrom),/basis|integer/i);
     }
+  } finally { await f.dispose(); }
+});
+
+void test('the first publication screen reads history without enabling sales before rates exist', async () => {
+  const f = await commissionDatabase();
+  try {
+    const now = Date.now();
+    const history = await getCommissionRateHistory(f.database, now);
+    assert.deepEqual(history.history, []);
+    assert.equal(history.asOf, now);
+    const policy = await getCommonFeeState(f.database, now);
+    assert.equal(policy.initialPublicationAvailable, true);
+    assert.equal(policy.current.registered, null);
+    assert.equal(policy.current.managed, null);
+    await assert.rejects(getCommissionRateState(f.database, now), /No effective published/i);
+    assert.equal((await f.database.prepare('SELECT COUNT(*) n FROM business_setting_versions').first<{n:number}>())?.n, 0);
   } finally { await f.dispose(); }
 });

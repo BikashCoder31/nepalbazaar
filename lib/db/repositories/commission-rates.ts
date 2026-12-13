@@ -1,5 +1,6 @@
 import { SELLER_AGREEMENT_VERSION } from '../../content/legal-policies';
 import { COMMISSION_RULE_VERSION } from '../../marketplace/policy';
+import { CommissionRateUnavailableError } from './business-settings';
 import { getCommissionSetting, type CommissionSetting } from './marketplace-settings';
 import {
   COMMISSION_NOTICE_MS,
@@ -23,7 +24,28 @@ export async function getCommissionRateState(
   db: D1Database,
   now = Date.now(),
 ): Promise<CommissionRateState> {
-  const [control, current, sellers, history, baseline] = await Promise.all([
+  const baseline = await existingCommissionTerms(db, now);
+  const { current, ...history } = await readCommissionRates(db, now, baseline);
+  return { ...history, current: current ?? baseline };
+}
+
+// Staff must be able to open the initial publication form before there is a rate.
+// No rate from this read-only history can be used for checkout or seller agreements.
+export async function getCommissionRateHistory(db: D1Database, now = Date.now()) {
+  const baseline = await existingCommissionTerms(db, now).catch((error: unknown) => {
+    if (error instanceof CommissionRateUnavailableError) return null;
+    throw error;
+  });
+  const { asOf, approvedSellers, history } = await readCommissionRates(db, now, baseline);
+  return { asOf, approvedSellers, history };
+}
+
+async function readCommissionRates(
+  db: D1Database,
+  now: number,
+  baseline: SellerCommissionTerms | null,
+): Promise<Omit<CommissionRateState, 'current'> & { current: SellerCommissionTerms | null }> {
+  const [control, current, sellers, history] = await Promise.all([
     db
       .prepare("SELECT revision FROM commission_control WHERE id = 'default'")
       .first<{ revision: number }>(),
@@ -48,22 +70,18 @@ export async function getCommissionRateState(
       LEFT JOIN commission_rate_cancellations c ON c.rate_id = r.id
       LEFT JOIN users cu ON cu.id = c.cancelled_by ORDER BY r.created_at DESC, r.id DESC`)
       .all<CommissionRateChange>(),
-    existingCommissionTerms(db, now),
   ]);
   if (!control)
     throw new CommissionConflictError(
       'Commission storage is unavailable. Apply the commission workspace migration.',
     );
+  const active = baseline && current && (current.effectiveAt ?? 0) > (baseline.effectiveAt ?? 0)
+    ? { ...current, basisPoints: Number(current.basisPoints), acceptedAt: null }
+    : baseline;
   return {
     asOf: now,
     revision: Number(control.revision),
-    current: current && (current.effectiveAt??0) > (baseline.effectiveAt??0)
-      ? {
-          ...current,
-          basisPoints: Number(current.basisPoints),
-          acceptedAt: null,
-        }
-      : baseline,
+    current: active,
     approvedSellers: Number(sellers?.n ?? 0),
     history: history.results.map((r) => ({
       ...r,
@@ -76,7 +94,7 @@ export async function getCommissionRateState(
           ? 'cancelled'
           : r.effectiveAt > now
             ? 'scheduled'
-            : r.id === (current&&(current.effectiveAt??0)>(baseline.effectiveAt??0)?current.version:baseline.version)
+            : r.id === active?.version
               ? 'active'
               : 'previous',
     })),

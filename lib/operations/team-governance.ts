@@ -124,7 +124,11 @@ export async function executeTeamGovernance(db:D1Database,ctx:CommandContext&{au
   statements.push(...teamGuard(db,"EXISTS(SELECT 1 FROM staff_invitations WHERE id=? AND role='admin' AND status='pending' AND expires_at>"+checkoutCommitClock(db)+')',[id]));
   const saved=await db.prepare('SELECT grant_version AS version FROM staff_invitation_grants WHERE invitation_id=?').bind(id).first<{version:number}>();if(saved?ctx.expectedRevision!==String(saved.version):ctx.expectedRevision!==null)throw new TeamGovernanceConflict('Refresh the exact pending invitation access selection.');
   statements.push(...teamGuard(db,saved?'EXISTS(SELECT 1 FROM staff_invitation_grants WHERE invitation_id=? AND grant_version=?)':'NOT EXISTS(SELECT 1 FROM staff_invitation_grants WHERE invitation_id=?)',saved?[id,saved.version]:[id]));revision=(saved?.version??0)+1;
-  statements.push(db.prepare('INSERT INTO staff_invitation_grants(invitation_id,permissions_json,grant_version,created_by,created_at) VALUES(?,?,?,?,?) ON CONFLICT(invitation_id) DO UPDATE SET permissions_json=excluded.permissions_json,grant_version=excluded.grant_version,created_by=excluded.created_by,created_at=excluded.created_at').bind(id,JSON.stringify(permissions),revision,ctx.actorId,ctx.now));
+  statements.push(saved
+    ? db.prepare('UPDATE staff_invitation_grants SET permissions_json=?,grant_version=?,created_by=?,created_at=? WHERE invitation_id=? AND grant_version=?')
+        .bind(JSON.stringify(permissions),revision,ctx.actorId,ctx.now,id,saved.version)
+    : db.prepare('INSERT INTO staff_invitation_grants(invitation_id,permissions_json,grant_version,created_by,created_at) VALUES(?,?,?,?,?)')
+        .bind(id,JSON.stringify(permissions),revision,ctx.actorId,ctx.now));
  }else if(input.action==='schedule_policy_review'){
   const dueAt=time(input.endsAt);if(dueAt<=ctx.now||!input.toUserId)throw new TeamGovernanceConflict('Choose the actual coordinator and explicit future review deadline.');
   statements.push(...(await staffMutationGuard(db,input.toUserId,'account.self.manage',TeamGovernanceConflict)).statements);
