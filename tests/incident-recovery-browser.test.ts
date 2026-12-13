@@ -97,7 +97,7 @@ for(const scenario of ['actor','recovery','recovery-new','form-json','form-html'
    if(scenario==='actor'){
     state.actor='foreign';await send();assert.deepEqual(posts.map(value=>value.status),[403]);
     await page.getByText('PRIVATE-INCIDENT-IMPACT-QA-ONLY',{exact:false}).first().waitFor({state:'hidden'});
-    assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM service_incident_events WHERE action=?').get('acknowledged')!.n,0);
+    assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM service_incident_events WHERE action=?').get('acknowledge')!.n,0);
    }else if(scenario==='recovery'||scenario==='recovery-new'){
     transport.push(503,409,200);await send();assert.equal(posts[0].status,200);
     assert.equal(await page.getByRole('textbox',{name:scenario==='recovery-new'?'Incident title':/^Reason or substantive update/}).isEnabled(),false,'An unknown save must retain its exact draft and operation.');
@@ -128,7 +128,7 @@ for(const scenario of ['actor','recovery','recovery-new','form-json','form-html'
     }else{assert.equal(posts[0].wire,posts[1].wire);assert.equal((await page.evaluate(()=>Object.entries(sessionStorage))).length,1);assert.equal(await save.isEnabled(),false);await page.getByRole('button',{name:'Check original incident outcome',exact:true}).click();await page.getByText('The original outcome is not confirmed.',{exact:false}).waitFor();assert.deepEqual(reads,[404]);assert.equal((await page.evaluate(()=>Object.entries(sessionStorage))).length,1);}
    }
    if(scenario==='authority-commit'){
-    f.setBeforeBatch(()=>{f.sqlite.exec("DELETE FROM user_roles WHERE user_id='reviewer' AND role='super_admin'");});await send();assert.equal(posts[0].status,403);await page.getByRole('alert').waitFor();assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE-(?:PARENT-INCIDENT|INCIDENT-IMPACT)-QA-ONLY/);assert.equal((await page.evaluate(()=>Object.entries(sessionStorage))).length,1);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM service_incident_events WHERE action=?').get('acknowledged')!.n,0);
+    f.setBeforeBatch(()=>{f.sqlite.exec("DELETE FROM user_roles WHERE user_id='reviewer' AND role='super_admin'");});await send();assert.equal(posts[0].status,403);await page.getByRole('alert').waitFor();assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE-(?:PARENT-INCIDENT|INCIDENT-IMPACT)-QA-ONLY/);assert.equal((await page.evaluate(()=>Object.entries(sessionStorage))).length,1);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM service_incident_events WHERE action=?').get('acknowledge')!.n,0);
    }
    if(scenario==='first-conflict'||scenario==='unknown-conflict'){
     if(scenario==='unknown-conflict'){f.setBeforeBatch(()=>{throw Error('Fictional uncertain transport before native commit.');});await send();assert.equal(posts[0].status,503);}
@@ -146,8 +146,23 @@ for(const scenario of ['actor','recovery','recovery-new','form-json','form-html'
     assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM audit_logs WHERE request_id=?').get(originalBody.requestId)!.n,0);
    }
    if(scenario==='validation'){
-    const reason=page.getByRole('textbox',{name:/^Reason or substantive update/});await reason.fill('A fictional.user@local.hastabazaar.test address was accidentally pasted.');await send();assert.equal(posts[0].status,409);assert.equal(await reason.isEnabled(),true);assert.equal((await page.evaluate(()=>Object.entries(sessionStorage))).length,0);
-    await reason.fill('A corrected safe technical acknowledgment preserves the original business evidence.');await send();assert.equal(posts[1].status,200);assert.notEqual((JSON.parse(posts[0].wire) as {requestId:string}).requestId,(JSON.parse(posts[1].wire) as {requestId:string}).requestId);
+    const reason=page.getByRole('textbox',{name:/^Reason or substantive update/});
+    const draft='A fictional.user@local.hastabazaar.test address was accidentally pasted.';
+    await reason.fill(draft);
+    const [rejection]=await send();
+    assert.equal(posts[0].status,409);
+    const {error}=await rejection.json() as {error:string};
+    assert.ok(typeof error==='string'&&error.trim());
+    // Response headers arrive before React restores the rejected draft.
+    await page.locator('output[aria-live="polite"]').filter({hasText:error}).waitFor();
+    assert.equal(await reason.isEnabled(),true);
+    assert.equal(await reason.inputValue(),draft);
+    assert.equal((await page.evaluate(()=>Object.entries(sessionStorage))).length,0);
+    await reason.fill('A corrected safe technical acknowledgment preserves the original business evidence.');
+    await send();
+    assert.deepEqual(posts.map(post=>post.status),[409,200]);
+    assert.notEqual((JSON.parse(posts[0].wire) as {requestId:string}).requestId,(JSON.parse(posts[1].wire) as {requestId:string}).requestId);
+    assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM service_incident_events WHERE action=?').get('acknowledge')!.n,1);
    }
    if(scenario==='quota'){
     await page.evaluate(()=>{const descriptor=Object.getOwnPropertyDescriptor(Storage.prototype,'setItem')!;window.restoreIncidentStorage=()=>{Object.defineProperty(Storage.prototype,'setItem',descriptor);};Object.defineProperty(Storage.prototype,'setItem',{...descriptor,value(){throw new DOMException('Fictional incident storage full','QuotaExceededError');}});});
