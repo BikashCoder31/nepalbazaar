@@ -1,3 +1,4 @@
+import { sendFirstPasswordCode } from '../email/account-security';
 import { createHash,randomBytes,randomInt } from 'node:crypto';
 import { passwordRecord } from '../auth/hosted-session';
 import { SecurityStateError } from './crypto';
@@ -26,9 +27,13 @@ export async function handleBootstrap(request:Request,db:D1Database,actor:Securi
    const previous=await store.readRecord(key,actor.id,validate);
    await store.checkedBatch([...liveActorGuards(db,actor,undefined,true),...(previous?store.replaceRecord(previous,record,now):store.insertRecord(key,actor.id,record,now))]);
    if(actor.localSimulation)return securityResponse({localSimulation:true,code,message:'Simulated local mailbox code. This is not live email delivery.'},200,cookie(token));
-   const mail=securityBindings().EMAIL;
-   if(!mail?.configured)throw new SecurityRequestError('Mailbox verification is not configured. Your account and password have not changed.',503);
-   await mail.send({to:actor.email,subject:'Confirm your Hastabazaar security setup',text:`Your security setup code is ${code}. It expires in 10 minutes. Do not share it.`});
+   const bindings=securityBindings();
+   if(!bindings.EMAIL?.configured)throw new SecurityRequestError('Email is not set up yet. Ask the site owner to check the email settings.',503,'EMAIL_UNAVAILABLE');
+   try {
+     await sendFirstPasswordCode(bindings,actor.email,code);
+   } catch {
+     throw new SecurityRequestError('We could not send your code. Your password is still unset. Wait a minute, then choose “Request email verification” again.',503,'EMAIL_DELIVERY_FAILED');
+   }
    return securityResponse({localSimulation:false,message:'Check your existing account mailbox.'},200,cookie(token));
  }
  if(data.action!=='complete')throw new SecurityRequestError('Choose a valid security setup action.',422);

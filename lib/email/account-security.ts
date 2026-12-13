@@ -38,6 +38,24 @@ function delivery(bindings: AccountSecurityEmailBindings, email: string) {
     throw new Error('Local security mail requires a fictional recipient.');
   return bindings.EMAIL;
 }
+export async function sendFirstPasswordCode(
+  bindings: AccountSecurityEmailBindings,
+  address: string,
+  code: string,
+): Promise<void> {
+  const lines = [
+    `Your security setup code is ${code}.`,
+    'Enter this code on the page where you asked to set your first password.',
+    'It expires in 10 minutes. Do not share it.',
+  ];
+  await delivery(bindings, address).send({
+    to: address,
+    subject: 'Confirm your Hastabazaar security setup',
+    text: lines.join('\n\n'),
+    html: emailHtml(lines),
+  });
+}
+
 export async function sendAccountSecurityInvitation(
   bindings: AccountSecurityEmailBindings,
   message: {

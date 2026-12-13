@@ -1,3 +1,4 @@
+import type { AccountSecurityEmailBindings } from '../email/account-security';
 import { env } from 'cloudflare:workers';
 import { createHash, randomBytes } from 'node:crypto';
 import { getLocalTestIdentity } from '../auth/local-test-access';
@@ -38,17 +39,8 @@ export class SecurityRequestError extends Error {
   }
 }
 export function securityBindings() {
-  return env as unknown as SecurityPolicyBindings & {
+  return env as unknown as SecurityPolicyBindings & AccountSecurityEmailBindings & {
     DB?: D1Database;
-    EMAIL?: {
-      configured?: boolean;
-      send(message: {
-        to: string;
-        from?: string;
-        subject: string;
-        text: string;
-      }): Promise<unknown>;
-    };
   };
 }
 export type SecurityActor = {
