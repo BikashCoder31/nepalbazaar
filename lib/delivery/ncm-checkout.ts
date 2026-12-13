@@ -1,0 +1,86 @@
+import { MAX_CART_LINES } from '../cart/storage';
+import { normalizeDistrict } from '../checkout/nepal-address';
+import type { NcmDeliveryQuote } from '../checkout/reviewed-quote';
+import { NcmApiError } from '../shipping/nepal-can-move';
+import { activeNcmConnection, ncmSchemaAvailable, suggestNcmBranch, ncmTransactionGuard } from './ncm-settings';
+import { locationFields, pickupContact, pickupFingerprint, type PickupLocation } from './ncm-pickup';
+import { reserveNcmUsage } from './ncm-usage';
+
+type Destination = { district: string; municipality: string; locality: string };
+export class NcmQuoteError extends Error {}
+const unavailable = 'We could not get a delivery fee from Nepal Can Move. Try again in a moment. If you still need help, contact us before you pay.';
+
+// Missing credentials must not switch an automatic order to district pricing.
+// Manual courier installations and the separate test-only demo retain their own rules.
+export function ncmRateCheckout(runtime: unknown) {
+  const env = runtime as { NCM_AUTO_BOOK_STAFF_ID?: string; NCM_API_TOKEN?: string; NCM_API_BASE_URL?: string } | null;
+  if (!env?.NCM_AUTO_BOOK_STAFF_ID && !env?.NCM_API_TOKEN && !env?.NCM_API_BASE_URL) return undefined;
+  return {
+    kind: 'ncm' as const,
+    quote: (db: D1Database, ids: readonly string[], destination: Destination) => quote(db, runtime, ids, destination),
+  };
+}
+
+export type NcmRateCheckout = NonNullable<ReturnType<typeof ncmRateCheckout>>;
+
+async function quote(db: D1Database, runtime: unknown, sellerIds: readonly string[], address: Destination) {
+  const ids = [...new Set(sellerIds)].sort();
+  const district = normalizeDistrict(address.district);
+  if (!district || !ids.length || ids.length > MAX_CART_LINES) throw new NcmQuoteError('Check your bag and delivery address.');
+  if (!await ncmSchemaAvailable(db)) throw new NcmQuoteError(unavailable);
+  const partners = await db.prepare(`SELECT id FROM delivery_partners
+    WHERE LOWER(TRIM(name))='nepal can move' AND status='in_use' AND booking_mode='api' LIMIT 2`).all<{id:string}>();
+  if (partners.results.length !== 1) throw new NcmQuoteError(unavailable);
+  const partnerId = partners.results[0].id;
+  const connection = await activeNcmConnection(db, partnerId, runtime);
+  if (!connection || connection.settings.deliveryType !== 'Door2Door') throw new NcmQuoteError(unavailable);
+  const { settings, client } = connection;
+  const destinationBranch = suggestNcmBranch(settings.branches, { ...address, district });
+  if (!destinationBranch)
+    throw new NcmQuoteError('We could not find one delivery area for this address. Check your district, town and tole. If they are right, ask us for help.');
+  const { results } = await db.prepare(`SELECT s.id AS sellerId,${locationFields}
+    FROM seller_profiles s JOIN seller_operational_addresses a ON a.seller_id=s.id AND a.purpose='pickup'
+    JOIN ncm_pickup_branches m ON m.pickup_address_id=a.id AND m.address_updated_at=a.updated_at AND m.partner_id=?
+    WHERE s.id IN (${ids.map(() => '?').join(',')})`).bind(partnerId, ...ids).all<PickupLocation>();
+  const bySeller = new Map(results.map(row => [row.sellerId, row]));
+  if (results.length !== ids.length || bySeller.size !== ids.length || results.some(row =>
+    !pickupContact(row) || !settings.assignedBranches.includes(row.pickupBranch)))
+    throw new NcmQuoteError('A shop needs to check its pickup address. Ask us for help or remove that shop’s items and try again.');
+
+  // A rate lookup depends on the route. Even if two shops use one branch,
+  // allocate one full returned rate to each independent pickup.
+  const branches = [...new Set(results.map(row => row.pickupBranch))];
+  if (!await reserveNcmUsage(db, 'view', branches.length, Date.now())) throw new NcmQuoteError(unavailable);
+  const rates = new Map<string, number>();
+  try {
+    await Promise.all(branches.map(async origin => {
+      rates.set(origin, await client.shippingRate(origin, destinationBranch, 'Door2Door'));
+    }));
+  } catch (error) {
+    if (error instanceof NcmApiError) throw new NcmQuoteError(unavailable);
+    throw error;
+  }
+  const quotes: NcmDeliveryQuote[] = ids.map(sellerId => {
+    const originBranch = bySeller.get(sellerId)!.pickupBranch;
+    return { sellerId, originBranch, destinationBranch, amountPaisa: rates.get(originBranch)! };
+  });
+  const deliveryPaisa = quotes.reduce((sum, row) => sum + row.amountPaisa, 0);
+  if (!Number.isSafeInteger(deliveryPaisa)) throw new NcmQuoteError(unavailable);
+  const shipments = await Promise.all(quotes.map(async row => ({
+    ...row, pickupFingerprint: await pickupFingerprint(bySeller.get(row.sellerId)!),
+  })));
+  return {
+    quotes, deliveryPaisa, snapshot: { partnerId, deliveryType: settings.deliveryType, shipments },
+    guards: () => [
+      ...ncmTransactionGuard(db, `EXISTS(SELECT 1 FROM ncm_partner_settings n JOIN delivery_partners p ON p.id=n.partner_id
+        WHERE p.id=? AND p.status='in_use' AND p.booking_mode='api' AND LOWER(TRIM(p.name))='nepal can move'
+        AND n.revision=? AND n.connection_fingerprint=? AND n.connected_at IS NOT NULL AND n.delivery_type='Door2Door')`,
+        partnerId, settings.revision, settings.fingerprint),
+      ...results.flatMap(row => ncmTransactionGuard(db, `EXISTS(SELECT 1 FROM seller_operational_addresses a
+        JOIN seller_profiles s ON s.id=a.seller_id JOIN ncm_pickup_branches m ON m.pickup_address_id=a.id
+        WHERE a.purpose='pickup' AND a.id=? AND a.seller_id=? AND a.updated_at=? AND a.locality=? AND s.support_phone=?
+        AND m.address_updated_at=a.updated_at AND m.partner_id=? AND m.branch=?)`,
+        row.pickupId, row.sellerId, row.pickupUpdatedAt, row.locality, row.supportPhone, partnerId, row.pickupBranch)),
+    ],
+  };
+}

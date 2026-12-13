@@ -1,0 +1,87 @@
+import { env } from 'cloudflare:workers';
+import Image from 'next/image';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import QRCode from 'qrcode';
+import { customerDateTime } from '@/lib/orders/customer-parcel-state';
+import { PaymentWatcher, PaymentWindow } from './payment-watcher';
+import { requireCustomerPage } from '@/lib/auth/customer';
+import { requireDatabase } from '@/lib/db/d1';
+import { formatPaisaExact } from '@/lib/marketplace/money-display';
+import { checkoutFonepay } from '@/lib/payments/fonepay-service';
+import { readFonepayIntent } from '@/lib/payments/fonepay-checkout-orders';
+
+export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Fonepay payment' };
+
+export default async function FonepayPaymentPage({ params, searchParams }: {
+  params: Promise<{ orderNumber: string }>;
+  searchParams: Promise<{ notice?: string }>;
+}) {
+  const { orderNumber } = await params;
+  const encoded = encodeURIComponent(orderNumber);
+  const viewer = await requireCustomerPage(`/account/fonepay/${encoded}`);
+  const db = requireDatabase(env as unknown as { DB?: D1Database });
+  const config = checkoutFonepay(db,viewer.userId,true);
+  if (!config) notFound();
+  const [intent, { notice }] = await Promise.all([readFonepayIntent(db, config, orderNumber), searchParams]);
+  if (!intent) notFound();
+  const paid = intent.orderPaymentStatus === 'paid' && intent.paymentStatus === 'captured' && Boolean(intent.traceId);
+  const pending = intent.orderStatus === 'pending_payment' && intent.orderPaymentStatus === 'pending';
+  const expired = intent.deadline!==null && intent.checkedAt>=intent.deadline;
+  const failed=Boolean(intent.failed);
+  const canClose=pending && intent.deadline!==null && (intent.qrRequestedAt===null || failed);
+  const cancelled=intent.paymentStatus==='cancelled';
+  const refunded=['refunded','part_refunded'].includes(intent.orderPaymentStatus);
+  const qr = !expired && !config.simulated && !config.paused && pending && intent.qrPayload && intent.qrBlockedAt === null && notice !== 'verify'
+    ? await QRCode.toDataURL(intent.qrPayload, { errorCorrectionLevel: 'M', width: 280, margin: 4 }) : null;
+
+  return (
+    <section className="account-surface mx-auto grid max-w-lg gap-4 rounded-2xl border border-[#E3D6C3] bg-white p-6">
+      <h1 className="font-heading text-3xl">Fonepay payment</h1>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm [overflow-wrap:anywhere]">
+        <dt>Order</dt><dd className="font-semibold">{orderNumber}</dd>
+        <dt>Amount</dt><dd className="font-semibold">{formatPaisaExact(intent.amountPaisa)}</dd>
+        <dt>Payment status</dt><dd className="font-semibold">{cancelled ? 'Cancelled' : refunded ? intent.orderPaymentStatus==='refunded'?'Refunded':'Partly refunded' : paid ? 'Paid' : failed ? 'Failed' : pending ? 'Pending' : 'Needs review'}</dd>
+        <dt>Fonepay reference</dt><dd className="break-all">{intent.referenceLabel}</dd>
+        {intent.traceId && <><dt>Transaction trace</dt><dd>{intent.traceId}</dd></>}
+      </dl>
+      <PaymentWindow key={pending && !expired ? intent.referenceLabel : 'closed'} remainingMs={pending && intent.deadline!==null && !expired ? intent.deadline-intent.checkedAt : null}>
+      {pending && intent.deadline && !expired ? <p>Pay by {customerDateTime(intent.deadline)} Nepal time.</p> : null}
+      {pending && expired ? <p>{canClose?'Time to pay has ended. This order will close automatically.':'Time to pay has ended. We’re still checking your payment. Please don’t pay again.'}</p> : null}
+      {pending && failed && !expired ? <p>Fonepay says the payment failed. If your bank took money, contact us before trying again.</p> : null}
+      {cancelled ? <p>This order was cancelled. Any shopping credit you used is back in your account.</p> : null}
+      {paid && intent.orderStatus!=='cancelled' ? <p>{intent.orderStatus === 'placed' ? 'Payment received. We’ll check the order before packing.' : 'Payment received. View your order to follow delivery.'}</p> : null}
+      {pending && !config.simulated && intent.qrRequestedAt !== null && intent.qrBlockedAt === null ?
+        <PaymentWatcher action={`/api/account/fonepay/${encoded}`} /> : null}
+      {pending && notice === 'pending' ? <output>Fonepay still reports this payment as pending.</output> : null}
+      {pending && !failed && (notice === 'verify' || intent.qrBlockedAt !== null) ? <output>Payment could not be confirmed. Check your banking app for a debit and recheck the status for this order.</output> : null}
+      {pending && notice === 'unavailable' ? <output>Fonepay is temporarily unavailable.</output> : null}
+      {qr ? <>
+        <p>Scan with your banking app. Confirm the merchant is <strong>{intent.qrDisplayName}</strong> and the amount is {formatPaisaExact(intent.amountPaisa)} before paying.</p>
+        <Image
+          src={qr}
+          width={280}
+          height={280}
+          unoptimized
+          alt="Scan this Fonepay QR with your banking app"
+          data-media-mode="contain"
+          className="mx-auto h-auto max-w-full object-contain"
+        />
+      </> : null}
+      {(pending || paid) ? <form data-form-id="commerce.fonepay-payment" action={`/api/account/fonepay/${encoded}`} method="post" className="flex flex-wrap gap-3">
+        {pending && config.paused ? <p>New payments are paused. If you already paid, check the payment below.</p> : null}
+        {pending && !expired && !config.paused && config.simulated && intent.qrBlockedAt===null ? <button name="action" value="simulate" className="min-h-11 rounded-lg bg-[#14213d] px-4 text-white">Complete test payment</button> : null}
+        {pending && !expired && !config.simulated && !config.paused && intent.qrRequestedAt === null ? <button className="min-h-11 rounded-lg bg-[#14213d] px-4 text-white" name="action" value="qr">Generate payment QR</button> : null}
+        {pending && failed && !config.paused && !config.simulated && !expired ? <button name="action" value="retry" className="min-h-11 rounded-lg bg-[#14213d] px-4 text-white">Try a new QR code</button> : null}
+        {canClose ? <details className="w-full"><summary className="cursor-pointer py-3 underline">Cancel unpaid order</summary>
+          <p>This will cancel all items and return any shopping credit you used.</p>
+          <button name="action" value="cancel" className="mt-2 min-h-11 rounded-lg border px-4 text-[#9e1d2c]">Yes, cancel this order</button>
+        </details> : null}
+        {intent.qrRequestedAt !== null && !failed ? <button className="min-h-11 rounded-lg border border-[#14213d] px-4" name="action" value="status">Check payment status</button> : null}
+      </form> : null}
+      </PaymentWindow>
+      <Link href={`/orders/${encoded}`} className="text-sm underline">View order</Link>
+    </section>
+  );
+}

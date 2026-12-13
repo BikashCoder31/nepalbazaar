@@ -1,0 +1,68 @@
+import type {Route as BrowserRoute} from 'playwright-core';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {build} from 'esbuild';
+import {mkdir,readFile} from 'node:fs/promises';
+import postcss from 'postcss';
+import tailwind from '@tailwindcss/postcss';
+import {completeVersionFixture} from './helpers/complete-version-fixture';
+import {stubFixtureLink} from './helpers/browser-fixture-link';
+
+const artifacts=process.env.HB_FORM_SCREENSHOTS??'.test-artifacts/t03-followup';
+const state={db:null as D1Database|null};
+(globalThis as typeof globalThis&{ordinaryFormEditorFixture:typeof state}).ordinaryFormEditorFixture=state;
+registerHooks({resolve(specifier,context,next){const modules:Record<string,string>={
+ 'cloudflare:workers':'export const env={get DB(){return globalThis.ordinaryFormEditorFixture.db}};',
+ 'next/navigation':'export function redirect(url){throw Error(url)};',
+ '@/app/auth':'export async function getAuthenticatedUser(){return{userId:"reviewer",email:"reviewer@local.hastabazaar.test"}};export const requireAuthenticatedUser=getAuthenticatedUser;',
+};return modules[specifier]?{url:'data:text/javascript,'+encodeURIComponent(modules[specifier]),shortCircuit:true}:next(specifier,context);}});
+
+void test('ordinary extra questions generate stable identifiers and edit labeled choices without rewriting published values',async(t)=>{
+ const f=await completeVersionFixture();state.db=f.db;
+ assert.ok(f.sqlite.prepare('PRAGMA database_list').all().every(row=>row.file===''));
+ const formId='public.contact';const original=JSON.stringify({formId,fields:[{id:'legacy_choice',key:'legacy_choice',label:'Original reply route',type:'single_choice',required:false,status:'active',order:0,choices:[{value:'original_email_0001',label:'Email'},{value:'original_phone_0002',label:'Phone'}]},{id:'legacy_number',key:'legacy_number',label:'Optional quantity estimate',type:'number',required:false,status:'active',order:2,min:1,max:5,integerOnly:true},{id:'legacy_archived',key:'legacy_archived',label:'Earlier optional question',type:'short_text',required:false,status:'archived',order:1}]});
+ f.sqlite.prepare(`INSERT INTO form_config_versions(id,form_id,version,revision,status,config_json,reason,created_by,created_at,updated_by,updated_at,published_by,published_at,last_request_id)
+ VALUES('ordinary-editor-original',?,1,1,'published',?,'Original published questions','reviewer',1,'reviewer',1,'reviewer',1,'ordinary-editor-original')`).run(formId,original);
+ const detail=await import('../app/api/admin/forms/[formId]/route'),draft=await import('../app/api/admin/forms/[formId]/draft/route'),publish=await import('../app/api/admin/forms/[formId]/publish/route');
+ const context={params:Promise.resolve({formId})};const initial=await detail.GET(new Request(`https://ordinary-editor.test/api/admin/forms/${formId}`),context);assert.equal(initial.status,200);const props=await initial.json();
+ const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`import React from'react';import{createRoot}from'react-dom/client';import{FormCatalogEditor}from'./components/admin/form-catalog-editor';const model=${JSON.stringify(props)};const root=createRoot(document.getElementById('root'));globalThis.renderOrdinaryForm=model=>root.render(<main className="mx-auto max-w-5xl p-4"><FormCatalogEditor key={model.form.id} form={model.form} versions={model.versions} actorId="reviewer"/></main>);globalThis.renderOrdinaryForm(model);`},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'ordinary-links',setup(b){stubFixtureLink(b);}}]});
+ const css=(await postcss([tailwind()]).process((await readFile('app/globals.css','utf8')).replace("@import 'tailwindcss';","@import 'tailwindcss' source(none);\n@source '../components/admin';\n@source '../components/forms';\n@source '../components/ui';"),{from:'app/globals.css'})).css;
+ const runtime=process.env.PLAYWRIGHT_MODULE??'playwright';const{chromium}=await import(runtime);const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH??'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  await page.route('**/*',async(route:BrowserRoute)=>{
+   const incoming=route.request(),url=new URL(incoming.url());if(url.origin!=='https://ordinary-editor.test')return route.abort();
+   if(url.pathname==='/fixture.css')return route.fulfill({contentType:'text/css',body:css});
+   if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"></head><body><div id="root"></div></body></html>'});
+   const body=incoming.postData(),request=new Request(incoming.url(),{method:incoming.method(),headers:incoming.headers(),...(body===null?{}:{body})});const response=url.pathname.endsWith('/draft')?await draft.POST(request,context):url.pathname.endsWith('/publish')?await publish.POST(request,context):await detail.GET(request,context);
+   return route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});
+  });
+  await page.goto('https://ordinary-editor.test');await page.addScriptTag({content:bundle.outputFiles[0].text});
+  await t.test('questions use ordinary labels',async()=>{assert.ok(await page.getByLabel('Question',{exact:true}).count()>0);assert.ok(await page.getByLabel('Guidance',{exact:true}).count()>0);assert.equal(await page.getByLabel('Answer format',{exact:true}).count(),1);});
+  await t.test('archived questions stay out of the default question list',async()=>{assert.equal(await page.locator('[data-editor-field="legacy_archived"]').isVisible(),false);await page.getByText('Archived questions (1)',{exact:true}).click();assert.equal(await page.locator('[data-editor-field="legacy_archived"]').isVisible(),true);});
+  await t.test('additional options preserve existing text without cluttering questions',async()=>{const card=page.locator('[data-editor-field="legacy_choice"]');assert.equal(await card.getByLabel('Placeholder',{exact:true}).isVisible(),false);await card.getByText('Additional options',{exact:true}).click();assert.equal(await card.getByLabel('Placeholder',{exact:true}).isVisible(),true);});
+  await t.test('numeric limits live in validation options',async()=>{const card=page.locator('[data-editor-field="legacy_number"]');assert.equal(await card.getByLabel('Minimum',{exact:true}).isVisible(),false);await card.getByText('Validation options',{exact:true}).click();assert.equal(await card.getByLabel('Minimum',{exact:true}).inputValue(),'1');assert.equal(await card.getByLabel('Maximum',{exact:true}).inputValue(),'5');});
+  await t.test('one move reorders active questions past archived history',async()=>{await page.getByRole('button',{name:'Move Optional quantity estimate up',exact:true}).click();assert.deepEqual(await page.locator('[data-editor-field]').evaluateAll((nodes:Element[])=>nodes.slice(0,2).map(node=>node.getAttribute('data-editor-field'))),['legacy_number','legacy_choice']);});
+  await page.locator('#new-field-label').fill('Preferred reply channel');await page.locator('#new-field-type').selectOption('single_choice');await page.getByRole('button',{name:'Add field',exact:true}).click();
+  await page.getByText('Preferred reply channel',{exact:true}).first().waitFor({timeout:3000});
+  assert.equal(await page.getByLabel('New field key',{exact:true}).count(),0,'Question creation must not ask for storage keys.');
+  const generated=await page.locator('input[id$="-label"]').evaluateAll((inputs:HTMLInputElement[])=>inputs.map(input=>({id:input.id,value:input.value})).find(input=>input.value==='Preferred reply channel')?.id);assert.ok(generated);
+  const fieldId=generated.slice(0,-'-label'.length);assert.match(fieldId,/^question_[a-f0-9]{32}$/);
+  const choices=page.getByRole('group',{name:'Choices for Preferred reply channel',exact:true});await choices.getByLabel('Choice 1',{exact:true}).fill('Morning');await choices.getByLabel('Choice 2',{exact:true}).fill('Evening');
+  const oldChoices=page.getByRole('group',{name:'Choices for Original reply route',exact:true});await oldChoices.getByLabel('Choice 1',{exact:true}).fill('Email reply');
+  await page.locator(`#${generated}`).fill('Renamed reply channel');assert.equal(await page.locator(`#${generated}`).count(),1);
+  await page.getByLabel('Reason for change').fill('Understand visitor reply preferences; the current reviewer maintains these optional questions.');await page.getByRole('button',{name:'Save draft',exact:true}).click();await page.getByText('Draft saved.',{exact:true}).waitFor();
+  const row=f.sqlite.prepare("SELECT config_json FROM form_config_versions WHERE form_id=? AND status='draft'").get(formId)!;const saved=JSON.parse(String(row.config_json)) as {fields:{id:string;key:string;label:string;choices?:{value:string;label:string}[]}[]};
+  assert.deepEqual(saved.fields.find(field=>field.id==='legacy_choice')?.choices,[{value:'original_email_0001',label:'Email reply'},{value:'original_phone_0002',label:'Phone'}]);
+  const added=saved.fields.find(field=>field.id===fieldId);assert.equal(added?.key,fieldId);assert.equal(added?.label,'Renamed reply channel');assert.ok(added?.choices?.every(choice=>/^choice_[a-f0-9]{32}$/.test(choice.value)));assert.deepEqual(added?.choices?.map(choice=>choice.label),['Morning','Evening']);
+  await page.getByLabel('Reason for change').fill('Publish optional reply wording with stable original choice identities.');await page.getByRole('button',{name:'Publish draft',exact:true}).click();await page.getByRole('button',{name:'Confirm publish',exact:true}).click();await page.getByText('Form published.',{exact:true}).waitFor();
+  assert.equal(f.sqlite.prepare("SELECT config_json FROM form_config_versions WHERE id='ordinary-editor-original'").get()?.config_json,original);
+  const addedCard=page.locator(`[data-editor-field="${fieldId}"]`);await addedCard.getByRole('button',{name:'Archive',exact:true}).click();await page.waitForFunction((id:string)=>document.activeElement?.id===id,`${fieldId}-label`);assert.equal(await addedCard.isVisible(),true);await addedCard.getByRole('button',{name:'Reactivate',exact:true}).click();await page.waitForFunction((id:string)=>document.activeElement?.id===id,`${fieldId}-label`);assert.equal(await addedCard.getByRole('button',{name:'Archive',exact:true}).isVisible(),true);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.keyboard.press('Tab');assert.ok(await page.evaluate(()=>document.activeElement!==document.body));await mkdir(artifacts,{recursive:true});await page.screenshot({path:artifacts+'/ordinary-form-editor-mobile.png',fullPage:true});
+  const retiredActive={formId:'seller.application',fields:[{id:'contact_time',key:'contact_time',label:'Best time to contact you',type:'short_text',required:false,status:'active',order:0}]};const retiredArchived={...retiredActive,fields:retiredActive.fields.map(field=>({...field,status:'archived'}))};
+  const historicalInsert=f.sqlite.prepare(`INSERT INTO form_config_versions(id,form_id,version,revision,status,config_json,reason,created_by,created_at,updated_by,updated_at,published_by,published_at,last_request_id) VALUES(?,'seller.application',?,1,'published',?,'Original archived contact question','reviewer',1,'reviewer',1,'reviewer',1,?)`);historicalInsert.run('ordinary-retired-original',1,JSON.stringify(retiredActive),'ordinary-retired-original');historicalInsert.run('ordinary-retired-current',2,JSON.stringify(retiredArchived),'ordinary-retired-current');
+  const retiredContext={params:Promise.resolve({formId:'seller.application'})};const retiredResponse=await detail.GET(new Request('https://ordinary-editor.test/api/admin/forms/seller.application'),retiredContext);assert.equal(retiredResponse.status,200);const retiredModel:unknown=await retiredResponse.json();await page.evaluate((model:unknown)=>(globalThis as typeof globalThis&{renderOrdinaryForm:(value:unknown)=>void}).renderOrdinaryForm(model),retiredModel);await page.locator('[data-editor-field="contact_time"]').waitFor({state:'attached'});assert.equal(await page.locator('[data-editor-field="contact_time"]').isVisible(),false);await page.getByText('Archived questions (1)',{exact:true}).click();assert.equal(await page.getByRole('button',{name:'Reactivate',exact:true}).isDisabled(),true);assert.match(await page.locator('[data-editor-field="contact_time"]').textContent()??'',/Keep it archived/);
+  const forbidden=await draft.POST(new Request('https://ordinary-editor.test/api/admin/forms/seller.application/draft',{method:'POST',headers:{'content-type':'application/json','X-Hastabazaar-Actor':'reviewer'},body:JSON.stringify({requestId:'ordinary-retired-forged',config:retiredActive,reason:'Attempt to reactivate the retired contact question',expectedPublishedVersion:2})}),retiredContext);assert.equal(forbidden.status,400);assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM form_config_versions WHERE form_id='seller.application'").get()?.n,2);assert.equal(f.sqlite.prepare("SELECT config_json FROM form_config_versions WHERE id='ordinary-retired-original'").get()?.config_json,JSON.stringify(retiredActive));await page.screenshot({path:artifacts+'/ordinary-form-retirement-mobile.png',fullPage:true});
+ }finally{await browser.close();state.db=null;f.dispose();}
+});

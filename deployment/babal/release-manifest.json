@@ -1,0 +1,4025 @@
+{
+  "requiredExactChecks": {
+    "marketplace_fee_waiver_control.revision": "revision BETWEEN 0 AND 9007199254740991",
+    "marketplace_fee_waiver_campaigns.revision": "revision BETWEEN 1 AND 9007199254740991",
+    "marketplace_fee_waiver_campaigns.created_at": "created_at BETWEEN 0 AND 9007199254740991",
+    "marketplace_fee_waiver_campaigns.updated_at": "updated_at BETWEEN 0 AND 9007199254740991",
+    "marketplace_fee_waiver_revisions.revision": "revision BETWEEN 1 AND 9007199254740991",
+    "marketplace_fee_waiver_revisions.starts_at": "starts_at BETWEEN 0 AND 9007199254740991",
+    "marketplace_fee_waiver_revisions.ends_at": "ends_at BETWEEN 1 AND 9007199254740991 AND ends_at > starts_at",
+    "marketplace_fee_waiver_revisions.created_at": "created_at BETWEEN 0 AND 9007199254740991",
+    "marketplace_fee_waiver_requests.created_at": "created_at BETWEEN 0 AND 9007199254740991",
+    "order_item_marketplace_fees.base_paisa": "base_paisa BETWEEN 0 AND 9007199254740991",
+    "order_item_marketplace_fees.standard_paisa": "standard_paisa BETWEEN 0 AND 9007199254740991",
+    "order_item_marketplace_fees.waived_paisa": "waived_paisa BETWEEN 0 AND 9007199254740991",
+    "order_item_marketplace_fees.net_paisa": "net_paisa BETWEEN 0 AND 9007199254740991",
+    "order_item_marketplace_fees.created_at": "created_at BETWEEN 0 AND 9007199254740991",
+    "marketplace_fee_waiver_control.id": "id = 'default'",
+    "marketplace_fee_waiver_revisions.state": "state IN ('draft','published','paused','ended')",
+    "marketplace_fee_waiver_revisions.name": "CHAR_LENGTH(TRIM(name)) BETWEEN 1 AND 100",
+    "marketplace_fee_waiver_revisions.description": "CHAR_LENGTH(description) <= 1000",
+    "marketplace_fee_waiver_requests.request_id": "CHAR_LENGTH(request_id) BETWEEN 1 AND 191",
+    "marketplace_fee_waiver_requests.command_json": "JSON_VALID(command_json) AND JSON_TYPE(command_json) = 'OBJECT'",
+    "marketplace_fee_waiver_requests.response_json": "JSON_VALID(response_json) AND JSON_TYPE(response_json) = 'OBJECT'",
+    "order_item_marketplace_fees.standard_bps": "standard_bps BETWEEN 0 AND 10000",
+    "order_item_marketplace_fees.marketplace_fee_reconciled": "standard_paisa - waived_paisa = net_paisa",
+    "order_item_marketplace_fees.marketplace_fee_full_waiver": "campaign_id IS NULL AND campaign_revision IS NULL AND waived_paisa = 0 OR campaign_id IS NOT NULL AND campaign_revision IS NOT NULL AND waived_paisa = standard_paisa AND net_paisa = 0",
+    "customer_fee_waiver_control.revision": "revision BETWEEN 0 AND 9007199254740991",
+    "customer_fee_waiver_campaigns.revision": "revision BETWEEN 1 AND 9007199254740991",
+    "customer_fee_waiver_campaigns.created_at": "created_at BETWEEN 0 AND 9007199254740991",
+    "customer_fee_waiver_campaigns.updated_at": "updated_at BETWEEN 0 AND 9007199254740991",
+    "customer_fee_waiver_revisions.revision": "revision BETWEEN 1 AND 9007199254740991",
+    "customer_fee_waiver_revisions.starts_at": "starts_at BETWEEN 0 AND 9007199254740991",
+    "customer_fee_waiver_revisions.ends_at": "ends_at BETWEEN 1 AND 9007199254740991 AND ends_at > starts_at",
+    "customer_fee_waiver_revisions.created_at": "created_at BETWEEN 0 AND 9007199254740991",
+    "customer_fee_waiver_requests.created_at": "created_at BETWEEN 0 AND 9007199254740991",
+    "order_customer_service_fees.standard_paisa": "standard_paisa BETWEEN 0 AND 9007199254740991",
+    "order_customer_service_fees.waived_paisa": "waived_paisa BETWEEN 0 AND 9007199254740991",
+    "order_customer_service_fees.net_paisa": "net_paisa BETWEEN 0 AND 9007199254740991",
+    "order_customer_service_fees.created_at": "created_at BETWEEN 0 AND 9007199254740991",
+    "customer_fee_waiver_control.id": "id = 'default'",
+    "customer_fee_waiver_revisions.state": "state IN ('draft','published','paused','ended')",
+    "customer_fee_waiver_revisions.name": "CHAR_LENGTH(TRIM(name)) BETWEEN 1 AND 100",
+    "customer_fee_waiver_revisions.description": "CHAR_LENGTH(description) <= 1000",
+    "customer_fee_waiver_requests.request_id": "CHAR_LENGTH(request_id) BETWEEN 1 AND 191",
+    "customer_fee_waiver_requests.command_json": "JSON_VALID(command_json) AND JSON_TYPE(command_json) = 'OBJECT'",
+    "customer_fee_waiver_requests.response_json": "JSON_VALID(response_json) AND JSON_TYPE(response_json) = 'OBJECT'",
+    "order_customer_service_fees.policy_enabled": "policy_enabled IN (0,1)",
+    "order_customer_service_fees.policy_amount_paisa": "policy_amount_paisa BETWEEN 0 AND 100000",
+    "order_customer_service_fees.campaign_revision": "campaign_revision IS NULL OR campaign_revision BETWEEN 1 AND 9007199254740991",
+    "order_customer_service_fees.customer_fee_policy_standard": "policy_enabled = 1 AND standard_paisa = policy_amount_paisa OR policy_enabled = 0 AND standard_paisa = 0",
+    "order_customer_service_fees.customer_fee_reconciled": "standard_paisa - waived_paisa = net_paisa",
+    "order_customer_service_fees.customer_fee_full_waiver": "campaign_id IS NULL AND campaign_revision IS NULL AND waived_paisa = 0 OR campaign_id IS NOT NULL AND campaign_revision IS NOT NULL AND standard_paisa > 0 AND waived_paisa = standard_paisa AND net_paisa = 0",
+    "commission_continuity_operations.continuity_operation_rate": "basis_points = 900",
+    "commission_continuity_operations.continuity_operation_interval": "ends_at = 1794334500000 AND started_at < ends_at",
+    "commission_continuity_operations.continuity_operation_recorded": "recorded_at = started_at",
+    "commission_continuity_settings.continuity_setting_key": "setting_key IN ('independent_seller_commission_bps','managed_sale_linked_platform_retention_bps')"
+  },
+  "requiredForeignKeys": {
+    "marketplace_fee_waiver_revisions.fee_revision_campaign_fk": {
+      "columns": [
+        "campaign_id"
+      ],
+      "referencedTable": "marketplace_fee_waiver_campaigns",
+      "referencedColumns": [
+        "id"
+      ]
+    },
+    "marketplace_fee_waiver_revisions.fee_revision_actor_fk": {
+      "columns": [
+        "created_by"
+      ],
+      "referencedTable": "users",
+      "referencedColumns": [
+        "id"
+      ]
+    },
+    "marketplace_fee_waiver_requests.fee_request_actor_fk": {
+      "columns": [
+        "actor_id"
+      ],
+      "referencedTable": "users",
+      "referencedColumns": [
+        "id"
+      ]
+    },
+    "order_item_marketplace_fees.fee_evidence_item_fk": {
+      "columns": [
+        "order_item_id"
+      ],
+      "referencedTable": "order_items",
+      "referencedColumns": [
+        "id"
+      ]
+    },
+    "order_item_marketplace_fees.fee_evidence_revision_fk": {
+      "columns": [
+        "campaign_id",
+        "campaign_revision"
+      ],
+      "referencedTable": "marketplace_fee_waiver_revisions",
+      "referencedColumns": [
+        "campaign_id",
+        "revision"
+      ]
+    },
+    "customer_fee_waiver_revisions.customer_fee_revision_campaign_fk": {
+      "columns": [
+        "campaign_id"
+      ],
+      "referencedTable": "customer_fee_waiver_campaigns",
+      "referencedColumns": [
+        "id"
+      ]
+    },
+    "customer_fee_waiver_revisions.customer_fee_revision_actor_fk": {
+      "columns": [
+        "created_by"
+      ],
+      "referencedTable": "users",
+      "referencedColumns": [
+        "id"
+      ]
+    },
+    "customer_fee_waiver_requests.customer_fee_request_actor_fk": {
+      "columns": [
+        "actor_id"
+      ],
+      "referencedTable": "users",
+      "referencedColumns": [
+        "id"
+      ]
+    },
+    "order_customer_service_fees.customer_fee_evidence_order_fk": {
+      "columns": [
+        "order_id"
+      ],
+      "referencedTable": "orders",
+      "referencedColumns": [
+        "id"
+      ]
+    },
+    "order_customer_service_fees.customer_fee_evidence_revision_fk": {
+      "columns": [
+        "campaign_id",
+        "campaign_revision"
+      ],
+      "referencedTable": "customer_fee_waiver_revisions",
+      "referencedColumns": [
+        "campaign_id",
+        "revision"
+      ]
+    },
+    "commission_continuity_operations.continuity_operation_actor_fk": {
+      "columns": [
+        "actor_id"
+      ],
+      "referencedTable": "users",
+      "referencedColumns": [
+        "id"
+      ]
+    },
+    "commission_continuity_settings.continuity_setting_operation_fk": {
+      "columns": [
+        "operation_id"
+      ],
+      "referencedTable": "commission_continuity_operations",
+      "referencedColumns": [
+        "id"
+      ]
+    },
+    "commission_continuity_settings.continuity_setting_current_fk": {
+      "columns": [
+        "setting_id"
+      ],
+      "referencedTable": "business_setting_versions",
+      "referencedColumns": [
+        "id"
+      ]
+    },
+    "commission_continuity_settings.continuity_setting_successor_fk": {
+      "columns": [
+        "successor_id"
+      ],
+      "referencedTable": "business_setting_versions",
+      "referencedColumns": [
+        "id"
+      ]
+    },
+    "commission_continuity_sellers.continuity_seller_operation_fk": {
+      "columns": [
+        "operation_id"
+      ],
+      "referencedTable": "commission_continuity_operations",
+      "referencedColumns": [
+        "id"
+      ]
+    },
+    "commission_continuity_sellers.continuity_seller_setting_fk": {
+      "columns": [
+        "setting_id"
+      ],
+      "referencedTable": "commission_continuity_settings",
+      "referencedColumns": [
+        "setting_id"
+      ]
+    },
+    "commission_continuity_sellers.continuity_seller_profile_fk": {
+      "columns": [
+        "seller_id"
+      ],
+      "referencedTable": "seller_profiles",
+      "referencedColumns": [
+        "id"
+      ]
+    },
+    "commission_continuity_sellers.continuity_seller_owner_fk": {
+      "columns": [
+        "owner_id"
+      ],
+      "referencedTable": "users",
+      "referencedColumns": [
+        "id"
+      ]
+    },
+    "commission_continuity_sellers.continuity_seller_audit_fk": {
+      "columns": [
+        "audit_id"
+      ],
+      "referencedTable": "audit_logs",
+      "referencedColumns": [
+        "id"
+      ]
+    }
+  },
+  "requiredTriggerShapes": {
+    "marketplace_fee_waiver_revisions_no_update": {
+      "table": "marketplace_fee_waiver_revisions",
+      "event": "UPDATE",
+      "timing": "BEFORE"
+    },
+    "marketplace_fee_waiver_revisions_no_delete": {
+      "table": "marketplace_fee_waiver_revisions",
+      "event": "DELETE",
+      "timing": "BEFORE"
+    },
+    "marketplace_fee_waiver_requests_no_update": {
+      "table": "marketplace_fee_waiver_requests",
+      "event": "UPDATE",
+      "timing": "BEFORE"
+    },
+    "marketplace_fee_waiver_requests_no_delete": {
+      "table": "marketplace_fee_waiver_requests",
+      "event": "DELETE",
+      "timing": "BEFORE"
+    },
+    "marketplace_fee_waiver_campaigns_no_delete": {
+      "table": "marketplace_fee_waiver_campaigns",
+      "event": "DELETE",
+      "timing": "BEFORE"
+    },
+    "order_item_marketplace_fees_no_update": {
+      "table": "order_item_marketplace_fees",
+      "event": "UPDATE",
+      "timing": "BEFORE"
+    },
+    "order_item_marketplace_fees_no_delete": {
+      "table": "order_item_marketplace_fees",
+      "event": "DELETE",
+      "timing": "BEFORE"
+    },
+    "customer_fee_waiver_revisions_no_replace": {
+      "table": "customer_fee_waiver_revisions",
+      "event": "INSERT",
+      "timing": "BEFORE"
+    },
+    "customer_fee_waiver_requests_no_replace": {
+      "table": "customer_fee_waiver_requests",
+      "event": "INSERT",
+      "timing": "BEFORE"
+    },
+    "order_customer_service_fees_no_replace": {
+      "table": "order_customer_service_fees",
+      "event": "INSERT",
+      "timing": "BEFORE"
+    },
+    "customer_fee_waiver_revisions_no_update": {
+      "table": "customer_fee_waiver_revisions",
+      "event": "UPDATE",
+      "timing": "BEFORE"
+    },
+    "customer_fee_waiver_revisions_no_delete": {
+      "table": "customer_fee_waiver_revisions",
+      "event": "DELETE",
+      "timing": "BEFORE"
+    },
+    "customer_fee_waiver_requests_no_update": {
+      "table": "customer_fee_waiver_requests",
+      "event": "UPDATE",
+      "timing": "BEFORE"
+    },
+    "customer_fee_waiver_requests_no_delete": {
+      "table": "customer_fee_waiver_requests",
+      "event": "DELETE",
+      "timing": "BEFORE"
+    },
+    "customer_fee_waiver_campaigns_no_delete": {
+      "table": "customer_fee_waiver_campaigns",
+      "event": "DELETE",
+      "timing": "BEFORE"
+    },
+    "order_customer_service_fees_no_update": {
+      "table": "order_customer_service_fees",
+      "event": "UPDATE",
+      "timing": "BEFORE"
+    },
+    "order_customer_service_fees_no_delete": {
+      "table": "order_customer_service_fees",
+      "event": "DELETE",
+      "timing": "BEFORE"
+    },
+    "order_customer_service_fees_match_order": {
+      "table": "order_customer_service_fees",
+      "event": "INSERT",
+      "timing": "BEFORE"
+    },
+    "orders_preserve_customer_service_fee": {
+      "table": "orders",
+      "event": "UPDATE",
+      "timing": "BEFORE"
+    }
+  },
+  "requiredExactTriggerDefinitions": {
+    "customer_fee_waiver_revisions_no_replace": "BEGIN IF EXISTS(SELECT 1 FROM customer_fee_waiver_revisions WHERE (campaign_id=NEW.campaign_id AND revision=NEW.revision) OR request_id=NEW.request_id) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='customer_fee_waiver_revision_immutable'; END IF; END",
+    "customer_fee_waiver_requests_no_replace": "BEGIN IF EXISTS(SELECT 1 FROM customer_fee_waiver_requests WHERE request_id=NEW.request_id) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='customer_fee_waiver_request_immutable'; END IF; END",
+    "order_customer_service_fees_no_replace": "BEGIN IF EXISTS(SELECT 1 FROM order_customer_service_fees WHERE order_id=NEW.order_id) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='customer_fee_snapshot_immutable'; END IF; END",
+    "customer_fee_waiver_revisions_no_update": "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='customer_fee_waiver_revision_immutable'",
+    "customer_fee_waiver_revisions_no_delete": "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='customer_fee_waiver_revision_immutable'",
+    "customer_fee_waiver_requests_no_update": "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='customer_fee_waiver_request_immutable'",
+    "customer_fee_waiver_requests_no_delete": "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='customer_fee_waiver_request_immutable'",
+    "customer_fee_waiver_campaigns_no_delete": "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='customer_fee_waiver_campaign_retained'",
+    "order_customer_service_fees_no_update": "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='customer_fee_snapshot_immutable'",
+    "order_customer_service_fees_no_delete": "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='customer_fee_snapshot_immutable'",
+    "order_customer_service_fees_match_order": "BEGIN IF NOT EXISTS(SELECT 1 FROM orders WHERE id=NEW.order_id AND buyer_platform_fee_paisa=NEW.net_paisa) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='customer_fee_order_mismatch'; END IF; END",
+    "orders_preserve_customer_service_fee": "BEGIN IF EXISTS(SELECT 1 FROM order_customer_service_fees WHERE order_id=OLD.id AND (NEW.id<>OLD.id OR net_paisa<>NEW.buyer_platform_fee_paisa)) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='customer_fee_order_mismatch'; END IF; END"
+  },
+  "requiredUniqueIndexes": {
+    "commission_continuity_operations.PRIMARY": [
+      "id"
+    ],
+    "commission_continuity_settings.PRIMARY": [
+      "setting_id"
+    ],
+    "commission_continuity_settings.continuity_setting_successor": [
+      "successor_id"
+    ],
+    "commission_continuity_settings.continuity_operation_key": [
+      "operation_id",
+      "setting_key"
+    ],
+    "commission_continuity_sellers.PRIMARY": [
+      "id"
+    ],
+    "commission_continuity_sellers.continuity_seller_identity": [
+      "seller_id"
+    ],
+    "commission_continuity_sellers.continuity_seller_audit": [
+      "audit_id"
+    ],
+    "commission_continuity_sellers.continuity_operation_seller": [
+      "operation_id",
+      "seller_id"
+    ],
+    "customer_fee_waiver_control.PRIMARY": [
+      "id"
+    ],
+    "customer_fee_waiver_campaigns.PRIMARY": [
+      "id"
+    ],
+    "customer_fee_waiver_revisions.PRIMARY": [
+      "campaign_id",
+      "revision"
+    ],
+    "customer_fee_waiver_revisions.request_id": [
+      "request_id"
+    ],
+    "customer_fee_waiver_requests.PRIMARY": [
+      "request_id"
+    ],
+    "order_customer_service_fees.PRIMARY": [
+      "order_id"
+    ],
+    "managed_payout_allocations.managed_allocation_one_reservation": [
+      "reserved_entitlement_key"
+    ],
+    "marketplace_fee_waiver_control.PRIMARY": [
+      "id"
+    ],
+    "marketplace_fee_waiver_campaigns.PRIMARY": [
+      "id"
+    ],
+    "marketplace_fee_waiver_revisions.PRIMARY": [
+      "campaign_id",
+      "revision"
+    ],
+    "marketplace_fee_waiver_revisions.request_id": [
+      "request_id"
+    ],
+    "marketplace_fee_waiver_requests.PRIMARY": [
+      "request_id"
+    ],
+    "order_item_marketplace_fees.PRIMARY": [
+      "order_item_id"
+    ]
+  },
+  "requiredGeneratedColumns": {
+    "managed_payout_allocations.reserved_entitlement_key": [
+      "case when binary disposition='reserved' then entitlement_id else null end"
+    ]
+  },
+  "requiredColumnCollations": {
+    "commission_continuity_operations.request_json": "utf8mb4_bin",
+    "commission_continuity_operations.source_release": "utf8mb4_bin",
+    "commission_continuity_operations.source_commit": "utf8mb4_bin",
+    "commission_continuity_operations.capture_sha256": "utf8mb4_bin",
+    "commission_continuity_operations.selection_sha256": "utf8mb4_bin",
+    "commission_continuity_settings.setting_key": "utf8mb4_bin",
+    "commission_continuity_settings.current_json": "utf8mb4_bin",
+    "commission_continuity_settings.successor_json": "utf8mb4_bin",
+    "commission_continuity_sellers.agreement_version": "utf8mb4_bin",
+    "commission_continuity_sellers.audit_json": "utf8mb4_bin",
+    "customer_fee_waiver_campaigns.id": "utf8mb4_bin",
+    "customer_fee_waiver_revisions.campaign_id": "utf8mb4_bin",
+    "customer_fee_waiver_revisions.request_id": "utf8mb4_bin",
+    "customer_fee_waiver_requests.request_id": "utf8mb4_bin",
+    "order_customer_service_fees.campaign_id": "utf8mb4_bin",
+    "customer_fee_waiver_revisions.created_by": "utf8mb4_unicode_ci",
+    "customer_fee_waiver_requests.actor_id": "utf8mb4_unicode_ci",
+    "order_customer_service_fees.order_id": "utf8mb4_unicode_ci",
+    "orders.id": "utf8mb4_unicode_ci",
+    "managed_payout_allocations.reserved_entitlement_key": "utf8mb4_unicode_ci",
+    "marketplace_fee_waiver_campaigns.id": "utf8mb4_bin",
+    "marketplace_fee_waiver_revisions.campaign_id": "utf8mb4_bin",
+    "marketplace_fee_waiver_revisions.request_id": "utf8mb4_bin",
+    "marketplace_fee_waiver_requests.request_id": "utf8mb4_bin",
+    "order_item_marketplace_fees.campaign_id": "utf8mb4_bin",
+    "marketplace_fee_waiver_revisions.created_by": "utf8mb4_unicode_ci",
+    "marketplace_fee_waiver_requests.actor_id": "utf8mb4_unicode_ci",
+    "order_item_marketplace_fees.order_item_id": "utf8mb4_unicode_ci",
+    "users.id": "utf8mb4_unicode_ci",
+    "order_items.id": "utf8mb4_unicode_ci"
+  },
+  "requiredChecks": {
+    "managed_payout_allocations.amount_paisa": [
+      "amount_paisa",
+      "<> 0"
+    ],
+    "managed_payout_allocations.disposition": [
+      "disposition",
+      "reserved",
+      "released",
+      "paid"
+    ],
+    "managed_payout_allocations.managed_allocation_terminal_shape": [
+      "disposition",
+      "reserved",
+      "terminal_at",
+      "is null",
+      "is not null"
+    ],
+    "managed_maker_application_details.agreement_language": [
+      "agreement_language",
+      "en",
+      "ne"
+    ],
+    "seller_route_transition_applications.registered_terms_snapshot_json": [
+      "registered_terms_snapshot_json",
+      "json_valid"
+    ],
+    "loyalty_config.scheduled_unpause": [
+      "scheduled_unpause",
+      "0",
+      "1"
+    ],
+    "category_media.category_media_size": [
+      "size_bytes",
+      "0",
+      "5242880"
+    ],
+    "category_media.category_media_dimensions": [
+      "width",
+      "height",
+      "0",
+      "2400",
+      "1600"
+    ],
+    "category_media.category_media_mime": [
+      "mime_type",
+      "image/webp"
+    ],
+    "category_media.category_media_hash": [
+      "content_hash",
+      "char_length",
+      "64"
+    ],
+    "orders.chk_cancellation_totals": [
+      "current_total_paisa",
+      "current_subtotal_paisa",
+      "current_wallet_paisa",
+      "current_discount_paisa"
+    ],
+    "notification_messages.chk_notification_guest_shape": [
+      "recipient_user_id",
+      "guest_email",
+      "guest_order_id",
+      "business_event_key"
+    ],
+    "wallet_entries.chk_wallet_kind": [
+      "gift_card",
+      "referral_reward",
+      "order_spend",
+      "cancellation",
+      "refund",
+      "loyalty_redemption"
+    ],
+    "wallet_entries.chk_wallet_gift_source": [
+      "gift_card",
+      "order_id",
+      "gift_card_id",
+      "loyalty_redemption",
+      "loyalty_redemption_id"
+    ],
+    "wallet_entries.chk_wallet_safe_amount": [
+      "amount_paisa",
+      "platform_amount_paisa",
+      "between",
+      "-9007199254740991",
+      "9007199254740991"
+    ],
+    "marketplace_fee_waiver_control.revision": [
+      "revision",
+      "between",
+      "9007199254740991"
+    ],
+    "marketplace_fee_waiver_campaigns.revision": [
+      "revision",
+      "between",
+      "9007199254740991"
+    ],
+    "marketplace_fee_waiver_campaigns.created_at": [
+      "created_at",
+      "between",
+      "9007199254740991"
+    ],
+    "marketplace_fee_waiver_campaigns.updated_at": [
+      "updated_at",
+      "between",
+      "9007199254740991"
+    ],
+    "marketplace_fee_waiver_revisions.revision": [
+      "revision",
+      "between",
+      "9007199254740991"
+    ],
+    "marketplace_fee_waiver_revisions.starts_at": [
+      "starts_at",
+      "between",
+      "9007199254740991"
+    ],
+    "marketplace_fee_waiver_revisions.ends_at": [
+      "ends_at",
+      "between",
+      "9007199254740991",
+      "starts_at",
+      ">"
+    ],
+    "marketplace_fee_waiver_revisions.created_at": [
+      "created_at",
+      "between",
+      "9007199254740991"
+    ],
+    "marketplace_fee_waiver_requests.created_at": [
+      "created_at",
+      "between",
+      "9007199254740991"
+    ],
+    "order_item_marketplace_fees.base_paisa": [
+      "base_paisa",
+      "between",
+      "9007199254740991"
+    ],
+    "order_item_marketplace_fees.standard_paisa": [
+      "standard_paisa",
+      "between",
+      "9007199254740991"
+    ],
+    "order_item_marketplace_fees.waived_paisa": [
+      "waived_paisa",
+      "between",
+      "9007199254740991"
+    ],
+    "order_item_marketplace_fees.net_paisa": [
+      "net_paisa",
+      "between",
+      "9007199254740991"
+    ],
+    "order_item_marketplace_fees.created_at": [
+      "created_at",
+      "between",
+      "9007199254740991"
+    ],
+    "marketplace_fee_waiver_control.id": [
+      "id",
+      "default"
+    ],
+    "marketplace_fee_waiver_revisions.state": [
+      "state",
+      "draft",
+      "published",
+      "paused",
+      "ended"
+    ],
+    "marketplace_fee_waiver_revisions.name": [
+      "name",
+      "char_length",
+      "trim",
+      "100"
+    ],
+    "marketplace_fee_waiver_revisions.description": [
+      "description",
+      "char_length",
+      "1000"
+    ],
+    "marketplace_fee_waiver_requests.request_id": [
+      "request_id",
+      "char_length",
+      "191"
+    ],
+    "marketplace_fee_waiver_requests.command_json": [
+      "json_valid",
+      "json_type",
+      "command_json",
+      "object"
+    ],
+    "marketplace_fee_waiver_requests.response_json": [
+      "json_valid",
+      "json_type",
+      "response_json",
+      "object"
+    ],
+    "order_item_marketplace_fees.standard_bps": [
+      "standard_bps",
+      "between",
+      "10000"
+    ],
+    "order_item_marketplace_fees.marketplace_fee_reconciled": [
+      "standard_paisa",
+      "waived_paisa",
+      "net_paisa",
+      "-"
+    ],
+    "order_item_marketplace_fees.marketplace_fee_full_waiver": [
+      "campaign_id",
+      "campaign_revision",
+      "is null",
+      "is not null",
+      "waived_paisa",
+      "standard_paisa",
+      "net_paisa"
+    ],
+    "customer_fee_waiver_control.revision": [
+      "revision between 0 and 9007199254740991"
+    ],
+    "customer_fee_waiver_campaigns.revision": [
+      "revision between 1 and 9007199254740991"
+    ],
+    "customer_fee_waiver_campaigns.created_at": [
+      "created_at between 0 and 9007199254740991"
+    ],
+    "customer_fee_waiver_campaigns.updated_at": [
+      "updated_at between 0 and 9007199254740991"
+    ],
+    "customer_fee_waiver_revisions.revision": [
+      "revision between 1 and 9007199254740991"
+    ],
+    "customer_fee_waiver_revisions.starts_at": [
+      "starts_at between 0 and 9007199254740991"
+    ],
+    "customer_fee_waiver_revisions.ends_at": [
+      "ends_at between 1 and 9007199254740991 and ends_at > starts_at"
+    ],
+    "customer_fee_waiver_revisions.created_at": [
+      "created_at between 0 and 9007199254740991"
+    ],
+    "customer_fee_waiver_requests.created_at": [
+      "created_at between 0 and 9007199254740991"
+    ],
+    "order_customer_service_fees.standard_paisa": [
+      "standard_paisa between 0 and 9007199254740991"
+    ],
+    "order_customer_service_fees.waived_paisa": [
+      "waived_paisa between 0 and 9007199254740991"
+    ],
+    "order_customer_service_fees.net_paisa": [
+      "net_paisa between 0 and 9007199254740991"
+    ],
+    "order_customer_service_fees.created_at": [
+      "created_at between 0 and 9007199254740991"
+    ],
+    "customer_fee_waiver_control.id": [
+      "id = 'default'"
+    ],
+    "customer_fee_waiver_revisions.state": [
+      "state in ('draft','published','paused','ended')"
+    ],
+    "customer_fee_waiver_revisions.name": [
+      "char_length(trim(name)) between 1 and 100"
+    ],
+    "customer_fee_waiver_revisions.description": [
+      "char_length(description) <= 1000"
+    ],
+    "customer_fee_waiver_requests.request_id": [
+      "char_length(request_id) between 1 and 191"
+    ],
+    "customer_fee_waiver_requests.command_json": [
+      "json_valid(command_json) and json_type(command_json) = 'object'"
+    ],
+    "customer_fee_waiver_requests.response_json": [
+      "json_valid(response_json) and json_type(response_json) = 'object'"
+    ],
+    "order_customer_service_fees.policy_enabled": [
+      "policy_enabled in (0,1)"
+    ],
+    "order_customer_service_fees.policy_amount_paisa": [
+      "policy_amount_paisa between 0 and 100000"
+    ],
+    "order_customer_service_fees.campaign_revision": [
+      "campaign_revision is null or campaign_revision between 1 and 9007199254740991"
+    ],
+    "order_customer_service_fees.customer_fee_policy_standard": [
+      "policy_enabled = 1 and standard_paisa = policy_amount_paisa or policy_enabled = 0 and standard_paisa = 0"
+    ],
+    "order_customer_service_fees.customer_fee_reconciled": [
+      "standard_paisa - waived_paisa = net_paisa"
+    ],
+    "order_customer_service_fees.customer_fee_full_waiver": [
+      "campaign_id is null and campaign_revision is null and waived_paisa = 0 or campaign_id is not null and campaign_revision is not null and standard_paisa > 0 and waived_paisa = standard_paisa and net_paisa = 0"
+    ]
+  },
+  "release": "local-unversioned-candidate",
+  "startup": "app.cjs",
+  "hosting": "Babal.Host",
+  "requiredNodeMajor": 22,
+  "migrations": [
+    {
+      "path": "deployment/babal/mariadb-schema.sql",
+      "sha256": "439ac47ed3cbd6ce9cf9860c4a08d67af034c86072a5b7cd70b86325f8434b70",
+      "usage": "empty-database-only"
+    },
+    {
+      "path": "deployment/babal/mariadb-referrals-wallet.sql",
+      "sha256": "fb5e1292ed5a9b8e999e47b3e9e028413b8be125f6e76b3ced7b857a239dcc50",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-order-updates.sql",
+      "sha256": "e9c57298815a109a4401d1245de7ced5d6636dd98ba543b96db4ea1ae8725942",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-review-photos-replies.sql",
+      "sha256": "8f9317ea0196db2fb066c80dc8470b36bb1281884f343fe261ca4128acc1e187",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-referral-offer-fifty.sql",
+      "sha256": "3bc8c05aa2efb1709ec6e624f985337316c4d8a95b22d10e8dd02ed2d6643dee",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-password-reset.sql",
+      "sha256": "beb0bc16f203962ece773f915d2dfedb6e73e994f4f38e5ebd7f538fa060efe5",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-product-deletions.sql",
+      "sha256": "2695ab2436ac26fd575d0a70c05dfc4230074e9946d3a82ba7e6dcc78f0a4ab1",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-delivery-locations.sql",
+      "sha256": "5059b15ae1ebb4afad4d43159565ba862235db5caede56bd611e57a7aeffb587",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/migrations/2026-09-09-email-login-otp.sql",
+      "sha256": "aca0f9daec228e6606474273472cd9d2e6c8db87e8ec0d8f7935617544fc8a19",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-identity-purchase-security.sql",
+      "sha256": "2a255ec3413c66af096493d8f126e88ca538bb63831d88ff304c5aaccce5774b",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-parcel-operations.sql",
+      "sha256": "2e9ca3fa8fa59c2815ddd3a6a7e4fd012f041c256712246bd193b2a09b34cca4",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-product-identity-taxonomy.sql",
+      "sha256": "09eba830b4a3d2e22ead622430eed91c15d7befb471e2b21abed09372ca72ca7",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-staff-permissions.sql",
+      "sha256": "e8c1429614df635b0fda11e712aa1f6befe408b8d10e1b2829a4f8e5f99121f7",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-delivery-rates-costs.sql",
+      "sha256": "67871a2ad406a26ecae1e05326c4b63f86ae5480ed834a2e06f337a796a770f2",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-business-notifications.sql",
+      "sha256": "60ee15253d3a86a5b7161a84847b1abb346cb46452a644707b7a29e54f6700e8",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-exception-work.sql",
+      "sha256": "39d157ae027c58642de1fc39f4ddb7ebaa1440749213ada37b8528cf84cc59ea",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-guest-business-notifications.sql",
+      "sha256": "0e3caa91f8ee449b77229ae88be10fbe62aaa1e5e31a56104e5f07e50cd471b3",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-gift-cards.sql",
+      "sha256": "1c79eff6e6148b76d14981be6f20fb7e85fb9f74cfbad82ced018fa4bc7c01f5",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-seller-registration.sql",
+      "sha256": "5e71fa03a376e280316bec01654c430d7a9cbb8c6ba7b497d83086bf8bbf30c8",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-verified-riders.sql",
+      "sha256": "959fb036e34bd4810760732b040f2fc5091f73152810e42ab6450cdb10d1a4a2",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-partial-cancellation.sql",
+      "sha256": "7117fd7ec65e7487dc978e30d9f5f8ae04e054e8f4427c8e1b45884133459ed7",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-homepage-product-controls.sql",
+      "sha256": "eb7fc0085a51965b4ee89e6767e588faf5105be9470fe80e57a525c9637835ba",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-marketplace-settings.sql",
+      "sha256": "3b449827a54bdd20b5183231a7cae91643f73c75a9e2d3b97e32c934f32f4063",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-product-variations.sql",
+      "sha256": "71423771debebf1cfd8918ebf337afac6240f015e0c47a7f8f112c43249477d7",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-policy-commission-9-percent.sql",
+      "sha256": "9a138f064ddf7ed491fa77160acbb1991164549ae0ac89deecc401806f6c082a",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-business-configuration.sql",
+      "sha256": "256d046feff33c3f32db74ab35bc88e5559ef8466adaf23cabc9ebd21dea6acb",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-seller-participation.sql",
+      "sha256": "a5d1254d86669df7029ec6aa71d171718059bcf6f53c48e1aa3905e096a4b85a",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-managed-commerce.sql",
+      "sha256": "873d21899ea9998950d55056321ec62486395ce2c64617610c995c2958d93572",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-product-story-materials.sql",
+      "sha256": "a8acb830a1d9423aeb99d2255df41d75874d548341d8a9c0550eb65d2718d882",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-product-origin-evidence.sql",
+      "sha256": "9b909964c877791de30fbe4283baad83f74eef77ba66e76b696de3d6d182c539",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-checkout-recipient-snapshots.sql",
+      "sha256": "404613c95109a8cc5503acb30fe953581af7727ecc1676191dc2e2c804fcc8b5",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-seller-governance.sql",
+      "sha256": "96fd0184c713693bc8ae127fbaf7c8767204e03194f63583a07a35e64717820f",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-first-party-analytics.sql",
+      "sha256": "013552fb68da952c4daa3402a057684a670d9181e01914f06d163006021eac7d",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-invoice-adjustments.sql",
+      "sha256": "32ca22f8ac9c557dac80aa81b30fd81198dad71757c232aebf7e4b5321bfbfcc",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-rider-open-box-finance.sql",
+      "sha256": "e8f39d75bd7cefc8f92ace2f80f83f37d1c6f5e3aca8e0017dbf1bba1b373175",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-recently-viewed.sql",
+      "sha256": "80f47b314840385645ab6e1d62d109844f2b353ec63ec3b7010f0d6b97f9f6e3",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-managed-fixed-supply.sql",
+      "sha256": "0d5db7728bb169ddd792aa5150389f641276abd66b2a4352c7fde0073b5afa58",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-homepage-hero-carousel.sql",
+      "sha256": "7016236fcd6fce388b50f2afd8f6dcee6c8b3199e6e15c9d3e6bfb23ece6b4ac",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-form-catalog.sql",
+      "sha256": "b69d81d28f3a7695f5b9ab8c1a10c0ddfe3d68b8f9015d6bf928c5da44223009",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-category-images.sql",
+      "sha256": "26060323f62fbed24347ff06937d86b2461e7c480da8382da0eaa1a26334e749",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-data-rights-legal-holds.sql",
+      "sha256": "ec2747009238fe2e5e8a2b917098e07f552a5dcaf5ab6b7d438fa3047953afc6",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-address-answer-owner-tombstones.sql",
+      "sha256": "fcf600992e1354996cf1ab70b6a577ae138181d5203aa0ba10c9dd73e500f371",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-feedback-delivery-jobs.sql",
+      "sha256": "8a166d98d7a7a0a326169e16254042d5aa7fc7615f58577f49f926d93ce7b18f",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-checkout-contact-verification.sql",
+      "sha256": "5814baa40dfcb5e70d037e3813f93bba3b6c394bda0ba4e7f2687193473d9689",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-first-cod-review.sql",
+      "sha256": "c6565d26eecde6d561c76dabef53c10eaa6f448454cc45950e23a9ecf8249a9f",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-first-cod-evidence-guards.sql",
+      "sha256": "54d88dba5606a012be465661ffd70b22a96812cdd21cb945c7c5161e4a21129f",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-promo-codes.sql",
+      "sha256": "4dca06baea82fdcf768f04e5cd435f686a3278a8f40afb739dce956fb4444a7c",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-loyalty-points.sql",
+      "sha256": "b3c026e07e6ce33ada8768c6bc2fad0a2f645cb02b7a3aaf288917c0d4dec076",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-single-super-admin-approvals.sql",
+      "sha256": "c6299acf611d68b28bd5d2e31d55744681b7e587abefd3076bd02a56713e3452",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-managed-maker-identity.sql",
+      "sha256": "f4ece5b7ee1c5135c76635026781eaf2b797b24faceb8d38011bb50d695fa17b",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-commission-workspace.sql",
+      "sha256": "5cdd67c13f5abcd93c611c7fdc0ffea3d66dbb3d7fbbe49209c2a40381c0c960",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-company-store-maker-readiness.sql",
+      "sha256": "35b0c3850164da892d6064b4842cda8dda3fd0a3be83870b1ff9a52624ae9691",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-loyalty-scheduled-changes.sql",
+      "sha256": "f415cd9ea6ca1c46ea2fcb0d35a1fc305142a39f0529f53b09c4e53e3b6a4515",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-marketplace-fee-waivers.sql",
+      "sha256": "c9399f9a217f29913d62da0fed502735dffb55083ed29f34c208fe6536bdb9b9",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-customer-service-fee-waivers.sql",
+      "sha256": "a0959007fe16cd1d3691ecc78fd1a5f552512e273929609f98f7d0c9773dfb16",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-commission-continuity.sql",
+      "sha256": "8ba92036e85f3d6a02f7d830880a4ab4a5804c222138ea7016ad849b4dcd445c",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-seller-application-drafts.sql",
+      "sha256": "9ac63b8fc504e0048a7b7a8bf9b07ff8deb88afc743384000c6721fe285f204a",
+      "usage": "additive-maintenance"
+    },
+    {
+      "path": "deployment/babal/mariadb-seller-registration-intakes.sql",
+      "sha256": "9b4f30426115aed223f2f989614eb75346aef1655167d4e0d61053721445c2be",
+      "usage": "additive-maintenance"
+    }
+  ],
+  "ownerAppliedMigrations": [
+    {
+      "path": "deployment/babal/mariadb-customer-cod-confirmation.sql",
+      "sha256": "9152b8784462e6123765f472d192adc71134bad457e21a10394633fe3071bdfa",
+      "usage": "owner-applied",
+      "d1": {
+        "path": "drizzle/0164_customer_cod_confirmation.sql",
+        "sha256": "84b5c2fb33325eda23696b198d3d34c65f59f88ae5651fcaa8a5bbf9fe8ea87d"
+      },
+      "requiresWriterPause": true,
+      "requiredTables": {
+        "first_cod_reviews": [
+          "hold_source"
+        ],
+        "users": [
+          "cod_confirmation_required"
+        ]
+      },
+      "requiredChecks": {
+        "first_cod_reviews.chk_first_cod_hold_source": "HEX(hold_source) IN (HEX('first_order'), HEX('customer_flag'))",
+        "first_cod_reviews.chk_first_cod_hold_total": "total_paisa BETWEEN 0 AND 9007199254740991 AND (hold_source='customer_flag' OR total_paisa>=500000)"
+      },
+      "requiredTriggerShapes": {
+        "first_cod_review_immutable": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "first_cod_reviews"
+        }
+      },
+      "requiredExactTriggerDefinitions": {
+        "first_cod_review_immutable": "BEGIN\n  IF OLD.status='confirmed' OR NEW.order_id<>OLD.order_id OR NEW.customer_id<>OLD.customer_id\n    OR NEW.total_paisa<>OLD.total_paisa OR NEW.created_at<>OLD.created_at OR NEW.hold_source<>OLD.hold_source\n  THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='COD confirmation evidence is immutable'; END IF;\nEND"
+      }
+    },
+    {
+      "path": "deployment/babal/mariadb-delivery-failure-reasons.sql",
+      "sha256": "a82f4029fec81570628c646c352ec9be5df16f0d109738aa382ebc07f5069d21",
+      "usage": "owner-applied",
+      "d1": {
+        "path": "drizzle/0165_delivery_failure_reasons.sql",
+        "sha256": "e45cc2fe6f923b55e29b2d820b9b754cd172160d1ba069774a8855d99930de90"
+      },
+      "requiresWriterPause": false,
+      "requiredTables": {
+        "shipping_jobs": [
+          "delivery_failure_reason"
+        ]
+      },
+      "requiredChecks": {
+        "shipping_jobs.chk_shipping_job_delivery_failure_reason": "delivery_failure_reason IN ('refused', 'not_reached', 'wrong_address', 'courier_problem', 'other')"
+      },
+      "requiredTriggerShapes": {},
+      "requiredExactTriggerDefinitions": {}
+    },
+    {
+      "path": "deployment/babal/mariadb-seller-staff-notes.sql",
+      "sha256": "58d7f9ec8323c674e3f7491379d043584bc46d817479058de95fac988d24f137",
+      "usage": "owner-applied",
+      "d1": {
+        "path": "drizzle/0166_seller_staff_notes.sql",
+        "sha256": "430f3cf76106101008138365fa7857fffd98856c4853117876187841919c8207"
+      },
+      "requiresWriterPause": false,
+      "requiredTables": {
+        "seller_staff_notes": [
+          "id",
+          "seller_id",
+          "author_user_id",
+          "body",
+          "created_at",
+          "pinned"
+        ]
+      },
+      "requiredChecks": {},
+      "requiredTriggerShapes": {},
+      "requiredExactTriggerDefinitions": {}
+    },
+    {
+      "path": "deployment/babal/mariadb-cancellation-cause.sql",
+      "sha256": "f52bfc837f2c0c77901e133117fdf42c6f669ffcf463d3c3e0ff9624d0b8f2af",
+      "usage": "owner-applied",
+      "d1": {
+        "path": "drizzle/0167_cancellation_cause.sql",
+        "sha256": "e42bf00c75b022ad9d02b1698268187e331d2f64cffb16c145fcb2855215171f"
+      },
+      "requiresWriterPause": false,
+      "requiredTables": {
+        "order_cancellation_events": [
+          "cause"
+        ],
+        "order_cancellation_reviews": [
+          "cause"
+        ]
+      },
+      "requiredChecks": {
+        "order_cancellation_events.chk_cancellation_event_cause": "cause IN ('seller', 'customer', 'courier', 'hastabazaar', 'payment')",
+        "order_cancellation_reviews.chk_cancellation_review_cause": "cause IN ('seller', 'customer', 'courier', 'hastabazaar', 'payment')"
+      },
+      "requiredTriggerShapes": {},
+      "requiredExactTriggerDefinitions": {}
+    },
+    {
+      "path": "deployment/babal/mariadb-packed-parcel-weight.sql",
+      "sha256": "349cf9c17da9ba38eafe6d1e42ef4831dc7690484f72165110be9c4ea4d9ad5c",
+      "usage": "owner-applied",
+      "d1": {
+        "path": "drizzle/0168_packed_parcel_weight.sql",
+        "sha256": "24c1f125738571513acace2f9421ba82893affda2701543f363aff229d89359e"
+      },
+      "requiresWriterPause": false,
+      "requiredTables": {
+        "seller_parcel_weights": [
+          "order_id",
+          "seller_id",
+          "weight_grams",
+          "item_count",
+          "recorded_by",
+          "request_id",
+          "recorded_at"
+        ],
+        "products": [
+          "packed_weight_grams"
+        ]
+      },
+      "requiredChecks": {
+        "products.products_packed_weight_grams_range": "packed_weight_grams IS NULL OR packed_weight_grams BETWEEN 50 AND 30000"
+      },
+      "requiredTriggerShapes": {},
+      "requiredExactTriggerDefinitions": {}
+    },
+    {
+      "path": "deployment/babal/mariadb-occasion-discovery.sql",
+      "sha256": "3ce15ba24f3fd9740fa5fbb08de2280c7e3698c1bcecac25b4eef185270db0f2",
+      "usage": "owner-applied",
+      "d1": {
+        "path": "drizzle/0169_occasion_discovery.sql",
+        "sha256": "fbf822f1edff39a93413fd74b30dc53bc868c3fa5efba98d766e97f38c0fb9b6"
+      },
+      "requiresWriterPause": false,
+      "requiredTables": {
+        "occasion_discovery": [
+          "occasion_id",
+          "group_name",
+          "group_sort_order",
+          "season_starts_at",
+          "season_ends_at"
+        ]
+      },
+      "requiredChecks": {
+        "occasion_discovery.occasion_discovery_window": "(season_starts_at IS NULL AND season_ends_at IS NULL) OR\n    (season_starts_at IS NOT NULL AND season_ends_at IS NOT NULL AND season_starts_at>=0 AND season_ends_at>season_starts_at)"
+      },
+      "requiredTriggerShapes": {},
+      "requiredExactTriggerDefinitions": {}
+    },
+    {
+      "path": "deployment/babal/mariadb-occasion-images.sql",
+      "sha256": "45ee85704bbb5f43b883b5efe633d90147bdf212bb0b827b30c78491c184d80f",
+      "usage": "owner-applied",
+      "d1": {
+        "path": "drizzle/0170_occasion_images.sql",
+        "sha256": "38ec3d8481b93d386ef56934af8a23aacbc6f28c8df04554e9521c1468e971e8"
+      },
+      "requiresWriterPause": false,
+      "requiredTables": {
+        "occasion_media": [
+          "id",
+          "occasion_id",
+          "object_key",
+          "original_name",
+          "mime_type",
+          "size_bytes",
+          "width",
+          "height",
+          "content_hash",
+          "created_by",
+          "request_id",
+          "created_at"
+        ],
+        "occasion_image_assignments": [
+          "occasion_id",
+          "media_id",
+          "updated_by",
+          "updated_at"
+        ]
+      },
+      "requiredChecks": {
+        "occasion_media.occasion_media_size": "`size_bytes`>0 AND `size_bytes`<=5242880",
+        "occasion_media.occasion_media_dimensions": "`width`>0 AND `width`<=2400 AND `height`>0 AND `height`<=1600",
+        "occasion_media.occasion_media_mime": "`mime_type`='image/webp'",
+        "occasion_media.occasion_media_hash": "CHAR_LENGTH(`content_hash`)=64"
+      },
+      "requiredTriggerShapes": {},
+      "requiredExactTriggerDefinitions": {}
+    },
+    {
+      "path": "deployment/babal/mariadb-delivery-partners.sql",
+      "sha256": "abe01e232dfa66032036098223c4d8df102341074b4049eb419058d361f30e39",
+      "usage": "owner-applied",
+      "d1": {
+        "path": "drizzle/0171_delivery_partners.sql",
+        "sha256": "48b254a7c6cf0ed83be05526f361228aad1031d9456d98918a0c187da3472fe1"
+      },
+      "requiresWriterPause": false,
+      "requiredTables": {
+        "delivery_partners": [
+          "id",
+          "name",
+          "status",
+          "booking_mode",
+          "collects_cod",
+          "tracking_pattern",
+          "default_slot",
+          "revision",
+          "created_at",
+          "updated_at"
+        ],
+        "shipping_parcels": [
+          "delivery_partner_id"
+        ]
+      },
+      "requiredChecks": {
+        "delivery_partners.delivery_partner_name": "CHAR_LENGTH(TRIM(name)) BETWEEN 2 AND 120",
+        "delivery_partners.delivery_partner_status": "status IN ('in_use','setting_up','not_in_use')",
+        "delivery_partners.delivery_partner_mode": "booking_mode IN ('manual','api')",
+        "delivery_partners.delivery_partner_collects_cod": "collects_cod IN (0,1)",
+        "delivery_partners.delivery_partner_revision": "revision>=1",
+        "delivery_partners.delivery_partner_default": "default_slot IS NULL OR (default_slot=1 AND status='in_use' AND booking_mode='manual')"
+      },
+      "requiredTriggerShapes": {},
+      "requiredExactTriggerDefinitions": {}
+    },
+    {
+      "path": "deployment/babal/mariadb-ncm-api.sql",
+      "sha256": "164e20afaba8485b8eb47f48aeb33d7a7eb460adb5bf6768c8983acadb81fed3",
+      "usage": "owner-applied",
+      "d1": {
+        "path": "drizzle/0172_ncm_api.sql",
+        "sha256": "b49645b96c4c0c60f384b04cbb5e63888af338faf9e760534ddd8ac9165305dd"
+      },
+      "requiresWriterPause": false,
+      "requiredTables": {
+        "ncm_partner_settings": [
+          "partner_id",
+          "connection_fingerprint",
+          "assigned_branches_json",
+          "branches_json",
+          "branches_checked_at",
+          "refresh_started_at",
+          "connected_at",
+          "delivery_type",
+          "package_name",
+          "revision",
+          "updated_at",
+          "last_check_at",
+          "check_started_at"
+        ],
+        "ncm_pickup_branches": [
+          "pickup_address_id",
+          "partner_id",
+          "address_updated_at",
+          "branch",
+          "updated_at"
+        ],
+        "ncm_bookings": [
+          "job_id",
+          "partner_id",
+          "actor_id",
+          "vendor_reference",
+          "ncm_order_id",
+          "state",
+          "request_id",
+          "started_at",
+          "updated_at",
+          "response_json",
+          "label_json",
+          "cod_reported_paisa",
+          "delivery_charge_paisa",
+          "return_charge_paisa",
+          "last_status"
+        ],
+        "ncm_api_daily_usage": [
+          "usage_day",
+          "bucket",
+          "used"
+        ],
+        "ncm_webhook_events": [
+          "id",
+          "kind",
+          "event",
+          "payload_json",
+          "received_at",
+          "processed_at",
+          "attempts",
+          "next_attempt_at",
+          "claimed_at"
+        ],
+        "ncm_courier_notes": [
+          "ncm_order_id",
+          "comment_id",
+          "job_id",
+          "kind",
+          "comment",
+          "created_at"
+        ]
+      },
+      "requiredChecks": {
+        "ncm_partner_settings.ncm_settings_assigned_json": "JSON_VALID(assigned_branches_json) AND JSON_TYPE(assigned_branches_json)='ARRAY'",
+        "ncm_partner_settings.ncm_settings_branches_json": "JSON_VALID(branches_json) AND JSON_TYPE(branches_json)='ARRAY'",
+        "ncm_partner_settings.ncm_settings_type": "delivery_type IN ('Door2Door','Branch2Door','Branch2Branch','Door2Branch')",
+        "ncm_partner_settings.ncm_settings_revision": "revision>=1",
+        "ncm_bookings.ncm_booking_reference": "CHAR_LENGTH(vendor_reference) BETWEEN 1 AND 20",
+        "ncm_bookings.ncm_booking_state": "state IN ('booking','needs_review','rejected','booked')",
+        "ncm_bookings.ncm_booking_response_json": "response_json IS NULL OR JSON_VALID(response_json)",
+        "ncm_bookings.ncm_booking_label_json": "label_json IS NULL OR JSON_VALID(label_json)",
+        "ncm_api_daily_usage.ncm_usage_day": "usage_day REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'",
+        "ncm_api_daily_usage.ncm_usage_bucket": "bucket IN ('create','view')",
+        "ncm_api_daily_usage.ncm_usage_nonnegative": "used>=0",
+        "ncm_webhook_events.ncm_webhook_kind": "kind IN ('delivery','comments')",
+        "ncm_webhook_events.ncm_webhook_payload_json": "JSON_VALID(payload_json)",
+        "ncm_webhook_events.ncm_webhook_attempts": "attempts>=0",
+        "ncm_courier_notes.ncm_note_kind": "kind IN ('Info','Action')"
+      },
+      "requiredTriggerShapes": {},
+      "requiredExactTriggerDefinitions": {},
+      "requiredUniqueIndexes": {
+        "ncm_partner_settings.PRIMARY": [
+          "partner_id"
+        ],
+        "ncm_pickup_branches.PRIMARY": [
+          "pickup_address_id"
+        ],
+        "ncm_bookings.PRIMARY": [
+          "job_id"
+        ],
+        "ncm_bookings.idx_ncm_booking_reference": [
+          "vendor_reference"
+        ],
+        "ncm_bookings.idx_ncm_booking_order": [
+          "ncm_order_id"
+        ],
+        "ncm_bookings.idx_ncm_booking_request": [
+          "request_id"
+        ],
+        "ncm_api_daily_usage.PRIMARY": [
+          "usage_day",
+          "bucket"
+        ],
+        "ncm_webhook_events.PRIMARY": [
+          "id"
+        ],
+        "ncm_courier_notes.PRIMARY": [
+          "ncm_order_id",
+          "comment_id"
+        ]
+      }
+    },
+    {
+      "path": "deployment/babal/mariadb-fonepay-checkout.sql",
+      "sha256": "5d63f030ed2762af1eedc46a3de7ee42089df3edee52341477f3c76d3c54afca",
+      "usage": "owner-applied",
+      "d1": {
+        "path": "drizzle/0173_fonepay_checkout.sql",
+        "sha256": "00a14f789ecd2a81b1d42954861a1ab0560f077b9e07c664f5c33baf79d7980a"
+      },
+      "requiresWriterPause": true,
+      "requiredTables": {
+        "fonepay_checkout_intents": [
+          "order_id",
+          "payment_id",
+          "terminal_id",
+          "reference_label",
+          "qr_requested_at",
+          "qr_blocked_at",
+          "qr_payload",
+          "qr_display_name",
+          "trace_id",
+          "captured_at"
+        ]
+      },
+      "requiredChecks": {
+        "fonepay_checkout_intents.fonepay_qr_pair": "(qr_payload IS NULL) = (qr_display_name IS NULL)",
+        "fonepay_checkout_intents.fonepay_capture_pair": "(trace_id IS NULL) = (captured_at IS NULL)"
+      },
+      "requiredTriggerShapes": {},
+      "requiredExactTriggerDefinitions": {},
+      "requiredUniqueIndexes": {
+        "fonepay_checkout_intents.PRIMARY": [
+          "order_id"
+        ],
+        "fonepay_checkout_intents.idx_fonepay_payment": [
+          "payment_id"
+        ],
+        "fonepay_checkout_intents.idx_fonepay_terminal_reference": [
+          "terminal_id",
+          "reference_label"
+        ],
+        "fonepay_checkout_intents.idx_fonepay_terminal_trace": [
+          "terminal_id",
+          "trace_id"
+        ]
+      }
+    },
+    {
+      "path": "deployment/babal/mariadb-single-super-admin-conflict-decisions.sql",
+      "sha256": "5a9a7eaf60143d68d5c9ce1cb494b82bc182d5fb4afb2d2bb37ad457231e48d2",
+      "usage": "owner-applied",
+      "d1": {
+        "path": "drizzle/0174_single_super_admin_conflict_decisions.sql",
+        "sha256": "38b30aa321e92352bbff3ec5c643fd1ca2ae0eddc3fddee448bc728a6284e15c"
+      },
+      "requiresWriterPause": true,
+      "requiredTables": {},
+      "requiredChecks": {},
+      "requiredTriggerShapes": {
+        "parcel_cash_records_single_sa_insert": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "parcel_cash_records"
+        },
+        "parcel_cash_records_single_sa_update": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "parcel_cash_records"
+        },
+        "managed_live_payout_independent_actor": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "managed_payouts"
+        },
+        "managed_live_allocation_retained_interest": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "managed_payout_allocations"
+        },
+        "managed_live_allocation_original_parties": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "managed_payout_allocations"
+        },
+        "managed_live_packet_prepare_parties": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "payout_transfer_packets"
+        },
+        "managed_live_packet_approved_parties": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "payout_transfer_packets"
+        },
+        "managed_live_packet_processing_parties": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "payout_transfer_packets"
+        },
+        "managed_live_packet_uncertain_parties": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "payout_transfer_packets"
+        },
+        "managed_live_packet_paid_parties": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "payout_transfer_packets"
+        },
+        "managed_live_packet_failed_parties": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "payout_transfer_packets"
+        },
+        "managed_live_packet_void_parties": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "payout_transfer_packets"
+        }
+      },
+      "requiredExactTriggerDefinitions": {
+        "parcel_cash_records_single_sa_insert": "BEGIN IF (NEW.kind='remittance' AND NEW.status='posted' AND (NEW.approved_by IS NULL OR ((NEW.approved_by=NEW.created_by OR NEW.approved_by=NEW.rider_user_id) AND NOT EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id WHERE u.id=NEW.approved_by AND u.status='active' AND r.role='super_admin')))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='parcel_cash_records_approval_requires_active_super_admin'; END IF; END",
+        "parcel_cash_records_single_sa_update": "BEGIN IF (NEW.kind='remittance' AND NEW.status='posted' AND (NEW.approved_by IS NULL OR ((NEW.approved_by=NEW.created_by OR NEW.approved_by=NEW.rider_user_id) AND NOT EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id WHERE u.id=NEW.approved_by AND u.status='active' AND r.role='super_admin')))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='parcel_cash_records_approval_requires_active_super_admin'; END IF; END",
+        "managed_live_payout_independent_actor": "BEGIN IF (NEW.record_kind='live' AND NOT EXISTS(SELECT 1 FROM seller_profiles s JOIN users u ON u.id=NEW.prepared_by JOIN user_roles r ON r.user_id=u.id WHERE s.id=NEW.seller_id AND u.status='active' AND r.role='super_admin' AND (NEW.approved_by IS NULL OR NEW.approved_by=u.id))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_payout_independent_actor_required'; END IF; END",
+        "managed_live_allocation_retained_interest": "BEGIN IF (EXISTS(SELECT 1 FROM managed_payouts p WHERE p.id=NEW.payout_id AND p.record_kind='live') AND NOT EXISTS(SELECT 1 FROM managed_payouts p JOIN managed_entitlements e ON e.id=NEW.entitlement_id JOIN managed_commercial_snapshots s ON s.id=e.snapshot_id JOIN managed_live_activation_decisions d ON d.id=s.live_activation_decision_id WHERE p.id=NEW.payout_id AND NEW.actor_id=p.prepared_by AND ((d.owner_id<>p.prepared_by AND (p.approved_by IS NULL OR d.owner_id<>p.approved_by)) OR (EXISTS(SELECT 1 FROM seller_profiles current_seller\n  WHERE current_seller.id=p.seller_id AND HEX(current_seller.user_id)=HEX(p.prepared_by))\n  AND EXISTS(SELECT 1 FROM users finance_actor JOIN user_roles finance_role ON finance_role.user_id=finance_actor.id\n  WHERE HEX(finance_actor.id)=HEX(p.prepared_by) AND HEX(finance_actor.status)=HEX('active')\n    AND HEX(finance_role.role)=HEX('super_admin'))\n  AND (p.approved_by IS NULL OR HEX(p.approved_by)=HEX(p.prepared_by)))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_original_interest_requires_independent_actor'; END IF; END",
+        "managed_live_allocation_original_parties": "BEGIN IF (EXISTS(SELECT 1 FROM managed_payouts p JOIN managed_entitlements e ON e.id=NEW.entitlement_id JOIN managed_commercial_snapshots allocation_party ON allocation_party.id=e.snapshot_id WHERE p.id=NEW.payout_id AND p.record_kind='live' AND (allocation_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=allocation_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=allocation_party.live_activation_decision_id WHERE party_owner.id=allocation_party.seller_id AND (((party_owner.user_id=NEW.actor_id OR party_decision.owner_id=NEW.actor_id)\n  AND NOT (HEX(party_owner.user_id)=HEX(NEW.actor_id) AND EXISTS(SELECT 1 FROM users finance_actor JOIN user_roles finance_role ON finance_role.user_id=finance_actor.id\n  WHERE HEX(finance_actor.id)=HEX(NEW.actor_id) AND HEX(finance_actor.status)=HEX('active')\n    AND HEX(finance_role.role)=HEX('super_admin')))) OR allocation_party.live_customer_id=NEW.actor_id OR party_order.customer_id=NEW.actor_id))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_allocation_party_requires_independent_actor'; END IF; END",
+        "managed_live_packet_prepare_parties": "BEGIN IF (NEW.payout_model='managed' AND EXISTS(SELECT 1 FROM managed_payouts original_packet WHERE original_packet.id=NEW.managed_payout_id AND original_packet.record_kind='live') AND EXISTS(SELECT 1 FROM managed_payout_allocations party_allocation JOIN managed_entitlements party_earning ON party_earning.id=party_allocation.entitlement_id JOIN managed_commercial_snapshots payout_party ON payout_party.id=party_earning.snapshot_id WHERE party_allocation.payout_id=NEW.managed_payout_id AND (payout_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=payout_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=payout_party.live_activation_decision_id WHERE party_owner.id=payout_party.seller_id AND (((party_owner.user_id=NEW.prepared_by OR party_decision.owner_id=NEW.prepared_by)\n  AND NOT (HEX(party_owner.user_id)=HEX(NEW.prepared_by) AND EXISTS(SELECT 1 FROM users finance_actor JOIN user_roles finance_role ON finance_role.user_id=finance_actor.id\n  WHERE HEX(finance_actor.id)=HEX(NEW.prepared_by) AND HEX(finance_actor.status)=HEX('active')\n    AND HEX(finance_role.role)=HEX('super_admin')))) OR payout_party.live_customer_id=NEW.prepared_by OR party_order.customer_id=NEW.prepared_by))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_packet_party_requires_independent_actor'; END IF; END",
+        "managed_live_packet_approved_parties": "BEGIN IF (NEW.payout_model='managed' AND EXISTS(SELECT 1 FROM managed_payouts original_packet WHERE original_packet.id=NEW.managed_payout_id AND original_packet.record_kind='live') AND NEW.state='approved' AND (NEW.state<>OLD.state OR NOT (NEW.approved_by <=> OLD.approved_by)) AND EXISTS(SELECT 1 FROM managed_payout_allocations party_allocation JOIN managed_entitlements party_earning ON party_earning.id=party_allocation.entitlement_id JOIN managed_commercial_snapshots payout_party ON payout_party.id=party_earning.snapshot_id WHERE party_allocation.payout_id=NEW.managed_payout_id AND (payout_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=payout_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=payout_party.live_activation_decision_id WHERE party_owner.id=payout_party.seller_id AND (((party_owner.user_id=NEW.approved_by OR party_decision.owner_id=NEW.approved_by)\n  AND NOT (HEX(party_owner.user_id)=HEX(NEW.approved_by) AND EXISTS(SELECT 1 FROM users finance_actor JOIN user_roles finance_role ON finance_role.user_id=finance_actor.id\n  WHERE HEX(finance_actor.id)=HEX(NEW.approved_by) AND HEX(finance_actor.status)=HEX('active')\n    AND HEX(finance_role.role)=HEX('super_admin')))) OR payout_party.live_customer_id=NEW.approved_by OR party_order.customer_id=NEW.approved_by))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_packet_party_requires_independent_actor'; END IF; END",
+        "managed_live_packet_processing_parties": "BEGIN IF (NEW.payout_model='managed' AND EXISTS(SELECT 1 FROM managed_payouts original_packet WHERE original_packet.id=NEW.managed_payout_id AND original_packet.record_kind='live') AND NEW.state='processing' AND (NEW.state<>OLD.state OR NOT (NEW.started_by <=> OLD.started_by)) AND EXISTS(SELECT 1 FROM managed_payout_allocations party_allocation JOIN managed_entitlements party_earning ON party_earning.id=party_allocation.entitlement_id JOIN managed_commercial_snapshots payout_party ON payout_party.id=party_earning.snapshot_id WHERE party_allocation.payout_id=NEW.managed_payout_id AND (payout_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=payout_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=payout_party.live_activation_decision_id WHERE party_owner.id=payout_party.seller_id AND (((party_owner.user_id=NEW.started_by OR party_decision.owner_id=NEW.started_by)\n  AND NOT (HEX(party_owner.user_id)=HEX(NEW.started_by) AND EXISTS(SELECT 1 FROM users finance_actor JOIN user_roles finance_role ON finance_role.user_id=finance_actor.id\n  WHERE HEX(finance_actor.id)=HEX(NEW.started_by) AND HEX(finance_actor.status)=HEX('active')\n    AND HEX(finance_role.role)=HEX('super_admin')))) OR payout_party.live_customer_id=NEW.started_by OR party_order.customer_id=NEW.started_by))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_packet_party_requires_independent_actor'; END IF; END",
+        "managed_live_packet_uncertain_parties": "BEGIN IF (NEW.payout_model='managed' AND EXISTS(SELECT 1 FROM managed_payouts original_packet WHERE original_packet.id=NEW.managed_payout_id AND original_packet.record_kind='live') AND NEW.state='uncertain' AND (NEW.state<>OLD.state OR NOT (NEW.recorded_by <=> OLD.recorded_by)) AND EXISTS(SELECT 1 FROM managed_payout_allocations party_allocation JOIN managed_entitlements party_earning ON party_earning.id=party_allocation.entitlement_id JOIN managed_commercial_snapshots payout_party ON payout_party.id=party_earning.snapshot_id WHERE party_allocation.payout_id=NEW.managed_payout_id AND (payout_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=payout_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=payout_party.live_activation_decision_id WHERE party_owner.id=payout_party.seller_id AND (((party_owner.user_id=NEW.recorded_by OR party_decision.owner_id=NEW.recorded_by)\n  AND NOT (HEX(party_owner.user_id)=HEX(NEW.recorded_by) AND EXISTS(SELECT 1 FROM users finance_actor JOIN user_roles finance_role ON finance_role.user_id=finance_actor.id\n  WHERE HEX(finance_actor.id)=HEX(NEW.recorded_by) AND HEX(finance_actor.status)=HEX('active')\n    AND HEX(finance_role.role)=HEX('super_admin')))) OR payout_party.live_customer_id=NEW.recorded_by OR party_order.customer_id=NEW.recorded_by))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_packet_party_requires_independent_actor'; END IF; END",
+        "managed_live_packet_paid_parties": "BEGIN IF (NEW.payout_model='managed' AND EXISTS(SELECT 1 FROM managed_payouts original_packet WHERE original_packet.id=NEW.managed_payout_id AND original_packet.record_kind='live') AND NEW.state='paid' AND (NEW.state<>OLD.state OR NOT (NEW.recorded_by <=> OLD.recorded_by)) AND EXISTS(SELECT 1 FROM managed_payout_allocations party_allocation JOIN managed_entitlements party_earning ON party_earning.id=party_allocation.entitlement_id JOIN managed_commercial_snapshots payout_party ON payout_party.id=party_earning.snapshot_id WHERE party_allocation.payout_id=NEW.managed_payout_id AND (payout_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=payout_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=payout_party.live_activation_decision_id WHERE party_owner.id=payout_party.seller_id AND (((party_owner.user_id=NEW.recorded_by OR party_decision.owner_id=NEW.recorded_by)\n  AND NOT (HEX(party_owner.user_id)=HEX(NEW.recorded_by) AND EXISTS(SELECT 1 FROM users finance_actor JOIN user_roles finance_role ON finance_role.user_id=finance_actor.id\n  WHERE HEX(finance_actor.id)=HEX(NEW.recorded_by) AND HEX(finance_actor.status)=HEX('active')\n    AND HEX(finance_role.role)=HEX('super_admin')))) OR payout_party.live_customer_id=NEW.recorded_by OR party_order.customer_id=NEW.recorded_by))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_packet_party_requires_independent_actor'; END IF; END",
+        "managed_live_packet_failed_parties": "BEGIN IF (NEW.payout_model='managed' AND EXISTS(SELECT 1 FROM managed_payouts original_packet WHERE original_packet.id=NEW.managed_payout_id AND original_packet.record_kind='live') AND NEW.state='failed' AND (NEW.state<>OLD.state OR NOT (NEW.recorded_by <=> OLD.recorded_by)) AND EXISTS(SELECT 1 FROM managed_payout_allocations party_allocation JOIN managed_entitlements party_earning ON party_earning.id=party_allocation.entitlement_id JOIN managed_commercial_snapshots payout_party ON payout_party.id=party_earning.snapshot_id WHERE party_allocation.payout_id=NEW.managed_payout_id AND (payout_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=payout_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=payout_party.live_activation_decision_id WHERE party_owner.id=payout_party.seller_id AND (((party_owner.user_id=NEW.recorded_by OR party_decision.owner_id=NEW.recorded_by)\n  AND NOT (HEX(party_owner.user_id)=HEX(NEW.recorded_by) AND EXISTS(SELECT 1 FROM users finance_actor JOIN user_roles finance_role ON finance_role.user_id=finance_actor.id\n  WHERE HEX(finance_actor.id)=HEX(NEW.recorded_by) AND HEX(finance_actor.status)=HEX('active')\n    AND HEX(finance_role.role)=HEX('super_admin')))) OR payout_party.live_customer_id=NEW.recorded_by OR party_order.customer_id=NEW.recorded_by))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_packet_party_requires_independent_actor'; END IF; END",
+        "managed_live_packet_void_parties": "BEGIN IF (NEW.payout_model='managed' AND EXISTS(SELECT 1 FROM managed_payouts original_packet WHERE original_packet.id=NEW.managed_payout_id AND original_packet.record_kind='live') AND NEW.state='void' AND (NEW.state<>OLD.state OR NOT (NEW.recorded_by <=> OLD.recorded_by)) AND EXISTS(SELECT 1 FROM managed_payout_allocations party_allocation JOIN managed_entitlements party_earning ON party_earning.id=party_allocation.entitlement_id JOIN managed_commercial_snapshots payout_party ON payout_party.id=party_earning.snapshot_id WHERE party_allocation.payout_id=NEW.managed_payout_id AND (payout_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=payout_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=payout_party.live_activation_decision_id WHERE party_owner.id=payout_party.seller_id AND (((party_owner.user_id=NEW.recorded_by OR party_decision.owner_id=NEW.recorded_by)\n  AND NOT (HEX(party_owner.user_id)=HEX(NEW.recorded_by) AND EXISTS(SELECT 1 FROM users finance_actor JOIN user_roles finance_role ON finance_role.user_id=finance_actor.id\n  WHERE HEX(finance_actor.id)=HEX(NEW.recorded_by) AND HEX(finance_actor.status)=HEX('active')\n    AND HEX(finance_role.role)=HEX('super_admin')))) OR payout_party.live_customer_id=NEW.recorded_by OR party_order.customer_id=NEW.recorded_by))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_packet_party_requires_independent_actor'; END IF; END"
+      }
+    },
+    {
+      "path": "deployment/babal/mariadb-manual-bank-transfer-cutoff.sql",
+      "sha256": "965c8315d4c8ece4bfb1322d7481df752faa407f8ca3cfcf3f9fed719fe80d36",
+      "usage": "owner-applied",
+      "d1": {
+        "path": "drizzle/0175_manual_bank_transfer_cutoff.sql",
+        "sha256": "a87e8df99262bef44db2c83157d5fb8e0c131c3d674077b3b9f335e371f6b529"
+      },
+      "requiresWriterPause": true,
+      "requiredTables": {
+        "manual_payment_replacements": [
+          "original_order_id",
+          "replacement_order_id",
+          "receipt_id",
+          "claim_id",
+          "actor_id",
+          "created_at"
+        ],
+        "manual_payment_windows": [
+          "strict_cutoff_at"
+        ]
+      },
+      "requiredChecks": {
+        "manual_payment_windows.manual_window_one_hour": "strict_cutoff_at IS NULL OR strict_cutoff_at=issued_at+3600000",
+        "manual_payment_replacements.manual_replacement_distinct": "original_order_id<>replacement_order_id"
+      },
+      "requiredTriggerShapes": {
+        "manual_window_strict_cutoff_immutable": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "manual_payment_windows"
+        },
+        "manual_allocation_buyer_deadline": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "manual_payment_allocations"
+        },
+        "manual_payment_replacement_immutable": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "manual_payment_replacements"
+        },
+        "manual_payment_replacement_retained": {
+          "timing": "BEFORE",
+          "event": "DELETE",
+          "table": "manual_payment_replacements"
+        }
+      },
+      "requiredExactTriggerDefinitions": {
+        "manual_window_strict_cutoff_immutable": "BEGIN\n IF NOT (NEW.strict_cutoff_at <=> OLD.strict_cutoff_at) THEN\n  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='manual_window_strict_cutoff_immutable';\n END IF;\nEND",
+        "manual_allocation_buyer_deadline": "BEGIN\n IF EXISTS (\n  SELECT 1 FROM manual_payment_windows w JOIN company_money_receipts r ON r.id=NEW.receipt_id\n  WHERE w.order_id=NEW.order_id AND w.strict_cutoff_at IS NOT NULL AND r.bank_at>=w.strict_cutoff_at\n ) THEN\n  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='manual_transfer_after_deadline';\n END IF;\nEND",
+        "manual_payment_replacement_immutable": "BEGIN\n SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='manual_payment_replacement_immutable';\nEND",
+        "manual_payment_replacement_retained": "BEGIN\n SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='manual_payment_replacement_retained';\nEND"
+      },
+      "requiredViews": {
+        "manual_payment_cutoffs": "coalesce\\(w\\.strict_cutoff_at,w\\.deadline_at\\) as deadline_at.*case when w\\.strict_cutoff_at is not null then case when .*w\\.closed_at is null.*e\\.occurred_at < w\\.strict_cutoff_at.*then 9007199254740991 else w\\.strict_cutoff_at end"
+      },
+      "requiredUniqueIndexes": {
+        "manual_payment_replacements.PRIMARY": [
+          "original_order_id"
+        ],
+        "manual_payment_replacements.manual_replacement_order": [
+          "replacement_order_id"
+        ],
+        "manual_payment_replacements.manual_replacement_receipt": [
+          "receipt_id"
+        ]
+      }
+    },
+    {
+      "path": "deployment/babal/mariadb-managed-order-bank-deferral.sql",
+      "sha256": "663d7a79e64c5eaab6655f9ef38ba2e5d6775b6f8a0b32c662e8132558a67c1a",
+      "usage": "owner-applied",
+      "d1": {
+        "path": "drizzle/0177_managed_order_bank_deferral.sql",
+        "sha256": "a69bb6761170a04f23b3b5bd6e76fe47c9d1cde91bf4aed1a216fc6dc8c46dde"
+      },
+      "requiresWriterPause": true,
+      "requiredTables": {},
+      "requiredChecks": {},
+      "requiredTriggerShapes": {
+        "managed_live_clearance_original": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "managed_live_clearances"
+        },
+        "managed_live_activation_participation": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "managed_live_activation_decisions"
+        },
+        "order_items_require_available_inventory": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "order_items"
+        }
+      },
+      "requiredExactTriggerDefinitions": {
+        "managed_live_clearance_original": "BEGIN IF (NOT EXISTS(SELECT 1 FROM seller_profiles s JOIN seller_participation_profiles p ON p.seller_id=s.id JOIN seller_protected_revisions revision ON revision.seller_id=s.id LEFT JOIN seller_beneficiary_versions beneficiary ON beneficiary.seller_id=s.id AND s.payout_account_reference=CONCAT('BENEFICIARY:',beneficiary.id) LEFT JOIN seller_documents document ON document.id=beneficiary.document_id AND document.seller_id=s.id WHERE s.id=NEW.seller_id AND s.user_id=NEW.owner_id AND p.participation_route='managed_maker' AND p.application_stage IN('approved_for_activation','active') AND revision.identity_revision=json_extract(NEW.scope_json,'$.sources.identityRevision') AND revision.bank_revision=json_extract(NEW.scope_json,'$.sources.bankRevision') AND (\n    (beneficiary.id=JSON_UNQUOTE(JSON_EXTRACT(NEW.scope_json,'$.sources.beneficiaryVersionId')) AND beneficiary.identity_revision=revision.identity_revision AND beneficiary.verified_by<>s.user_id AND document.status='verified' AND (document.valid_until IS NULL OR document.valid_until>NEW.reviewed_at))\n    OR (JSON_UNQUOTE(json_extract(NEW.scope_json,'$.sources.payeeSource'))='seller_identity'\n       AND JSON_TYPE(json_extract(NEW.scope_json,'$.sources.bankReference'))='NULL'\n       AND JSON_TYPE(json_extract(NEW.scope_json,'$.sources.beneficiaryVersionId'))='NULL'\n       AND trim(s.legal_name)<>''\n       AND HEX(JSON_UNQUOTE(json_extract(NEW.scope_json,'$.material.beneficiaryIdentity.holder')))=HEX(s.legal_name)\n       AND JSON_UNQUOTE(json_extract(NEW.scope_json,'$.material.beneficiaryIdentity.ownershipBasis'))=CASE WHEN s.applicant_type='company' THEN 'same_legal_entity' ELSE 'same_person' END\n       AND EXISTS (SELECT 1 FROM seller_documents proof WHERE proof.seller_id=s.id AND proof.kind='representative_identity'\n           AND proof.status='verified' AND proof.reviewed_by<>s.user_id AND proof.reviewed_at<=NEW.reviewed_at\n           AND (proof.valid_until IS NULL OR proof.valid_until>NEW.reviewed_at)\n           AND NOT EXISTS (SELECT 1 FROM seller_documents newer WHERE newer.seller_id=s.id AND newer.kind=proof.kind\n             AND newer.status='verified' AND (newer.uploaded_at>proof.uploaded_at OR (newer.uploaded_at=proof.uploaded_at AND newer.id>proof.id)))))\n  ) AND JSON_UNQUOTE(JSON_EXTRACT(NEW.scope_json,'$.material.sellerId'))=s.id AND JSON_UNQUOTE(JSON_EXTRACT(NEW.scope_json,'$.material.ownerId'))=s.user_id)) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_current_source_required'; END IF; END",
+        "managed_live_activation_participation": "BEGIN IF (NOT EXISTS(SELECT 1 FROM seller_profiles s JOIN seller_participation_profiles p ON p.seller_id=s.id JOIN managed_maker_application_details accepted ON accepted.id=JSON_UNQUOTE(JSON_EXTRACT(NEW.source_json,'$.acceptedManagedDetailId')) JOIN seller_protected_revisions revision ON revision.seller_id=s.id WHERE s.id=NEW.seller_id AND s.user_id=NEW.owner_id AND p.participation_route='managed_maker' AND p.application_stage='active' AND p.commercial_model=NEW.model AND (p.payout_beneficiary_reference=s.payout_account_reference\n    OR (p.payout_beneficiary_reference IS NULL AND JSON_UNQUOTE(json_extract(NEW.source_json,'$.sources.payeeSource'))='seller_identity'\n       AND JSON_TYPE(json_extract(NEW.source_json,'$.sources.bankReference'))='NULL'\n       AND JSON_TYPE(json_extract(NEW.source_json,'$.sources.beneficiaryVersionId'))='NULL')) AND p.legal_seller_reference=JSON_UNQUOTE(JSON_EXTRACT(accepted.agreement_snapshot_json,'$.companyAccount.entityReference')) AND p.invoice_issuer_reference=p.legal_seller_reference AND accepted.seller_id=s.id AND accepted.agreement_accepted_by=s.user_id AND accepted.agreement_version=p.managed_agreement_version AND accepted.agreement_accepted_at=p.managed_agreement_accepted_at AND accepted.agreement_accepted_at<=NEW.created_at AND revision.identity_revision=json_extract(NEW.source_json,'$.sources.identityRevision') AND revision.bank_revision=json_extract(NEW.source_json,'$.sources.bankRevision'))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_current_source_required'; END IF; END",
+        "order_items_require_available_inventory": "BEGIN\n  DECLARE product_seller VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL;\n  DECLARE legacy_stock BIGINT DEFAULT NULL;\n  DECLARE mapped_inventory TINYINT DEFAULT 0;\n\n  SELECT p.seller_id, p.inventory_quantity INTO product_seller, legacy_stock\n    FROM products p\n    WHERE p.id=NEW.product_id AND p.status='published'\n    FOR UPDATE;\n  IF product_seller IS NULL OR NOT EXISTS (\n    SELECT 1\n    FROM seller_profiles s\n    JOIN users u ON u.id=s.user_id\n    LEFT JOIN seller_participation_profiles participation ON participation.seller_id=s.id\n    WHERE s.id=product_seller\n      AND u.status='active'\n      AND (\n        (s.status='approved' AND (participation.participation_route IS NULL OR participation.participation_route='registered_seller'))\n        OR (\n          participation.participation_route='managed_maker'\n          AND participation.application_stage='active'\n          AND participation.commercial_model IS NOT NULL\n          AND participation.legal_seller_reference IS NOT NULL\n          AND participation.invoice_issuer_reference IS NOT NULL\n          AND (participation.payout_beneficiary_reference IS NOT NULL OR (\n          participation.commercial_model='managed_sale_linked_percentage_v1' AND EXISTS (\n            SELECT 1 FROM managed_live_activation_decisions a\n            JOIN managed_live_clearances c ON c.id=a.clearance_id AND c.seller_id=a.seller_id AND c.owner_id=a.owner_id\n            WHERE a.seller_id=s.id AND a.owner_id=s.user_id AND a.model=participation.commercial_model\n              AND c.state='active' AND c.material_scope_digest=a.material_scope_digest\n              AND NOT EXISTS(SELECT 1 FROM managed_live_activation_decisions newer WHERE newer.seller_id=s.id AND newer.revision>a.revision)\n          )))\n          AND participation.managed_agreement_version IS NOT NULL\n          AND participation.managed_agreement_accepted_at IS NOT NULL\n        )\n      )\n    FOR UPDATE\n  ) OR EXISTS (\n    SELECT 1 FROM product_deletions d WHERE d.product_id=NEW.product_id FOR UPDATE\n  ) OR EXISTS (\n    SELECT 1 FROM seller_restrictions restriction\n    WHERE restriction.seller_id=product_seller AND (\n      restriction.mode='disabled'\n      OR (restriction.mode='suspended' AND restriction.suspended_until>UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000)\n    )\n    FOR UPDATE\n  ) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='product_unavailable';\n  END IF;\n\n  SELECT h.inventory_mapped INTO mapped_inventory\n    FROM product_offer_heads h WHERE h.product_id=NEW.product_id FOR UPDATE;\n  IF mapped_inventory=1 THEN\n    IF NOT EXISTS (\n      SELECT 1\n      FROM offer_stock_reservations r\n      JOIN product_offer_identities i ON i.id=r.offer_id\n      JOIN orders o ON o.id=NEW.order_id\n      WHERE r.id=NEW.offer_reservation_id AND i.product_id=NEW.product_id\n        AND r.state='reserved' AND r.quantity=NEW.quantity AND r.customer_id <=> o.customer_id\n        AND JSON_UNQUOTE(JSON_EXTRACT(r.snapshot_json,'$.sellingPaisa'))=NEW.unit_price_paisa\n        AND BINARY JSON_UNQUOTE(JSON_EXTRACT(r.snapshot_json,'$.sku'))=BINARY NEW.sku_snapshot\n      FOR UPDATE\n    ) THEN\n      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='exact_offer_reservation_required';\n    END IF;\n  ELSEIF NEW.offer_reservation_id IS NOT NULL OR NOT COALESCE(legacy_stock>=NEW.quantity,0) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='product_unavailable';\n  END IF;\nEND"
+      }
+    }
+  ],
+  "requiredTables": {
+    "addresses": [
+      "created_at",
+      "district",
+      "id",
+      "is_default",
+      "label",
+      "landmark",
+      "locality",
+      "municipality",
+      "phone",
+      "postal_code",
+      "province",
+      "recipient_name",
+      "updated_at",
+      "user_id",
+      "ward"
+    ],
+    "audit_logs": [
+      "action",
+      "actor_id",
+      "created_at",
+      "id",
+      "ip_hash",
+      "next_json",
+      "previous_json",
+      "reason",
+      "request_id",
+      "subject_id",
+      "subject_type"
+    ],
+    "backup_verifications": [
+      "evidence_reference",
+      "id",
+      "note",
+      "request_id",
+      "scope",
+      "status",
+      "verified_at",
+      "verified_by"
+    ],
+    "cart_items": [
+      "cart_id",
+      "created_at",
+      "id",
+      "product_id",
+      "quantity",
+      "updated_at"
+    ],
+    "carts": [
+      "anonymous_token_hash",
+      "created_at",
+      "currency",
+      "expires_at",
+      "id",
+      "updated_at",
+      "user_id"
+    ],
+    "categories": [
+      "created_at",
+      "id",
+      "is_active",
+      "name_en",
+      "name_ne",
+      "parent_id",
+      "slug",
+      "sort_order",
+      "updated_at"
+    ],
+    "complaint_events": [
+      "action",
+      "actor_id",
+      "actor_type",
+      "complaint_id",
+      "created_at",
+      "from_status",
+      "id",
+      "internal_note",
+      "public_message_en",
+      "public_message_ne",
+      "request_id",
+      "to_status"
+    ],
+    "complaints": [
+      "assigned_at",
+      "assigned_to",
+      "category",
+      "created_at",
+      "created_request_id",
+      "customer_id",
+      "detail",
+      "escalated_to",
+      "escalation_reason",
+      "id",
+      "locale",
+      "operation_request_id",
+      "order_id",
+      "order_item_id",
+      "priority",
+      "reference_number",
+      "resolution",
+      "resolution_ne",
+      "resolved_at",
+      "seller_id",
+      "seller_responded_at",
+      "seller_responded_by",
+      "seller_response",
+      "status",
+      "subject",
+      "updated_at"
+    ],
+    "data_rights_events": [
+      "action",
+      "actor_id",
+      "actor_role",
+      "created_at",
+      "data_rights_request_id",
+      "from_status",
+      "id",
+      "note",
+      "operation_request_id",
+      "to_status"
+    ],
+    "data_rights_requests": [
+      "assigned_to",
+      "completed_at",
+      "created_at",
+      "created_request_id",
+      "customer_id",
+      "detail",
+      "id",
+      "operation_request_id",
+      "reference_number",
+      "request_type",
+      "resolution",
+      "status",
+      "updated_at"
+    ],
+    "inventory_adjustments": [
+      "actor_id",
+      "created_at",
+      "id",
+      "next_quantity",
+      "previous_quantity",
+      "product_id",
+      "reason",
+      "seller_id"
+    ],
+    "moderation_events": [
+      "actor_id",
+      "created_at",
+      "from_status",
+      "id",
+      "reason",
+      "subject_id",
+      "subject_type",
+      "to_status"
+    ],
+    "notification_messages": [
+      "audience_role",
+      "body_en",
+      "body_ne",
+      "business_event_key",
+      "channel",
+      "created_at",
+      "delivery_attempts",
+      "delivery_claim_token",
+      "delivery_lease_until",
+      "delivery_next_attempt_at",
+      "failure_reason",
+      "guest_email",
+      "guest_order_id",
+      "id",
+      "provider_reference",
+      "read_at",
+      "recipient_user_id",
+      "related_id",
+      "related_type",
+      "request_id",
+      "required_permission",
+      "sent_at",
+      "status",
+      "subject_en",
+      "subject_ne",
+      "template_key"
+    ],
+    "occasions": [
+      "created_at",
+      "id",
+      "is_active",
+      "name_en",
+      "name_ne",
+      "slug",
+      "sort_order",
+      "updated_at"
+    ],
+    "operational_incidents": [
+      "created_at",
+      "detail",
+      "id",
+      "owner_id",
+      "reference_number",
+      "request_id",
+      "resolution",
+      "resolved_at",
+      "severity",
+      "status",
+      "title",
+      "updated_at"
+    ],
+    "order_documents": [
+      "document_number",
+      "id",
+      "issued_at",
+      "kind",
+      "order_id",
+      "request_id",
+      "snapshot_json",
+      "status",
+      "voided_at"
+    ],
+    "order_item_status_events": [
+      "actor_id",
+      "created_at",
+      "from_status",
+      "id",
+      "note",
+      "order_item_id",
+      "request_id",
+      "to_status"
+    ],
+    "order_items": [
+      "commission_base_paisa",
+      "commission_bps",
+      "commission_paisa",
+      "commission_rule_version",
+      "created_at",
+      "current_promo_discount_paisa",
+      "discount_source",
+      "fulfillment_request_id",
+      "fulfillment_status",
+      "id",
+      "line_total_paisa",
+      "made_to_order_snapshot",
+      "order_id",
+      "platform_discount_paisa",
+      "product_id",
+      "product_name_snapshot",
+      "promo_discount_paisa",
+      "quantity",
+      "referral_discount_paisa",
+      "refunded_promo_discount_paisa",
+      "return_eligible_snapshot",
+      "seller_agreement_version",
+      "seller_discount_paisa",
+      "seller_id",
+      "seller_name_snapshot",
+      "sku_snapshot",
+      "tax_paisa",
+      "unit_price_paisa"
+    ],
+    "order_policy_acceptances": [
+      "acceptance_method",
+      "accepted_at",
+      "actor_user_id",
+      "id",
+      "order_id",
+      "policy_version",
+      "request_id",
+      "terms_snapshot_json"
+    ],
+    "order_status_events": [
+      "actor_id",
+      "created_at",
+      "from_status",
+      "id",
+      "note",
+      "order_id",
+      "request_id",
+      "to_status"
+    ],
+    "orders": [
+      "address_saved_for_future",
+      "buyer_platform_fee_paisa",
+      "cancellation_version",
+      "cancelled_at",
+      "created_at",
+      "currency",
+      "current_delivery_paisa",
+      "current_discount_paisa",
+      "current_promo_discount_paisa",
+      "current_referral_discount_paisa",
+      "current_subtotal_paisa",
+      "current_total_paisa",
+      "current_wallet_paisa",
+      "customer_email",
+      "customer_id",
+      "customer_phone",
+      "delivered_at",
+      "delivery_charge_paisa",
+      "delivery_for",
+      "delivery_rate_snapshot_json",
+      "discount_source",
+      "grand_total_paisa",
+      "id",
+      "item_subtotal_paisa",
+      "locale",
+      "operation_request_id",
+      "order_number",
+      "payment_mode",
+      "payment_status",
+      "placed_at",
+      "policy_version",
+      "promo_campaign_id",
+      "promo_code",
+      "promo_discount_paisa",
+      "promo_label",
+      "promo_revision",
+      "receipt_token_hash",
+      "recipient_email",
+      "referral_discount_paisa",
+      "refunded_promo_discount_paisa",
+      "return_policy_snapshot_json",
+      "seller_discount_paisa",
+      "shipping_address_json",
+      "source_address_id",
+      "status",
+      "tax_total_paisa",
+      "updated_at",
+      "wallet_credit_paisa"
+    ],
+    "payments": [
+      "amount_paisa",
+      "created_at",
+      "currency",
+      "failure_code",
+      "id",
+      "idempotency_key",
+      "method",
+      "order_id",
+      "provider",
+      "provider_reference",
+      "status",
+      "updated_at"
+    ],
+    "payout_entries": [
+      "active_ledger_entry_key",
+      "ledger_entry_id",
+      "payout_id",
+      "release_reason",
+      "released_at"
+    ],
+    "payout_events": [
+      "action",
+      "actor_id",
+      "actor_type",
+      "created_at",
+      "from_status",
+      "id",
+      "note",
+      "payout_id",
+      "request_id",
+      "to_status"
+    ],
+    "payout_requests": [
+      "available_amount_snapshot_paisa",
+      "created_at",
+      "created_request_id",
+      "id",
+      "operation_request_id",
+      "payout_id",
+      "processed_by",
+      "processing_note",
+      "seller_id",
+      "seller_note",
+      "status",
+      "updated_at"
+    ],
+    "payouts": [
+      "amount_paisa",
+      "approved_at",
+      "approved_by",
+      "created_at",
+      "created_request_id",
+      "destination_reference",
+      "failed_at",
+      "failure_reason",
+      "id",
+      "note",
+      "operation_request_id",
+      "paid_at",
+      "payout_number",
+      "period_end",
+      "period_start",
+      "prepared_by",
+      "processed_at",
+      "processed_by",
+      "provider_reference",
+      "scheduled_for",
+      "seller_id",
+      "status",
+      "updated_at"
+    ],
+    "policy_versions": [
+      "approved_by",
+      "created_at",
+      "created_by",
+      "document_json",
+      "effective_from",
+      "effective_until",
+      "id",
+      "policy_key",
+      "version"
+    ],
+    "product_media": [
+      "alt_en",
+      "alt_ne",
+      "created_at",
+      "height",
+      "id",
+      "mime_type",
+      "object_key",
+      "original_name",
+      "product_id",
+      "size_bytes",
+      "sort_order",
+      "width"
+    ],
+    "product_occasions": [
+      "created_at",
+      "occasion_id",
+      "product_id"
+    ],
+    "product_reviews": [
+      "body",
+      "created_at",
+      "customer_id",
+      "id",
+      "moderated_by",
+      "moderation_note",
+      "order_item_id",
+      "product_id",
+      "rating",
+      "status",
+      "title",
+      "updated_at"
+    ],
+    "products": [
+      "care_instructions",
+      "category_id",
+      "colour",
+      "compare_at_price_paisa",
+      "country_of_origin",
+      "created_at",
+      "description_en",
+      "description_ne",
+      "dimensions",
+      "expires_at",
+      "id",
+      "inventory_quantity",
+      "licence_reference",
+      "made_to_order",
+      "manufactured_at",
+      "materials",
+      "materials_json",
+      "name_en",
+      "name_ne",
+      "origin_evidence_reference",
+      "origin_evidence_status",
+      "origin_story",
+      "preparation_days",
+      "price_paisa",
+      "producer",
+      "published_at",
+      "return_conditions",
+      "return_eligible",
+      "review_note",
+      "review_request_id",
+      "reviewed_by",
+      "safety_information",
+      "seller_id",
+      "size",
+      "sku",
+      "slug",
+      "specifications",
+      "status",
+      "updated_at",
+      "variations",
+      "warranty"
+    ],
+    "prohibited_product_rules": [
+      "code",
+      "created_at",
+      "created_by",
+      "description_en",
+      "description_ne",
+      "id",
+      "is_active",
+      "severity",
+      "title_en",
+      "title_ne",
+      "updated_at"
+    ],
+    "promotion_products": [
+      "product_id",
+      "promotion_id",
+      "sort_order"
+    ],
+    "promotions": [
+      "approved_by",
+      "created_at",
+      "created_by",
+      "created_request_id",
+      "ends_at",
+      "id",
+      "name_en",
+      "name_ne",
+      "note",
+      "operation_request_id",
+      "placement",
+      "starts_at",
+      "status",
+      "updated_at"
+    ],
+    "refund_liability_entries": [
+      "amount_paisa",
+      "created_at",
+      "description",
+      "id",
+      "party",
+      "refund_id",
+      "seller_id"
+    ],
+    "refunds": [
+      "amount_paisa",
+      "approved_at",
+      "approved_by",
+      "commission_base_refunded_paisa",
+      "commission_reversal_paisa",
+      "credit_base_paisa",
+      "delivery_amount_paisa",
+      "high_value_approved_by",
+      "id",
+      "is_high_value",
+      "item_amount_paisa",
+      "liability",
+      "operation_request_id",
+      "order_id",
+      "payment_id",
+      "processed_at",
+      "processed_by",
+      "promo_discount_paisa",
+      "provider_reference",
+      "reason",
+      "referral_discount_paisa",
+      "requested_at",
+      "requested_by",
+      "return_request_id",
+      "status",
+      "wallet_credit_paisa"
+    ],
+    "request_rate_limits": [
+      "expires_at",
+      "key",
+      "request_count",
+      "window_started_at"
+    ],
+    "return_evidence": [
+      "created_at",
+      "id",
+      "mime_type",
+      "object_key",
+      "original_name",
+      "return_request_id",
+      "size_bytes",
+      "uploaded_by",
+      "uploaded_by_type"
+    ],
+    "return_outcomes": [
+      "created_at",
+      "id",
+      "note_en",
+      "note_ne",
+      "outcome",
+      "refund_id",
+      "replacement_reference",
+      "request_id",
+      "resolved_by",
+      "restock_quantity",
+      "return_request_id",
+      "return_shipment_reference"
+    ],
+    "return_request_events": [
+      "action",
+      "actor_id",
+      "actor_type",
+      "created_at",
+      "from_status",
+      "id",
+      "internal_note",
+      "public_message_en",
+      "public_message_ne",
+      "request_id",
+      "return_request_id",
+      "to_status"
+    ],
+    "return_requests": [
+      "created_request_id",
+      "detail",
+      "eligibility_decision",
+      "eligibility_reason_en",
+      "eligibility_reason_ne",
+      "id",
+      "investigation_summary",
+      "locale",
+      "operation_request_id",
+      "order_item_id",
+      "original_seal_intact",
+      "policy_snapshot_json",
+      "quantity",
+      "reason",
+      "reference_number",
+      "requested_at",
+      "requested_by",
+      "requested_resolution",
+      "resolution_outcome",
+      "resolved_at",
+      "responsibility",
+      "return_shipment_reference",
+      "reviewed_by",
+      "seller_recommendation",
+      "seller_responded_at",
+      "seller_responded_by",
+      "seller_response",
+      "seller_response_locale",
+      "status",
+      "updated_at"
+    ],
+    "seller_documents": [
+      "id",
+      "kind",
+      "mime_type",
+      "object_key",
+      "original_name",
+      "reviewed_at",
+      "reviewed_by",
+      "seller_id",
+      "size_bytes",
+      "status",
+      "uploaded_at"
+    ],
+    "seller_ledger_entries": [
+      "active_order_item_key",
+      "active_order_item_type",
+      "amount_paisa",
+      "available_at",
+      "created_at",
+      "description",
+      "id",
+      "order_item_id",
+      "payout_id",
+      "refund_id",
+      "seller_id",
+      "type"
+    ],
+    "seller_profiles": [
+      "applicant_type",
+      "application_reference",
+      "approved_at",
+      "business_description",
+      "created_at",
+      "district",
+      "id",
+      "legal_name",
+      "locality",
+      "municipality",
+      "payout_account_reference",
+      "product_categories",
+      "province",
+      "registration_authority",
+      "registration_authority_key",
+      "registration_number",
+      "registration_number_key",
+      "representative_name",
+      "review_note",
+      "review_request_id",
+      "reviewed_by",
+      "seller_agreement_accepted_at",
+      "seller_agreement_version",
+      "settlement_terms_reference",
+      "status",
+      "support_email",
+      "support_phone",
+      "tax_mode",
+      "tax_registration_number",
+      "tax_registration_number_key",
+      "trading_name",
+      "updated_at",
+      "user_id",
+      "ward"
+    ],
+    "shipment_events": [
+      "id",
+      "location",
+      "note",
+      "occurred_at",
+      "provider_event_id",
+      "received_at",
+      "shipment_id",
+      "status"
+    ],
+    "shipments": [
+      "cod_amount_paisa",
+      "created_at",
+      "delivery_charge_paisa",
+      "estimated_max_days",
+      "estimated_min_days",
+      "id",
+      "order_id",
+      "payment_mode",
+      "provider",
+      "provider_shipment_id",
+      "status",
+      "tracking_code",
+      "updated_at"
+    ],
+    "shipping_job_events": [
+      "action",
+      "actor_id",
+      "actor_role",
+      "created_at",
+      "from_status",
+      "id",
+      "note",
+      "request_id",
+      "shipping_job_id",
+      "to_status"
+    ],
+    "shipping_jobs": [
+      "carrier",
+      "claim_reference",
+      "created_at",
+      "created_by",
+      "created_request_id",
+      "direction",
+      "id",
+      "label_reference",
+      "order_id",
+      "pickup_window_end",
+      "pickup_window_start",
+      "reconciliation_note",
+      "reconciliation_status",
+      "seller_id",
+      "status",
+      "tracking_code",
+      "updated_at"
+    ],
+    "staff_invitations": [
+      "accepted_at",
+      "accepted_by",
+      "created_at",
+      "email",
+      "expires_at",
+      "id",
+      "invited_by",
+      "pending_email_key",
+      "revoked_at",
+      "role",
+      "status"
+    ],
+    "user_roles": [
+      "assigned_at",
+      "assigned_by",
+      "role",
+      "user_id"
+    ],
+    "users": [
+      "auth_subject",
+      "created_at",
+      "display_name",
+      "email",
+      "id",
+      "locale",
+      "phone",
+      "status",
+      "updated_at"
+    ],
+    "wishlist_items": [
+      "created_at",
+      "product_id",
+      "user_id"
+    ],
+    "business_setting_versions": [
+      "approved_at",
+      "approved_by",
+      "change_control",
+      "created_at",
+      "created_by",
+      "decision_note",
+      "effective_from",
+      "effective_until",
+      "id",
+      "last_request_id",
+      "published_at",
+      "published_by",
+      "reason",
+      "revision",
+      "setting_key",
+      "status",
+      "submitted_at",
+      "submitted_by",
+      "supersedes_id",
+      "value_json",
+      "version"
+    ],
+    "business_setting_guards": [
+      "id",
+      "valid"
+    ],
+    "address_locations": [
+      "address_id",
+      "latitude",
+      "longitude"
+    ],
+    "delivery_assignments": [
+      "accuracy",
+      "assigned_by",
+      "courier_name",
+      "latitude",
+      "longitude",
+      "method",
+      "order_id",
+      "position_at",
+      "rider_user_id",
+      "tracking_reference",
+      "tracking_url",
+      "updated_at"
+    ],
+    "seller_participation_profiles": [
+      "accepted_managed_detail_id",
+      "application_stage",
+      "commercial_model",
+      "craft_experience_json",
+      "created_at",
+      "invoice_issuer_reference",
+      "legal_seller_reference",
+      "managed_agreement_accepted_at",
+      "managed_agreement_language",
+      "managed_agreement_version",
+      "participation_route",
+      "payout_beneficiary_reference",
+      "public_city",
+      "public_name",
+      "return_destination_type",
+      "seller_id",
+      "social_links_json",
+      "tax_status",
+      "updated_at",
+      "version"
+    ],
+    "seller_participation_guards": [
+      "id",
+      "valid"
+    ],
+    "seller_operational_addresses": [
+      "created_at",
+      "district",
+      "id",
+      "is_public",
+      "locality",
+      "municipality",
+      "province",
+      "purpose",
+      "same_as_address_id",
+      "seller_id",
+      "updated_at",
+      "ward"
+    ],
+    "seller_profile_media": [
+      "id",
+      "kind",
+      "mime_type",
+      "moderation_status",
+      "object_key",
+      "original_name",
+      "reviewed_at",
+      "reviewed_by",
+      "seller_id",
+      "size_bytes",
+      "uploaded_at"
+    ],
+    "managed_commercial_snapshots": [
+      "accepted_managed_detail_id",
+      "agreed_supplier_amount_paisa",
+      "agreement_language",
+      "agreement_version",
+      "commercial_model",
+      "company_legal_name_snapshot",
+      "company_store_name_snapshot",
+      "created_at",
+      "delivery_hold_days",
+      "eligible_base_paisa",
+      "hold_setting_version_id",
+      "id",
+      "invoice_issuer_reference",
+      "legal_seller_reference",
+      "maker_entitlement_paisa",
+      "maker_funded_discount_paisa",
+      "maker_name_snapshot",
+      "order_item_id",
+      "participation_route",
+      "payout_beneficiary_reference",
+      "platform_funded_discount_paisa",
+      "platform_retained_paisa",
+      "platform_retention_bps",
+      "product_value_paisa",
+      "seller_id",
+      "simulation_label",
+      "terms_setting_version_id"
+    ],
+    "managed_entitlements": [
+      "calculated_paisa",
+      "created_at",
+      "dispute_hold_reason",
+      "dispute_review_at",
+      "earned_at",
+      "eligible_at",
+      "hold_until",
+      "id",
+      "paid_at",
+      "seller_id",
+      "snapshot_id",
+      "status",
+      "updated_at",
+      "version"
+    ],
+    "managed_settlement_entries": [
+      "amount_paisa",
+      "base_amount_paisa",
+      "created_at",
+      "created_by",
+      "entitlement_id",
+      "id",
+      "metadata_json",
+      "reason_code",
+      "refund_id",
+      "request_id",
+      "type"
+    ],
+    "managed_payouts": [
+      "amount_paisa",
+      "approved_by",
+      "created_at",
+      "destination_reference",
+      "id",
+      "paid_at",
+      "payout_number",
+      "prepared_by",
+      "provider_reference",
+      "request_id",
+      "scheduled_for",
+      "seller_id",
+      "simulation_label",
+      "status",
+      "updated_at"
+    ],
+    "managed_payout_entries": [
+      "payout_id",
+      "settlement_entry_id"
+    ],
+    "managed_invoice_groups": [
+      "barcode_payload",
+      "id",
+      "invoice_number",
+      "issued_at",
+      "issuer_reference",
+      "order_id",
+      "qr_payload",
+      "request_id",
+      "simulation_label",
+      "snapshot_json",
+      "status",
+      "voided_at"
+    ],
+    "seller_restrictions": [
+      "applied_at",
+      "applied_by",
+      "mode",
+      "obligation_mode",
+      "private_reason",
+      "reason_code",
+      "seller_id",
+      "suspended_until",
+      "updated_at",
+      "version"
+    ],
+    "seller_restriction_events": [
+      "actor_id",
+      "created_at",
+      "from_mode",
+      "id",
+      "obligation_mode",
+      "private_reason",
+      "reason_code",
+      "request_id",
+      "seller_id",
+      "suspended_until",
+      "to_mode"
+    ],
+    "seller_deletion_preflights": [
+      "created_at",
+      "id",
+      "outstanding_json",
+      "request_id",
+      "requested_by",
+      "retention_categories_json",
+      "seller_id",
+      "status"
+    ],
+    "traffic_sessions": [
+      "expires_at",
+      "first_seen_at",
+      "id",
+      "last_seen_at",
+      "token_hash"
+    ],
+    "traffic_events": [
+      "created_at",
+      "entity_key",
+      "event_key",
+      "event_type",
+      "id",
+      "path",
+      "session_id"
+    ],
+    "managed_invoice_adjustments": [
+      "adjustment_number",
+      "amount_paisa",
+      "created_by",
+      "id",
+      "invoice_group_id",
+      "issued_at",
+      "kind",
+      "note",
+      "reason_code",
+      "request_id",
+      "simulation_label",
+      "snapshot_json"
+    ],
+    "shipping_parcels": [
+      "accuracy",
+      "cod_due_paisa",
+      "collected_paisa",
+      "courier_name",
+      "created_at",
+      "delivered_at",
+      "latitude",
+      "longitude",
+      "method",
+      "open_box_required",
+      "open_box_snapshot_json",
+      "operation_request_id",
+      "position_at",
+      "remitted_paisa",
+      "rider_finance_snapshot_json",
+      "rider_user_id",
+      "shipping_job_id",
+      "tracking_url",
+      "version"
+    ],
+    "parcel_cash_records": [
+      "amount_paisa",
+      "approved_at",
+      "approved_by",
+      "created_at",
+      "created_by",
+      "evidence_reference",
+      "id",
+      "kind",
+      "rider_user_id",
+      "shipping_job_id",
+      "status"
+    ],
+    "parcel_operation_events": [
+      "action",
+      "actor_id",
+      "created_at",
+      "id",
+      "note",
+      "order_id",
+      "payload_json",
+      "shipping_job_id"
+    ],
+    "operation_transaction_guards": [
+      "id",
+      "valid"
+    ],
+    "staff_permission_profiles": [
+      "last_request_id",
+      "permissions_json",
+      "updated_at",
+      "updated_by",
+      "user_id",
+      "version"
+    ],
+    "staff_permission_requests": [
+      "decided_at",
+      "decided_by",
+      "decision_note",
+      "decision_token",
+      "expected_version",
+      "id",
+      "permissions_json",
+      "preset_name",
+      "proposed_at",
+      "proposed_by",
+      "reason",
+      "status",
+      "user_id"
+    ],
+    "staff_permission_presets": [
+      "created_at",
+      "created_by",
+      "id",
+      "name",
+      "permissions_json"
+    ],
+    "staff_permission_guards": [
+      "id",
+      "valid"
+    ],
+    "rider_policy_versions": [
+      "created_at",
+      "created_by",
+      "open_box",
+      "otp_scope",
+      "proof_required",
+      "version"
+    ],
+    "rider_profiles": [
+      "application_id",
+      "open_box_eligible",
+      "open_box_reviewed_at",
+      "open_box_reviewed_by",
+      "review_note",
+      "reviewed_by",
+      "status",
+      "updated_at",
+      "user_id",
+      "version"
+    ],
+    "rider_applications": [
+      "created_at",
+      "district",
+      "id",
+      "identity_number",
+      "identity_type",
+      "legal_name",
+      "mime_type",
+      "object_key",
+      "phone",
+      "user_id"
+    ],
+    "rider_policy": [
+      "id",
+      "open_box",
+      "otp_scope",
+      "proof_required",
+      "updated_at",
+      "updated_by",
+      "version"
+    ],
+    "rider_reports": [
+      "assignment_version",
+      "cash_paisa",
+      "created_at",
+      "id",
+      "kind",
+      "mime_type",
+      "note",
+      "object_key",
+      "open_box",
+      "open_box_outcome",
+      "policy_version",
+      "request_id",
+      "review_note",
+      "reviewed_at",
+      "reviewed_by",
+      "rider_user_id",
+      "shipping_job_id",
+      "status"
+    ],
+    "rider_events": [
+      "action",
+      "actor_id",
+      "created_at",
+      "id",
+      "note",
+      "report_id",
+      "user_id"
+    ],
+    "rider_otp_challenges": [
+      "assignment_version",
+      "attempts",
+      "code_hash",
+      "consumed_at",
+      "expires_at",
+      "rider_user_id",
+      "shipping_job_id"
+    ],
+    "rider_assignment_snapshots": [
+      "assignment_version",
+      "created_at",
+      "created_by",
+      "finance_snapshot_json",
+      "id",
+      "open_box_snapshot_json",
+      "request_id",
+      "rider_user_id",
+      "shipping_job_id"
+    ],
+    "rider_cash_obligations": [
+      "amount_paisa",
+      "collection_record_id",
+      "created_at",
+      "due_at",
+      "id",
+      "policy_snapshot_json",
+      "rider_user_id",
+      "shipping_job_id"
+    ],
+    "rider_remittance_allocations": [
+      "allocated_at",
+      "allocated_by",
+      "amount_paisa",
+      "id",
+      "obligation_id",
+      "remittance_record_id"
+    ],
+    "rider_compensation_entries": [
+      "amount_paisa",
+      "created_at",
+      "id",
+      "outcome",
+      "policy_snapshot_json",
+      "rate_paisa",
+      "request_id",
+      "rider_user_id",
+      "shipping_job_id",
+      "status"
+    ],
+    "recently_viewed_products": [
+      "last_viewed_at",
+      "product_id",
+      "user_id"
+    ],
+    "managed_supply_records": [
+      "accepted_total_paisa",
+      "agreed_unit_paisa",
+      "agreement_language",
+      "agreement_version",
+      "created_at",
+      "created_by",
+      "decided_at",
+      "decided_by",
+      "decision_reason",
+      "decision_request_id",
+      "evidence_reference",
+      "id",
+      "ownership_record_status",
+      "payout_beneficiary_reference",
+      "possession_status",
+      "product_id",
+      "proposal_request_id",
+      "quality_status",
+      "quantity_accepted",
+      "quantity_proposed",
+      "risk_record_status",
+      "seller_id",
+      "simulation_label",
+      "status"
+    ],
+    "managed_supplier_obligations": [
+      "agreement_language",
+      "agreement_version",
+      "created_at",
+      "eligible_at",
+      "id",
+      "original_amount_paisa",
+      "owed_at",
+      "payout_beneficiary_reference",
+      "seller_id",
+      "status"
+    ],
+    "managed_supplier_adjustments": [
+      "amount_paisa",
+      "created_at",
+      "created_by",
+      "id",
+      "kind",
+      "obligation_id",
+      "reason",
+      "request_id"
+    ],
+    "managed_supplier_payments": [
+      "amount_paisa",
+      "approved_by",
+      "created_at",
+      "destination_reference",
+      "id",
+      "obligation_id",
+      "paid_at",
+      "prepared_by",
+      "request_id",
+      "simulation_label",
+      "status",
+      "updated_at"
+    ],
+    "seller_route_transition_applications": [
+      "agreement_accepted_at",
+      "agreement_language",
+      "agreement_version",
+      "applied_at",
+      "created_at",
+      "decision_request_id",
+      "effective_at",
+      "evidence_references_json",
+      "from_route",
+      "id",
+      "legal_name",
+      "open_seller_key",
+      "registered_terms_snapshot_json",
+      "registration_authority",
+      "registration_number",
+      "request_id",
+      "requested_by",
+      "review_reason",
+      "reviewed_by",
+      "seller_id",
+      "status",
+      "tax_mode",
+      "tax_registration_number",
+      "to_route",
+      "updated_at",
+      "version"
+    ],
+    "seller_agreement_acceptance_history": [
+      "acceptance_request_id",
+      "accepted_at",
+      "accepted_by",
+      "agreement_version",
+      "commission_bps",
+      "commission_setting_version_id",
+      "id",
+      "language_presented",
+      "seller_id",
+      "simulation_label"
+    ],
+    "managed_maker_application_details": [
+      "agreement_accepted_at",
+      "agreement_accepted_by",
+      "agreement_form_version_id",
+      "agreement_language",
+      "agreement_snapshot_json",
+      "agreement_version",
+      "created_at",
+      "government_id_description",
+      "government_id_type",
+      "id",
+      "identity_document_id",
+      "personal_pan",
+      "seller_id"
+    ],
+    "commission_control": [
+      "id",
+      "revision"
+    ],
+    "commission_rate_changes": [
+      "agreement_version",
+      "basis_points",
+      "created_at",
+      "created_by",
+      "effective_at",
+      "id",
+      "reason",
+      "terms_text"
+    ],
+    "commission_rate_cancellations": [
+      "cancelled_at",
+      "cancelled_by",
+      "rate_id",
+      "reason",
+      "request_id"
+    ],
+    "commission_rate_acceptances": [
+      "accepted_at",
+      "actor_id",
+      "rate_id",
+      "seller_id"
+    ],
+    "form_config_versions": [
+      "config_json",
+      "created_at",
+      "created_by",
+      "form_id",
+      "id",
+      "last_request_id",
+      "published_at",
+      "published_by",
+      "reason",
+      "revision",
+      "status",
+      "updated_at",
+      "updated_by",
+      "version"
+    ],
+    "form_answer_sets": [
+      "actor_id",
+      "answers_json",
+      "config_version_id",
+      "created_at",
+      "form_id",
+      "id",
+      "request_id",
+      "subject_id",
+      "subject_type"
+    ],
+    "category_media": [
+      "category_id",
+      "content_hash",
+      "created_at",
+      "created_by",
+      "height",
+      "id",
+      "mime_type",
+      "object_key",
+      "original_name",
+      "request_id",
+      "size_bytes",
+      "width"
+    ],
+    "category_image_assignments": [
+      "category_id",
+      "media_id",
+      "updated_at",
+      "updated_by"
+    ],
+    "data_rights_legal_holds": [
+      "active_user_id",
+      "id",
+      "placed_at",
+      "placed_by",
+      "reason",
+      "released_at",
+      "released_by",
+      "user_id"
+    ],
+    "address_answer_owner_tombstones": [
+      "address_id",
+      "deleted_at",
+      "deletion_request_id",
+      "user_id"
+    ],
+    "feedback_delivery_jobs": [
+      "attempt_count",
+      "config_version_id",
+      "created_at",
+      "feedback_json",
+      "form_id",
+      "id",
+      "lease_expires_at",
+      "lease_token",
+      "payload_hash",
+      "request_id",
+      "sent_at",
+      "status",
+      "updated_at"
+    ],
+    "wallet_accounts": [
+      "balance_paisa",
+      "created_at",
+      "referral_code",
+      "user_id"
+    ],
+    "wallet_entries": [
+      "amount_paisa",
+      "created_at",
+      "gift_card_id",
+      "id",
+      "kind",
+      "loyalty_redemption_id",
+      "order_id",
+      "platform_amount_paisa",
+      "user_id"
+    ],
+    "gift_cards": [
+      "amount_paisa",
+      "code_hash",
+      "id",
+      "issuance_request_id",
+      "issued_at",
+      "issued_by",
+      "redeemed_at",
+      "redeemed_by",
+      "redemption_request_id"
+    ],
+    "promo_campaigns": [
+      "code",
+      "created_at",
+      "current_revision",
+      "draft_revision",
+      "id",
+      "paused",
+      "spent_paisa",
+      "status",
+      "updated_at",
+      "used_count",
+      "version"
+    ],
+    "promo_revisions": [
+      "budget_paisa",
+      "campaign_id",
+      "created_at",
+      "created_by",
+      "ends_at",
+      "fixed_paisa",
+      "form_version_id",
+      "kind",
+      "label",
+      "max_discount_paisa",
+      "minimum_subtotal_paisa",
+      "per_customer_use_limit",
+      "percent_bps",
+      "reason",
+      "request_id",
+      "revision",
+      "starts_at",
+      "total_use_limit"
+    ],
+    "promo_customer_usage": [
+      "campaign_id",
+      "customer_id",
+      "used_count"
+    ],
+    "promo_redemptions": [
+      "actor_id",
+      "campaign_id",
+      "created_at",
+      "customer_id",
+      "discount_paisa",
+      "id",
+      "order_id",
+      "payload_digest",
+      "request_id",
+      "response_json",
+      "revision",
+      "subtotal_paisa"
+    ],
+    "loyalty_config": [
+      "credited_paisa",
+      "current_revision",
+      "draft_revision",
+      "id",
+      "issued_points",
+      "locked_credit_paisa_per_block",
+      "locked_points_per_block",
+      "paused",
+      "redeemed_points",
+      "scheduled_for",
+      "scheduled_revision",
+      "scheduled_unpause",
+      "version"
+    ],
+    "loyalty_revisions": [
+      "created_at",
+      "created_by",
+      "credit_paisa_per_block",
+      "daily_budget_points",
+      "daily_points",
+      "enabled",
+      "ends_at",
+      "form_version_id",
+      "grace_enabled",
+      "lifetime_budget_points",
+      "points_per_block",
+      "reason",
+      "request_id",
+      "revision",
+      "starts_at",
+      "weekly_points_json"
+    ],
+    "loyalty_accounts": [
+      "balance_points",
+      "created_at",
+      "user_id"
+    ],
+    "loyalty_daily_claims": [
+      "actor_id",
+      "awarded_points",
+      "created_at",
+      "cycle_day",
+      "cycle_number",
+      "cycle_reset_reason",
+      "form_version_id",
+      "grace_applied",
+      "grace_used",
+      "id",
+      "local_date",
+      "payload_digest",
+      "request_id",
+      "response_json",
+      "revision",
+      "user_id"
+    ],
+    "loyalty_redemptions": [
+      "actor_id",
+      "created_at",
+      "credit_paisa",
+      "form_version_id",
+      "id",
+      "payload_digest",
+      "points",
+      "request_id",
+      "response_json",
+      "revision",
+      "user_id"
+    ],
+    "loyalty_points_entries": [
+      "claim_id",
+      "created_at",
+      "id",
+      "kind",
+      "points",
+      "redemption_id",
+      "user_id"
+    ],
+    "loyalty_day_issuance": [
+      "issued_points",
+      "local_date"
+    ],
+    "managed_payout_allocations": [
+      "actor_id",
+      "amount_paisa",
+      "created_at",
+      "disposition",
+      "entitlement_id",
+      "payout_id",
+      "request_id",
+      "reserved_entitlement_key",
+      "terminal_at"
+    ],
+    "marketplace_fee_waiver_control": [
+      "id",
+      "revision"
+    ],
+    "marketplace_fee_waiver_campaigns": [
+      "created_at",
+      "id",
+      "revision",
+      "updated_at"
+    ],
+    "marketplace_fee_waiver_revisions": [
+      "campaign_id",
+      "created_at",
+      "created_by",
+      "description",
+      "ends_at",
+      "name",
+      "request_id",
+      "revision",
+      "starts_at",
+      "state"
+    ],
+    "marketplace_fee_waiver_requests": [
+      "actor_id",
+      "auth_subject",
+      "command_json",
+      "created_at",
+      "request_id",
+      "response_json"
+    ],
+    "order_item_marketplace_fees": [
+      "base_paisa",
+      "campaign_id",
+      "campaign_revision",
+      "created_at",
+      "net_paisa",
+      "order_item_id",
+      "standard_bps",
+      "standard_paisa",
+      "waived_paisa"
+    ],
+    "customer_fee_waiver_control": [
+      "id",
+      "revision"
+    ],
+    "customer_fee_waiver_campaigns": [
+      "created_at",
+      "id",
+      "revision",
+      "updated_at"
+    ],
+    "customer_fee_waiver_revisions": [
+      "campaign_id",
+      "created_at",
+      "created_by",
+      "description",
+      "ends_at",
+      "name",
+      "request_id",
+      "revision",
+      "starts_at",
+      "state"
+    ],
+    "customer_fee_waiver_requests": [
+      "actor_id",
+      "auth_subject",
+      "command_json",
+      "created_at",
+      "request_id",
+      "response_json"
+    ],
+    "order_customer_service_fees": [
+      "campaign_id",
+      "campaign_revision",
+      "created_at",
+      "net_paisa",
+      "order_id",
+      "policy_amount_paisa",
+      "policy_enabled",
+      "policy_version_id",
+      "standard_paisa",
+      "waived_paisa"
+    ],
+    "commission_continuity_operations": [
+      "actor_id",
+      "basis_points",
+      "capture_sha256",
+      "ends_at",
+      "id",
+      "recorded_at",
+      "request_json",
+      "selection_sha256",
+      "source_commit",
+      "source_release",
+      "started_at"
+    ],
+    "commission_continuity_settings": [
+      "current_json",
+      "operation_id",
+      "setting_id",
+      "setting_key",
+      "successor_id",
+      "successor_json"
+    ],
+    "commission_continuity_sellers": [
+      "accepted_at",
+      "agreement_version",
+      "audit_id",
+      "audit_json",
+      "id",
+      "operation_id",
+      "owner_id",
+      "seller_id",
+      "setting_id"
+    ],
+    "user_credentials": [
+      "created_at",
+      "password_hash",
+      "password_salt",
+      "password_version",
+      "updated_at",
+      "user_id"
+    ],
+    "user_sessions": [
+      "created_at",
+      "expires_at",
+      "last_seen_at",
+      "token_hash",
+      "user_id"
+    ],
+    "email_login_challenges": [
+      "attempts",
+      "code_hash",
+      "consumed_at",
+      "created_at",
+      "expires_at",
+      "token_hash",
+      "user_id"
+    ],
+    "hastabazaar_schema_versions": [
+      "applied_at",
+      "version"
+    ],
+    "account_email_verifications": [
+      "email",
+      "user_id",
+      "verified_at"
+    ],
+    "account_phone_verifications": [
+      "phone",
+      "user_id",
+      "verified_at"
+    ],
+    "account_contact_challenges": [
+      "attempts",
+      "auth_subject",
+      "channel",
+      "code_hash",
+      "consumed_at",
+      "contact_snapshot",
+      "contact_value",
+      "created_at",
+      "delivered_at",
+      "expires_at",
+      "token_hash",
+      "user_id"
+    ],
+    "local_contact_captures": [
+      "channel",
+      "code",
+      "contact_value",
+      "expires_at",
+      "simulation_label",
+      "token_hash",
+      "user_id"
+    ],
+    "first_cod_reviews": [
+      "confirmed_at",
+      "confirmed_by",
+      "created_at",
+      "customer_id",
+      "order_id",
+      "reason",
+      "request_id",
+      "status",
+      "total_paisa"
+    ],
+    "seller_application_drafts": [
+      "answers_json",
+      "attempt_id",
+      "expires_at",
+      "files_json",
+      "form_version",
+      "revision",
+      "updated_at",
+      "user_id"
+    ],
+    "seller_application_draft_uploads": [
+      "expires_at",
+      "id",
+      "object_key",
+      "status",
+      "user_id"
+    ],
+    "seller_registration_intakes": [
+      "answers_json",
+      "documents_json",
+      "review_ready",
+      "seller_id",
+      "updated_at",
+      "user_id",
+      "version"
+    ],
+    "referral_campaign": [
+      "enabled",
+      "friend_discount_paisa",
+      "id",
+      "minimum_subtotal_paisa",
+      "return_window_days",
+      "reward_paisa",
+      "updated_at"
+    ],
+    "referral_redemptions": [
+      "created_at",
+      "customer_id",
+      "order_id",
+      "phone_key",
+      "referrer_id",
+      "reward_paisa",
+      "wait_days"
+    ],
+    "order_email_jobs": [
+      "attempts",
+      "claim_token",
+      "created_at",
+      "failure_code",
+      "id",
+      "lease_until",
+      "next_attempt_at",
+      "order_id",
+      "order_status",
+      "sent_at",
+      "status"
+    ],
+    "review_photos": [
+      "created_at",
+      "id",
+      "mime_type",
+      "object_key",
+      "review_id",
+      "size_bytes",
+      "sort_order"
+    ],
+    "review_replies": [
+      "body",
+      "created_at",
+      "id",
+      "moderated_by",
+      "moderation_note",
+      "review_id",
+      "seller_id",
+      "status",
+      "version"
+    ],
+    "password_reset_challenges": [
+      "attempts",
+      "code_hash",
+      "completion_id",
+      "consumed_at",
+      "created_at",
+      "expires_at",
+      "token_hash",
+      "user_id"
+    ],
+    "product_deletions": [
+      "deleted_at",
+      "deleted_by",
+      "product_id",
+      "request_id"
+    ],
+    "product_sku_claims": [
+      "product_id",
+      "sku"
+    ],
+    "delivery_rate_versions": [
+      "config_json",
+      "created_at",
+      "created_by",
+      "id",
+      "reason"
+    ],
+    "delivery_rate_current": [
+      "id",
+      "version_id"
+    ],
+    "parcel_courier_costs": [
+      "amount_paisa",
+      "created_at",
+      "created_by",
+      "evidence_reference",
+      "id",
+      "note",
+      "shipping_job_id"
+    ],
+    "exception_work_items": [
+      "cash_record_id",
+      "created_at",
+      "created_by",
+      "evidence",
+      "id",
+      "kind",
+      "next_action",
+      "order_id",
+      "owner_id",
+      "resolved_at",
+      "shipping_job_id",
+      "source_key",
+      "status",
+      "updated_at",
+      "version"
+    ],
+    "exception_work_events": [
+      "action",
+      "actor_id",
+      "created_at",
+      "evidence",
+      "id",
+      "next_action",
+      "note",
+      "owner_id",
+      "payload_json",
+      "work_id"
+    ],
+    "order_cancellation_events": [
+      "actor_id",
+      "created_at",
+      "discount_removed_paisa",
+      "id",
+      "item_removed_paisa",
+      "next_json",
+      "note",
+      "order_id",
+      "original_allocations_json",
+      "previous_json",
+      "seller_ids_json",
+      "version",
+      "wallet_restored_paisa"
+    ],
+    "order_cancellation_reviews": [
+      "created_at",
+      "id",
+      "note",
+      "order_id",
+      "requested_by",
+      "review_note",
+      "reviewed_at",
+      "reviewed_by",
+      "seller_ids_json",
+      "status"
+    ],
+    "homepage_product_controls": [
+      "created_at",
+      "is_hidden",
+      "last_request_id",
+      "product_id",
+      "reason",
+      "updated_at",
+      "updated_by",
+      "version"
+    ],
+    "marketplace_settings": [
+      "key",
+      "updated_at",
+      "updated_by",
+      "value"
+    ],
+    "homepage_hero_media": [
+      "archived_at",
+      "created_at",
+      "created_by",
+      "duration_seconds",
+      "height",
+      "id",
+      "mime_type",
+      "object_key",
+      "original_name",
+      "size_bytes",
+      "width"
+    ]
+  },
+  "requiredTriggers": {
+    "clear_closed_delivery_location": [],
+    "invalidate_delivery_otp_after_destination_change": [],
+    "seller_restriction_events_no_update": [],
+    "seller_restriction_events_no_delete": [],
+    "seller_deletion_preflights_no_update": [],
+    "seller_deletion_preflights_no_delete": [],
+    "order_items_require_available_inventory": [
+      "seller_profiles",
+      "users",
+      "product_deletions",
+      "for update"
+    ],
+    "managed_invoice_adjustment_no_update": [],
+    "managed_invoice_adjustment_no_delete": [],
+    "parcel_cash_posted_no_update": [],
+    "parcel_cash_posted_no_delete": [],
+    "clear_closed_parcel_location": [],
+    "close_cancelled_order_parcels": [],
+    "rider_application_no_update": [],
+    "rider_application_no_delete": [],
+    "rider_events_no_update": [],
+    "rider_events_no_delete": [],
+    "rider_report_no_delete": [],
+    "rider_report_evidence_immutable": [],
+    "rider_policy_versions_no_update": [],
+    "rider_policy_versions_no_delete": [],
+    "rider_assignment_snapshots_no_update": [],
+    "rider_assignment_snapshots_no_delete": [],
+    "rider_cash_obligations_no_update": [],
+    "rider_cash_obligations_no_delete": [],
+    "rider_remittance_allocations_no_update": [],
+    "rider_remittance_allocations_no_delete": [],
+    "rider_compensation_entries_no_update": [],
+    "rider_compensation_entries_no_delete": [],
+    "managed_supplier_obligation_no_update": [],
+    "managed_supplier_obligation_no_delete": [],
+    "managed_supplier_adjustment_no_update": [],
+    "managed_supplier_adjustment_no_delete": [],
+    "managed_maker_details_no_update": [],
+    "managed_maker_details_no_delete": [],
+    "trg_form_config_versions_published_update": [],
+    "trg_form_config_versions_published_delete": [],
+    "gift_card_no_delete": [],
+    "gift_card_update_guard": [],
+    "wallet_gift_source_guard": [],
+    "wallet_entry_balance": [],
+    "wallet_entry_no_update": [],
+    "wallet_entry_no_delete": [],
+    "wallet_refund_restore": [],
+    "wallet_cancel_restore": [],
+    "promo_revisions_no_update": [],
+    "promo_revisions_no_delete": [],
+    "promo_redemptions_no_update": [],
+    "promo_redemptions_no_delete": [],
+    "promo_campaigns_no_delete": [],
+    "promo_customer_usage_no_delete": [],
+    "promo_revision_limits": [],
+    "promo_campaign_update_guard": [],
+    "promo_customer_usage_update_guard": [],
+    "orders_promo_insert_guard": [],
+    "orders_promo_update_guard": [],
+    "orders_promo_original_immutable": [],
+    "order_items_promo_insert_guard": [],
+    "order_items_promo_update_guard": [],
+    "order_items_promo_original_immutable": [],
+    "promo_redemption_guard": [],
+    "promo_redemption_consume": [],
+    "wallet_refund_guard": [],
+    "refunds_promo_offset_immutable": [],
+    "promo_campaign_insert_guard": [],
+    "order_items_promo_no_delete": [],
+    "order_items_promo_sealed_insert": [],
+    "promo_customer_usage_insert_guard": [],
+    "wallet_entry_safe_balance": [],
+    "wallet_loyalty_source_guard": [],
+    "loyalty_revision_limits": [],
+    "loyalty_config_guard": [],
+    "loyalty_accounts_initial": [],
+    "loyalty_accounts_guard": [],
+    "loyalty_day_insert_guard": [],
+    "loyalty_day_update_guard": [],
+    "loyalty_claim_guard": [],
+    "loyalty_claim_post": [],
+    "loyalty_redemption_guard": [],
+    "loyalty_redemption_post": [],
+    "loyalty_points_source_guard": [],
+    "loyalty_points_balance": [],
+    "loyalty_revisions_no_update": [],
+    "loyalty_revisions_no_delete": [],
+    "loyalty_points_entries_no_update": [],
+    "loyalty_points_entries_no_delete": [],
+    "loyalty_daily_claims_no_update": [],
+    "loyalty_daily_claims_no_delete": [],
+    "loyalty_redemptions_no_update": [],
+    "loyalty_redemptions_no_delete": [],
+    "loyalty_config_no_delete": [],
+    "loyalty_accounts_no_delete": [],
+    "loyalty_day_issuance_no_delete": [],
+    "loyalty_config_initial": [],
+    "loyalty_config_no_replace": [],
+    "loyalty_revisions_no_replace": [],
+    "wallet_entries_no_replace": [],
+    "loyalty_weekly_revision_guard": [],
+    "loyalty_weekly_claim_guard": [],
+    "managed_allocation_preserve_identity": [
+      "old.disposition",
+      "released",
+      "paid",
+      "new.amount_paisa",
+      "<=>"
+    ],
+    "managed_allocation_no_delete": [],
+    "managed_payout_preserve_identity": [
+      "destination_reference",
+      "amount_paisa",
+      "payout_number",
+      "<=>"
+    ],
+    "managed_payout_no_delete": [],
+    "managed_payout_preserve_terminal": [
+      "paid",
+      "rejected",
+      "reversed",
+      "provider_reference",
+      "<=>"
+    ],
+    "managed_legacy_payout_link_no_update": [],
+    "managed_legacy_payout_link_no_delete": [],
+    "loyalty_schedule_insert_guard": [
+      "scheduled_unpause",
+      "current_revision",
+      "draft_revision",
+      "loyalty_revisions",
+      "starts_at"
+    ],
+    "loyalty_schedule_update_guard": [
+      "scheduled_unpause",
+      "current_revision",
+      "draft_revision",
+      "loyalty_revisions",
+      "starts_at"
+    ],
+    "loyalty_schedule_claim_guard": [
+      "scheduled_revision",
+      "scheduled_for",
+      "new.created_at",
+      "loyalty_scheduled_rules_due"
+    ],
+    "marketplace_fee_waiver_revisions_no_update": [
+      "signal sqlstate",
+      "45000",
+      "fee_waiver_revision_immutable"
+    ],
+    "marketplace_fee_waiver_revisions_no_delete": [
+      "signal sqlstate",
+      "45000",
+      "fee_waiver_revision_immutable"
+    ],
+    "marketplace_fee_waiver_requests_no_update": [
+      "signal sqlstate",
+      "45000",
+      "fee_waiver_request_immutable"
+    ],
+    "marketplace_fee_waiver_requests_no_delete": [
+      "signal sqlstate",
+      "45000",
+      "fee_waiver_request_immutable"
+    ],
+    "marketplace_fee_waiver_campaigns_no_delete": [
+      "signal sqlstate",
+      "45000",
+      "fee_waiver_campaign_retained"
+    ],
+    "order_item_marketplace_fees_no_update": [
+      "signal sqlstate",
+      "45000",
+      "marketplace_fee_snapshot_immutable"
+    ],
+    "order_item_marketplace_fees_no_delete": [
+      "signal sqlstate",
+      "45000",
+      "marketplace_fee_snapshot_immutable"
+    ],
+    "customer_fee_waiver_revisions_no_replace": [
+      "signal sqlstate",
+      "45000",
+      "customer_fee_waiver_revision_immutable"
+    ],
+    "customer_fee_waiver_requests_no_replace": [
+      "signal sqlstate",
+      "45000",
+      "customer_fee_waiver_request_immutable"
+    ],
+    "order_customer_service_fees_no_replace": [
+      "signal sqlstate",
+      "45000",
+      "customer_fee_snapshot_immutable"
+    ],
+    "customer_fee_waiver_revisions_no_update": [
+      "signal sqlstate",
+      "45000",
+      "customer_fee_waiver_revision_immutable"
+    ],
+    "customer_fee_waiver_revisions_no_delete": [
+      "signal sqlstate",
+      "45000",
+      "customer_fee_waiver_revision_immutable"
+    ],
+    "customer_fee_waiver_requests_no_update": [
+      "signal sqlstate",
+      "45000",
+      "customer_fee_waiver_request_immutable"
+    ],
+    "customer_fee_waiver_requests_no_delete": [
+      "signal sqlstate",
+      "45000",
+      "customer_fee_waiver_request_immutable"
+    ],
+    "customer_fee_waiver_campaigns_no_delete": [
+      "signal sqlstate",
+      "45000",
+      "customer_fee_waiver_campaign_retained"
+    ],
+    "order_customer_service_fees_no_update": [
+      "signal sqlstate",
+      "45000",
+      "customer_fee_snapshot_immutable"
+    ],
+    "order_customer_service_fees_no_delete": [
+      "signal sqlstate",
+      "45000",
+      "customer_fee_snapshot_immutable"
+    ],
+    "order_customer_service_fees_match_order": [
+      "signal sqlstate",
+      "45000",
+      "customer_fee_order_mismatch"
+    ],
+    "orders_preserve_customer_service_fee": [
+      "signal sqlstate",
+      "45000",
+      "customer_fee_order_mismatch"
+    ],
+    "commission_continuity_operations_no_update": [
+      "signal sqlstate",
+      "45000",
+      "continuity_immutable"
+    ],
+    "commission_continuity_operations_no_delete": [
+      "signal sqlstate",
+      "45000",
+      "continuity_immutable"
+    ],
+    "commission_continuity_operations_no_replace": [
+      "signal sqlstate",
+      "45000",
+      "continuity_immutable",
+      "if exists",
+      "new."
+    ],
+    "commission_continuity_settings_no_update": [
+      "signal sqlstate",
+      "45000",
+      "continuity_immutable"
+    ],
+    "commission_continuity_settings_no_delete": [
+      "signal sqlstate",
+      "45000",
+      "continuity_immutable"
+    ],
+    "commission_continuity_settings_no_replace": [
+      "signal sqlstate",
+      "45000",
+      "continuity_immutable",
+      "if exists",
+      "new."
+    ],
+    "commission_continuity_sellers_no_update": [
+      "signal sqlstate",
+      "45000",
+      "continuity_immutable"
+    ],
+    "commission_continuity_sellers_no_delete": [
+      "signal sqlstate",
+      "45000",
+      "continuity_immutable"
+    ],
+    "commission_continuity_sellers_no_replace": [
+      "signal sqlstate",
+      "45000",
+      "continuity_immutable",
+      "if exists",
+      "new."
+    ],
+    "payouts_single_sa_insert": [],
+    "payouts_single_sa_update": [],
+    "refunds_single_sa_insert": [],
+    "refunds_single_sa_update": [],
+    "promotions_single_sa_insert": [],
+    "promotions_single_sa_update": [],
+    "managed_payouts_single_sa_insert": [],
+    "managed_payouts_single_sa_update": [],
+    "managed_supplier_payments_single_sa_insert": [],
+    "managed_supplier_payments_single_sa_update": [],
+    "staff_permission_requests_single_sa_insert": [],
+    "staff_permission_requests_single_sa_update": [],
+    "parcel_cash_records_single_sa_insert": [],
+    "parcel_cash_records_single_sa_update": [],
+    "account_phone_change_revoke": [],
+    "account_email_change_revoke": [],
+    "first_cod_review_immutable": [],
+    "first_cod_review_confirm_active": [],
+    "first_cod_audit_no_update": [],
+    "first_cod_audit_no_delete": [],
+    "first_cod_orders_insert": [],
+    "first_cod_items_insert": [],
+    "first_cod_jobs_insert": [],
+    "first_cod_parcels_insert": [],
+    "first_cod_delivery_insert": [],
+    "first_cod_shipments_insert": [],
+    "first_cod_orders_update": [],
+    "first_cod_items_update": [],
+    "first_cod_jobs_update": [],
+    "first_cod_parcels_update": [],
+    "first_cod_delivery_update": [],
+    "first_cod_shipments_update": [],
+    "first_cod_evidence_complete_insert": [],
+    "first_cod_evidence_complete_update": [],
+    "first_cod_review_no_delete": [],
+    "wallet_refund_lock": [],
+    "referral_first_order": [],
+    "queue_order_email_insert": [],
+    "queue_order_email_update": [],
+    "claim_new_product_sku": [],
+    "delivery_rate_versions_no_update": [],
+    "delivery_rate_versions_no_delete": [],
+    "parcel_courier_costs_no_update": [],
+    "parcel_courier_costs_no_delete": [],
+    "exception_work_events_no_update": [],
+    "exception_work_events_no_delete": [],
+    "cancellation_event_no_update": [],
+    "cancellation_event_no_delete": [],
+    "cancellation_review_immutable": [],
+    "cancellation_review_no_delete": []
+  }
+}

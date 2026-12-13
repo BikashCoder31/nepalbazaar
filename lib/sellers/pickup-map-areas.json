@@ -1,0 +1,1140 @@
+{
+  "Achham": {
+    "center": [29.1125, 81.2988],
+    "municipalities": {
+      "Bannigadhi Jayagadh": [29.1892, 81.3002],
+      "Chaurpati": [29.1818, 81.1291],
+      "Dhakari": [28.9757, 81.2298],
+      "Kamalbazar": [29.0599, 81.3400],
+      "Mangalsen": [29.1016, 81.2268],
+      "Mellekh": [29.2625, 81.3211],
+      "Panchadewal Binayak": [29.1081, 81.4541],
+      "Ramaroshan": [29.2036, 81.4215],
+      "Sanphebagar": [29.2685, 81.2076],
+      "Turmakhad": [28.9067, 81.4303]
+    }
+  },
+  "Arghakhanchi": {
+    "center": [27.9083, 83.0813],
+    "municipalities": {
+      "Bhumekasthan": [27.9864, 83.0386],
+      "Chhatradev": [27.9950, 83.2276],
+      "Malarani": [28.0649, 83.0932],
+      "Panini": [27.8869, 83.2466],
+      "Sandhikharka": [27.9736, 83.1397],
+      "Sitganga": [27.8410, 83.0160]
+    }
+  },
+  "Baglung": {
+    "center": [28.3473, 83.2524],
+    "municipalities": {
+      "Badigad": [28.2713, 83.2433],
+      "Baglung": [28.2462, 83.5981],
+      "Bareng": [28.1501, 83.4738],
+      "Dhorpatan": [28.3942, 83.1422],
+      "Galkot": [28.2329, 83.3918],
+      "Jaimuni": [28.1575, 83.5833],
+      "Kanthekhola": [28.2618, 83.5142],
+      "Nisikhola": [28.3825, 83.0225],
+      "Taman Khola": [28.4368, 83.2251],
+      "Tara Khola": [28.3117, 83.4038]
+    }
+  },
+  "Baitadi": {
+    "center": [29.5075, 80.5731],
+    "municipalities": {
+      "Dasharathchanda": [29.5348, 80.4322],
+      "Dilasaini": [29.6653, 80.6494],
+      "Dogadakedar": [29.5969, 80.5301],
+      "Melauli": [29.4292, 80.4216],
+      "Pancheshwar": [29.4474, 80.3206],
+      "Patan": [29.4452, 80.5800],
+      "Purchaudi": [29.5995, 80.7015],
+      "Shivanath": [29.3711, 80.3370],
+      "Sigas": [29.4505, 80.7829],
+      "Surnaya": [29.5260, 80.6071]
+    }
+  },
+  "Bajhang": {
+    "center": [29.7082, 81.1804],
+    "municipalities": {
+      "Bithadchir": [29.5165, 80.8351],
+      "Bungal": [29.6602, 80.9314],
+      "Chabispathivera": [29.5593, 81.0588],
+      "Durgathali": [29.5283, 81.0061],
+      "JayaPrithivi": [29.5402, 81.1936],
+      "Kanda": [29.8675, 81.3002],
+      "Kedarseu": [29.5133, 80.9341],
+      "Khaptadchhanna": [29.4548, 81.1977],
+      "Masta": [29.5452, 81.2916],
+      "Surma": [29.6784, 81.1269],
+      "Talkot": [29.6605, 81.2963],
+      "Thalara": [29.4497, 81.0085]
+    }
+  },
+  "Bajura": {
+    "center": [29.5613, 81.5649],
+    "municipalities": {
+      "Badimalika": [29.4326, 81.4976],
+      "Budhiganga": [29.3623, 81.3203],
+      "Budhinanda": [29.5295, 81.6192],
+      "Chhededaha": [29.4070, 81.2992],
+      "Gaumul": [29.5592, 81.4512],
+      "Himali": [29.7517, 81.6601],
+      "Pandav Gupha": [29.3919, 81.6625],
+      "Swami Kartik": [29.4370, 81.7579],
+      "Tribeni": [29.3293, 81.4216]
+    }
+  },
+  "Banke": {
+    "center": [28.0870, 81.8241],
+    "municipalities": {
+      "Baijanath": [28.2386, 81.6404],
+      "Duduwa": [28.0304, 81.7064],
+      "Janki": [28.0906, 81.6046],
+      "Khajura": [28.1264, 81.5594],
+      "Kohalpur": [28.2157, 81.7210],
+      "Narainapur": [27.9278, 81.8635],
+      "Nepalgunj": [28.0603, 81.6478],
+      "Rapti Sonari": [28.0729, 81.9249]
+    }
+  },
+  "Bara": {
+    "center": [27.1076, 85.0729],
+    "municipalities": {
+      "Adarshkotwal": [26.9445, 85.1442],
+      "Baragadhi": [26.9962, 85.1384],
+      "Bishrampur": [26.9872, 84.9101],
+      "Devtal": [26.9435, 85.0070],
+      "Jitpur Simara": [27.2003, 85.0107],
+      "Kalaiya": [27.0286, 85.0115],
+      "Karaiyamai": [27.0366, 85.0986],
+      "Kolhabi": [27.1039, 85.1477],
+      "Mahagadhimai": [26.9822, 85.0600],
+      "Nijgadh": [27.2340, 85.1396],
+      "Pacharauta": [26.8956, 85.0774],
+      "Parwanipur": [27.0561, 84.9334],
+      "Pheta": [26.9999, 84.9456],
+      "Prasauni": [27.0470, 84.9551],
+      "Simraungadh": [26.8958, 85.1377],
+      "Suwarna": [26.9182, 85.0415]
+    }
+  },
+  "Bardiya": {
+    "center": [28.3835, 81.4033],
+    "municipalities": {
+      "Badhaiyatal": [28.1710, 81.4808],
+      "Bansagadhi": [28.2603, 81.5280],
+      "Barbardiya": [28.3229, 81.3841],
+      "Geruwa": [28.5016, 81.2024],
+      "Gulariya": [28.2108, 81.3474],
+      "Madhuwan": [28.3402, 81.2604],
+      "Rajapur": [28.4212, 81.1393],
+      "Thakurbaba": [28.4422, 81.2978]
+    }
+  },
+  "Bhaktapur": {
+    "center": [27.6774, 85.4431],
+    "municipalities": {
+      "Bhaktapur": [27.6748, 85.4319],
+      "Changunarayan": [27.6960, 85.4650],
+      "Madhyapur Thimi": [27.6822, 85.3838],
+      "Suryabinayak": [27.6490, 85.4278]
+    }
+  },
+  "Bhojpur": {
+    "center": [27.1815, 87.0704],
+    "municipalities": {
+      "Aamchowk": [26.9645, 87.0238],
+      "Arun": [27.1895, 87.1990],
+      "Bhojpur": [27.2017, 87.0606],
+      "Hatuwagadhi": [27.0038, 87.1316],
+      "Pauwadungma": [27.1251, 87.1475],
+      "Ramprasad Rai": [27.0849, 87.0238],
+      "Salpasilichho": [27.3985, 87.0057],
+      "Shadananda": [27.3297, 87.1114],
+      "Tyamkemaiyung": [27.2102, 86.9685]
+    }
+  },
+  "Chitwan": {
+    "center": [27.5847, 84.4367],
+    "municipalities": {
+      "Bharatpur": [27.6527, 84.3863],
+      "Ichchhyakamana": [27.8024, 84.5934],
+      "Kalika": [27.7095, 84.5884],
+      "Khairahani": [27.6055, 84.5733],
+      "Madi": [27.4204, 84.3733],
+      "Rapti": [27.6491, 84.6918],
+      "Ratnanagar": [27.6189, 84.5161]
+    }
+  },
+  "Dadeldhura": {
+    "center": [29.2231, 80.4907],
+    "municipalities": {
+      "Ajaymeru": [29.3613, 80.5194],
+      "Alital": [29.1351, 80.5124],
+      "Amargadhi": [29.2826, 80.5847],
+      "Bhageshwar": [29.2812, 80.4065],
+      "Ganayapdhura": [29.2459, 80.6791],
+      "Nawadurga": [29.3581, 80.7020],
+      "Parashuram": [29.1287, 80.3464]
+    }
+  },
+  "Dailekh": {
+    "center": [28.8813, 81.6807],
+    "municipalities": {
+      "Aathabis": [29.0235, 81.4926],
+      "Bhagawatimai": [28.7927, 81.8323],
+      "Bhairabi": [28.9524, 81.6446],
+      "Chamunda Bindrasaini": [28.9346, 81.5604],
+      "Dullu": [28.8317, 81.6084],
+      "Dungeshwor": [28.7485, 81.7210],
+      "Gurans": [28.7063, 81.6851],
+      "Mahabu": [28.9483, 81.6952],
+      "Narayan": [28.8618, 81.7409],
+      "Naumule": [28.9311, 81.8246],
+      "Thantikandh": [29.0020, 81.5527]
+    }
+  },
+  "Dang": {
+    "center": [27.9686, 82.4042],
+    "municipalities": {
+      "Babai": [28.1821, 82.0623],
+      "Banglachuli": [27.9896, 82.6624],
+      "Dangisharan": [28.0847, 82.1771],
+      "Gadhawa": [27.7670, 82.6070],
+      "Ghorahi": [28.0231, 82.4788],
+      "Lamahi": [27.9131, 82.4187],
+      "Rajpur": [27.8386, 82.3127],
+      "Rapti": [27.8674, 82.7014],
+      "Shantinagar": [28.1829, 82.1933],
+      "Tulsipur": [28.1114, 82.3083]
+    }
+  },
+  "Darchula": {
+    "center": [29.9481, 80.7930],
+    "municipalities": {
+      "Apihimal": [29.8606, 80.9072],
+      "Byas": [30.1334, 80.8612],
+      "Dunhu": [29.8857, 80.6174],
+      "Lekam": [29.6597, 80.4587],
+      "Mahakali": [29.8043, 80.5429],
+      "Malikaarjun": [29.7334, 80.4367],
+      "Marma": [29.7394, 80.8216],
+      "Naugad": [29.7941, 80.6668],
+      "Shailyashikhar": [29.7092, 80.5714]
+    }
+  },
+  "Dhading": {
+    "center": [27.9545, 84.9624],
+    "municipalities": {
+      "Benighat Rorang": [27.7561, 84.7687],
+      "Dhunibesi": [27.7295, 85.1821],
+      "Gajuri": [27.7493, 84.9054],
+      "Galchi": [27.7927, 84.9898],
+      "Gangajamuna": [28.0862, 84.9321],
+      "Jwalamukhi": [27.9232, 84.7941],
+      "Khaniyabash": [28.0821, 85.0448],
+      "Netrawati Dabjong": [27.9864, 84.9738],
+      "Nilakantha": [27.9186, 84.9218],
+      "Rubi Valley": [28.2219, 85.0934],
+      "Siddhalek": [27.8423, 84.8475],
+      "Thakre": [27.7380, 85.0667],
+      "Tripura Sundari": [28.0216, 84.8603]
+    }
+  },
+  "Dhankuta": {
+    "center": [26.9906, 87.3334],
+    "municipalities": {
+      "Chaubise": [26.9139, 87.4776],
+      "Chhathar Jorpati": [27.0264, 87.3905],
+      "Dhankuta": [26.9829, 87.3309],
+      "Mahalaxmi": [27.1367, 87.3326],
+      "Pakhribas": [27.0522, 87.2544],
+      "Sangurigadhi": [26.8958, 87.3100],
+      "Shahidbhumi": [26.9546, 87.2188]
+    }
+  },
+  "Dhanusha": {
+    "center": [26.8284, 86.0362],
+    "municipalities": {
+      "Aaurahi": [26.7115, 86.0180],
+      "Bateshwor": [26.8848, 85.9251],
+      "Bideha": [26.6787, 86.0627],
+      "Chhireshwornath": [26.8462, 85.9757],
+      "Dhanauji": [26.6770, 85.9855],
+      "Dhanusadham": [26.8740, 86.0455],
+      "Ganeshman Charnath": [26.9390, 86.1257],
+      "Hansapur": [26.7577, 86.0299],
+      "Janaknandani": [26.6443, 86.1362],
+      "Janakpur": [26.7254, 85.9367],
+      "Kamala": [26.6992, 86.1583],
+      "Lakshminiya": [26.7979, 85.9365],
+      "Mithila": [26.9787, 85.9672],
+      "Mithila Bihari": [26.7973, 86.0035],
+      "Mukhiyapatti Musarmiya": [26.6040, 85.8809],
+      "Nagarain": [26.6441, 85.9269],
+      "Sabaila": [26.7984, 86.1047],
+      "Sahidnagar": [26.7347, 86.1092]
+    }
+  },
+  "Dolakha": {
+    "center": [27.7854, 86.2010],
+    "municipalities": {
+      "Baiteshwor": [27.6341, 86.1306],
+      "Bhimeshwor": [27.6868, 86.0204],
+      "Bigu": [27.9354, 86.1611],
+      "Gaurishankar": [27.8233, 86.3458],
+      "Jiri": [27.6633, 86.2855],
+      "Kalinchok": [27.7495, 86.0908],
+      "Melung": [27.5440, 86.0458],
+      "Sailung": [27.6179, 85.9818],
+      "Tamakoshi": [27.5453, 86.1241]
+    }
+  },
+  "Dolpa": {
+    "center": [29.1706, 83.0541],
+    "municipalities": {
+      "Chharka Tangsong": [28.9791, 83.3696],
+      "Dolpo Buddha": [29.2741, 83.2671],
+      "Jagadulla": [29.2403, 82.6485],
+      "Kaike": [28.9050, 83.0491],
+      "Mudkechula": [29.0504, 82.5128],
+      "Shey Phoksundo": [29.3821, 82.9672],
+      "Thuli Bheri": [28.9319, 82.8689],
+      "Tripurasundari": [29.0223, 82.7517]
+    }
+  },
+  "Doti": {
+    "center": [29.1696, 80.8962],
+    "municipalities": {
+      "Adharsha": [29.3442, 80.8770],
+      "Badikedar": [29.0216, 80.8824],
+      "Bogtan": [29.0547, 81.0400],
+      "Dipayal Silgadi": [29.2636, 80.9699],
+      "Jorayal": [29.1078, 80.7008],
+      "K I Singh": [29.1710, 80.9652],
+      "Purbichauki": [29.2748, 81.0661],
+      "Sayal": [29.3738, 80.9746],
+      "Shikhar": [29.2352, 80.8209]
+    }
+  },
+  "Gorkha": {
+    "center": [28.3186, 84.7924],
+    "municipalities": {
+      "Aarughat": [28.1204, 84.8524],
+      "Ajirkot": [28.2369, 84.6837],
+      "Bhimsen": [28.0115, 84.7426],
+      "Chum Nubri": [28.5336, 84.8328],
+      "Dharche": [28.3045, 84.9272],
+      "Gandaki": [27.8591, 84.7097],
+      "Gorkha": [27.9827, 84.6015],
+      "Palungtar": [28.0101, 84.5083],
+      "Sahid Lakhan": [27.9260, 84.6356],
+      "Siranchok": [28.0910, 84.6033],
+      "Sulikot": [28.1624, 84.7357]
+    }
+  },
+  "Gulmi": {
+    "center": [28.0937, 83.3090],
+    "municipalities": {
+      "Chandrakot": [28.1080, 83.4078],
+      "Chatrakot": [27.9839, 83.3492],
+      "Dhurkot": [28.1114, 83.1450],
+      "Gulmidarbar": [28.0345, 83.3114],
+      "Isma": [28.1568, 83.2139],
+      "Kaligandaki": [28.0512, 83.5444],
+      "Madane": [28.1759, 83.0750],
+      "Malika": [28.2155, 83.1485],
+      "Musikot": [28.1669, 83.2937],
+      "Resunga": [28.0676, 83.2603],
+      "Ruru": [27.9805, 83.4235],
+      "Satyawati": [28.0312, 83.4703]
+    }
+  },
+  "Humla": {
+    "center": [30.0323, 81.8817],
+    "municipalities": {
+      "Adanchuli": [29.7053, 81.8483],
+      "Chankheli": [29.8482, 82.2532],
+      "Kharpunath": [30.0233, 82.0434],
+      "Namkha": [30.1767, 81.6122],
+      "Sarkegad": [29.7924, 81.9327],
+      "Simkot": [30.1299, 81.9239],
+      "Tanjakot": [29.6847, 81.7595]
+    }
+  },
+  "Ilam": {
+    "center": [26.8808, 87.9041],
+    "municipalities": {
+      "Chulachuli": [26.7472, 87.7251],
+      "Deumai": [26.9209, 87.8325],
+      "Fakphokthum": [26.9653, 87.7518],
+      "Illam": [26.9310, 87.9113],
+      "Mai": [26.7664, 87.8706],
+      "Maijogmai": [26.9620, 88.0151],
+      "Mangsebung": [26.8316, 87.7306],
+      "Rong": [26.8027, 88.0733],
+      "Sandakpur": [27.0501, 87.9572],
+      "Suryodaya": [26.8903, 88.0712]
+    }
+  },
+  "Jajarkot": {
+    "center": [28.8653, 82.1697],
+    "municipalities": {
+      "Barekot": [28.9946, 82.2867],
+      "Bheri": [28.6973, 82.1649],
+      "Chhedagad": [28.7483, 82.0285],
+      "Junichande": [28.8962, 81.9810],
+      "Kuse": [28.8781, 82.1387],
+      "Shiwalaya": [28.6854, 81.9265],
+      "Tribeni Nalagad": [28.8786, 82.3760]
+    }
+  },
+  "Jhapa": {
+    "center": [26.5841, 87.9158],
+    "municipalities": {
+      "Arjundhara": [26.7041, 87.9869],
+      "Barhadashi": [26.5341, 87.9311],
+      "Bhadrapur": [26.5239, 88.0769],
+      "Birtamod": [26.6084, 87.9966],
+      "Buddhashanti": [26.7321, 88.0686],
+      "Damak": [26.6726, 87.6792],
+      "Gauradhaha": [26.5322, 87.7075],
+      "Gauriganj": [26.4641, 87.7509],
+      "Haldibari": [26.5153, 88.0041],
+      "Jhapa": [26.5105, 87.8676],
+      "Kachankawal": [26.4233, 88.0022],
+      "Kamal": [26.6148, 87.7377],
+      "Kankai": [26.6402, 87.9082],
+      "Mechinagar": [26.6749, 88.1183],
+      "Shivasataxi": [26.6117, 87.8233]
+    }
+  },
+  "Jumla": {
+    "center": [29.2717, 82.2191],
+    "municipalities": {
+      "Chandannath": [29.2950, 82.1541],
+      "Guthichaur": [29.1971, 82.3690],
+      "Hima": [29.2741, 81.9349],
+      "Kanakasundari": [29.4184, 82.0606],
+      "Patrasi": [29.3589, 82.3871],
+      "Sinja": [29.3432, 82.0295],
+      "Tatopani": [29.1359, 82.1221],
+      "Tila": [29.1865, 81.9865]
+    }
+  },
+  "Kailali": {
+    "center": [28.7415, 80.8809],
+    "municipalities": {
+      "Bardagoriya": [28.6802, 81.0427],
+      "Bhajani": [28.5173, 80.9656],
+      "Chure": [28.9316, 80.7040],
+      "Dhangadhi": [28.6930, 80.6564],
+      "Gauriganga": [28.7529, 80.7832],
+      "Ghodaghodi": [28.7054, 80.9417],
+      "Godawari": [28.8697, 80.5778],
+      "Janaki": [28.5694, 81.1440],
+      "Joshipur": [28.5749, 81.0269],
+      "Kailari": [28.5956, 80.8114],
+      "Lamkichuha": [28.6512, 81.1561],
+      "Mohanyal": [28.8170, 81.0510],
+      "Tikapur": [28.4850, 81.0883]
+    }
+  },
+  "Kalikot": {
+    "center": [29.1950, 81.7538],
+    "municipalities": {
+      "Kalika": [29.0798, 81.6302],
+      "Khandachakra": [29.1502, 81.6758],
+      "Mahawai": [29.0446, 81.8560],
+      "Naraharinath": [29.2153, 81.5340],
+      "Pachaljharana": [29.2498, 81.7217],
+      "Palata": [29.3502, 81.8415],
+      "Raskot": [29.2727, 81.6460],
+      "Sanni Tribeni": [29.2844, 81.5913],
+      "Tilagufa": [29.1459, 81.8575]
+    }
+  },
+  "Kanchanpur": {
+    "center": [28.8617, 80.3234],
+    "municipalities": {
+      "Bedkot": [28.9936, 80.2722],
+      "Belauri": [28.7002, 80.3542],
+      "Beldandi": [28.7734, 80.2651],
+      "Bhimdatta": [29.0067, 80.1696],
+      "Krishnapur": [28.8611, 80.4707],
+      "Laljhadi": [28.7618, 80.4295],
+      "Mahakali": [28.8960, 80.0862],
+      "Punarbas": [28.6476, 80.4787],
+      "Shuklaphanta": [28.9287, 80.3798]
+    }
+  },
+  "Kapilvastu": {
+    "center": [27.6276, 82.9834],
+    "municipalities": {
+      "Banganga": [27.6848, 83.1597],
+      "Bijayanagar": [27.6555, 82.7673],
+      "Buddhabhumi": [27.6855, 82.9996],
+      "Kapilbastu": [27.5638, 83.0743],
+      "Krishnanagar": [27.5295, 82.8173],
+      "Maharajgunj": [27.5438, 82.9378],
+      "Mayadevi": [27.5088, 83.1328],
+      "Shivaraj": [27.6934, 82.8544],
+      "Suddhodhan": [27.5151, 83.1952],
+      "Yashodhara": [27.4824, 83.0283]
+    }
+  },
+  "Kaski": {
+    "center": [28.3548, 83.9994],
+    "municipalities": {
+      "Annapurna": [28.4422, 83.8273],
+      "Machhapuchchhre": [28.4359, 83.9632],
+      "Madi": [28.3659, 84.1393],
+      "Pokhara Lekhnath": [28.2103, 83.9914],
+      "Rupa": [28.1422, 84.1753]
+    }
+  },
+  "Kathmandu": {
+    "center": [27.7279, 85.3496],
+    "municipalities": {
+      "Budhanilakantha": [27.7720, 85.3645],
+      "Chandragiri": [27.6866, 85.2318],
+      "Dakshinkali": [27.6160, 85.2633],
+      "Gokarneshwor": [27.7737, 85.4162],
+      "Kageshwori Manahora": [27.7349, 85.4215],
+      "Kathmandu": [27.7088, 85.3295],
+      "Kirtipur": [27.6665, 85.2774],
+      "Nagarjun": [27.7270, 85.2636],
+      "Shankharapur": [27.7533, 85.5013],
+      "Tarakeshwor": [27.7774, 85.2993],
+      "Tokha": [27.7752, 85.3325]
+    }
+  },
+  "Kavrepalanchok": {
+    "center": [27.5351, 85.6218],
+    "municipalities": {
+      "Banepa": [27.6481, 85.5159],
+      "Bethanchowk": [27.5067, 85.4983],
+      "Bhumlu": [27.6361, 85.7481],
+      "Chaurideurali": [27.5805, 85.8074],
+      "Dhulikhel": [27.6178, 85.5746],
+      "Khanikhola": [27.4285, 85.4990],
+      "Mahabharat": [27.3921, 85.6240],
+      "Mandandeupur": [27.7100, 85.6009],
+      "Namobuddha": [27.5530, 85.6421],
+      "Panauti": [27.5770, 85.4806],
+      "Panchkhal": [27.6367, 85.6409],
+      "Roshi": [27.4701, 85.6735],
+      "Temal": [27.5094, 85.7594]
+    }
+  },
+  "Khotang": {
+    "center": [27.1678, 86.7895],
+    "municipalities": {
+      "Ainselukhark": [27.3717, 86.7637],
+      "Barahapokhari": [26.9347, 86.8256],
+      "Diprung": [27.1036, 86.7912],
+      "Halesi Tuwachung": [27.1664, 86.6064],
+      "Jantedhunga": [26.9732, 86.9163],
+      "Kepilasagadhi": [27.3445, 86.8865],
+      "Khotehang": [27.0479, 86.8530],
+      "Rawa Besi": [27.2785, 86.7126],
+      "Rupakot Majhuwagadhi": [27.2328, 86.8051],
+      "Sakela": [27.1721, 86.8833]
+    }
+  },
+  "Lalitpur": {
+    "center": [27.5394, 85.3449],
+    "municipalities": {
+      "Bagmati": [27.4840, 85.3064],
+      "Godawari": [27.5843, 85.3378],
+      "Konjyosom": [27.5302, 85.3525],
+      "Lalitpur": [27.6504, 85.3180],
+      "Mahalaxmi": [27.6348, 85.3825],
+      "Mahankal": [27.4875, 85.4011]
+    }
+  },
+  "Lamjung": {
+    "center": [28.2891, 84.4322],
+    "municipalities": {
+      "Besishahar": [28.2173, 84.3826],
+      "Dordi": [28.2925, 84.5483],
+      "Dudhpokhari": [28.2159, 84.5885],
+      "Kwholasothar": [28.2914, 84.2536],
+      "MadhyaNepal": [28.1494, 84.2641],
+      "Marsyangdi": [28.3843, 84.4184],
+      "Rainas": [28.1164, 84.4978],
+      "Sundarbazar": [28.1530, 84.3716]
+    }
+  },
+  "Mahottari": {
+    "center": [26.8788, 85.8222],
+    "municipalities": {
+      "Aurahi": [26.8656, 85.8030],
+      "Balwa": [26.7682, 85.8218],
+      "Bardibas": [27.0357, 85.8576],
+      "Bhangaha": [26.8491, 85.8744],
+      "Ekdanra": [26.6871, 85.7673],
+      "Gaushala": [26.9492, 85.7839],
+      "Jaleswor": [26.6464, 85.8019],
+      "Loharpatti": [26.7692, 85.8674],
+      "Mahottari": [26.7032, 85.8140],
+      "Manra Siswa": [26.7244, 85.7557],
+      "Matihani": [26.6424, 85.8621],
+      "Pipra": [26.6941, 85.8707],
+      "Ramgopalpur": [26.8096, 85.7859],
+      "Samsi": [26.8055, 85.7502],
+      "Sonama": [26.8667, 85.7253]
+    }
+  },
+  "Makwanpur": {
+    "center": [27.4697, 85.0814],
+    "municipalities": {
+      "Bagmati": [27.3045, 85.4001],
+      "Bakaiya": [27.3322, 85.2551],
+      "Bhimphedi": [27.5276, 85.1067],
+      "Hetauda": [27.4157, 85.0294],
+      "Indrasarowar": [27.5934, 85.1982],
+      "Kailash": [27.6093, 84.9515],
+      "Makawanpurgadhi": [27.4450, 85.1391],
+      "Manahari": [27.4723, 84.8536],
+      "Raksirang": [27.5984, 84.8401],
+      "Thaha": [27.6513, 85.0883]
+    }
+  },
+  "Manang": {
+    "center": [28.6728, 84.2266],
+    "municipalities": {
+      "Chame": [28.5177, 84.2554],
+      "Narphu": [28.7693, 84.2327],
+      "Nashong": [28.5890, 84.4145],
+      "Neshyang": [28.6594, 84.0243]
+    }
+  },
+  "Morang": {
+    "center": [26.6171, 87.4727],
+    "municipalities": {
+      "Belbari": [26.6293, 87.4420],
+      "Biratnagar": [26.4490, 87.2797],
+      "Budhiganga": [26.5610, 87.3007],
+      "Dhanpalthan": [26.4564, 87.4052],
+      "Gramthan": [26.5535, 87.3580],
+      "Jahada": [26.4054, 87.3354],
+      "Kanepokhari": [26.5961, 87.5030],
+      "Katahari": [26.4868, 87.3459],
+      "Kerabari": [26.7855, 87.4067],
+      "Letang": [26.7551, 87.5192],
+      "Miklajung": [26.7806, 87.6149],
+      "Patahrishanishchare": [26.6115, 87.5677],
+      "Rangeli": [26.4942, 87.4728],
+      "Ratuwamai": [26.4788, 87.6226],
+      "Sundarharaicha": [26.6571, 87.3524],
+      "Sunwarshi": [26.4810, 87.5572],
+      "Uralabari": [26.6489, 87.6243]
+    }
+  },
+  "Mugu": {
+    "center": [29.6180, 82.3725],
+    "municipalities": {
+      "Chhayanath Rara": [29.5329, 82.1700],
+      "Khatyad": [29.5142, 81.8950],
+      "Mugum Karmarong": [29.6495, 82.5493],
+      "Soru": [29.6283, 81.9856]
+    }
+  },
+  "Mustang": {
+    "center": [28.9812, 83.8599],
+    "municipalities": {
+      "Barhagaun Muktikhsetra": [28.8896, 83.7510],
+      "Dalome": [29.0350, 83.9455],
+      "Gharapjhong": [28.7615, 83.7283],
+      "Lomanthang": [29.2082, 83.9881],
+      "Thasang": [28.6809, 83.6168]
+    }
+  },
+  "Myagdi": {
+    "center": [28.5530, 83.4620],
+    "municipalities": {
+      "Annapurna": [28.5297, 83.7111],
+      "Beni": [28.3527, 83.5357],
+      "Dhaulagiri": [28.6233, 83.3506],
+      "Malika": [28.4192, 83.3554],
+      "Mangala": [28.3782, 83.4528],
+      "Raghuganga": [28.5328, 83.5198]
+    }
+  },
+  "Nawalparasi East": {
+    "center": [27.6872, 84.0643],
+    "municipalities": {
+      "Binayee Tribeni": [27.6498, 83.8397],
+      "Bulingtar": [27.8084, 84.1971],
+      "Bungdikali": [27.8120, 84.0657],
+      "Devchuli": [27.7154, 84.2077],
+      "Gaidakot": [27.7296, 84.3315],
+      "Hupsekot": [27.7169, 84.0563],
+      "Kawasoti": [27.6415, 84.1238],
+      "Madhyabindu": [27.6279, 83.9823]
+    }
+  },
+  "Nawalparasi West": {
+    "center": [27.5280, 83.7408],
+    "municipalities": {
+      "Bardaghat": [27.5563, 83.7978],
+      "Palhi Nandan": [27.4648, 83.6732],
+      "Pratappur": [27.4375, 83.7928],
+      "Ramgram": [27.5266, 83.6510],
+      "Sarawal": [27.5059, 83.7333],
+      "Sunwal": [27.6177, 83.6677],
+      "Susta": [27.4225, 83.8592]
+    }
+  },
+  "Nuwakot": {
+    "center": [27.9148, 85.2376],
+    "municipalities": {
+      "Belkotgadhi": [27.8247, 85.1251],
+      "Bidur": [27.9257, 85.1383],
+      "Dupcheshwar": [27.9378, 85.4286],
+      "Kakani": [27.8182, 85.2335],
+      "Kispang": [28.0314, 85.1276],
+      "Likhu": [27.8928, 85.2265],
+      "Meghang": [27.9884, 85.0585],
+      "Panchakanya": [27.8939, 85.3170],
+      "Shivapuri": [27.8524, 85.3772],
+      "Suryagadhi": [27.9452, 85.2549],
+      "Tadi": [27.9560, 85.3320],
+      "Tarkeshwar": [27.8894, 85.0415]
+    }
+  },
+  "Okhaldhunga": {
+    "center": [27.3292, 86.4210],
+    "municipalities": {
+      "Champadevi": [27.3100, 86.2938],
+      "Chisankhugadhi": [27.3070, 86.6169],
+      "Khijidemba": [27.4533, 86.3648],
+      "Likhu": [27.3806, 86.2690],
+      "Manebhanjyang": [27.2169, 86.4710],
+      "Molung": [27.3652, 86.4304],
+      "Siddhicharan": [27.3234, 86.5165],
+      "Sunkoshi": [27.2695, 86.3748]
+    }
+  },
+  "Palpa": {
+    "center": [27.8172, 83.6257],
+    "municipalities": {
+      "Bagnaskali": [27.8862, 83.5932],
+      "Mathagadhi": [27.7565, 83.6584],
+      "Nisdi": [27.7744, 83.9012],
+      "Purbakhola": [27.8139, 83.7757],
+      "Rainadevi Chhahara": [27.8513, 83.3343],
+      "Rambha": [27.8689, 83.6946],
+      "Rampur": [27.8536, 83.8857],
+      "Ribdikot": [27.8574, 83.4318],
+      "Tansen": [27.8664, 83.5225],
+      "Tinau": [27.7687, 83.4750]
+    }
+  },
+  "Panchthar": {
+    "center": [27.1147, 87.7784],
+    "municipalities": {
+      "Falelung": [27.1729, 87.9292],
+      "Falgunanda": [27.0493, 87.7418],
+      "Hilihang": [27.2211, 87.7652],
+      "Kummayak": [27.0676, 87.6328],
+      "Miklajung": [26.9239, 87.6281],
+      "Phidim": [27.1166, 87.8019],
+      "Tumbewa": [26.9815, 87.5815],
+      "Yangwarak": [27.2820, 87.9540]
+    }
+  },
+  "Parbat": {
+    "center": [28.2111, 83.6809],
+    "municipalities": {
+      "Bihadi": [28.0567, 83.6015],
+      "Jaljala": [28.3312, 83.6197],
+      "Kushma": [28.2314, 83.7064],
+      "Mahashila": [28.0943, 83.6714],
+      "Modi": [28.2995, 83.7271],
+      "Painyu": [28.0443, 83.6679],
+      "Phalebas": [28.1560, 83.6882]
+    }
+  },
+  "Parsa": {
+    "center": [27.2394, 84.7823],
+    "municipalities": {
+      "Bahudaramai": [27.0826, 84.8295],
+      "Bindabasini": [27.0354, 84.7964],
+      "Birgunj": [27.0824, 84.8960],
+      "Chhipaharmai": [27.0584, 84.6735],
+      "Dhobini": [27.0968, 84.6961],
+      "Jagarnathpur": [27.1391, 84.7252],
+      "Jirabhawani": [27.2000, 84.7345],
+      "Kalikamai": [27.0657, 84.7286],
+      "Pakahamainpur": [27.0279, 84.7377],
+      "Parsagadhi": [27.1707, 84.8917],
+      "Paterwasugauli": [27.1930, 84.7923],
+      "Pokhariya": [27.0768, 84.7659],
+      "SakhuwaPrasauni": [27.1664, 84.8277],
+      "Thori": [27.3205, 84.6369]
+    }
+  },
+  "Pyuthan": {
+    "center": [28.1153, 82.8670],
+    "municipalities": {
+      "Ayirabati": [27.9919, 82.9243],
+      "Gaumukhi": [28.2539, 83.0219],
+      "Jhimruk": [28.1442, 82.9843],
+      "Mallarani": [28.0718, 82.9136],
+      "Mandavi": [28.0446, 82.7613],
+      "Naubahini": [28.2524, 82.9182],
+      "Pyuthan": [28.1254, 82.8531],
+      "Sarumarani": [27.9479, 82.8314],
+      "Sworgadwary": [28.1339, 82.6960]
+    }
+  },
+  "Ramechhap": {
+    "center": [27.5133, 86.1797],
+    "municipalities": {
+      "Doramba": [27.5491, 85.9236],
+      "Gokulganga": [27.5761, 86.2666],
+      "Khadadevi": [27.4379, 85.9454],
+      "Likhu Tamakoshi": [27.4390, 86.1857],
+      "Manthali": [27.4085, 86.0667],
+      "Ramechhap": [27.3159, 86.1488],
+      "Sunapati": [27.4955, 85.8582],
+      "Umakunda": [27.6607, 86.4248]
+    }
+  },
+  "Rasuwa": {
+    "center": [28.1830, 85.4182],
+    "municipalities": {
+      "Gosaikunda": [28.2121, 85.5096],
+      "Kalika": [28.0269, 85.2243],
+      "Naukunda": [28.0249, 85.3069],
+      "Parbati Kunda": [28.2153, 85.2532],
+      "Uttargaya": [28.0872, 85.1862]
+    }
+  },
+  "Rautahat": {
+    "center": [27.0013, 85.3046],
+    "municipalities": {
+      "Baudhimai": [26.8902, 85.2210],
+      "Brindaban": [27.0410, 85.3757],
+      "Chandrapur": [27.1386, 85.3705],
+      "Dewahhi Gonahi": [26.9317, 85.2614],
+      "Durga Bhagwati": [26.8380, 85.3248],
+      "Gadhimai": [26.9420, 85.3700],
+      "Garuda": [26.9536, 85.3188],
+      "Gaur": [26.7778, 85.2770],
+      "Gujara": [27.1047, 85.2718],
+      "Ishanath": [26.7931, 85.2156],
+      "Katahariya": [26.9953, 85.2524],
+      "Madhav Narayan": [26.8906, 85.3316],
+      "Maulapur": [26.9295, 85.2035],
+      "Paroha": [26.8545, 85.2371],
+      "Phatuwa Bijayapur": [27.0200, 85.2057],
+      "Rajdevi": [26.7775, 85.3174],
+      "Rajpur": [26.8166, 85.2581],
+      "Yemunamai": [26.8452, 85.2991]
+    }
+  },
+  "Rolpa": {
+    "center": [28.3440, 82.6300],
+    "municipalities": {
+      "Duikholi": [28.4807, 82.5518],
+      "Lungri": [28.2732, 82.8188],
+      "Madi": [28.3925, 82.5000],
+      "Rolpa": [28.3371, 82.6281],
+      "Runtigadi": [28.1869, 82.5218],
+      "Sukidaha": [28.4450, 82.4230],
+      "Sunchhahari": [28.3758, 82.8259],
+      "Suwarnabati": [28.2472, 82.7089],
+      "Thawang": [28.4636, 82.7437],
+      "Tribeni": [28.2964, 82.4685]
+    }
+  },
+  "Rukum East": {
+    "center": [28.6739, 82.8128],
+    "municipalities": {
+      "Bhume": [28.5462, 82.7020],
+      "Putha Uttarganga": [28.6454, 82.8234],
+      "Sisne": [28.7302, 82.6399]
+    }
+  },
+  "Rukum West": {
+    "center": [28.7387, 82.4623],
+    "municipalities": {
+      "Aathbiskot": [28.8425, 82.5157],
+      "Banfikot": [28.7040, 82.5047],
+      "Chaurjahari": [28.6357, 82.2642],
+      "Musikot": [28.6111, 82.4805],
+      "Sani Bheri": [28.6765, 82.3443],
+      "Tribeni": [28.5645, 82.4221]
+    }
+  },
+  "Rupandehi": {
+    "center": [27.5764, 83.3916],
+    "municipalities": {
+      "Butwal": [27.6889, 83.4351],
+      "Devdaha": [27.6510, 83.5617],
+      "Gaidahawa": [27.5797, 83.2776],
+      "Kanchan": [27.6425, 83.2625],
+      "Kotahimai": [27.4469, 83.3524],
+      "Lumbini Sanskritik": [27.4726, 83.2686],
+      "Marchawari": [27.3732, 83.3532],
+      "Mayadevi": [27.5147, 83.3644],
+      "Omsatiya": [27.5343, 83.5122],
+      "Rohini": [27.4959, 83.5500],
+      "Sainamaina": [27.7117, 83.3077],
+      "Sammarimai": [27.3894, 83.3064],
+      "Siddharthanagar": [27.5011, 83.4443],
+      "Siyari": [27.5667, 83.3980],
+      "Sudhdhodhan": [27.6221, 83.3708],
+      "Tillotama": [27.6081, 83.4884]
+    }
+  },
+  "Salyan": {
+    "center": [28.4018, 82.1455],
+    "municipalities": {
+      "Bagchaur": [28.4755, 82.3290],
+      "Bangad Kupinde": [28.4893, 82.0556],
+      "Chhatreshwori": [28.3554, 82.2931],
+      "Darma": [28.5530, 82.3137],
+      "Dhorchaur": [28.4670, 82.1812],
+      "Kalimati": [28.3010, 81.9483],
+      "Kapurkot": [28.2534, 82.3618],
+      "Kumakhmalika": [28.5587, 82.1964],
+      "Sharada": [28.3816, 82.1642],
+      "Tribeni": [28.2817, 82.2330]
+    }
+  },
+  "Sankhuwasabha": {
+    "center": [27.5818, 87.2807],
+    "municipalities": {
+      "Bhotkhola": [27.7588, 87.4513],
+      "Chainpur": [27.3049, 87.3638],
+      "Chichila": [27.4797, 87.2344],
+      "Dharmadevi": [27.2076, 87.3487],
+      "Khandbari": [27.3987, 87.1955],
+      "Madi": [27.2569, 87.4182],
+      "Makalu": [27.6845, 87.2276],
+      "Panchakhapan": [27.3547, 87.3097],
+      "Sabhapokhari": [27.4472, 87.3642],
+      "Silichong": [27.5603, 87.0564]
+    }
+  },
+  "Saptari": {
+    "center": [26.5977, 86.7486],
+    "municipalities": {
+      "Agnisair Krishna Savaran": [26.6468, 86.7970],
+      "Balan Bihul": [26.5711, 86.5221],
+      "Belhi Chapena": [26.4951, 86.6756],
+      "Bishnupur": [26.5183, 86.7203],
+      "Bode Barsain": [26.5642, 86.5739],
+      "Chhinnamasta": [26.4617, 86.7341],
+      "Dakneshwori": [26.5298, 86.6328],
+      "Hanumannagar Kankalini": [26.5121, 86.8787],
+      "Kanchanrup": [26.6358, 86.9007],
+      "Khadak": [26.6404, 86.6071],
+      "Mahadeva": [26.5503, 86.8182],
+      "Rajbiraj": [26.5351, 86.7679],
+      "Rupani": [26.6123, 86.7321],
+      "Saptakoshi": [26.7103, 86.9298],
+      "Shambhunath": [26.6379, 86.6845],
+      "Surunga": [26.6990, 86.5421],
+      "Tilathi Koiladi": [26.4892, 86.8086],
+      "Tirahut": [26.5930, 86.8559]
+    }
+  },
+  "Sarlahi": {
+    "center": [26.9858, 85.5676],
+    "municipalities": {
+      "Bagmati": [27.0775, 85.4795],
+      "Balara": [26.7950, 85.3710],
+      "Barahathawa": [26.9815, 85.4560],
+      "Basbariya": [26.9257, 85.4417],
+      "Bishnu": [26.8151, 85.4749],
+      "Bramhapuri": [26.8900, 85.6122],
+      "Chakraghatta": [26.8997, 85.5121],
+      "Chandranagar": [26.9373, 85.6028],
+      "Dhankaul": [26.8828, 85.4115],
+      "Godaita": [26.8441, 85.4479],
+      "Haripur": [27.0110, 85.5507],
+      "Haripurwa": [26.9144, 85.6892],
+      "Hariwan": [27.1003, 85.5765],
+      "Ishworpur": [27.0090, 85.6962],
+      "Kabilasi": [26.9408, 85.5391],
+      "Kaudena": [26.8584, 85.5095],
+      "Lalbandi": [27.1026, 85.6913],
+      "Malangawa": [26.8585, 85.5502],
+      "Parsa": [26.8734, 85.6561],
+      "Ramnagar": [26.8379, 85.3838]
+    }
+  },
+  "Sindhuli": {
+    "center": [27.2012, 85.9461],
+    "municipalities": {
+      "Dudhouli": [27.0323, 86.2411],
+      "Ghanglekh": [27.3431, 85.7886],
+      "Golanjor": [27.2519, 86.0700],
+      "Hariharpurgadhi": [27.2514, 85.5434],
+      "Kamalamai": [27.1875, 85.9329],
+      "Marin": [27.2551, 85.6996],
+      "Phikkal": [27.1867, 86.2885],
+      "Sunkoshi": [27.3794, 85.8838],
+      "Tinpatan": [27.1335, 86.1346]
+    }
+  },
+  "Sindhupalchok": {
+    "center": [27.9147, 85.7419],
+    "municipalities": {
+      "Balefi": [27.7810, 85.8059],
+      "Barhabise": [27.8215, 85.9024],
+      "Bhotekoshi": [27.9178, 85.9386],
+      "Chautara SangachokGadhi": [27.7577, 85.7221],
+      "Helambu": [28.0002, 85.5305],
+      "Indrawati": [27.7837, 85.6413],
+      "Jugal": [28.0153, 85.7934],
+      "Lisangkhu Pakhar": [27.6734, 85.8781],
+      "Melamchi": [27.8263, 85.5431],
+      "Panchpokhari Thangpal": [28.0134, 85.6458],
+      "Sunkoshi": [27.7093, 85.8092],
+      "Tripurasundari": [27.7526, 85.9477]
+    }
+  },
+  "Siraha": {
+    "center": [26.7461, 86.3448],
+    "municipalities": {
+      "Arnama": [26.6958, 86.2907],
+      "Aurahi": [26.6419, 86.3090],
+      "Bariyarpatti": [26.6299, 86.3695],
+      "Bhagawanpur": [26.5858, 86.4743],
+      "Bishnupur": [26.7286, 86.2537],
+      "Dhangadhimai": [26.8104, 86.4161],
+      "Golbazar": [26.8144, 86.3463],
+      "Kalyanpur": [26.7602, 86.2020],
+      "Karjanha": [26.8679, 86.1819],
+      "Lahan": [26.7565, 86.4836],
+      "Laxmipur Patari": [26.6685, 86.4149],
+      "Mirchaiya": [26.8350, 86.2599],
+      "Naraha": [26.7749, 86.2822],
+      "Nawarajpur": [26.6076, 86.4351],
+      "Sakhuwanankarkatti": [26.6365, 86.4717],
+      "Siraha": [26.6471, 86.2219],
+      "Sukhipur": [26.6963, 86.3527]
+    }
+  },
+  "Solukhumbu": {
+    "center": [27.7102, 86.7230],
+    "municipalities": {
+      "Dudhkoshi": [27.5330, 86.6954],
+      "Khumbupasanglahmu": [27.8773, 86.7292],
+      "Likhupike": [27.5566, 86.4396],
+      "Mahakulung": [27.6445, 86.9046],
+      "Nechasalyan": [27.3704, 86.6106],
+      "Solududhakunda": [27.5670, 86.5750],
+      "Sotang": [27.4967, 86.7893],
+      "Thulung Dudhkoshi": [27.4296, 86.7012]
+    }
+  },
+  "Sunsari": {
+    "center": [26.6502, 87.1725],
+    "municipalities": {
+      "Barah": [26.7544, 87.1361],
+      "Barju": [26.4592, 87.2085],
+      "Bhokraha Narsingh": [26.5915, 87.1002],
+      "Dewanganj": [26.4522, 87.1531],
+      "Dharan": [26.8006, 87.2770],
+      "Duhabi": [26.5542, 87.2490],
+      "Gadhi": [26.5604, 87.1993],
+      "Harinagar": [26.4984, 87.1159],
+      "Inaruwa": [26.6067, 87.1649],
+      "Itahari": [26.6724, 87.2675],
+      "Koshi": [26.5668, 87.0097],
+      "Ramdhuni": [26.6872, 87.1831]
+    }
+  },
+  "Surkhet": {
+    "center": [28.6411, 81.5882],
+    "municipalities": {
+      "Barahtal": [28.6623, 81.4758],
+      "Bheriganga": [28.4575, 81.6937],
+      "Birendranagar": [28.6022, 81.6363],
+      "Chaukune": [28.8754, 81.1944],
+      "Chingad": [28.6206, 81.8334],
+      "Gurbhakot": [28.4289, 81.8937],
+      "Lekbeshi": [28.5398, 81.7534],
+      "Panchpuri": [28.7896, 81.3845],
+      "Simta": [28.5521, 81.9551]
+    }
+  },
+  "Syangja": {
+    "center": [28.0209, 83.8053],
+    "municipalities": {
+      "Aandhikhola": [28.1564, 83.8000],
+      "Arjunchaupari": [28.1021, 83.7593],
+      "Bhirkot": [28.0396, 83.7747],
+      "Biruwa": [28.0094, 83.8994],
+      "Chapakot": [27.9121, 83.8587],
+      "Galyang": [27.9547, 83.6743],
+      "Harinas": [27.9831, 83.9599],
+      "Kaligandagi": [27.9506, 83.5363],
+      "Phedikhola": [28.1718, 83.8702],
+      "Putalibazar": [28.0983, 83.8950],
+      "Waling": [27.9841, 83.7689]
+    }
+  },
+  "Tanahun": {
+    "center": [27.9552, 84.2533],
+    "municipalities": {
+      "Anbukhaireni": [27.8753, 84.4879],
+      "Bandipur": [27.9187, 84.3961],
+      "Bhanu": [28.0539, 84.3990],
+      "Bhimad": [27.9654, 84.0450],
+      "Byas": [28.0130, 84.2875],
+      "Devghat": [27.8102, 84.3743],
+      "Ghiring": [27.8930, 84.0542],
+      "Myagde": [28.0002, 84.1680],
+      "Rhishing": [27.8980, 84.2220],
+      "Shuklagandaki": [28.0646, 84.0687]
+    }
+  },
+  "Taplejung": {
+    "center": [27.5818, 87.8244],
+    "municipalities": {
+      "Aathrai Tribeni": [27.3092, 87.6219],
+      "Maiwakhola": [27.3733, 87.5158],
+      "Meringden": [27.4651, 87.5476],
+      "Mikwakhola": [27.5832, 87.6304],
+      "Pathibhara Yangwarak": [27.3150, 87.7551],
+      "Phaktanglung": [27.7027, 87.8997],
+      "Phungling": [27.3806, 87.7146],
+      "Sidingba": [27.3520, 87.9444],
+      "Sirijangha": [27.4757, 87.9491]
+    }
+  },
+  "Terhathum": {
+    "center": [27.1540, 87.5515],
+    "municipalities": {
+      "Aathrai": [27.2140, 87.6637],
+      "Chhathar": [27.0400, 87.4816],
+      "Laligurans": [27.1276, 87.4507],
+      "Menchayam": [27.2439, 87.5234],
+      "Myanglung": [27.1385, 87.5286],
+      "Phedap": [27.1801, 87.5872]
+    }
+  },
+  "Udayapur": {
+    "center": [26.9027, 86.6838],
+    "municipalities": {
+      "Belaka": [26.8242, 87.0526],
+      "Chaudandigadhi": [26.8084, 86.8828],
+      "Katari": [26.9986, 86.3866],
+      "Rautamai": [26.9817, 86.6736],
+      "Sunkoshi": [27.0869, 86.6434],
+      "Tapli": [27.0781, 86.5453],
+      "Triyuga": [26.8066, 86.6933],
+      "Udayapurgadhi": [26.9374, 86.5389]
+    }
+  }
+}
