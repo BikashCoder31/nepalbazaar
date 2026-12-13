@@ -33,6 +33,7 @@ async function fixture(target: (typeof targets)[number], configFailures: Readonl
   let response = { status: 200, body: '{}' };
   let lost = false;
   let deferRefresh = false;
+  let refreshStarted: (() => void) | undefined;
   let releaseRefresh: (() => void) | undefined;
   await page.route('https://shipping-safety.test/**', async (route) => {
     const request = route.request();
@@ -46,7 +47,7 @@ async function fixture(target: (typeof targets)[number], configFailures: Readonl
         await route.fulfill({ status: failure, contentType: 'application/json', body: '{"error":"Form not found"}' });
         return;
       }
-      if (deferRefresh && formId === target.id) await new Promise<void>((resolve) => { releaseRefresh = resolve; });
+      if (deferRefresh && formId === target.id) await new Promise<void>((resolve) => { releaseRefresh = resolve; refreshStarted?.(); });
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ config: { formId, version, publishedAt: 1, fields: [{ id: 'context_note', key: 'context_note', label: 'Shipping context', type: 'short_text', required: true, order: 0, status: 'active' }] } }) });
     } else if (path === target.path && request.method() === 'POST') {
       bodies.push(JSON.parse(request.postData() ?? '{}') as Record<string, unknown>);
@@ -70,14 +71,26 @@ async function fixture(target: (typeof targets)[number], configFailures: Readonl
   };
   const send = async (form: FixtureLocator) => {
     const count = bodies.length;
+    const refreshed = () => (window as Window & {refreshes?: number}).refreshes ?? 0;
+    const before = await page.evaluate(refreshed);
+    const success = !lost && (response.status === 201 || response.body === '{"ok":true}');
     await form.getByRole('button', { name: target.submit, exact: true }).click();
-    await page.waitForTimeout(80);
+    // Wait for the application to finish handling the response before checking the retry key.
+    if (success) {
+      await page.waitForFunction((previous: number) =>
+        ((window as Window & {refreshes?: number}).refreshes ?? 0) > previous, before);
+    } else {
+      await page.getByText(/retry unchanged details before starting a new attempt/).waitFor();
+    }
     assert.equal(bodies.length, count + 1);
   };
   return { browser, page, bodies, versions, mount, send,
     respond(status: number, body: string) { lost = false; response = { status, body }; },
     lose() { lost = true; },
-    pauseRefresh() { deferRefresh = true; },
+    pauseRefresh() {
+      deferRefresh = true;
+      return new Promise<void>((resolve) => { refreshStarted = resolve; });
+    },
     resumeRefresh() { deferRefresh = false; releaseRefresh?.(); },
     success() { lost = false; response = { status: target.mode === 'request' ? 201 : 200, body: target.mode === 'request' ? '{"id":"job-created"}' : '{"ok":true}' }; },
   };
@@ -157,7 +170,7 @@ for (const target of targets) {
     } finally { await h.browser.close(); }
   });
 
-  void test(`${target.id} refreshes a stale catalog only after warned reset confirmation`, async () => {
+  void test(`${target.id} refreshes a stale catalog only after warned reset confirmation`, { timeout: 60_000 }, async () => {
     const h = await fixture(target);
     try {
       const form = await h.mount();
@@ -173,13 +186,16 @@ for (const target of targets) {
       assert.equal(await button.isDisabled(), true);
       assert.equal(h.versions.get(target.id), version);
       assert.equal(await h.page.evaluate((id: string) => Object.values(sessionStorage).includes(id), original), true);
-      h.pauseRefresh();
+      const pending = h.pauseRefresh();
       h.page.once('dialog', (dialog) => dialog.accept());
       await h.page.getByRole('button', { name: target.reset, exact: true }).click();
-      await h.page.waitForTimeout(80);
+      await pending;
       assert.equal(await button.isDisabled(), true, 'A pending real configuration fetch must keep submission frozen.');
       h.resumeRefresh();
-      await h.page.waitForTimeout(80);
+      await h.page.waitForFunction((id: string) => {
+        const form = document.querySelector<HTMLFormElement>(`form[data-form-id="${id}"]`);
+        return form?.querySelector('button:not([type="button"]):enabled') != null;
+      }, target.id);
       assert.equal(await button.isEnabled(), true, 'Accepted stale reset must refresh the actual catalog.');
       assert.equal(h.versions.get(target.id), Number(version) + 1);
       assert.equal(await form.locator('[name="note"]').inputValue(), 'Fictional shipping note');

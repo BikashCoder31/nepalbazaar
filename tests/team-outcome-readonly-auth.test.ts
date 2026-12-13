@@ -18,6 +18,8 @@ void test('Team original-outcome GET never provisions or accepts an invited iden
   const {createStaffInvitation}=await import('../lib/db/repositories/staff');
   const invitation=await createStaffInvitation(f.db,{email:'pending-team@local.hastabazaar.test',role:'super_admin',invitedBy:'reviewer',now:f.now});
   const before=f.sqlite.prepare('SELECT COUNT(*) n FROM users').get()!.n;
+  const {getStaffUser} = await import('../lib/auth/staff');
+  assert.equal(await getStaffUser({readOnly:true}), null, 'Showing the shopping account notice must never accept an invitation.');
   const api=await import('../app/api/admin/team/governance/route');
   const response=await api.GET(new Request('http://localhost:3018/api/admin/team/governance?requestId=unknown-original'));
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM users').get()!.n,before,'A saved-outcome read must not create a new staff identity.');

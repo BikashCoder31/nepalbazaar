@@ -244,14 +244,14 @@ async function acceptMatchingInvitation(
   return findStaffBySubject(database, identity.userId);
 }
 
-export async function getStaffUser(): Promise<StaffUser | null> {
-  const identity = await getAuthenticatedUser();
+export async function getStaffUser(options: { readOnly?: boolean } = {}): Promise<StaffUser | null> {
+  const identity = await getAuthenticatedUser(options);
   if (!identity) return null;
 
   const database = databaseFromEnvironment();
   return (
     (await findStaffBySubject(database, identity.userId)) ??
-    acceptMatchingInvitation(database, identity)
+    (options.readOnly ? null : await acceptMatchingInvitation(database, identity))
   );
 }
 
