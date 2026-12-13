@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {build} from 'esbuild';
 import {execFileSync} from 'node:child_process';
+import {dirname} from 'node:path';
 import {mkdirSync} from 'node:fs';
 import type {FixtureBrowser,FixturePage} from './helpers/browser-fixture-types';
 type EvidencePage=FixturePage & {screenshot(options:{path:string;fullPage?:boolean}):Promise<Uint8Array>;on(event:'pageerror',handler:(error:Error)=>void):void;};
@@ -20,7 +21,7 @@ async function mount(contents:string,carousel=false){
     const baseline = process.env.FRONTEND_RECOVERY_BASELINE_SHA;
     assert.ok(baseline && /^[a-f0-9]{40}$/.test(baseline), 'Choose a full baseline commit from this repository.');
     execFileSync('git', ['merge-base', '--is-ancestor', baseline, 'HEAD']);
-    return {loader:'tsx',resolveDir:process.cwd(),contents:execFileSync('git',['show',`${baseline}:components/homepage/${name}`],{encoding:'utf8'})};
+    return {loader:'tsx',resolveDir:dirname(args.path),contents:execFileSync('git',['show',`${baseline}:components/homepage/${name}`],{encoding:'utf8'})};
   });
  }}]});
  const {chromium}=await import(playwrightPath) as {chromium:{launch(options:object):Promise<FixtureBrowser>}};
@@ -30,7 +31,7 @@ for(const mode of ['hero','occasion'] as const)void test(`${mode} retains story 
  const f=await mount(mode==='hero'?`import {HomepageHeroCarousel} from './components/homepage/homepage-hero-carousel';import {INITIAL_HOMEPAGE_HERO_SLIDES} from './lib/homepage/hero-slides';createRoot(document.getElementById('root')).render(<HomepageHeroCarousel slides={INITIAL_HOMEPAGE_HERO_SLIDES}/>);`:`import {HomepageOccasionCarousel} from './components/homepage/homepage-occasion-carousel';import {INITIAL_HOMEPAGE_OCCASION_SLIDES} from './lib/homepage/occasion-slides';createRoot(document.getElementById('root')).render(<HomepageOccasionCarousel slides={INITIAL_HOMEPAGE_OCCASION_SLIDES}/>);`,true);
  try{
   await f.page.route('https://recovery.test/**',async route=>route.fulfill({contentType:'text/html',body:'<title>Carousel recovery fixture</title><div id="root"></div><button id="outside">Outside carousel</button>'}));await f.page.goto('https://recovery.test/');
-  await f.page.evaluate(()=>{const w=window as unknown as {advances:number;tick:(milliseconds?:number)=>void;motion:(value:boolean)=>void};w.advances=0;let now=Date.now();Date.now=()=>now;const timers=new Map<number,[number,()=>void]>();let serial=100000;const timeout=window.setTimeout.bind(window),clear=window.clearTimeout.bind(window) as (id:number)=>void;window.setTimeout=((fn:TimerHandler,delay?:number,...args:unknown[])=>{if((delay===6000||delay===12000)&&typeof fn==='function'){const id=serial++;timers.set(id,[now+delay,()=>fn(...args)]);return id;}return timeout(fn,delay,...args);}) as typeof window.setTimeout;window.clearTimeout=(id)=>{if(typeof id==='number'){if(timers.has(id))timers.delete(id);else clear(id);}};w.tick=(milliseconds=6000)=>{now+=milliseconds;const pending=[...timers].filter(([,timer])=>timer[0]<=now);pending.forEach(([id,timer])=>{timers.delete(id);timer[1]();});};let reduced=false;const media=window.matchMedia('(prefers-reduced-motion: reduce)');Object.defineProperty(media,'matches',{get(){return reduced}});window.matchMedia=()=>media;w.motion=value=>{reduced=value;media.dispatchEvent(new Event('change'));};});
+  await f.page.evaluate(()=>{const w=window as unknown as {advances:number;tick:(milliseconds?:number)=>void;motion:(value:boolean)=>void};w.advances=0;let now=Date.now();Date.now=()=>now;const timers=new Map<number,[number,()=>void]>();let serial=100000;const timeout=window.setTimeout.bind(window),clear=window.clearTimeout.bind(window) as (id:number)=>void;window.setTimeout=((fn:TimerHandler,delay?:number,...args:unknown[])=>{if((delay===6000||delay===6500||delay===12000)&&typeof fn==='function'){const id=serial++;timers.set(id,[now+delay,()=>fn(...args)]);return id;}return timeout(fn,delay,...args);}) as typeof window.setTimeout;window.clearTimeout=(id)=>{if(typeof id==='number'){if(timers.has(id))timers.delete(id);else clear(id);}};w.tick=(milliseconds=6000)=>{now+=milliseconds;const pending=[...timers].filter(([,timer])=>timer[0]<=now);pending.forEach(([id,timer])=>{timers.delete(id);timer[1]();});};let reduced=false;const media=window.matchMedia('(prefers-reduced-motion: reduce)');Object.defineProperty(media,'matches',{get(){return reduced}});window.matchMedia=()=>media;w.motion=value=>{reduced=value;media.dispatchEvent(new Event('change'));};});
   await f.page.addScriptTag({content:f.script});await f.page.waitForFunction(()=>Boolean(document.querySelector('section')));
   const flush=()=>f.page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
   const tick=()=>f.page.evaluate(milliseconds=> (window as unknown as {tick:(milliseconds:number)=>void}).tick(milliseconds),mode==='hero'?6_500:6_000);
