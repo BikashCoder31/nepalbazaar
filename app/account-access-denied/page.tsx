@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { signOutPath } from '@/app/auth';
 import { getStaffUser } from '@/lib/auth/staff';
 
@@ -17,9 +18,9 @@ export default async function AccountAccessDeniedPage() {
             : 'Use the same sign-in method you used when you created your shopping account. If you still can’t get in, contact Hastabazaar support.'}
         </p>
         {staff ? (
-          <a href="/admin" className="mt-6 inline-flex min-h-11 items-center rounded-full bg-primary px-5 py-2.5 font-semibold text-primary-foreground">
+          <Link href="/admin" prefetch={false} className="mt-6 inline-flex min-h-11 items-center rounded-full bg-primary px-5 py-2.5 font-semibold text-primary-foreground">
             Open Admin
-          </a>
+          </Link>
         ) : null}
         <form data-form-id="identity.logout" method="POST" action={signOutPath('/')} target="_top">
           <button type="submit" className={staff
