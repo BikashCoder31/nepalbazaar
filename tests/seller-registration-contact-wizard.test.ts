@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import type { Dialog, Route } from 'playwright';
-import { continuePackagedRegistration } from '../scripts/testing/registration-browser-fixture.mjs';
+import { checkLockedRegistration, continuePackagedRegistration } from '../scripts/testing/registration-browser-fixture.mjs';
 import { stubFixtureLink } from './helpers/browser-fixture-link';
 import { parseDraftAnswers, type DraftSave, type SellerDraft } from '../lib/sellers/draft-contract';
 
@@ -16,7 +16,13 @@ void test('seller registration requires the selected email and province, and res
       import React from 'react';
       import { createRoot } from 'react-dom/client';
       import { SellerRegistrationIntakeForm } from './components/seller/seller-registration-intake-form';
-      createRoot(document.getElementById('root')).render(<SellerRegistrationIntakeForm wizard accountId="seller" accountEmail="${email}"
+      const submitted = window.location.search === '?submitted';
+      const saved = {version:1, answers:{legalName:['Fictional incomplete registration'],hasBusinessTaxRegistration:['yes']},
+        documents:{businessRegistration:{name:'fictional-registration.png'}}, missing:[]};
+      createRoot(document.getElementById('root')).render(submitted
+        ? <SellerRegistrationIntakeForm workspace accountId="seller" accountEmail="seller@local.hastabazaar.test"
+          initial={saved} lockedFields={['legalName']} lockedDocumentKinds={['business_registration']} />
+        : <SellerRegistrationIntakeForm wizard accountId="seller" accountEmail="${email}"
         verifiedEmails={window.registrationEmailVerified ? ['${email}'] : []} />);
     ` },
     bundle: true, write: false, platform: 'browser', format: 'iife',
@@ -340,6 +346,9 @@ void test('seller registration requires the selected email and province, and res
     assert.equal(await page.locator('input[name="hasBusinessTaxRegistration"][value="yes"]').isChecked(), true);
     await continuePackagedRegistration(page, 3, 4);
     await page.getByRole('heading', { name: 'Agree & submit', exact: true }).waitFor();
+    saved = null;
+    await page.goto(origin + '/?submitted');
+    assert.equal(await checkLockedRegistration(page), '1');
   } finally {
     await browser.close();
   }

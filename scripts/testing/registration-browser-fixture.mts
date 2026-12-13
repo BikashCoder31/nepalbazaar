@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve, sep } from 'node:path';
 import type { Connection, RowDataPacket } from 'mysql2/promise';
-import type { BrowserContext, Page } from 'playwright-core';
+import type { BrowserContext, Locator, Page } from 'playwright-core';
 import { readOwned as readOwnedRegistrationMedia } from '../recovery/registration-media.mjs';
 
 // These tables may append only fictional registration facts. Original rows are
@@ -189,6 +189,37 @@ export async function preparePublicShopOwner(db: D1Database, registerSecret: (se
   return { account: { id, email, password }, sellerId, displayName };
 }
 
+async function openSavedSection(scope: Locator, title: string) {
+  const summary = scope.locator('summary').and(scope.getByText(title, { exact: true }));
+  await summary.waitFor();
+  if (!await summary.evaluate(element => element.parentElement?.hasAttribute('open'))) await summary.click();
+}
+
+export async function checkLockedRegistration(page: Page) {
+  const form = page.locator('form[data-form-id="seller.application"]');
+  await openSavedSection(form, 'Your business');
+  const legal = form.locator('input[name="legalName"]');
+  await legal.waitFor();
+  assert.equal(await legal.inputValue(), 'Fictional incomplete registration');
+  assert.equal(await legal.getAttribute('readonly'), '');
+  await openSavedSection(form, 'Documents');
+  const document = form.locator('input[name="businessRegistration"]');
+  await document.waitFor();
+  assert.equal(await document.isDisabled(), true);
+  const currentFormVersion = form.locator('input[name="formVersion"]');
+  await currentFormVersion.waitFor({ state: 'attached' });
+  const formVersion = await currentFormVersion.inputValue();
+  assert.match(formVersion, /^[1-9][0-9]*$/);
+  return formVersion;
+}
+
+export async function openPrivateShopDraft(page: Page) {
+  const editor = page.getByRole('region', { name: 'Reviewed public profile', exact: true });
+  await openSavedSection(editor, 'Edit shop name, photos and story');
+  await editor.getByRole('heading', { name: 'Your private draft', exact: true }).waitFor();
+  await editor.getByText('Preview this private draft', { exact: true }).waitFor();
+}
+
 export async function assertSellerProfilePublicShop(options: {
   owner: Page;
   anonymous: Page;
@@ -213,8 +244,7 @@ export async function assertSellerProfilePublicShop(options: {
     await owner.waitForURL(makerUrl);
     await owner.locator('#main-content').getByRole('heading', { level: 1, name: expected.displayName, exact: true }).waitFor();
   } else {
-    await main.getByRole('heading', { name: 'Your private draft', exact: true }).waitFor();
-    await main.getByText('Preview this private draft', { exact: true }).waitFor();
+    await openPrivateShopDraft(owner);
     assert.equal(await cta.count(), 0, 'Private applicant has no public-shop CTA');
     assert.equal(await owner.locator('a[href="' + makerPath + '"]').count(), 0, 'Seller Center has no link to the private maker');
   }
@@ -453,13 +483,7 @@ export async function runRegistrationBrowser(options: {
     checkpoint();
     await db.query("UPDATE seller_documents SET status='verified' WHERE id=? AND seller_id=? AND status='pending'", [documents[0].id, sellerId]);
     await page.goto(origin + '/seller/registration');
-    const legal = page.locator('input[name="legalName"]'); await legal.waitFor();
-    assert.equal(await legal.getAttribute('readonly'), '');
-    assert.equal(await page.locator('input[name="businessRegistration"]').isDisabled(), true);
-    const currentFormVersion = page.locator('input[name="formVersion"]');
-    await currentFormVersion.waitFor({ state: 'attached' });
-    const formVersion = await currentFormVersion.inputValue();
-    assert.match(formVersion, /^[1-9][0-9]*$/);
+    const formVersion = await checkLockedRegistration(page);
     const denied = await page.evaluate(async ({ account, captured, formVersion }) => {
       // Start with the actual accepted receiver fields so the negative attempt
       // reaches the protected-record guard independently of client hydration.

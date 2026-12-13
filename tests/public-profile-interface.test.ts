@@ -96,7 +96,8 @@ void test('owner editor keeps entered presentation and retries the identical dra
    });
    await page.goto(origin);await page.addScriptTag({content:bundle.outputFiles[0].text});
    assert.equal(await page.getByRole('textbox',{name:'About your craft',exact:true}).isVisible(),false);
-   await page.getByText('Edit shop name, photos and story',{exact:true}).click();
+   const {openPrivateShopDraft}=await import('../scripts/testing/registration-browser-fixture.mjs');
+   await openPrivateShopDraft(page);
    await page.getByRole('textbox',{name:'About your craft',exact:true}).fill('Keep my private story after a lost acknowledgement.');
    await page.getByRole('button',{name:'Save private draft',exact:true}).click();await page.getByText('Fictional lost draft acknowledgement',{exact:true}).waitFor();
    assert.equal(await page.getByRole('textbox',{name:'About your craft',exact:true}).inputValue(),'Keep my private story after a lost acknowledgement.');
