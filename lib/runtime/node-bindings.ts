@@ -17,7 +17,7 @@ import {
   type MailDeliveryReceipt,
 } from '../email/delivery-attempts';
 import { consumeAccountRateLimit } from '../http/rate-limit';
-import { isNumberedSellerAlias, numberedSellerAliasesEnabled, numberedSellerAliasesSetting, stagingMailOrigin } from '../email/staging-qa-recipients.mjs';
+import { isAllowedStagingAlias, numberedAccountAliasesEnabled, numberedAccountAliasesSetting, numberedSellerAliasesEnabled, numberedSellerAliasesSetting, stagingMailOrigin } from '../email/staging-qa-recipients.mjs';
 import { inspectPricingSchema } from '../operations/pricing-schema-readiness.mjs';
 import { VARIANT_PRICING_CAPABILITY } from '../products/variant-pricing';
 import releaseManifest from '../../deployment/babal/release-manifest.json';
@@ -725,6 +725,7 @@ export class SmtpEmailService {
     const configuration = [process.env.SMTP_HOST, process.env.SMTP_PORT, process.env.SMTP_HELO,
       process.env.SMTP_USER, process.env.SMTP_PASSWORD, process.env.EMAIL_FROM, process.env.SMTP_RECIPIENT_ALLOWLIST];
     if (numberedSellerAliasesEnabled(process.env)) configuration.push(numberedSellerAliasesSetting);
+    if (numberedAccountAliasesEnabled(process.env)) configuration.push(numberedAccountAliasesSetting);
     return createHash('sha256').update(JSON.stringify(configuration)).digest('hex');
   }
   get configured() {
@@ -815,7 +816,7 @@ export class SmtpEmailService {
       }
       const recipient = message.to.trim().toLowerCase();
       if (!recipients.some((allowed: string) => allowed.toLowerCase() === recipient) &&
-        !(numberedSellerAliasesEnabled(process.env) && isNumberedSellerAlias(recipient))) {
+        !isAllowedStagingAlias(recipient, process.env)) {
         throw new MailDeliveryError('configuration','configuration_invalid',{},'SMTP recipient is not permitted.');
       }
     }

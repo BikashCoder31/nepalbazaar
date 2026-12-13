@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { numberedSellerAliasesSetting, readStagingQaEmailQueueFrom, stagingMailOrigin, stagingQaEmailQueueFromSetting } from '../../lib/email/staging-qa-recipients.mjs';
+import { numberedAccountAliasesSetting, numberedSellerAliasesSetting, readStagingQaEmailQueueFrom, stagingMailOrigin, stagingQaEmailQueueFromSetting } from '../../lib/email/staging-qa-recipients.mjs';
 
 const fixed = {
   APP_ORIGIN: stagingMailOrigin, AUTH_PROVIDER: 'email',
@@ -34,14 +34,16 @@ export function assertStagingRuntime(runtime) {
   const enabled = runtime.EMAIL_DELIVERY_CONFIGURED === 'true';
   const allowed = new Set([...Object.keys(fixed), 'DB_PASSWORD', 'EMAIL_DELIVERY_CONFIGURED', 'HASTABAZAAR_SECURITY_KEY',
     'HASTABAZAAR_VARIANT_PRICING',
-    ...(enabled ? [...Object.keys(qa), 'SMTP_PASSWORD', 'SMTP_RECIPIENT_ALLOWLIST', numberedSellerAliasesSetting, stagingQaEmailQueueFromSetting, ...senderBindings] : [])]);
+    ...(enabled ? [...Object.keys(qa), 'SMTP_PASSWORD', 'SMTP_RECIPIENT_ALLOWLIST', numberedAccountAliasesSetting, numberedSellerAliasesSetting, stagingQaEmailQueueFromSetting, ...senderBindings] : [])]);
   assert.ok(Object.keys(runtime).every((key) => allowed.has(key)), 'Unapproved staging runtime binding.');
   if (!enabled) return;
   for (const [key, value] of Object.entries(qa)) assert.equal(runtime[key], value, `Invalid QA ${key}.`);
   assert.ok(typeof runtime.SMTP_PASSWORD === 'string' && runtime.SMTP_PASSWORD.length >= 16, 'QA mailbox password is missing.');
   assert.deepEqual(JSON.parse(runtime.SMTP_RECIPIENT_ALLOWLIST), recipients, 'Staging email recipients must be exactly the approved QA addresses.');
-  if (Object.hasOwn(runtime, numberedSellerAliasesSetting)) {
-    assert.ok(['true', 'false'].includes(runtime[numberedSellerAliasesSetting]), `Invalid staging ${numberedSellerAliasesSetting}.`);
+  for (const setting of [numberedSellerAliasesSetting, numberedAccountAliasesSetting]) {
+    if (Object.hasOwn(runtime, setting)) {
+      assert.ok(['true', 'false'].includes(runtime[setting]), 'Invalid staging ' + setting + '.');
+    }
   }
   const qaQueueFrom = readStagingQaEmailQueueFrom(runtime[stagingQaEmailQueueFromSetting], runtime.APP_ORIGIN);
   if (qaQueueFrom === null && !senderBindings.some(binding => Object.hasOwn(runtime, binding))) return;

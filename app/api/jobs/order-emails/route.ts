@@ -24,10 +24,10 @@ export async function POST(request:Request){
   if(bindings.APP_ORIGIN===stagingMailOrigin){
    if(createdFrom===null||runtime.kind!=='production'||bindings.EMAIL?.configured!==true||bindings.EMAIL.transport!=='provider')
     return Response.json({error:'Staging QA mail runtime is unavailable.'},{status:503,headers});
-   await assertStagingQaQueueRecipients(db,createdFrom);
+   await assertStagingQaQueueRecipients(db,createdFrom,bindings.APP_ORIGIN);
    const reminders=await processReminderDispatch(db,{now:startedAt,deadlineMs:startedAt+15_000,limit:50,noticeCreatedFrom:createdFrom});
    // Validate recipients again after the evaluator has enqueued its new notices.
-   await assertStagingQaQueueRecipients(db,createdFrom);
+   await assertStagingQaQueueRecipients(db,createdFrom,bindings.APP_ORIGIN);
    const sender=await runScheduledEmailOutbox({createdFrom,deadlineMs:startedAt+45_000,limit:12});
    const ok=!reminders.failures.length&&!('pending' in sender)&&sender.business.failed+sender.orders.failed===0;
    return Response.json({ok,scope:'staging_qa',environment:health.environment,

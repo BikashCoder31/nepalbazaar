@@ -21,7 +21,7 @@ declare global {
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === 'cloudflare:workers') return { url: 'data:text/javascript,export const env = {get DB(){return globalThis.feedbackCatalogDb},get EMAIL(){return globalThis.feedbackCatalogMail},EMAIL_DELIVERY_CONFIGURED:"false"}', shortCircuit: true };
+    if (specifier === 'cloudflare:workers') return { url: 'data:text/javascript,export const env = {get DB(){return globalThis.feedbackCatalogDb},get EMAIL(){return globalThis.feedbackCatalogMail},FEEDBACK_RECIPIENT:"feedback@local.hastabazaar.test",EMAIL_DELIVERY_CONFIGURED:"false"}', shortCircuit: true };
     if (specifier === '@/lib/http/rate-limit') return { url: 'data:text/javascript,export async function consumePublicRequestRateLimit(){return {allowed:!globalThis.feedbackCatalogBlocked}};export async function consumeRequestRateLimit(){return {allowed:!globalThis.feedbackCatalogBlocked}};export function rateLimitJson(){return Response.json({error:"Rate limited"},{status:429})}', shortCircuit: true };
     if (specifier === '@/lib/auth/staff') return { url: 'data:text/javascript,export async function requireStaffPage(){return globalThis.feedbackCatalogStaff}', shortCircuit: true };
     if (specifier === '@/components/forms/form-config-client') return { url: 'data:text/javascript,export function usePublishedFormConfig(){return globalThis.feedbackCatalogConfig}', shortCircuit: true };
@@ -131,6 +131,7 @@ void test('contact send atomically stores one answer and one sent job; exact ret
     assert.equal(count(sqlite, 'feedback_delivery_jobs'), 1);
     assert.equal(count(sqlite, 'form_answer_sets'), 1);
     assert.equal(globalThis.feedbackCatalogMail.sent.length, 1);
+    assert.equal((globalThis.feedbackCatalogMail.sent[0] as { to: string }).to, 'feedback@local.hastabazaar.test');
     const retry = await POST(request('contact-one'));
     assert.equal(retry.status, 200);
     assert.equal((await retry.json() as { reference?: string }).reference, first.reference);

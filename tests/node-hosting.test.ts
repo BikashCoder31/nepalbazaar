@@ -156,7 +156,7 @@ void test('hosted staging SMTP rejects recipients outside its exact QA allowlist
   }
 });
 
-void test('SMTP expands only the numbered staging seller aliases when explicitly enabled', async () => {
+void test('SMTP keeps seller-only and broader QA mail options separate and restricted to staging', async () => {
   const { SmtpEmailService } = await isolatedHostedBindings();
   const commands: string[] = [];
   class AcceptedMailSocket extends EventEmitter {
@@ -184,10 +184,11 @@ void test('SMTP expands only the numbered staging seller aliases when explicitly
   }
   const smtp = new SmtpEmailService(() => new AcceptedMailSocket() as unknown as TLSSocket);
   const setting = 'SMTP_STAGING_NUMBERED_SELLER_ALIASES';
+  const accounts = 'SMTP_STAGING_NUMBERED_ACCOUNT_ALIASES';
   const values = {
     APP_ORIGIN: 'https://staging.hastabazaar.com', SMTP_HOST: 'fake.invalid', SMTP_PORT: '465',
     SMTP_USER: 'qa-staging@hastabazaar.com', SMTP_PASSWORD: 'test-only-password', EMAIL_FROM: 'qa-staging@hastabazaar.com',
-    SMTP_RECIPIENT_ALLOWLIST: JSON.stringify(['qa-staging@hastabazaar.com', 'qa-staging+seller@hastabazaar.com']), [setting]: 'false',
+    SMTP_RECIPIENT_ALLOWLIST: JSON.stringify(['qa-staging@hastabazaar.com', 'qa-staging+seller@hastabazaar.com']), [setting]: 'false', [accounts]: 'false',
   };
   const previous = Object.fromEntries(Object.keys(values).map(key => [key, process.env[key]]));
   const send = (to: string) => smtp.send({ to, subject: 'QA', text: 'QA', html: '<p>QA</p>' });
@@ -210,12 +211,27 @@ void test('SMTP expands only the numbered staging seller aliases when explicitly
       'private-recipient@example.invalid', 'qa-staging+seller-1@hastabazaar.com.example.test', alias + ',user@example.test']) {
       await assert.rejects(send(recipient), denied);
     }
+    const sellerFingerprint = smtp.configurationFingerprint;
+    process.env[setting] = 'false';
+    process.env[accounts] = 'true';
+    assert.notEqual(smtp.configurationFingerprint, originalFingerprint);
+    assert.notEqual(smtp.configurationFingerprint, sellerFingerprint);
+    const accountRecipients = ['seller-1', 'buyer-3', 'customer-001', 'admin-2', 'customer-' + '9'.repeat(44)]
+      .map(tag => 'qa-staging+' + tag + '@hastabazaar.com');
+    for (const to of accountRecipients) assert.equal((await send(to)).outcome, 'accepted');
+    recipients.push(...accountRecipients);
+    for (const tag of ['superadmin-1', 'admin', 'customer-X', 'buyer-1+2', 'seller-', 'admin-1.2', 'customer-' + '9'.repeat(45)]) {
+      await assert.rejects(send('qa-staging+' + tag + '@hastabazaar.com'), denied);
+    }
+    for (const suffix of ['.example.test', ',user@example.test', '\r\nBcc: user@example.test'])
+      await assert.rejects(send(accountRecipients[3] + suffix), denied);
     process.env.SMTP_RECIPIENT_ALLOWLIST = '[]';
     await assert.rejects(send(alias), /recipient allowlist is invalid/i);
     process.env.SMTP_RECIPIENT_ALLOWLIST = values.SMTP_RECIPIENT_ALLOWLIST;
     for (const origin of ['https://hastabazaar.com', 'http://localhost:3018', 'https://staging.hastabazaar.com.example.test']) {
       process.env.APP_ORIGIN = origin;
       await assert.rejects(send(alias), denied);
+      await assert.rejects(send(accountRecipients[3]), denied);
       assert.equal(smtp.configurationFingerprint, originalFingerprint);
     }
     assert.deepEqual(commands.filter(command => command.startsWith('RCPT TO:')),

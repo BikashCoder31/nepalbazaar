@@ -122,6 +122,7 @@ import { readCustomerOrderParcels } from '../lib/orders/customer-parcels';
 import { parcelCashLeft } from '../lib/orders/customer-parcel-state';
 import { listNotifications } from '../lib/db/repositories/operations';
 import {
+  getHostedIdentity,
   hostedSessionHash,
   readHostedSession,
   hostedSessionCookie,
@@ -308,10 +309,12 @@ async function freshAccount(
   );
   assert.equal(status.emailVerified, true);
   assert.equal(status.phoneVerified, false);
-  return verified;
+  const identity = await getHostedIdentity(db, refreshed);
+  assert.equal(identity?.mailboxVerified, true);
+  return { ...verified, ...identity };
 }
 
-async function registerAccounts(
+async function prepareSignup(
   f: Awaited<ReturnType<typeof incentiveReportDatabase>>,
   db: D1Database,
   bucket: R2Bucket,
@@ -347,6 +350,14 @@ async function registerAccounts(
     requestId: 'account-form-publish',
     now: Date.now(),
   });
+}
+
+async function registerAccounts(
+  f: Awaited<ReturnType<typeof incentiveReportDatabase>>,
+  db: D1Database,
+  bucket: R2Bucket,
+) {
+  await prepareSignup(f, db, bucket);
   const sellerAccount = await freshAccount(
     db,
     legalName,
@@ -372,12 +383,13 @@ type Accounts = Awaited<ReturnType<typeof registerAccounts>>;
 async function registerShop(
   db: D1Database,
   bucket: R2Bucket,
-  { owner, ownerSubject }: Accounts,
+  { owner, ownerSubject }: Pick<Accounts, 'owner' | 'ownerSubject'>,
   shop: string,
+  applicant = { email: ownerEmail, phone: '9866666662', pan: '123456789', name: legalName },
 ) {
   globalThis.registrationScopeIdentity = {
     userId: ownerSubject,
-    email: ownerEmail,
+    email: applicant.email,
     mailboxVerified: true,
   };
   assert.equal(await readRegistration(db, owner), null);
@@ -397,10 +409,10 @@ async function registerShop(
     ...registrationAddressFixture,
     requestId: crypto.randomUUID(),
     formVersion: '1',
-    email: ownerEmail,
-    legalName,
+    email: applicant.email,
+    legalName: applicant.name,
     tradingName: shop,
-    phone: '9866666662',
+    phone: applicant.phone,
     ward: '2',
     locality: 'Sample Lane',
     publicCity: 'Kathmandu',
@@ -408,7 +420,7 @@ async function registerShop(
     hasBusinessTaxRegistration: 'no',
     governmentIdType: 'citizenship',
     governmentIdDescription: 'TEST-CLAY-SAMPLE',
-    personalPan: '123456789',
+    personalPan: applicant.pan,
     applicationAcknowledgement: 'yes',
     managedAgreementAccepted: 'yes',
     managedAgreementContext: terms.context,
@@ -451,7 +463,7 @@ async function registerShop(
     Date.now(),
   );
   assert.equal(review.tradingName, shop);
-  assert.equal(review.email, ownerEmail);
+  assert.equal(review.email, applicant.email);
   assert.equal(review.agreementAccepted, true);
   assert.equal(review.applicationConfirmed, true);
   assert.equal(review.pickupAddress, registrationAddressFixture.pickupAddress);
@@ -466,7 +478,7 @@ async function registerShop(
       actorId: admin,
       action,
       reason: 'Checked the new shop, agreement and test evidence.',
-      requestId: 'application-' + action,
+      requestId: 'application-' + action + '-' + sellerId,
       now: Date.now(),
     });
   await reviewShop('start_review');
@@ -1348,6 +1360,53 @@ async function buyerRecords(
     ),
   );
 }
+
+void test('numbered QA accounts can register together. Only verified invitees get staff permissions', async () => {
+  const { createStaffInvitation } = await import('../lib/db/repositories/staff');
+  const { getStaffUser } = await import('../lib/auth/staff');
+  const f = await incentiveReportDatabase();
+  try {
+    const db = f.db, bucket = memoryFiles();
+    await localShopSetup(db);
+    await prepareSignup(f, db, bucket);
+    const users = new Set<string>(), shops = new Set<string>();
+    for (const [index, label] of ['Birch', 'Willow', 'Cedar'].entries()) {
+      for (const role of ['customer', 'seller', 'admin'] as const) {
+        const email = 'qa-staging+' + role + '-' + (index + 1) + '@hastabazaar.com';
+        const name = 'Fictional ' + label + ' ' + role;
+        const phone = '981200000' + users.size;
+        const session = await freshAccount(db, name, email, phone);
+        const identity = {userId: session.userId, email, mailboxVerified: session.mailboxVerified};
+        globalThis.registrationScopeIdentity = identity;
+        assert.equal(await getStaffUser(), null, 'an email tag gives no access');
+        users.add(session.accountId);
+        if (role === 'seller') {
+          const shop = await registerShop(db, bucket, {owner:session.accountId, ownerSubject:session.userId},
+            label + ' Test Ceramics', {email, name, phone, pan:'12345678' + (index + 1)});
+          shops.add(shop.sellerId);
+        } else if (role === 'admin') {
+          const permissions = [index === 1 ? 'support.manage' : 'product.review'];
+          await createStaffInvitation(db, {email, role, permissions, invitedBy:admin, now:Date.now()});
+          globalThis.registrationScopeIdentity = {...identity, mailboxVerified:false};
+          assert.equal(await getStaffUser(), null);
+          globalThis.registrationScopeIdentity = identity;
+          const staff = await getStaffUser();
+          assert.equal(staff?.role, 'admin');
+          assert.equal(staff?.id, session.accountId);
+          assert.deepEqual(staff?.permissions, permissions);
+        } else {
+          assert.equal(await readRegistration(db, session.accountId), null);
+        }
+      }
+    }
+    assert.equal(users.size, 9);
+    assert.equal(shops.size, 3);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM staff_invitations WHERE status='accepted' AND role='admin'").get()?.n, 3);
+  } finally {
+    globalThis.registrationScopeIdentity = null;
+    f.dispose();
+  }
+});
 
 for (const [path, shop, product] of [
   ['manual', 'Juniper Clay Studio', 'Juniper tea cup'],

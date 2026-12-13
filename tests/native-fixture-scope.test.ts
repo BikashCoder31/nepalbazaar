@@ -42,10 +42,15 @@ function importRuntime(changes: Record<string, unknown> = {}, cwd = project) {
     let error;
     try {await import(${JSON.stringify(runtimeTest)});} catch(failure) {error=failure;}
     console.log(JSON.stringify({connectionCalls,poolCalls,poolReplaced:mysql.createPool!==poolFactory,
+      failureCode:error?.code,wrongCheckout:error?.message?.startsWith('Native fixture tests must run from their own checkout'),
       guardRejected:error?.code==='ERR_ASSERTION',intercepted:error?.message==='Connection intercepted before socket',
       options:options ? {host:options.host,port:options.port,database:options.database,user:options.user,passwordMatches:options.password===fixture.password}:null}));
   `;
-  const output = execFileSync(process.execPath, ['--import', tsxLoader, '--input-type=module', '--eval', code], {cwd, encoding: 'utf8', timeout: 15000});
+  const output = execFileSync(process.execPath, ['--import', tsxLoader, '--input-type=module', '--eval', code], {
+    cwd, encoding: 'utf8', timeout: 15000,
+    // Preserve alias resolution when testing a foreign working directory.
+    env: { ...process.env, TSX_TSCONFIG_PATH: resolve(project, 'tsconfig.json') },
+  });
   return JSON.parse(output.trim());
 }
 
@@ -62,7 +67,8 @@ for (const [label, changes, cwd] of [
 ] as const) {
   void test(`direct runtime test rejects ${label} before pool or connection setup`, () => {
     const result = importRuntime(changes, cwd);
-    assert.equal(result.guardRejected, true);
+    assert.equal(result.guardRejected, true, result.failureCode);
+    if (label === 'different checkout cwd') assert.equal(result.wrongCheckout, true);
     assert.equal(result.connectionCalls, 0);
     assert.equal(result.poolCalls, 0);
     assert.equal(result.poolReplaced, false);

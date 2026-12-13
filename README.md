@@ -31,6 +31,20 @@ Keep the full deployed commit in the repository variable `HASTABAZAAR_PRODUCTION
 
 Staging delivery starts disabled. A code-only push to `main` can use the staging job only after the owner enables `HASTABAZAAR_STAGING_ENABLED` and configures the protected staging environment. Keep its SSH credentials and verified host key there. Production requires separate approval of the exact package tested in staging.
 
+## New test accounts on private staging
+
+Keep the fixed QA inbox list and the staging mail cutoff. Enable `SMTP_STAGING_NUMBERED_ACCOUNT_ALIASES=true` only in the private staging mail configuration. Leave the setting out elsewhere. The older seller-only switch still works on its own.
+
+First confirm that the QA mailbox receives mail with a plus sign in the address. Use a new number for each test account. These addresses all reach that one inbox. Keep it private because it receives sign-in and password reset codes.
+
+| Account | Example address | Next step |
+| --- | --- | --- |
+| Customer | `qa-staging+customer-1@hastabazaar.com` | Sign up and check the email code. |
+| Seller | `qa-staging+seller-1@hastabazaar.com` | Sign up, verify the email and apply for a shop. An authorized reviewer checks the application. |
+| Admin | `qa-staging+admin-1@hastabazaar.com` | The Super Admin invites this exact address and chooses its permissions. Verify the email and complete the staff sign-in checks. |
+
+Use 2, 3 and so on for more accounts. Each address has its own account. The tag alone gives no staff access. Keep the single Super Admin and the normal sign-in, approval and sending limits. Use fictional details and simulated payments during these checks.
+
 ## Private settings
 
 Configure the customer feedback mailbox on the server using `HASTABAZAAR_FEEDBACK_RECIPIENT`. The staging mail route stays restricted to QA. To use the approved company stamp for eligible documents, set `HASTABAZAAR_COMPANY_STAMP_FILE` to the absolute path of the approved JSON file outside the web root. Missing or mismatched assets leave the stamp unavailable. Never commit the file or put it into a public build.

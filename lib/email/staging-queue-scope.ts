@@ -1,9 +1,9 @@
 import { sellerNotificationEmail } from '../sellers/registration-email';
-import { isNumberedSellerAlias, numberedSellerAliasesEnabled, stagingMailOrigin } from './staging-qa-recipients.mjs';
+import { isAllowedStagingAlias } from './staging-qa-recipients.mjs';
 
 const maxPendingQaMessages = 100;
 
-export async function assertStagingQaQueueRecipients(db: D1Database, createdFrom: number) {
+export async function assertStagingQaQueueRecipients(db: D1Database, createdFrom: number, origin: string) {
   const identity = await db.prepare('SELECT DATABASE() AS databaseName, CURRENT_USER() AS principal')
     .first<{ databaseName: string; principal: string }>();
   if (identity?.databaseName !== 'hastabaz_staging' || identity.principal !== 'hastabaz_stageapp@localhost') {
@@ -17,10 +17,10 @@ export async function assertStagingQaQueueRecipients(db: D1Database, createdFrom
     throw new Error('Staging QA mail requires the restricted recipient list.');
   }
   const allowed = new Set<string>(configured);
-  const allowNumbered = numberedSellerAliasesEnabled({ ...process.env, APP_ORIGIN: stagingMailOrigin });
+  const environment = { ...process.env, APP_ORIGIN: origin };
   const isAllowed = (address: string | null) => {
     const email = address?.trim().toLowerCase() ?? '';
-    return allowed.has(email) || (allowNumbered && isNumberedSellerAlias(email));
+    return allowed.has(email) || isAllowedStagingAlias(email, environment);
   };
 
   const orders = await db.prepare(`

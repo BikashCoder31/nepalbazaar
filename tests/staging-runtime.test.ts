@@ -32,12 +32,12 @@ void test('staging deployment accepts disabled email or the complete fixed QA ma
   assert.doesNotThrow(() => validate(email));
 });
 
-void test('the staging gateway accepts only the fixed opt-in for numbered seller aliases', async () => {
+for (const setting of ['SMTP_STAGING_NUMBERED_SELLER_ALIASES', 'SMTP_STAGING_NUMBERED_ACCOUNT_ALIASES'])
+void test('the staging gateway accepts only the fixed QA opt-in for ' + setting, async () => {
   const validate = await policy();
-  const setting = 'SMTP_STAGING_NUMBERED_SELLER_ALIASES';
   for (const value of ['true', 'false']) assert.doesNotThrow(() => validate({ ...email, [setting]: value }));
   for (const value of [true, '1', '*', '@gmail.com']) {
-    assert.throws(() => validate({ ...email, [setting]: value }), /Invalid staging SMTP_STAGING_NUMBERED_SELLER_ALIASES/);
+    assert.throws(() => validate({ ...email, [setting]: value }), new RegExp('Invalid staging ' + setting));
   }
   assert.throws(() => validate({ ...base, [setting]: 'true' }), /Unapproved staging runtime binding/);
   assert.throws(() => validate({ ...email, [setting]: 'true', SMTP_RECIPIENT_ALLOWLIST: JSON.stringify([...recipients, 'private-recipient@example.invalid']) }),

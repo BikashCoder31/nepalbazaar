@@ -176,11 +176,10 @@ for (const policyKey of ['returns', 'shipping'] as const) {
               /district estimates do not confirm delivery availability/i,
             );
             assert.match(text ?? '', /address accepted for your order/i);
-            assert.match(
-              text ?? '',
-              /each store.s delivery charge.*checkout total before you order/i,
-            );
-            assert.match(text ?? '', /different stores may arrive separately/i);
+            assert.match(text ?? '', /same shop share one delivery fee/i);
+            assert.match(text ?? '', /each shop sends its own parcel, even to the same address/i);
+            assert.match(text ?? '', /Nepal Can Move may charge different fees for different routes/i);
+            assert.match(text ?? '', /check each fee and the total before you order/i);
           }
           const layout = await h.page.evaluate(() => {
             const answer = document.querySelector<HTMLElement>(

@@ -102,6 +102,33 @@ void test('the staging queue cutoff refuses another origin and unauthorised reci
  }
 });
 
+void test('the staging mail queue uses the same numbered recipients for orders and notices', async () => {
+ const {assertStagingQaQueueRecipients} = await import('../lib/email/staging-queue-scope');
+ const staging = 'https://staging.hastabazaar.com';
+ const setting = 'SMTP_STAGING_NUMBERED_ACCOUNT_ALIASES';
+ const previous = {SMTP_RECIPIENT_ALLOWLIST: process.env.SMTP_RECIPIENT_ALLOWLIST, [setting]: process.env[setting]};
+ const orders = [{address:'qa-staging+customer-8@hastabazaar.com'}];
+ const notices = ['admin-14', 'seller-4'].map(tag => ({address:'qa-staging+'+tag+'@hastabazaar.com', answers:null}));
+ const db = {prepare(sql:string) {
+   if (sql.includes('SELECT DATABASE()')) return {first:async()=>({databaseName:'hastabaz_staging',principal:'hastabaz_stageapp@localhost'})};
+   return {bind:()=>({all:async()=>({results:sql.includes('order_email_jobs')?orders:notices})})};
+ }} as unknown as D1Database;
+ try {
+  process.env.SMTP_RECIPIENT_ALLOWLIST = JSON.stringify(['qa-staging@hastabazaar.com']);
+  process.env[setting]='false';
+  await assert.rejects(assertStagingQaQueueRecipients(db,1,staging), /outside the approved scope/);
+  process.env[setting]='true';
+  await assertStagingQaQueueRecipients(db,1,staging);
+  await assert.rejects(assertStagingQaQueueRecipients(db,1,'https://hastabazaar.com'), /outside the approved scope/);
+  notices[0].address = 'qa-staging+superadmin-1@hastabazaar.com';
+  await assert.rejects(assertStagingQaQueueRecipients(db,1,staging), /outside the approved scope/);
+ } finally {
+  for (const [key,value] of Object.entries(previous)) {
+   if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }
+ }
+});
+
 void test('the staging scheduled job gives the first paced slot to the buyer expiry and the next slot to staff', async () => {
  const f = await manualOrderFixture();
  const staging = 'https://staging.hastabazaar.com';
