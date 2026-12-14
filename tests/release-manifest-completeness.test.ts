@@ -44,6 +44,12 @@ const orderRefundOptIn = new Set([
   'mariadb-refund-route-reservations.sql',
   'mariadb-priced-order-acceptance-lock.sql',
 ]);
+// These alternatives replace one pricing check after the owner pauses writes.
+// Track both files without adding either one to automatic maintenance.
+const priceAdditionUpgrades = new Map([
+  ['deployment/babal/price-additions/d1.sql', '3d4c4ef263ef1a9e9ccd17416f66184119819318688b6cfcfc2ac22b7c40f70d'],
+  ['deployment/babal/price-additions/mariadb.sql', '6b42306a83090de9a0f433c0602633e47b3a10759e29b5d46dfad6c5b50fb807'],
+]);
 const ownerAppliedMigrations = [
   'mariadb-customer-cod-confirmation.sql',
   'mariadb-delivery-failure-reasons.sql',
@@ -98,11 +104,18 @@ void test('historical release generation covers its maintained non-reset SQL inv
       .filter((name) => name !== 'mariadb-reset-empty-import.sql' && !orderRefundOptIn.has(name) && !ownerAppliedMigrations.includes(name))
       .map((name) => 'deployment/babal/' + name);
 
+    await t.test('the two optional price checks match the reviewed SQL and stay separate from automatic updates', async () => {
+      for (const [path, digest] of priceAdditionUpgrades) {
+        assert.ok(!names.includes(path), path);
+        assert.equal(createHash('sha256').update(await readFile(join(root, path))).digest('hex'), digest, path);
+      }
+    });
+
     await t.test(
       'each companion is included exactly once with its actual hash and usage',
       async () => {
         assert.deepEqual(
-          [...names].sort(),
+          [...names, ...priceAdditionUpgrades.keys()].sort(),
           expectedPaths,
           'Every historical non-reset SQL file must be discoverable for release preparation',
         );
