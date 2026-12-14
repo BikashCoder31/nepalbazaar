@@ -1,3 +1,4 @@
+import { sellerApplicationFromSql, sellerAwaitingReviewSql } from '../../admin/queue-filters';
 import { can, type Permission } from '@/lib/marketplace/permissions';
 import type { StaffRole } from '@/lib/auth/staff';
 import { pendingProductCount } from '@/lib/products/review-queue';
@@ -26,17 +27,21 @@ export async function getAdminWorkSummary(
   if (role !== 'admin' && role !== 'super_admin')
     throw new Error('Staff access required.');
   const allowed = (permission: Permission) => can({role, permissions}, permission);
+  const reviewSellers = allowed('seller.application.review');
+  const excludedOwner = reviewSellers && role !== 'super_admin' ? actorId : undefined;
   const products = allowed('product.review') ? pendingProductCount(actorId) : null;
   const query = database
     .prepare(`SELECT
-    ${allowed('seller.application.review') ? "(SELECT COUNT(*) FROM seller_profiles WHERE status IN ('submitted', 'under_review'))" : '0'} AS sellers,
+    ${reviewSellers ? `(SELECT COUNT(*) ${sellerApplicationFromSql} WHERE ${sellerAwaitingReviewSql}
+      ${excludedOwner ? 'AND seller_profiles.user_id <> ?' : ''})` : '0'} AS sellers,
     ${products?.sql ?? '0'} AS products,
     ${allowed('order.manage') ? "(SELECT COUNT(DISTINCT order_id) FROM order_items WHERE fulfillment_status = 'ready_for_pickup')" : '0'} AS readyOrders,
     ${allowed('support.manage') ? "(SELECT COUNT(*) FROM return_requests WHERE status IN ('requested', 'under_investigation', 'needs_customer_changes', 'pending_high_value_approval', 'approved', 'in_transit', 'received'))" : '0'} AS returns,
     ${allowed('support.manage') ? "(SELECT COUNT(*) FROM complaints WHERE status IN ('open', 'assigned', 'investigating', 'waiting_customer', 'escalated'))" : '0'} AS complaints,
     ${allowed('payout.prepare') ? "(SELECT COUNT(*) FROM payout_requests WHERE status = 'submitted')" : '0'} AS payoutRequests
   `);
-  const work = await (products?.bindings.length ? query.bind(...products.bindings) : query)
+  const bindings = [...(excludedOwner ? [excludedOwner] : []), ...(products?.bindings ?? [])];
+  const work = await (bindings.length ? query.bind(...bindings) : query)
     .first<Omit<AdminWorkSummary, 'approvals'>>();
   const approvals =
     role === 'super_admin'

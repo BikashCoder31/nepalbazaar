@@ -29,7 +29,7 @@ export function SellerApplicationQueue({ applications, selected, actorId, oldest
         <h2 className="font-heading text-xl">Applications · {total}</h2>
         {!selected && <ApplicationControls oldest={oldest}/>}
         {!selected && <p className="basis-full text-sm text-muted-foreground">
-          This list includes shops waiting on the seller or on final checks. Seller tasks show only work that staff can act on.
+          The Sellers badge counts applications that need your review. This list also shows shops waiting for a seller to reply or for final checks.
         </p>}
       </div>
       {applications.length ? <ul className={selected ? 'max-h-64 overflow-y-auto xl:max-h-[70vh]' : undefined}>
@@ -56,10 +56,10 @@ export function SellerApplicationQueue({ applications, selected, actorId, oldest
                 </span>
                 <span className="block text-sm text-muted-foreground">
                   {seller.district} · {seller.documentCount ? seller.documentCount + (seller.documentCount === 1 ? ' document' : ' documents') : 'No documents yet'}
-                  {approved && ' · Check when the shop can take orders'}
+                  {approved && ' · Review done. Check when the shop can take orders.'}
                 </span>
                 <ActivityLine actorId={actorId} activity={activity} selected={current}/>
-                {observedAt !== undefined && observedAt >= seller.createdAt && <span className="block text-xs text-muted-foreground">
+                {!approved && observedAt !== undefined && observedAt >= seller.createdAt && <span className="block text-xs text-muted-foreground">
                   {activity.at !== seller.createdAt && <>Created {taskTime(seller.createdAt)} · </>}
                   Open for {taskDuration(observedAt - seller.createdAt)}
                 </span>}

@@ -52,14 +52,29 @@ export function queuePageHref(
   if (page > 1) query.set('page', String(page));
   return path + (query.size ? '?' + query.toString() : '');
 }
+// Managed makers keep an under_review shop until activation. Use the same
+// application stage as review tasks, falling back for older shops without one.
+export const sellerApplicationFromSql = `FROM seller_profiles
+  LEFT JOIN seller_participation_profiles participation ON participation.seller_id = seller_profiles.id`;
+export const sellerApplicationStageSql = 'COALESCE(participation.application_stage, seller_profiles.status)';
+export const sellerAwaitingReviewSql = `${sellerApplicationStageSql} IN ('submitted', 'under_review')`;
+
+// The directory groups decisions into its existing filters. This is never a
+// trading or payout permission, and rows keep the underlying shop status.
+export const sellerRegistryStatusSql = `CASE ${sellerApplicationStageSql}
+  WHEN 'approved_for_activation' THEN 'approved'
+  WHEN 'active' THEN 'approved'
+  WHEN 'changes_requested' THEN 'needs_changes'
+  ELSE ${sellerApplicationStageSql} END`;
+
 export function sellerQueueWhere(filters: AdminQueueFilters) {
   const normalized = normalizeQueueFilters(filters, sellerQueueStatuses),
     conditions: string[] = [],
     values: string[] = [];
   if (normalized.status === 'awaiting_review')
-    conditions.push("seller_profiles.status IN ('submitted','under_review')");
+    conditions.push(sellerAwaitingReviewSql);
   else if (normalized.status) {
-    conditions.push('seller_profiles.status = ?');
+    conditions.push(sellerRegistryStatusSql + ' = ?');
     values.push(normalized.status);
   }
   if (normalized.q) {

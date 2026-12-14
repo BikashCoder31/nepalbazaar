@@ -1,6 +1,9 @@
 import { routeNewReviewTask, routeNewSellerDocuments } from '../../workflows/review-tasks';
 import {applicationEvents} from '../../admin/activity';
-import { sellerQueueWhere, type AdminQueueFilters } from '../../admin/queue-filters';
+import {
+  sellerApplicationFromSql, sellerApplicationStageSql, sellerQueueWhere, sellerRegistryStatusSql,
+  type AdminQueueFilters,
+} from '../../admin/queue-filters';
 import { verifiedDocumentChangeGuards } from '../../sellers/document-review';
 import { applicationDocumentProblemsGuard, openApplicationPayoutFix, readApplicationDocumentProblems } from '../../sellers/payout-fixes';
 import { getRegisteredSellerTerms, prepareSellerCommissionAcceptance } from './marketplace-settings';
@@ -381,10 +384,9 @@ export async function listSellerApplicationsForReview(
         seller_profiles.status,
         seller_profiles.created_at AS createdAt,
         COUNT(seller_documents.id) AS documentCount
-      FROM seller_profiles
+      ${sellerApplicationFromSql}
       LEFT JOIN seller_documents ON seller_documents.seller_id = seller_profiles.id
-      LEFT JOIN seller_participation_profiles participation ON participation.seller_id = seller_profiles.id
-      WHERE seller_profiles.status IN ('submitted', 'under_review', 'needs_changes') ${where}
+      WHERE ${sellerApplicationStageSql} IN ('submitted', 'under_review', 'changes_requested', 'needs_changes', 'approved_for_activation') ${where}
       GROUP BY seller_profiles.id
       ) applications
       ORDER BY ${oldest ? 'createdAt ASC' : `CASE
@@ -667,14 +669,15 @@ export async function getSellerRegistryCounts(
     .prepare(
       `SELECT
         COUNT(*) AS total,
-        SUM(CASE WHEN seller_profiles.status = 'draft' THEN 1 ELSE 0 END) AS draft,
-        SUM(CASE WHEN seller_profiles.status = 'submitted' THEN 1 ELSE 0 END) AS submitted,
-        SUM(CASE WHEN seller_profiles.status = 'under_review' THEN 1 ELSE 0 END) AS underReview,
-        SUM(CASE WHEN seller_profiles.status = 'needs_changes' THEN 1 ELSE 0 END) AS needsChanges,
-        SUM(CASE WHEN seller_profiles.status = 'approved' THEN 1 ELSE 0 END) AS approved,
-        SUM(CASE WHEN seller_profiles.status = 'rejected' THEN 1 ELSE 0 END) AS rejected,
-        SUM(CASE WHEN seller_profiles.status = 'suspended' THEN 1 ELSE 0 END) AS suspended
-       FROM seller_profiles INNER JOIN users AS owner ON owner.id = seller_profiles.user_id ${where.sql}`,
+        SUM(CASE WHEN registrationStatus = 'draft' THEN 1 ELSE 0 END) AS draft,
+        SUM(CASE WHEN registrationStatus = 'submitted' THEN 1 ELSE 0 END) AS submitted,
+        SUM(CASE WHEN registrationStatus = 'under_review' THEN 1 ELSE 0 END) AS underReview,
+        SUM(CASE WHEN registrationStatus = 'needs_changes' THEN 1 ELSE 0 END) AS needsChanges,
+        SUM(CASE WHEN registrationStatus = 'approved' THEN 1 ELSE 0 END) AS approved,
+        SUM(CASE WHEN registrationStatus = 'rejected' THEN 1 ELSE 0 END) AS rejected,
+        SUM(CASE WHEN registrationStatus = 'suspended' THEN 1 ELSE 0 END) AS suspended
+       FROM (SELECT ${sellerRegistryStatusSql} AS registrationStatus
+         ${sellerApplicationFromSql} INNER JOIN users AS owner ON owner.id = seller_profiles.user_id ${where.sql}) AS registrations`,
     )
     .bind(...where.values)
     .first<Partial<SellerRegistryCounts>>();
@@ -735,9 +738,8 @@ export async function listSellerRegistry(
           WHERE products.seller_id = seller_profiles.id) AS productCount,
         (SELECT COUNT(DISTINCT order_items.order_id) FROM order_items
           WHERE order_items.seller_id = seller_profiles.id) AS orderCount
-       FROM seller_profiles
+       ${sellerApplicationFromSql}
        INNER JOIN users AS owner ON owner.id = seller_profiles.user_id
-       LEFT JOIN seller_participation_profiles participation ON participation.seller_id = seller_profiles.id
        ${where.sql}
        ORDER BY seller_profiles.created_at DESC, seller_profiles.id
        LIMIT ? OFFSET ?`,
@@ -963,12 +965,13 @@ export async function getAdminDashboardStats(
   const row = await database
     .prepare(
       `SELECT
-        (SELECT COUNT(*) FROM seller_profiles WHERE status = 'submitted') AS submittedSellers,
-        (SELECT COUNT(*) FROM seller_profiles WHERE status = 'under_review') AS sellersUnderReview,
-        (SELECT COUNT(*) FROM seller_profiles WHERE status = 'needs_changes') AS sellersNeedingChanges,
-        (SELECT COUNT(*) FROM seller_profiles WHERE status = 'approved') AS approvedSellers,
+        COUNT(CASE WHEN registrationStatus = 'submitted' THEN 1 END) AS submittedSellers,
+        COUNT(CASE WHEN registrationStatus = 'under_review' THEN 1 END) AS sellersUnderReview,
+        COUNT(CASE WHEN registrationStatus = 'needs_changes' THEN 1 END) AS sellersNeedingChanges,
+        COUNT(CASE WHEN registrationStatus = 'approved' THEN 1 END) AS approvedSellers,
         (SELECT COUNT(*) FROM products WHERE status IN ('submitted', 'under_review')) AS pendingProducts,
-        (SELECT COUNT(*) FROM complaints WHERE status IN ('open', 'investigating', 'waiting_customer')) AS openComplaints`,
+        (SELECT COUNT(*) FROM complaints WHERE status IN ('open', 'investigating', 'waiting_customer')) AS openComplaints
+       FROM (SELECT ${sellerRegistryStatusSql} AS registrationStatus ${sellerApplicationFromSql}) AS registrations`,
     )
     .first<AdminDashboardStats>();
 

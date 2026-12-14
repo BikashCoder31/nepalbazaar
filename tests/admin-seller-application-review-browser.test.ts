@@ -64,6 +64,16 @@ void test('seller review opens with the submitted evidence and saves decisions f
         intake:{ready:false,answersJson:JSON.stringify(answers),documentsJson:JSON.stringify({representativeIdentity:doc})}});
     }
     const record = (await import('../app/admin/sellers/[id]/page')).default;
+    const { readAdminSidebarCounts } = await import('../components/admin/admin-review-data');
+    const { readSellerDesk } = await import('../lib/admin/seller-desk');
+    const checkApplications = async (expected: number) => {
+      const desk = await readSellerDesk(f.db, 'reviewer');
+      const counts = await readAdminSidebarCounts(f.db, {id:'reviewer',role:'super_admin'});
+      assert.equal(desk.items.filter(row => row.group === 'applications').length, expected);
+      assert.equal(counts.sellers?.value, expected);
+    };
+    // Includes the existing maker in this fixture.
+    await checkApplications(3);
     const {POST} = await import('../app/api/admin/seller-applications/[id]/review/route');
     const css = (await postcss([tailwind()]).process((await readFile('app/globals.css','utf8'))
       .replace("@import 'tailwindcss';","@import 'tailwindcss' source(none); @source './admin/sellers'; @source '../components/admin/seller*.tsx'; @source '../components/ui';"),
@@ -149,6 +159,7 @@ void test('seller review opens with the submitted evidence and saves decisions f
         if(id==='new-maker') {
           f.sqlite.prepare('UPDATE seller_registration_intakes SET version=version+1 WHERE seller_id=?').run(id);
           await decide('Approve for activation',409);
+          await checkApplications(3);
           assert.equal(received.at(-1)?.expectedRegistrationVersion,1);
           assert.equal((await getSellerParticipationProfile(f.db,id))?.applicationStage,'under_review');
           await page.getByText(/This registration changed/).waitFor();
@@ -157,9 +168,11 @@ void test('seller review opens with the submitted evidence and saves decisions f
           await decide('Approve for activation');
           assert.equal(received.at(-1)?.expectedRegistrationVersion,2);
           assert.equal((await getSellerParticipationProfile(f.db,id))?.applicationStage,'approved_for_activation');
+          await checkApplications(2);
           assert.equal(f.sqlite.prepare('SELECT status FROM seller_documents WHERE seller_id=?').get(id)?.status,'pending');
         } else {
           await decide('Hold, ask to fix first');
+          await checkApplications(1);
           const updated = await record({params:Promise.resolve({id})});
           const review=componentProps(updated,'SellerRecord')?.applicationReview as ReactNode;
           const html=renderToStaticMarkup(review);

@@ -7,6 +7,48 @@ import { getProductPublicationReview, reviewProductPublication } from '../lib/pr
 import { saveProductWorkspace, submitProductIntake } from '../lib/products/intake-workspace';
 import { productPublicationFixture } from './helpers/product-publication-fixture';
 import { companyStoreMakerFixture } from './helpers/company-store-maker-fixture';
+import { readAdminSidebarCounts } from '../components/admin/admin-review-data';
+import { getAdminWorkSummary } from '../lib/db/repositories/admin-workspace';
+import {
+  getAdminDashboardStats, getSellerRegistryCounts, listSellerApplicationsForReview,
+  listSellerRegistry, reviewSellerApplication,
+} from '../lib/db/repositories/seller-applications';
+
+void test('approval for activation clears the seller badge and review filters without activating the maker', async () => {
+  const f = await companyStoreMakerFixture();
+  try {
+    const staff = { id: 'reviewer', role: 'super_admin' } as const;
+    const check = async (expected: number) => {
+      const desk = await readSellerDesk(f.db, staff.id, f.now + 10);
+      const applications = desk.items.filter(row => row.group === 'applications');
+      assert.equal(applications.length, expected);
+      assert.equal((await readAdminSidebarCounts(f.db, staff)).sellers?.value, expected);
+      assert.equal((await getAdminWorkSummary(f.db, staff.role, undefined, staff.id)).sellers, expected);
+      const stats = await getAdminDashboardStats(f.db);
+      assert.equal(stats.submittedSellers + stats.sellersUnderReview, expected);
+      const filters = { status: 'awaiting_review' };
+      assert.equal((await getSellerRegistryCounts(f.db, filters)).total, expected);
+      assert.deepEqual((await listSellerRegistry(f.db, 1, 20, filters)).map(row => row.id),
+        applications.map(row => row.sellerId));
+    };
+    await check(1);
+    assert.equal((await getAdminWorkSummary(f.db, 'admin', [], 'limited')).sellers, 0);
+    assert.equal((await getAdminWorkSummary(f.db, 'admin', ['seller.application.review'], f.actorId)).sellers, 0);
+    assert.equal((await getAdminWorkSummary(f.db, 'admin', ['seller.application.review'], 'other')).sellers, 1);
+    const review = { sellerId: f.sellerId, actorId: staff.id, reason: 'Checked the fictional maker application.' };
+    await reviewSellerApplication(f.db, { ...review, action: 'start_review', requestId: 'desk-start', now: f.now + 1 });
+    await check(1);
+    await reviewSellerApplication(f.db, { ...review, action: 'approve_for_activation', requestId: 'desk-approved', now: f.now + 2 });
+    await check(0);
+    const counts = await getSellerRegistryCounts(f.db);
+    assert.equal(counts.approved, 1);
+    assert.equal(counts.underReview, 0);
+    const approved = await listSellerRegistry(f.db, 1, 20, { status: 'approved' });
+    assert.equal(approved[0].applicationStage, 'approved_for_activation');
+    assert.equal(approved[0].status, 'under_review');
+    assert.equal((await listSellerApplicationsForReview(f.db))[0].applicationStage, 'approved_for_activation');
+  } finally { f.sqlite.close(); }
+});
 
 void test('queue uses the submitted candidate, orders scheduled payouts by their run, and tracks two separate decisions on a corrected item', async () => {
   const f = await productPublicationFixture();
