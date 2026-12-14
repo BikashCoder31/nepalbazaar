@@ -4,7 +4,7 @@ import {currentProductMediaSql,currentProductMediaOrder} from './publication-med
 import {getSellerReadiness} from '../sellers/readiness';
 import {offerMoney,physicalOfferIdentity,type OfferDraft,type OfferMatrix} from './offer-contracts';
 import {publicPricePreview} from './price-guidance';
-import {priceApprovedVariant,variantPricingEnabled,variantPricingPublishedOfferSql,type VARIANT_PRICING_RULE_VERSION} from './variant-pricing';
+import {priceApprovedVariant,variantPricingMode,variantPricingPublishedOfferSql,type VARIANT_PRICING_RULE_VERSION} from './variant-pricing';
 import { summarizePublicOffers } from './offer-price-display';
 export { summarizePublicOffers } from './offer-price-display';
 
@@ -20,7 +20,8 @@ export interface PublicOfferSet {
 }
 /** Explicit public allowlist. No private workspace, evidence reference, cost or stock intent is returned. */
 export async function getPublicOfferSet(db:D1Database,productId:string,now=Date.now(),expectedPublicVersionId?:string|null,orderingAllowed?:boolean):Promise<PublicOfferSet|null>{
- const pricingSource=await variantPricingEnabled(db)?variantPricingPublishedOfferSql('p.id','h.current_version_id'):'0';
+ const mode=await variantPricingMode(db);
+ const pricingSource=mode?variantPricingPublishedOfferSql('p.id','h.current_version_id'):'0';
  const head=await db.prepare(`SELECT p.seller_id AS sellerId,h.current_version_id AS versionId,pub.current_version_id AS publicVersionId,
  pub_dec.public_json AS publicJson,v.matrix_json AS matrix,p.return_eligible AS returnEligible,
  CASE WHEN ${pricingSource} THEN 1 ELSE 0 END AS pricingApproved,CASE WHEN ${publicProductEligibility('p',now)} THEN 1 ELSE 0 END AS eligible
@@ -46,7 +47,7 @@ export async function getPublicOfferSet(db:D1Database,productId:string,now=Date.
   const offer=JSON.parse(row.offer) as OfferDraft,sellerBasePaisa=offerMoney(offer.price),compare=offerMoney(offer.compareAt);
   if(offer.id!==row.id||!offer.included||sellerBasePaisa===null)throw new Error('The published offer needs source reconciliation.');
   const selection=matrix.axes.map(axis=>{const value=axis.values.find(value=>value.id===offer.selection[axis.id]);if(!value)throw new Error('The published option identity is unavailable.');return {axisId:axis.id,valueId:value.id,name:axis.label,value:value.label};});
-  const pricing=pricingApproved?priceApprovedVariant(sellerBasePaisa,Number(head.returnEligible)===1):null;
+  const pricing=pricingApproved?priceApprovedVariant(sellerBasePaisa,Number(head.returnEligible)===1,mode):null;
   const pricePaisa=pricing?.customerUnitPaisa??sellerBasePaisa;
   // The review supports the recorded price pair. Savings depend on the customer price.
   const proof=proofs.results.find(proof=>proof.offerId===row.id),preview=publicPricePreview({offerId:row.id,versionId:head.versionId,physicalIdentity:physicalOfferIdentity(offer),sellingPaisa:sellerBasePaisa,compareAtPaisa:compare,reference:proof?{...proof,versionId:head.versionId,approved:proof.decision==='approved'}:null});

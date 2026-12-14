@@ -2,7 +2,7 @@ import type {CommandContext} from '../workflows/contracts';
 import {sellerOrderReadinessGuards} from '../sellers/order-readiness-guards';
 import {publicProductEligibility} from './eligibility';
 import {offerMoney,physicalOfferIdentity,type OfferDraft} from './offer-contracts';
-import {priceApprovedVariant,variantPricingEnabled,variantPricingPublishedOfferSql} from './variant-pricing';
+import {priceApprovedVariant,variantPricingMode,variantPricingPublishedOfferSql} from './variant-pricing';
 import {offerAuthority,offerGuard,offerReason,executeOfferCommand,OfferError} from './offer-support';
 
 /** Comparable public condition and pack facts; never private workspace answers. */
@@ -18,7 +18,8 @@ export async function captureOrderablePriceObservation(db:D1Database,ctx:Command
  return executeOfferCommand(db,ctx,'observe_orderable_price',input.productId,input,async()=>{
   const reviewSource='EXISTS(SELECT 1 FROM product_publication_candidates pc JOIN product_intake_cases ic ON ic.id=pc.case_id JOIN product_publication_heads ph ON ph.product_id=pc.product_id WHERE pc.product_id=? AND pc.id=? AND pc.case_id=? AND ic.revision=? AND (ph.current_version_id=pc.id OR ph.pending_version_id=pc.id))',reviewValues=[input.productId,input.versionId,input.caseId,input.expectedCaseRevision];
   if(!await db.prepare('SELECT 1 WHERE '+reviewSource).bind(...reviewValues).first())throw new OfferError('Compare the exact current review case before retaining its observation.');
-  const pricingSource=await variantPricingEnabled(db)?variantPricingPublishedOfferSql('p.id','c.version_id'):'0';
+  const mode=await variantPricingMode(db);
+ const pricingSource=mode?variantPricingPublishedOfferSql('p.id','c.version_id'):'0';
   const source=await db.prepare(`SELECT p.seller_id AS sellerId,h.revision,h.current_version_id AS offerVersionId,ph.current_version_id AS publicVersionId,ph.current_publication_id AS publicationId,d.public_json AS publicJson,c.offer_json AS offerJson,s.revision AS stockRevision,s.available,s.confirmed_at AS confirmedAt,
    p.return_eligible AS returnEligible,CASE WHEN ${pricingSource} THEN 1 ELSE 0 END AS pricingApproved
    FROM products p JOIN product_offer_heads h ON h.product_id=p.id JOIN product_offer_current c ON c.product_id=p.id AND c.version_id=h.current_version_id
@@ -30,7 +31,7 @@ export async function captureOrderablePriceObservation(db:D1Database,ctx:Command
   const row=JSON.parse(source.offerJson) as OfferDraft,basePrice=offerMoney(row.price),published=JSON.parse(source.publicJson),scope=priceOfferScope(published.details??{});
   if(row.id!==input.offerId||!row.included||row.browseOnly||basePrice===null||!published.details?.condition)throw new OfferError('This public offer is not genuinely orderable with a known condition.');
   const pricingApproved=Number(source.pricingApproved)===1;
-  const price=pricingApproved?priceApprovedVariant(basePrice,Number(source.returnEligible)===1).customerUnitPaisa:basePrice;
+  const price=pricingApproved?priceApprovedVariant(basePrice,Number(source.returnEligible)===1,mode).customerUnitPaisa:basePrice;
   const pricingGuard=pricingApproved?'AND p.return_eligible=?':'';
   const readiness=await sellerOrderReadinessGuards(db,source.sellerId,ctx.now);
   const predicate=`EXISTS(SELECT 1 FROM products p JOIN product_offer_heads h ON h.product_id=p.id JOIN product_offer_current c ON c.product_id=p.id AND c.version_id=h.current_version_id JOIN product_publication_heads ph ON ph.product_id=p.id JOIN product_publication_decisions d ON d.id=ph.current_publication_id JOIN product_publication_candidates pc ON pc.id=ph.current_version_id AND pc.offer_version_id=c.version_id JOIN offer_stock s ON s.offer_id=c.offer_id WHERE p.id=? AND p.seller_id=? AND h.revision=? AND c.offer_id=? AND c.version_id=? AND c.offer_json=? AND ph.current_version_id=? AND ph.current_publication_id=? AND d.public_json=? AND d.ordering_facts_ready=1 AND s.revision=? AND s.available=? AND s.available>0 AND s.paused=0 AND s.needs_reconfirmation=0 AND s.confirmed_at=? ${pricingGuard} AND ${publicProductEligibility('p',ctx.now)})`;

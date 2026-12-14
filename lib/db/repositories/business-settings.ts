@@ -15,6 +15,9 @@ import { FormValidationError } from '../../forms/validation';
 import type { FormAnswerSnapshot } from '../../forms/types';
 import { resolveRuntimeEnvironment, type RuntimeEnvironmentInput } from '../../staging/environment';
 
+import { priceAdditionAccess } from '../../products/price-addition-access';
+import { initialPriceAdditions, validatePriceAdditions } from '../../products/price-additions';
+
 export class BusinessSettingConflictError extends Error {}
 export class CommissionRateUnavailableError extends RangeError {}
 
@@ -414,6 +417,7 @@ export async function createBusinessSettingDraft<K extends BusinessSettingKey>(
     form?: BusinessSettingForm;
   },
 ): Promise<BusinessSettingVersion<K>> {
+  if (options.key === 'price_addition_policy') throw new BusinessSettingConflictError('Review and save price additions in Business settings.');
   const companyAuthority = ['managed_maker_company_account', 'platform_service_fee_policy'].includes(options.key) ? await decisionAuthority(database, options.actorId) : [];
   const definition = getBusinessSettingDefinition(options.key);
   const value = validateBusinessSettingValue(options.key, options.value);
@@ -699,6 +703,17 @@ export async function saveBusinessSettingChange<K extends BusinessSettingKey>(
     return replay as BusinessSettingVersion<K>;
   }
   assertBusinessSettingPublicationReady(options.key, value, { simulationAllowed: options.simulationAllowed });
+  if (options.key === 'price_addition_policy') {
+    if (effectiveIntent !== null) throw new BusinessSettingConflictError('Price changes start when you save.');
+    const policy = validatePriceAdditions(value);
+    const access = await priceAdditionAccess(database);
+    if (access === 'offline' || access === 'unavailable') {
+      throw new BusinessSettingConflictError('The store needs its price checks set up before you can save.');
+    }
+    if (access === 'standard' && JSON.stringify({ ...policy, enabled: true }) !== JSON.stringify(initialPriceAdditions)) {
+      throw new BusinessSettingConflictError('The store needs the price update before you can change amounts.');
+    }
+  }
   const effectiveFrom = effectiveIntent ?? now;
   if (effectiveFrom < now) throw new BusinessSettingConflictError('Effective date cannot be in the past.');
   if (options.key === 'independent_seller_commission_bps' && effectiveFrom < now + 15 * 86_400_000)

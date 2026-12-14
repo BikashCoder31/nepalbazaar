@@ -7,7 +7,7 @@ import type {IntakeSnapshot} from '@/lib/products/intake-workspace';
 const money=(value:string)=>value?`NPR ${value}`:'Not provided';
 type PriceReference = Readonly<{offerId:string;decision:string;sellingPaisa:number;comparePaisa:number}>;
 
-export function ProposedVariantPricing({offer,returnDeclaration,reference,variantPricing}:{offer:OfferDraft;returnDeclaration:string;reference?:PriceReference;variantPricing:boolean|null}){
+export function ProposedVariantPricing({offer,returnDeclaration,reference,variantPricing}:{offer:OfferDraft;returnDeclaration:string;reference?:PriceReference;variantPricing:import('../../lib/products/price-additions').PricingMode|null}){
  const sellerBasePaisa=offerMoney(offer.price);
  if(sellerBasePaisa===null)return <p>Price not provided</p>;
  const returnEligible=returnDeclaration!=='no';
@@ -31,7 +31,7 @@ export function ProposedVariantPricing({offer,returnDeclaration,reference,varian
  </div>;
 }
 
-export function ProductPublicationFacts({snapshot,title,uploads,caseId,publicMedia=false,priceReferences,showSubmittedStock=false,stock,variantPricing=null}:{stock?:readonly {offerId:string;available:number;reserved:number;paused:number;needsReconfirmation:number;revision:number|null}[];variantPricing?:boolean|null;snapshot:IntakeSnapshot;title:string;uploads:readonly {id:string;mimeType:string}[];caseId?:string;publicMedia?:boolean;priceReferences?:readonly PriceReference[];showSubmittedStock?:boolean}){
+export function ProductPublicationFacts({snapshot,title,uploads,caseId,publicMedia=false,priceReferences,showSubmittedStock=false,stock,variantPricing=null}:{stock?:readonly {offerId:string;available:number;reserved:number;paused:number;needsReconfirmation:number;revision:number|null}[];variantPricing?:import('../../lib/products/price-additions').PricingMode|null;snapshot:IntakeSnapshot;title:string;uploads:readonly {id:string;mimeType:string}[];caseId?:string;publicMedia?:boolean;priceReferences?:readonly PriceReference[];showSubmittedStock?:boolean}){
  const counts=new Map(stock?.map(row=>[row.offerId,row]));
  function stockDetails(offer:OfferDraft){
   if(!showSubmittedStock||!offer.included)return null;

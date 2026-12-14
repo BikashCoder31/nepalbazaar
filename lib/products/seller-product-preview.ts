@@ -13,7 +13,7 @@ type PreviewSettings = {
   tradingName: string;
   categoryName: string;
   participationRoute?: PublicProductRow['participationRoute'];
-  launchPricing: boolean;
+  launchPricing: import('./price-additions').PricingMode;
   uploads: readonly { id: string; mimeType: string; state?: string }[];
 };
 

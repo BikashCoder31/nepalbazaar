@@ -42,8 +42,8 @@ function money(value: number): number {
 }
 
 /** Save both sides of an order line before any later changes to the offer or terms. */
-export function buildVariantOrderPricingSnapshot(input: VariantOrderPricingInput): VariantOrderPricingSnapshot {
-  const pricing = priceApprovedVariant(input.sellerBasePaisa, input.returnEligible);
+export function buildVariantOrderPricingSnapshot(input: VariantOrderPricingInput, mode: import('../products/price-additions').PricingMode = true): VariantOrderPricingSnapshot {
+  const pricing = priceApprovedVariant(input.sellerBasePaisa, input.returnEligible, mode);
   const { quantity, discounts, commission } = input;
   if (!Number.isSafeInteger(quantity) || quantity < 1) throw new RangeError('An order line requires a positive integer quantity.');
   const sellerFundedPaisa = money(discounts.sellerFundedPaisa);

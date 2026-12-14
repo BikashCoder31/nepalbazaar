@@ -11,7 +11,7 @@ import { offerMoney } from '../products/offer-contracts';
 import {
   priceApprovedVariant,
   VARIANT_PRICING_RULE_VERSION,
-  variantPricingEnabled,
+  variantPricingMode,
   variantPricingPublishedOfferSql,
 } from '../products/variant-pricing';
 
@@ -43,7 +43,8 @@ export async function promoQuoteIntent(
   });
 }
 async function cartPromoDiscountCap(db: D1Database, cartId: string, cart: CartView) {
-  if (!(await variantPricingEnabled(db))) return undefined;
+  const mode = await variantPricingMode(db);
+  if (!mode) return undefined;
   const pricedLines = cart.items.filter(
     item => item.selectedOffer?.pricingRuleVersion === VARIANT_PRICING_RULE_VERSION,
   );
@@ -87,7 +88,7 @@ async function cartPromoDiscountCap(db: D1Database, cartId: string, cart: CartVi
     const basePaisa = typeof raw === 'string' ? offerMoney(raw) : null;
     if (basePaisa === null || (row.returnEligible !== 0 && row.returnEligible !== 1))
       throw new IncentiveError('stale');
-    const pricing = priceApprovedVariant(basePaisa, row.returnEligible === 1);
+    const pricing = priceApprovedVariant(basePaisa, row.returnEligible === 1, mode);
     if (pricing.customerUnitPaisa !== item.pricePaisa) throw new IncentiveError('stale');
     cap -= BigInt(pricing.additionPaisa) * BigInt(item.quantity);
   }

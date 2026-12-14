@@ -1,3 +1,5 @@
+import { additionFor, initialPriceAdditions, validatePriceAdditions, type PricingMode } from './price-additions';
+
 export const VARIANT_PRICING_RULE_VERSION = 'variant-price-addition-v1';
 
 // The hosted binding supplies a schema check when enabled. Isolated D1 fixtures
@@ -32,51 +34,66 @@ export async function inspectVariantPricingReadiness(database: D1Database): Prom
   return { ready: true, missing: [] };
 }
 
-const PAISA_PER_RUPEE = 100;
-const RETURNABLE_THRESHOLD_PAISA = 40_000;
-const BELOW_THRESHOLD_ADDITION_PAISA = 4_000;
-const AT_OR_ABOVE_THRESHOLD_ADDITION_PAISA = 8_000;
-// Five percent of this many paisa is one whole rupee.
-const PAISA_PER_PERCENTAGE_STEP = 2_000;
-const HALF_PERCENTAGE_STEP = PAISA_PER_PERCENTAGE_STEP / 2;
-
 export const variantPriceAdditionDisplay = {
-  thresholdPaisa: RETURNABLE_THRESHOLD_PAISA,
-  lowAdditionPaisa: BELOW_THRESHOLD_ADDITION_PAISA,
-  highAdditionPaisa: AT_OR_ABOVE_THRESHOLD_ADDITION_PAISA,
-  nonReturnablePercent: PAISA_PER_RUPEE * 100 / PAISA_PER_PERCENTAGE_STEP,
-} as const;
+  ...initialPriceAdditions, nonReturnablePercent: initialPriceAdditions.nonReturnableBps / 100,
+};
+
+// The runtime capability remains a safety gate. The owner controls prices only
+// after the database has passed the independent readiness check.
+export async function readPricingPolicy(database: D1Database) {
+  if (!(await variantPricingEnabled(database))) return { mode: false, version: null } as const;
+  try {
+    const row = await database.prepare(`SELECT version, value_json AS policy
+      FROM business_setting_versions WHERE setting_key='price_addition_policy' AND status='published'
+      ORDER BY version DESC LIMIT 1`).first<{version: number; policy: string}>();
+    if (!row) return { mode: true, version: 0 } as const;
+    if (!Number.isSafeInteger(row.version) || row.version < 1) throw new VariantPricingUnavailableError();
+    const policy = validatePriceAdditions(JSON.parse(row.policy));
+    return { mode: policy.enabled ? { ...policy, version: row.version } : false, version: row.version } as const;
+  } catch {
+    throw new VariantPricingUnavailableError();
+  }
+}
+
+export async function variantPricingMode(database: D1Database): Promise<PricingMode> {
+  return (await readPricingPolicy(database)).mode;
+}
 
 export interface ApprovedVariantPricing {
   ruleVersion: typeof VARIANT_PRICING_RULE_VERSION;
+  policyVersion?: number;
   sellerBasePaisa: number;
   returnEligible: boolean;
   additionPaisa: number;
   customerUnitPaisa: number;
 }
 
-export function priceApprovedVariant(sellerBasePaisa: number, returnEligible: boolean): ApprovedVariantPricing {
+export function priceApprovedVariant(sellerBasePaisa: number, returnEligible: boolean, mode: PricingMode = true): ApprovedVariantPricing {
   if (!Number.isSafeInteger(sellerBasePaisa) || sellerBasePaisa < 0 || typeof returnEligible !== 'boolean') {
     throw new RangeError('Use a safe integer approved selling price and a return policy.');
   }
-  const additionPaisa = returnEligible
-    ? sellerBasePaisa < RETURNABLE_THRESHOLD_PAISA ? BELOW_THRESHOLD_ADDITION_PAISA : AT_OR_ABOVE_THRESHOLD_ADDITION_PAISA
-    : Number((BigInt(sellerBasePaisa) + BigInt(HALF_PERCENTAGE_STEP)) / BigInt(PAISA_PER_PERCENTAGE_STEP)) * PAISA_PER_RUPEE;
+  const additionPaisa = mode ? additionFor(sellerBasePaisa, returnEligible, mode === true ? initialPriceAdditions : mode) : 0;
   const customerUnitPaisa = sellerBasePaisa + additionPaisa;
   if (!Number.isSafeInteger(customerUnitPaisa)) throw new RangeError('The customer price exceeds supported money precision.');
-  return { ruleVersion: VARIANT_PRICING_RULE_VERSION, sellerBasePaisa, returnEligible, additionPaisa, customerUnitPaisa };
+  return { ...(typeof mode === 'object' ? { policyVersion: mode.version } : {}), ruleVersion: VARIANT_PRICING_RULE_VERSION, sellerBasePaisa, returnEligible, additionPaisa, customerUnitPaisa };
 }
 
 /** Catalogue filtering and sorting use the same rule as the selected-offer projection. */
-export function variantCustomerUnitPriceSql(baseSql: string, returnEligibleSql: string, dialect: 'sqlite' | 'mariadb'): string {
+export function variantCustomerUnitPriceSql(baseSql: string, returnEligibleSql: string, dialect: 'sqlite' | 'mariadb', mode: PricingMode = true): string {
+  if (!mode) return baseSql;
+  const rules = mode === true ? initialPriceAdditions : validatePriceAdditions({
+    enabled: mode.enabled, thresholdPaisa: mode.thresholdPaisa, lowAdditionPaisa: mode.lowAdditionPaisa,
+    highAdditionPaisa: mode.highAdditionPaisa, nonReturnableBps: mode.nonReturnableBps,
+  });
   const base = `(${baseSql})`;
-  const quotient = dialect === 'mariadb'
-    ? `${base} DIV ${PAISA_PER_PERCENTAGE_STEP}`
-    : `CAST(${base} / ${PAISA_PER_PERCENTAGE_STEP} AS INTEGER)`;
-  const rounded = `(${quotient} + CASE WHEN ${base} % ${PAISA_PER_PERCENTAGE_STEP} >= ${HALF_PERCENTAGE_STEP} THEN 1 ELSE 0 END)`;
+  const divide = (expr: string) => dialect === 'mariadb'
+    ? `(${expr} DIV 1000000)` : `CAST((${expr}) / 1000000 AS INTEGER)`;
+  // Split the quotient and remainder to avoid overflow for large prices.
+  const bps = rules.nonReturnableBps;
+  const rounded = `(${divide(base)} * ${bps} + ${divide(`((${base} % 1000000) * ${bps} + 500000)`)})`;
   return `(${base} + CASE WHEN (${returnEligibleSql}) = 1 THEN
-    CASE WHEN ${base} < ${RETURNABLE_THRESHOLD_PAISA} THEN ${BELOW_THRESHOLD_ADDITION_PAISA} ELSE ${AT_OR_ABOVE_THRESHOLD_ADDITION_PAISA} END
-    ELSE ${rounded} * ${PAISA_PER_RUPEE} END)`;
+    CASE WHEN ${base} < ${rules.thresholdPaisa} THEN ${rules.lowAdditionPaisa} ELSE ${rules.highAdditionPaisa} END
+    ELSE ${rounded} * 100 END)`;
 }
 
 /** Raw SQL inputs come from the caller's product and offer-version columns. */

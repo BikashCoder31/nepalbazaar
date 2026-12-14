@@ -715,3 +715,57 @@ void test('an adjusted variant requires a new quote and retains its original acc
     f.dispose();
   }
 });
+
+void test('owner changes price additions, rejects stale checkout and keeps the purchased price after switching off', async () => {
+  const { saveBusinessSettingChange, listBusinessSettingHistory } = await import('../lib/db/repositories/business-settings');
+  const { priceAdditionAccess } = await import('../lib/products/price-addition-access');
+  const { initialPriceAdditions } = await import('../lib/products/price-additions');
+  const { variantPricingMode } = await import('../lib/products/variant-pricing');
+  const { draftOfferPrices } = await import('../lib/products/guided-offers');
+  const f = await publicCheckoutFixture();
+  try {
+    const policy = { enabled: true, thresholdPaisa: 80000, lowAdditionPaisa: 1500, highAdditionPaisa: 5500, nonReturnableBps: 725 };
+    const save = (enabled: boolean, expectedVersion: number, actorId = 'reviewer', value = policy) =>
+      saveBusinessSettingChange(f.db, {
+        key: 'price_addition_policy', value: { ...value, enabled }, expectedVersion, actorId,
+        effectiveFrom: null, reason: 'Test buyer prices with the original seller amount.',
+        requestId: 'price-policy-' + actorId + '-' + expectedVersion + '-' + enabled, now: Date.now(),
+      });
+    await assert.rejects(save(true, 0), /set up/);
+    Object.assign(f.db, { [VARIANT_PRICING_CAPABILITY]: true });
+    assert.equal(await priceAdditionAccess(f.db), 'standard');
+    await assert.rejects(save(true, 0), /price update/);
+    await save(false, 0, 'reviewer', initialPriceAdditions);
+    assert.equal(await variantPricingMode(f.db), false);
+    assert.equal((await getPublicOfferSet(f.db, f.productId))?.offers.find(o => o.id === 'medium')?.pricePaisa, 80000);
+    f.sqlite.exec(await readFile('deployment/babal/price-additions/d1.sql', 'utf8'));
+    assert.equal(await priceAdditionAccess(f.db), 'adjustable');
+    await assert.rejects(save(true, 1, 'registered-owner'), /Super Admin/);
+    const publication = await save(true, 1);
+    assert.equal((await save(true, 1)).id, publication.id);
+    await assert.rejects(save(false, 1));
+    const mode = await variantPricingMode(f.db);
+    assert.equal(draftOfferPrices('800', 'yes', mode).customerPays, 85500);
+    assert.equal(draftOfferPrices('799', 'yes', mode).customerPays, 81400);
+    assert.equal(draftOfferPrices('800', 'no', mode).customerPays, 85800);
+    assert.equal((await getPublicOfferSet(f.db, f.productId))?.offers.find(o => o.id === 'medium')?.pricePaisa, 85500);
+    await assert.rejects(placeOrder(f, f.body.reviewedQuote));
+    assert.equal(await countPublishedProducts(f.db, {minimumPricePaisa: 85500}), 1);
+    assert.equal(await countPublishedProducts(f.db, {minimumPricePaisa: 85501}), 0);
+    const refreshed = await refreshCartChoice(f, 'new-price-confirmed', 1, 85500);
+    const result = await placeOrder(f, reviewedCartQuote(f, refreshed, {pricingRuleVersion: VARIANT_PRICING_RULE_VERSION}));
+    assert.equal(result.grandTotalPaisa, 100500);
+    const saved = f.sqlite.prepare('SELECT snapshot_json AS json FROM order_item_pricing_snapshots').get();
+    const line = JSON.parse(String(saved?.json));
+    assert.equal(line.sellerBasePaisa, 80000);
+    assert.equal(line.customerUnitPaisa, 85500);
+    assert.equal(line.policyVersion, 2);
+    await save(false, 2);
+    assert.equal((await getPublicOfferSet(f.db, f.productId))?.offers.find(o => o.id === 'medium')?.pricePaisa, 80000);
+    const receipt = await getOrderReceipt(f.db, result.orderNumber, null, 'customer');
+    assert.equal(receipt?.items[0].unitPricePaisa, 85500);
+    assert.equal(receipt?.grandTotalPaisa, 100500);
+    assert.equal((await listBusinessSettingHistory(f.db, 'price_addition_policy')).length, 3);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE request_id LIKE 'price-policy-%'").get()?.n, 3);
+  } finally { f.dispose(); }
+});

@@ -18,7 +18,7 @@ import { packedWeightSchemaAvailable } from '@/lib/shipping/packed-weight-storag
 import { phaseOneMarketplacePolicy } from '@/lib/marketplace/policy';
 import { usesGuidedProductEditor } from '@/lib/products/guided-product-steps';
 import { listOwnerGiftOccasions } from '@/lib/products/seller-gift-occasions';
-import { variantPricingEnabled } from '@/lib/products/variant-pricing';
+import { variantPricingMode } from '@/lib/products/variant-pricing';
 
 export const dynamic = 'force-dynamic';
 
@@ -70,7 +70,7 @@ export default async function NewProductPage({ searchParams }: {
     getProductMaterialSuggestions(database),
     currentPricing(database, owner.sellerId),
     packedWeightSchemaAvailable(database),
-    variantPricingEnabled(database),
+    variantPricingMode(database),
     getEffectiveBusinessSetting(database, 'product_profit_helper_enabled', new Date().getTime()),
   ]);
   const initialCategoryModel = initial?.category ?? await getCategoryDetailGroups(database, null);

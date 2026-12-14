@@ -126,6 +126,7 @@ void test('only supported, validated controls exist and demonstration defaults r
     businessSettingDefinitions.map((definition) => definition.key),
   );
   const requiredKeys: readonly BusinessSettingKey[] = [
+    'price_addition_policy',
     'platform_service_fee_policy',
     'independent_seller_commission_bps',
     'managed_sale_linked_platform_retention_bps',

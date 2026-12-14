@@ -13,6 +13,7 @@ import {
   getBusinessSettingForManagement,
   listBusinessSettingHistory,
 } from '@/lib/db/repositories/business-settings';
+import { priceAdditionAccess } from '@/lib/products/price-addition-access';
 import { can } from '@/lib/marketplace/permissions';
 import { phaseOneMarketplacePolicy } from '@/lib/marketplace/policy';
 import { getCompanyAccountWorkspace } from '@/lib/payments/company-accounts';
@@ -36,11 +37,12 @@ export default async function BusinessSettingsPage({
   const isSuperAdmin = staff.role === 'super_admin';
   const canManageFees = can(staff, 'commercial_policy.manage');
   const definitions = businessSettingDefinitions.filter(definition => {
+    if (definition.key === 'price_addition_policy') return isSuperAdmin;
     if (definition.key === 'support_ai_replies_enabled') return isSuperAdmin;
     if (definition.key === 'open_box_service_area_codes') return isSuperAdmin;
     return !definition.affectedSurfaces.some(surface => surface === 'rider');
   });
-  const [initialSettings, companyAccounts, commonFee, params] = await Promise.all([
+  const [initialSettings, companyAccounts, commonFee, params, priceAccess] = await Promise.all([
     Promise.all(definitions.map(async (definition) => {
       const parked = definition.key === 'open_box_service_area_codes';
       const [effective, history] = await Promise.all([
@@ -64,6 +66,7 @@ export default async function BusinessSettingsPage({
     isSuperAdmin ? getCompanyAccountWorkspace(database, staff.id, now).catch(() => null) : null,
     canManageFees ? getCommonFeeState(database, now).catch(() => null) : null,
     searchParams,
+    isSuperAdmin ? priceAdditionAccess(database) : undefined,
   ]);
   const returnTo = params?.returnTo;
   const aiSetting = initialSettings.find(item => item.key === 'support_ai_replies_enabled')?.effective;
@@ -84,6 +87,7 @@ export default async function BusinessSettingsPage({
         businessPage={{
           editable: can(staff, 'business_settings.manage'),
           canManageFees,
+          priceAccess,
           parkedHref: isSuperAdmin ? '/admin/not-in-use' : undefined,
           returnWindowDays: phaseOneMarketplacePolicy.value.returns.generalRequestWindowDays,
           aiStatus,

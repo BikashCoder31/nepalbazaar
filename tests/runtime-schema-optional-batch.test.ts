@@ -35,20 +35,23 @@ void test('pricing preflight checks the whole trigger against the migration reco
     const original = readTrigger();
     sqlite.exec(readFileSync(new URL('../drizzle/' + migration, import.meta.url), 'utf8'));
     const grouped = readTrigger();
+    sqlite.exec(readFileSync(new URL('../deployment/babal/price-additions/d1.sql', import.meta.url), 'utf8'));
+    const adjustable = readTrigger();
     sqlite.exec('CREATE TABLE _hastabazaar_local_migrations(name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)');
     for (const recorded of [false, true]) {
       if (recorded) sqlite.prepare('INSERT INTO _hastabazaar_local_migrations VALUES (?, 1)').run(migration);
       for (const setting of ['off', 'on']) {
         const required = recorded || setting === 'on';
         for (const [name, sql] of Object.entries({
-          original, grouped, missing: '',
+          original, grouped, adjustable, missing: '',
+          alteredAdjustable: adjustable.replace(/BETWEEN 0 AND 10000\b/, 'BETWEEN 0 AND 10001'),
           alteredOriginal: original.replace('item.quantity BETWEEN 1 AND 1000', 'item.quantity BETWEEN 0 AND 1000'),
           alteredGrouped: grouped.replace('item.quantity BETWEEN 1 AND 1000', 'item.quantity BETWEEN 0 AND 1000'),
         })) {
           sqlite.exec('DROP TRIGGER IF EXISTS ' + trigger);
           if (sql) sqlite.exec(sql);
           const result = inspectCurrentRuntimeSchema(sqlite, { HASTABAZAAR_VARIANT_PRICING: setting });
-          const valid = name === 'grouped' || (name === 'original' && !required);
+          const valid = name === 'grouped' || name === 'adjustable' || (name === 'original' && !required);
           const context = `recorded=${recorded}, pricing=${setting}, trigger=${name}`;
           assert.equal(result.ready, valid, context);
           assert.deepEqual(result.missing, name === 'missing' ? [key] : [], context);

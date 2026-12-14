@@ -4,7 +4,7 @@ import { detailText, type ProductDetailKey } from '@/lib/products/category-field
 import type { IntakeSnapshot } from '@/lib/products/intake-workspace';
 import { submittedChoicePrice, verifiedPrice } from '@/lib/products/review-choices';
 import { reviewPriceReferences } from '@/lib/products/review-price-references';
-import { variantPricingEnabled } from '@/lib/products/variant-pricing';
+import { variantPricingMode } from '@/lib/products/variant-pricing';
 import { offerMoney } from '@/lib/products/offer-contracts';
 import type { ProductPreviewSource } from '@/lib/products/preview-path';
 import { summarizePublicOffers, type PublicOffer } from '@/lib/products/public-offers';
@@ -113,7 +113,7 @@ export async function readProductPreview(
     snapshot.categoryId ? db.prepare('SELECT name_en AS name FROM categories WHERE id=?').bind(snapshot.categoryId).first<{ name: string }>() : null,
   ]);
   // A private draft never inherits price proof from another submitted or approved version.
-  const launchPricing = await variantPricingEnabled(db);
+  const launchPricing = await variantPricingMode(db);
   const candidate = row.caseId ? await db.prepare(`SELECT pc.product_id AS productId,pc.offer_version_id AS offerVersion,
     d.review_json AS decision FROM product_publication_candidates pc
     JOIN product_publication_heads h ON h.product_id=pc.product_id AND h.pending_version_id=pc.id

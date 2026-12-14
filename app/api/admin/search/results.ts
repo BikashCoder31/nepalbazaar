@@ -32,6 +32,7 @@ const actions = [
   { title: 'Open payout run', detail: 'Money', href: '/admin/payouts/run', permission: 'payout.approve' },
 ] as const;
 const settingAliases: Readonly<Record<string, string>> = {
+  price_addition_policy: 'automatic prices pricing markup added amount',
   seller_delivery_hold_days: 'hold after delivery',
   independent_seller_commission_bps: 'seller commission',
 };
@@ -262,7 +263,7 @@ async function products(db: D1Database, staff: Staff, query: string): Promise<Se
 async function settings(db: D1Database, staff: Staff, query: string): Promise<SearchResult[]> {
   const matchesQuery = businessSettingDefinitions.filter(({ key, label, description, affectedSurfaces }) =>
     !affectedSurfaces.some(surface => surface === 'rider') &&
-    (key !== 'open_box_service_area_codes' || staff.role === 'super_admin') &&
+    (!['open_box_service_area_codes', 'price_addition_policy'].includes(key) || staff.role === 'super_admin') &&
     matches([label, key.replaceAll('_', ' '), settingAliases[key], description].join(' '), query),
   ).slice(0, limit);
   return Promise.all(matchesQuery.map(async ({ key, label }) => {

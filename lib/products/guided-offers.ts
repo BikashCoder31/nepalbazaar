@@ -27,19 +27,19 @@ export function guidedStockCount(matrix: OfferMatrix) {
   return Number.isSafeInteger(total) ? total : null;
 }
 
-export function draftCustomerPrice(price: string, returnEligibility: string, pricingEnabled: boolean) {
+export function draftCustomerPrice(price: string, returnEligibility: string, pricingEnabled: import('./price-additions').PricingMode) {
   const base = offerMoney(price);
   if (base === null || !pricingEnabled) return base;
   if (returnEligibility !== 'yes' && returnEligibility !== 'no') return null;
   try {
-    return priceApprovedVariant(base, returnEligibility === 'yes').customerUnitPaisa;
+    return priceApprovedVariant(base, returnEligibility === 'yes', pricingEnabled).customerUnitPaisa;
   } catch (error) {
     if (error instanceof RangeError) return null;
     throw error;
   }
 }
 
-export function draftOfferPrices(price: string, returnEligibility: string, pricingEnabled: boolean, terms?: PriceScenario | null) {
+export function draftOfferPrices(price: string, returnEligibility: string, pricingEnabled: import('./price-additions').PricingMode, terms?: PriceScenario | null) {
   const yourPrice = offerMoney(price);
   const customerPays = draftCustomerPrice(price, returnEligibility, pricingEnabled);
   const estimate = yourPrice !== null && terms ? calculatePriceGuidance({

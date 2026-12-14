@@ -10,7 +10,7 @@ import { priceApprovedVariant } from './variant-pricing';
 export function submittedChoicePrice(
   offer: OfferDraft,
   answers: ProductDetailAnswers,
-  additions: boolean | null,
+  additions: import('./price-additions').PricingMode | null,
 ) {
   const seller = offerMoney(offer.price);
   if (seller === null || additions === null)
@@ -19,7 +19,7 @@ export function submittedChoicePrice(
   try {
     const price = priceApprovedVariant(
       seller,
-      detailText(answers, 'returnEligible') !== 'no',
+      detailText(answers, 'returnEligible') !== 'no', additions,
     );
     return {
       seller,

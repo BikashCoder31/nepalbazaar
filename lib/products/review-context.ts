@@ -4,7 +4,7 @@ import { getSellerReadiness } from '../sellers/readiness';
 import { productGiftOccasionIds } from './gift-occasion-policy';
 import type { IntakeSnapshot } from './intake-workspace';
 import {
-  variantPricingEnabled,
+  variantPricingMode,
   VariantPricingUnavailableError,
 } from './variant-pricing';
 import { publicationSellerEligibility } from './eligibility';
@@ -12,7 +12,7 @@ import { unavailableSellerOccasion } from './seller-gift-occasions';
 
 export async function reviewPricingMode(db: D1Database) {
   try {
-    return await variantPricingEnabled(db);
+    return await variantPricingMode(db);
   } catch (error) {
     if (error instanceof VariantPricingUnavailableError) return null;
     throw error;

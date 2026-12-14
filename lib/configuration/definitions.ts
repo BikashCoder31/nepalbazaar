@@ -380,7 +380,16 @@ function companyAccount(value: unknown): ManagedMakerCompanyAccount {
     contactPhone: String(data.contactPhone).trim(), returnAddress: String(data.returnAddress).trim() };
 }
 
+import { initialPriceAdditions, validatePriceAdditions } from '../products/price-additions';
+
 const definitions = [
+  { key: 'price_addition_policy', label: 'Automatic price additions',
+    description: 'Choose how much to add to each product. Buyers see the full price before they order. Seller pay and past orders stay the same.',
+    defaultValue: initialPriceAdditions, sensitivity: 'financial', changeControl: 'controlled',
+    effectiveMode: 'immediate', snapshotOnTransaction: true,
+    affectedSurfaces: ['catalogue', 'seller_product_editor', 'checkout', 'orders', 'returns'],
+    requiredCapability: null, validate: validatePriceAdditions,
+  },
   { key: 'platform_service_fee_policy', label: 'Customer Platform service fee',
     description: 'Charged once per order, separately from delivery and seller commission. Super Admin can enable, disable or change the amount for new orders. Non-refundable except where required by law. Saved orders keep their recorded fee and terms.',
     defaultValue: INITIAL_PLATFORM_SERVICE_FEE, sensitivity: 'financial', changeControl: 'controlled',

@@ -30,7 +30,7 @@ const choiceExamples = new Map([
 
 type OfferEdit = (current: OfferMatrix) => OfferMatrix;
 type Examples = ReturnType<typeof productEntryExamples>;
-type PriceContext = { returnEligibility: string; launchPricing: boolean; pricing?: PriceScenario | null };
+type PriceContext = { returnEligibility: string; launchPricing: import('../../lib/products/price-additions').PricingMode; pricing?: PriceScenario | null };
 
 function PriceSummary({ row, context }: { row?: OfferDraft; context: PriceContext }) {
   const { yourPrice, customerPays, sellingFee, youReceive } = draftOfferPrices(row?.price ?? '', context.returnEligibility, context.launchPricing, context.pricing);
@@ -46,7 +46,9 @@ function PriceSummary({ row, context }: { row?: OfferDraft; context: PriceContex
 }
 
 function ReturnPriceInfo({ context, onChange }: { context: PriceContext; onChange: () => void }) {
-  const { thresholdPaisa, lowAdditionPaisa, highAdditionPaisa, nonReturnablePercent } = variantPriceAdditionDisplay;
+  const { thresholdPaisa, lowAdditionPaisa, highAdditionPaisa, nonReturnablePercent } = typeof context.launchPricing === 'object'
+    ? { ...context.launchPricing, nonReturnablePercent: context.launchPricing.nonReturnableBps / 100 }
+    : variantPriceAdditionDisplay;
   return <div className="flex flex-wrap items-center justify-between gap-x-3 rounded-xl border border-[#E4DACA] bg-[#F6F1E8] px-3 py-1.5 text-sm">
     <div className="min-w-0 flex-1 basis-48 py-1.5">
       <p className="font-bold">{context.returnEligibility==='yes'?'Returnable':context.returnEligibility==='no'?'Not returnable':'Return eligibility pending'}</p>

@@ -4,6 +4,7 @@ import type { HomepageOccasionSlides } from '../homepage/occasion-slides';
 import type { PlatformServiceFeePolicy } from '../checkout/platform-service-fee';
 
 export const businessSettingKeys = [
+  'price_addition_policy',
   'platform_service_fee_policy',
   'independent_seller_commission_bps',
   'managed_sale_linked_platform_retention_bps',
@@ -88,6 +89,7 @@ export type ManagedMakerCompanyAccount = Readonly<{
 }>;
 
 export type BusinessSettingValues = Readonly<{
+  price_addition_policy: import('../products/price-additions').PriceAdditions;
   platform_service_fee_policy: PlatformServiceFeePolicy;
   independent_seller_commission_bps: number;
   managed_sale_linked_platform_retention_bps: number;

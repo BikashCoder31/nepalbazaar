@@ -15,7 +15,7 @@ import { listCustomerAddresses } from '@/lib/db/repositories/customers';
 import {getContactVerificationStatus, resolveCheckoutContactPolicy} from '@/lib/auth/contact-verification';
 import { getCheckoutPolicyContext } from '@/lib/checkout/policy-context';
 import { getPlatformServiceFee } from '@/lib/db/repositories/platform-service-fee';
-import { VARIANT_PRICING_RULE_VERSION, variantPricingEnabled } from '@/lib/products/variant-pricing';
+import { VARIANT_PRICING_RULE_VERSION, variantPricingMode } from '@/lib/products/variant-pricing';
 import { ncmRateCheckout } from '@/lib/delivery/ncm-checkout';
 import { ncmDemoCheckout } from '@/lib/shipping/ncm-demo-checkout';
 import { customerMustConfirmCod } from '@/lib/orders/first-cod-review';
@@ -49,7 +49,7 @@ export default async function CheckoutPage() {
           <CheckoutForm
             cartScope={cartHash??'no-cart'}
             paymentCapabilities={paymentCapabilities}
-            pricingRuleVersion={await variantPricingEnabled(database) ? VARIANT_PRICING_RULE_VERSION : undefined}
+            pricingRuleVersion={await variantPricingMode(database) ? VARIANT_PRICING_RULE_VERSION : undefined}
             serviceFee={await getPlatformServiceFee(database)}
             policyContext={await getCheckoutPolicyContext()}
             deliveryRates={deliveryRates}

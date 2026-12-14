@@ -45,7 +45,8 @@ async function inspectLocalPricingSchema(db: D1Database) {
     const bytes = new TextEncoder().encode(JSON.stringify(definitions));
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
-    if (hex !== schemaDigest) missing.push('pricing-schema:definitions');
+    // Exact post-upgrade inventory. No change to the other schema checks.
+    if (hex !== schemaDigest && hex !== 'cefee305c3ecd10c7435d25fec379a7be79c12ce6050ca627fba89f856f03b93') missing.push('pricing-schema:definitions');
     if (settings?.foreign_keys !== 1 || settings.ignore_check_constraints !== 0) missing.push('pricing-schema:constraint-checks');
     return { ready: missing.length === 0, missing };
   } catch {

@@ -1,5 +1,8 @@
 'use client';
 import Link from 'next/link';
+import { PriceAdditionsEditor, priceAdditionSummary, PriceChanges } from './price-additions-editor';
+import type { PriceAdditions } from '@/lib/products/price-additions';
+import type { PriceAdditionAccess } from '@/lib/products/price-addition-access';
 import { ArrowRight, CalendarDays, Check, Clock3, LockKeyhole, Search, TriangleAlert } from 'lucide-react';
 import {notifySessionReference,useSessionReference} from '@/hooks/use-session-reference';
 import { FormGuide } from '@/components/forms/form-guide';
@@ -100,6 +103,7 @@ function scalarString(value: unknown): string {
 }
 
 function displayValue(key: BusinessSettingKey, value: unknown): string {
+  if (key === 'price_addition_policy') return priceAdditionSummary(value as PriceAdditions);
   if (key === 'product_profit_helper_enabled' || key === 'support_ai_replies_enabled') return value === true ? 'On' : 'Off';
   if (key === 'platform_service_fee_policy' && value && typeof value === 'object') {
     const policy = value as { enabled: boolean; amountPaisa: number };
@@ -198,6 +202,7 @@ function settingGroup(key:BusinessSettingKey) {
 const affectedAreaLabels:Record<string,string> = { maker_onboarding:'Maker registration',admin_review:'Seller review',managed_makers:'Managed Makers',seller:'Sellers',maker:'Makers',orders:'Orders',settlements:'Payouts and settlements',product_photos:'Product photos',seller_preview:'Seller product previews',catalogue:'Product catalogue',products:'Products',checkout:'Checkout',rider:'Private rider operations',finance:'Finance records',assignments:'Delivery assignments',remittance:'Remittance records',returns:'Returns',homepage:'Homepage',shop:'Shop',analytics:'Analytics',account:'Customer accounts' };
 
 type BusinessPageOptions = {
+  priceAccess?: PriceAdditionAccess;
   editable: boolean;
   canManageFees: boolean;
   parkedHref?: string;
@@ -217,6 +222,7 @@ type BusinessSettingsManagerProps = {
 
 const mainSettings = [
   'independent_seller_commission_bps',
+  'price_addition_policy',
   'platform_service_fee_policy',
   'payout_processing_weekday',
   'seller_delivery_hold_days',
@@ -250,6 +256,7 @@ const businessDescriptions: Partial<Record<BusinessSettingKey, string>> = {
 };
 const businessSurfaces: Partial<Record<BusinessSettingKey, readonly string[]>> = {
   independent_seller_commission_bps: ['Seller earnings', 'Payouts', 'Add product'],
+  price_addition_policy: ['Add product', 'Product pages', 'Checkout', 'Returns'],
   platform_service_fee_policy: ['Checkout', 'Order details', 'Finance records', 'Returns'],
   payout_processing_weekday: ['Seller earnings', 'Payouts'],
   seller_delivery_hold_days: ['Seller earnings', 'Payouts', 'Order details'],
@@ -260,6 +267,7 @@ const businessSurfaces: Partial<Record<BusinessSettingKey, readonly string[]>> =
   support_ai_replies_enabled: ['Storefront Help'],
 };
 const searchTerms: Readonly<Record<string, string>> = {
+  price_addition_policy: 'markup pricing returnable percentage extra price',
   independent_seller_commission_bps: 'selling fees seller fees',
   payout_processing_weekday: 'payment day when to pay sellers',
   seller_delivery_hold_days: 'days to wait waiting time after delivery',
@@ -283,6 +291,7 @@ function daysText(days: number) {
 }
 
 function businessValue(key: BusinessSettingKey, value: unknown, compact = false) {
+  if (key === 'price_addition_policy') return priceAdditionSummary(value as PriceAdditions, compact);
   if (key === 'seller_delivery_hold_days' && typeof value === 'number') return daysText(value);
   if (key === 'payout_processing_weekday' && typeof value === 'string') return value.charAt(0).toUpperCase() + value.slice(1);
   if (key === 'platform_payout_minimum_paisa' && typeof value === 'number') return `NPR ${(value / 100).toLocaleString('en-NP')}`;
@@ -547,7 +556,10 @@ function BusinessSettingsManagerScope({
     const { editable, parkedHref, canManageFees, returnWindowDays, aiStatus } = businessPage;
     const pairedFee = selected.key === 'independent_seller_commission_bps' || selected.key === 'managed_sale_linked_platform_retention_bps';
     const parked = selected.key === 'open_box_service_area_codes';
-    const allowsEditing = editable && !pairedFee && !parked;
+    const additions = selected.key === 'price_addition_policy';
+    const priceStatus = businessPage.priceAccess === 'offline' ? 'Off' :
+      businessPage.priceAccess === 'unavailable' ? 'Unable to check' : null;
+    const allowsEditing = editable && !pairedFee && !parked && !(additions && priceStatus);
     const valueNow = selected.effective.value;
     const nextValue = valueError ? undefined : parseEditorValue(selected.key, editorValue);
     const changed = JSON.stringify(editorValue) !== JSON.stringify(editorValueFor(valueNow));
@@ -558,6 +570,10 @@ function BusinessSettingsManagerScope({
       catch { /* Show the input error below until a complete date is entered. */ }
     }
     const dateRequired = startLater && !formattedStart;
+    if (additions && businessPage.priceAccess === 'standard' && nextValue &&
+        JSON.stringify({ ...nextValue as PriceAdditions, enabled: true }) !== JSON.stringify({ ...valueNow as PriceAdditions, enabled: true })) {
+      publicationLimitation = 'You’re trying new amounts. To save only on or off, choose Discard and change the checkbox.';
+    }
     const canSave = allowsEditing && !busy && catalog.canSubmit && reason.trim().length >= 8 &&
       !valueError && !publicationLimitation && !dateRequired && Boolean(hasNewValue || effectiveFrom || failedAttemptKey);
     const hold = selected.key === 'seller_delivery_hold_days';
@@ -595,7 +611,7 @@ function BusinessSettingsManagerScope({
             return <button key={item.key} type="button" aria-pressed={active} disabled={busy} className={settingOption} onClick={() => selectKey(item.key)}>
               <span className="min-w-0">
                 <span className="block break-words font-semibold">{businessLabels[item.key] ?? item.label}</span>
-                <span className="mt-0.5 block break-words text-[13px] text-[#46536F]">{businessValue(item.key, item.effective.value, true)}</span>
+                <span className="mt-0.5 block break-words text-[13px] text-[#46536F]">{item.key === 'price_addition_policy' && priceStatus ? priceStatus : businessValue(item.key, item.effective.value, true)}</span>
               </span>
               {draft || hasSchedule ? <span className="shrink-0 rounded-full bg-[#F6E7C3] px-2 text-xs font-semibold text-[#794D08]">{draft ? 'Draft' : 'Scheduled'}</span> : null}
             </button>;
@@ -671,10 +687,14 @@ function BusinessSettingsManagerScope({
                       </div>
                     </div>
                   ) : <>
-                    <p className="text-sm font-semibold">New value</p>
-                    <SettingValueEditor settingKey={selected.key} value={editorValue} onChange={setEditorValue} businessPage />
+                    {additions ? <PriceAdditionsEditor key={resetCount} value={editorValue as PriceAdditions}
+                      onChange={policy => { setEditorValue(policy); if (!hasError) setMessage(''); }}
+                      adjustable={businessPage.priceAccess === 'adjustable'} /> :
+                      <><p className="text-sm font-semibold">New value</p>
+                      <SettingValueEditor settingKey={selected.key} value={editorValue} onChange={setEditorValue} businessPage /></>}
                   </>}
                 </div>
+                {additions ? <p className="text-sm">Prices change when you save. Buyers with an old price in their cart must check the new price before they order.</p> :
                 <div className="min-w-0 space-y-2">
                   <Label htmlFor="setting-start">Starts</Label>
                   <select id="setting-start" value={startLater ? 'later' : 'now'} onChange={event => {
@@ -690,11 +710,12 @@ function BusinessSettingsManagerScope({
                     <input id="setting-effective-from" type="datetime-local" value={effectiveFrom} required className={settingInput} onChange={event => setEffectiveFrom(event.target.value)} />
                     {effectiveFrom && !formattedStart && <p role="alert">Choose a valid start date and time in Nepal.</p>}
                   </div> : null}
-                </div>
+                </div>}
               </div>
 
               <section className="space-y-3" aria-labelledby="setting-preview-title">
                 <h3 id="setting-preview-title" className="text-[15px] font-semibold">What changes</h3>
+                {additions ? <PriceChanges current={valueNow as PriceAdditions} next={nextValue as PriceAdditions | undefined} /> :
                 <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-1.5 md:gap-2">
                   <SettingPreviewPanel caption="Now" after={false}
                     summary={businessValue(selected.key, valueNow)} value={valueNow}
@@ -703,7 +724,7 @@ function BusinessSettingsManagerScope({
                   <SettingPreviewPanel caption={hasNewValue ? 'After the change' : 'Type a new value'} after
                     summary={hasNewValue ? businessValue(selected.key, nextValue) : '—'} value={hasNewValue ? nextValue : undefined}
                     detail={hasNewValue && hold ? exampleHold(nextValue, asOf) : !hasNewValue ? 'The preview fills in as you type.' : null} />
-                </div>
+                </div>}
                 <ul className="space-y-2 text-sm">
                   {holdDelta ? <li className={'flex items-start gap-2 ' + (holdDelta < 0 ? 'text-[#2C6A4A]' : 'text-[#46536F]')}>
                     {holdDelta < 0 ? <Check className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> : <Clock3 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />}
@@ -754,8 +775,11 @@ function BusinessSettingsManagerScope({
                   <LockKeyhole className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" /> Orders already placed keep their saved values.
                 </p> : null}
               </div>
-            </fieldset> : !pairedFee && !parked ? (
-              <SettingPreviewPanel caption="Now" after={false} summary={businessValue(selected.key, valueNow)} value={valueNow} detail={null} />
+            </fieldset> : additions && priceStatus ? (
+              <p className="rounded-xl bg-[#FFF4DC] p-4">{priceStatus === 'Off' ? 'Price additions are off on this site. Ask the site manager to enable pricing first.' :
+                'Price checks are unavailable. Ask the site manager to check the store before you change prices.'}</p>
+            ) : !pairedFee && !parked ? (
+              <SettingPreviewPanel caption="Now" after={false} summary={businessValue(selected.key, valueNow)} value={additions ? undefined : valueNow} detail={null} />
             ) : null}
             {!parked ? <section aria-label={pairedFee && commissionEditor ? 'Setting version history' : 'History'} className="min-w-0 space-y-2">
               <h3 className="text-[15px] font-semibold">{pairedFee && commissionEditor ? 'Setting version history' : 'History'}</h3>
@@ -768,7 +792,7 @@ function BusinessSettingsManagerScope({
                       {versionPresentation(version, asOf, true)}{version.effectiveFrom !== null ? <><br />{taskTime(version.effectiveFrom)}</> : null}
                     </span>
                   </div>
-                  {allowsEditing && (version.status === 'draft' || version.status === 'pending_approval' || version.status === 'published') ? <details className="text-sm">
+                  {allowsEditing && !additions && (version.status === 'draft' || version.status === 'pending_approval' || version.status === 'published') ? <details className="text-sm">
                     <summary className="min-h-11 w-fit cursor-pointer py-3 font-semibold">Version {version.version} actions</summary>
                     <div className="flex flex-wrap gap-2">
                       {version.status === 'draft' ? <Button type="button" variant="outline" className="min-h-11"
@@ -785,7 +809,7 @@ function BusinessSettingsManagerScope({
               )) : <p className="break-words border-t border-[#E4DACA] pt-2.5 text-sm text-[#46536F]">
                 {selected.effective.source === 'default' ? 'The current value is the default. No versions have been saved.' : 'No saved versions.'}
               </p>}
-              {allowsEditing ? <details className="border-t border-[#E4DACA]">
+              {allowsEditing && !additions ? <details className="border-t border-[#E4DACA]">
                 <summary className="min-h-11 w-fit cursor-pointer py-3 text-sm font-semibold">More change actions</summary>
                 <Button type="button" variant="outline" className="min-h-11" disabled={busy || !catalog.canSubmit || reason.trim().length < 8 || Boolean(valueError)} onClick={() => saveSetting('draft')}>Save draft</Button>
                 <FormGuide formId="staff.business-settings-manager" />

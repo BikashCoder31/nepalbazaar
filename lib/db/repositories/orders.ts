@@ -17,7 +17,7 @@ import {prepareNewCompanyPaymentInstruction} from '../../payments/company-accoun
 import {calculateServiceDueAt} from '../../workflows/service-clock';
 import {checkoutCurrentPolicyGuards} from '../../checkout/commit-policy-guards';
 import {withOrderOfferSnapshots} from '../../products/offer-order-contract';
-import { priceApprovedVariant, variantPricingEnabled, variantPricingPublishedOfferSql, VARIANT_PRICING_RULE_VERSION, type ApprovedVariantPricing } from '../../products/variant-pricing';
+import { priceApprovedVariant, readPricingPolicy, variantPricingPublishedOfferSql, VARIANT_PRICING_RULE_VERSION, type ApprovedVariantPricing } from '../../products/variant-pricing';
 import { buildVariantOrderPricingSnapshot } from '../../checkout/variant-order-pricing';
 import { prepareOrderItemPricingSnapshot, readOriginalBuyerLinePricing } from './order-item-pricing-snapshots';
 import {prepareOfferReservation} from '../../products/offer-inventory';
@@ -359,7 +359,7 @@ async function createCodOrderAttempt(
     throw new CheckoutConflictError('Your cart is empty.');
   if (fonepay && !target!.publicCheckout && (cart.items.length !== 1 || cart.items[0].productId !== target!.productId || cart.items[0].quantity !== 1 ||
       input.useWallet || input.referralCode || input.promoCode)) throw new CheckoutConflictError('Fonepay is available for one unit of the designated test product without wallet credit or discount codes.');
-  const pricingEnabled = await variantPricingEnabled(database);
+  const { mode: pricingEnabled, version: priceVersion } = await readPricingPolicy(database);
   const previouslyPriced = input.reviewedQuote?.lines.some(line => line.pricingRuleVersion !== undefined);
   if (cart.hasUnavailableItems) {
     if ((pricingEnabled || previouslyPriced) && cart.items.some(line =>
@@ -414,7 +414,7 @@ async function createCodOrderAttempt(
     } catch {throw new CheckoutConflictError('The selected option or stock changed. Keep your details and review the cart.');}
     const snapshot=item.reservation.result.snapshot;
     if (Number(item.variantPricingEligible) === 1 && item.publicVersionId && snapshot.publicVersionId === item.publicVersionId) {
-      item.variantPricing = priceApprovedVariant(snapshot.sellingPaisa, item.returnEligible === 1);
+      item.variantPricing = priceApprovedVariant(snapshot.sellingPaisa, item.returnEligible === 1, pricingEnabled);
     }
     const customerUnitPaisa = item.variantPricing?.customerUnitPaisa ?? snapshot.sellingPaisa;
     if(customerUnitPaisa!==line.pricePaisa||item.publicVersionId!==line.publicVersionId||item.revision!==line.revision)throw new ReviewedCheckoutChangedError();
@@ -829,6 +829,9 @@ async function createCodOrderAttempt(
       [item.productId,item.sku,item.compareAtPricePaisa??-1,item.size??'',item.colour??'',item.sellerSku??'',item.nameEn,
         item.legalBusinessName,item.tradingName,item.publicMakerName,item.sellerPan,item.sellerTaxMode,item.sellerAddress]),
   );
+  if (priceVersion !== null) snapshotGuards.push(...checkedCheckoutGuard(database,
+    `COALESCE((SELECT MAX(version) FROM business_setting_versions
+      WHERE setting_key='price_addition_policy' AND status='published'),0)=?`, [priceVersion]));
   for(const item of items.filter(item=>item.offerId)) snapshotGuards.push(
     ...checkedCheckoutGuard(database,`EXISTS(SELECT 1 FROM cart_offer_lines l WHERE l.id=? AND l.cart_id=? AND l.product_id=? AND l.offer_id=? AND l.version_id=? AND COALESCE(l.public_version_id,'')=? AND l.quantity=? AND l.revision=? AND l.snapshot_json=?)`,[item.id,cartId,item.productId,item.offerId,item.offerVersionId,item.publicVersionId??'',item.quantity,item.revision,item.cartSnapshotJson]),
     ...checkedCheckoutGuard(database,`EXISTS(SELECT 1 FROM products JOIN seller_profiles ON seller_profiles.id=products.seller_id WHERE products.id=? AND products.seller_id=? AND products.name_en=? AND ${publicProfileFieldSql('publicName')}=? AND seller_profiles.legal_name=? AND seller_profiles.tax_registration_number=? AND seller_profiles.tax_mode=? AND (seller_profiles.locality || ', ' || seller_profiles.municipality || ', ' || seller_profiles.district || ', ' || seller_profiles.province || ', Nepal')=?)`,[item.productId,item.sellerId,item.nameEn,item.tradingName,item.legalBusinessName,item.sellerPan,item.sellerTaxMode,item.sellerAddress]),
@@ -1120,7 +1123,7 @@ async function createCodOrderAttempt(
           settingVersionId: commissionSetting.versionId, agreementVersion: item.sellerAgreementVersion!,
           acceptanceId: sellerCommissionAcceptances[item.sellerId].id, bps: commission.basisPoints,
         },
-      });
+      }, pricingEnabled);
       statements.push(prepareOrderItemPricingSnapshot(database, { orderItemId, orderId: id, snapshot: pricingSnapshot, createdAt: now }));
     }
   }
