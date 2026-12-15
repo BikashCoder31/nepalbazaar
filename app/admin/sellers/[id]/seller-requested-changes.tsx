@@ -65,7 +65,7 @@ function ChangeForm({actorId,sellerId,details,notify}:{
       <summary className="min-h-12 cursor-pointer py-3.5 text-base font-semibold">Edit details for the seller</summary>
       {!details.active?<output className="block pb-4">This account is inactive. Check the seller’s account first.</output>:saved?
         <button className="min-h-11 underline" onClick={()=>window.location.reload()}>See saved details</button>:
-        <form className="space-y-4 pb-4" onSubmit={submit}>
+        <form data-form-id="staff.public-profile-correction-request" className="space-y-4 pb-4" onSubmit={submit}>
           <p className={hint}>Only change what the seller asked for. Signing in, bank details and approval stay the same.</p>
           <fieldset disabled={busy} className="grid min-w-0 gap-4 md:grid-cols-2">
             {fields.map(key=>{

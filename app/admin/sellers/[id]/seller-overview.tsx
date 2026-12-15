@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { AdminPageTitle } from '@/components/admin/page-help';
 import type { ReactNode } from 'react';
 import { ArrowRight, Check, Clock3, Store } from 'lucide-react';
 import { sellerDocumentLabel } from '@/components/admin/seller-document-label';
@@ -107,7 +108,7 @@ export function SellerOverview(props:Props) {
       <div className="flex min-w-0 flex-1 basis-64 items-start gap-3">
         <span className="hidden rounded-xl bg-[#ece3d3] p-3 sm:block"><Store aria-hidden/></span>
         <div className="min-w-0"><p className="font-semibold text-[#8a4912]">Seller overview</p>
-          <h1 className="font-heading text-3xl sm:text-4xl">{readiness?.displayName||a.tradingName||a.legalName}</h1>
+          <AdminPageTitle><h1 className="font-heading text-3xl sm:text-4xl">{readiness?.displayName||a.tradingName||a.legalName}</h1></AdminPageTitle>
           <p className={'mt-1 '+muted}>{a.applicationReference} · {maker?'Managed maker':'Registered seller'} · {words(a.applicationStage||a.status)}</p>
         </div>
       </div>

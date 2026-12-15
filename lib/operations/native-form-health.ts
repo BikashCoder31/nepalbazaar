@@ -23,7 +23,7 @@ map('seller.protected_change.','seller_protected_change',{
 map('seller.public_profile.','seller_public_profile',{
  withdrawn:'seller.public-profile-withdrawal',correction_requested:'seller.public-profile-correction',correction_answered:'seller.public-profile-correction',
  support_saved:'seller.public-support-contacts',locations_saved:'seller.operational-locations',media_uploaded:'seller.public-profile-media',
- reviewed:'staff.public-profile-review',correction_reviewed:'staff.public-profile-review',staff_correction_requested:'staff.public-profile-correction-request',legacy_history_reconciled:'staff.public-profile-history-reconciliation',
+ reviewed:'staff.public-profile-review',correction_reviewed:'staff.public-profile-review',staff_correction_requested:'staff.public-profile-correction-request',staff_assistance:'staff.public-profile-correction-request',legacy_history_reconciled:'staff.public-profile-history-reconciliation',
 });
 Object.freeze(mappings);
 export function nativeCommandMapping(action:string,audience?:'seller'|'staff'):Mapping|null{
@@ -107,6 +107,10 @@ async function nativeOutcomeExists(db:D1Database,row:NativeReceiptRow,result:unk
   if((action==='support_saved'||action==='locations_saved')&&out.noop!==false)return false;
   let sourceColumn='seller_id',sourceId:unknown=row.subjectId,events:string[]=[];
   if(action==='support_saved'||action==='locations_saved'){if(!ref(out.revision))return false;events=[action==='support_saved'?'support_updated':'locations_updated'];}
+  if(action==='staff_assistance'){
+   if(typeof out.descriptionReview!=='boolean')return false;
+   events=['staff_saved_seller_request'];
+  }
   if(action==='legacy_history_reconciled'){if(!Number.isSafeInteger(out.version))return false;events=[action];}
   if(action==='withdrawn'||action==='reviewed'){if(out.candidateId!==row.subjectId||!ref(out.status))return false;sourceColumn='revision_id';events=[out.status];}
   if(action==='correction_requested'||action==='staff_correction_requested'){if(!ref(result))return false;sourceColumn='correction_id';sourceId=result;events=[action==='correction_requested'?'correction_requested':'correction_authorized'];}

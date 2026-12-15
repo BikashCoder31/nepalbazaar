@@ -1,6 +1,8 @@
 import { cancellationCauseSchemaAvailable } from '../lib/cancellation/attribution';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { captureDatabaseHealthScope } from '../lib/db/health-context';
+import { ingestCommittedFormSaves, readFormHealth } from '../lib/operations/form-health';
 import { companyStoreMakerFixture } from './helpers/company-store-maker-fixture';
 import { readSellerRequestedChanges } from '../lib/admin/seller-requested-changes';
 import { staffPublicProfileCommand } from '../lib/sellers/public-profile-commands';
@@ -13,6 +15,8 @@ void test('a requested shop edit changes only the selected seller details and re
   try {
     const {db,sqlite,sellerId:id,now}=f;
     const read=()=>readSellerRequestedChanges(db,id,'reviewer');
+    const releaseId='assisted-edit-test';
+    captureDatabaseHealthScope(db,{HASTABAZAAR_RUNTIME_ENV:'test',APP_ORIGIN:'http://localhost:3018',HASTABAZAAR_RELEASE_ID:releaseId,NODE_ENV:'test'});
     const original=await read();
     const facts=()=>sqlite.prepare(`SELECT u.email,s.legal_name,s.tax_registration_number,s.seller_agreement_accepted_at,
       s.payout_account_reference,s.status,p.application_stage FROM seller_profiles s JOIN users u ON u.id=s.user_id
@@ -48,6 +52,12 @@ void test('a requested shop edit changes only the selected seller details and re
     await assert.rejects(save({requestId:'stale'}),/changed/);
     await assert.rejects(save({reason:'Another request with the original ID.'}),/already used/);
     assert.deepEqual(await read(),after);
+    const scope={environment:'test' as const,releaseId,now:now+100,formId:'staff.public-profile-correction-request'};
+    assert.equal(await ingestCommittedFormSaves(db,scope),1);
+    assert.equal(await ingestCommittedFormSaves(db,scope),0);
+    const [health]=await readFormHealth(db,'reviewer',scope);
+    assert.equal(health.lastSave?.outcome,'saved');
+    assert.doesNotMatch(JSON.stringify(health),/Loom Lane|Return Street|shop@local|asked us to correct/);
   } finally { f.sqlite.close(); }
 });
 
