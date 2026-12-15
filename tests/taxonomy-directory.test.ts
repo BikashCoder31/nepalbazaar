@@ -61,43 +61,51 @@ void test('assigned image overrides legacy artwork while unknown categories have
   );
   assert.equal(categoryImage({ slug: 'food', nameEn: 'Food' }), null);
 });
-void test('category names wrap between words and cards stay clickable on phones and larger screens', async t => {
-  const { TaxonomyDirectory } = await import('../components/catalog/taxonomy-directory');
-  const entries = ['Pottery & clay', 'Dhaka Accessories', 'Lokta paper', 'Metalwork', 'Jewellery', 'Woodcraft', 'Wool', 'Candles & incense']
-    .map((nameEn, i) => ({ id: String(i), slug: 'craft-' + i, nameEn, nameNe: null, imageId: null }));
-  const html = renderToStaticMarkup(React.createElement(TaxonomyDirectory, { kind: 'category', entries }));
-  const from = resolve('app/globals.css');
-  const { css } = await postcss([tailwindcss({ base: process.cwd() })]).process(await readFile(from, 'utf8'), { from });
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ offline: true });
-  await page.setContent('<!doctype html><style>' + css + '</style>' + html);
-  const cards = page.getByRole('region', { name: 'All categories' }).getByRole('link');
-  assert.equal(await cards.count(), entries.length);
-  for (const width of [320, 390, 768, 1024, 1240, 1512]) {
-    await page.setViewportSize({ width, height: 850 });
-    const issues = await cards.evaluateAll(links => links.flatMap(link => {
-      const heading = link.querySelector('h2')!;
-      const text = heading.firstChild!;
-      const box = link.getBoundingClientRect();
-      const title = heading.getBoundingClientRect();
-      if (title.left < box.left || title.right > box.right || title.bottom > box.bottom || title.top < box.top) {
-        return [heading.textContent + ' is clipped'];
-      }
-      const range = document.createRange();
-      return Array.from((text.textContent ?? '').matchAll(/\S+/g)).flatMap(match => {
-        range.setStart(text, match.index);
-        range.setEnd(text, match.index + match[0].length);
-        return range.getClientRects().length > 1 ? [match[0]] : [];
-      });
+for (const kind of ['category', 'occasion'] as const) {
+  void test(kind + ' names wrap between words and cards stay clickable on phones and larger screens', async t => {
+    const { TaxonomyDirectory } = await import('../components/catalog/taxonomy-directory');
+    const categories = kind === 'category';
+    const labels = categories
+      ? ['Pottery & clay', 'Dhaka Accessories', 'Lokta paper', 'Metalwork', 'Jewellery', 'Woodcraft', 'Wool', 'Candles & incense']
+      : ['Birthday', 'Festival', 'Wedding', 'Housewarming', 'Anniversary', 'Mother’s Day', 'Father’s Day', 'Valentine’s Day', 'Baby', 'New Year', 'Corporate gifting'];
+    const entries = labels.map((nameEn, i) => ({
+      id: String(i), slug: categories ? 'craft-' + i : nameEn.toLowerCase().replace('’', '').replaceAll(' ', '-'),
+      nameEn, nameNe: null, imageId: null,
     }));
-    assert.deepEqual(issues, [], 'category names at ' + width + 'px');
-  }
-  await page.setViewportSize({ width: 390, height: 844 });
-  const dhaka = cards.filter({ hasText: 'Dhaka Accessories' });
-  assert.equal(await dhaka.getAttribute('href'), '/shop?category=craft-1');
-  await dhaka.click({ trial: true });
-});
+    const html = renderToStaticMarkup(React.createElement(TaxonomyDirectory, { kind, entries }));
+    const from = resolve('app/globals.css');
+    const { css } = await postcss([tailwindcss({ base: process.cwd() })]).process(await readFile(from, 'utf8'), { from });
+    const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ offline: true });
+    await page.setContent('<!doctype html><style>' + css + '</style>' + html);
+    const cards = page.getByRole('region', { name: categories ? 'All categories' : 'All gift occasions' }).getByRole('link');
+    assert.equal(await cards.count(), entries.length);
+    for (const width of [320, 360, 390, 428, 480, 768, 1024, 1080, 1240, 1512]) {
+      await page.setViewportSize({ width, height: 850 });
+      const issues = await cards.evaluateAll(links => links.flatMap(link => {
+        const heading = link.querySelector('h2, .font-heading')!;
+        const text = heading.firstChild!;
+        const box = link.getBoundingClientRect();
+        const title = heading.getBoundingClientRect();
+        if (title.left < box.left || title.right > box.right || title.bottom > box.bottom || title.top < box.top) {
+          return [heading.textContent + ' is clipped'];
+        }
+        const range = document.createRange();
+        return Array.from((text.textContent ?? '').matchAll(/\S+/g)).flatMap(match => {
+          range.setStart(text, match.index);
+          range.setEnd(text, match.index + match[0].length);
+          return range.getClientRects().length > 1 ? [match[0]] : [];
+        });
+      }));
+      assert.deepEqual(issues, [], kind + ' names at ' + width + 'px');
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    const card = cards.filter({ hasText: categories ? 'Dhaka Accessories' : 'Housewarming' });
+    assert.equal(await card.getAttribute('href'), categories ? '/shop?category=craft-1' : '/shop?occasion=housewarming');
+    await card.click({ trial: true });
+  });
+}
 void test('gift occasion directory includes newly created birthdays without inventing available products', async () => {
   const { TaxonomyDirectory } =
     await import('../components/catalog/taxonomy-directory');

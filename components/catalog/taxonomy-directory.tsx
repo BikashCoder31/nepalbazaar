@@ -122,7 +122,7 @@ function OccasionCards({ entries }: { entries: readonly OccasionRow[] }) {
         const image = occasionImage(entry);
         return (
           <Link key={entry.id} id={`occasion-${entry.slug}`} href={shopTaxonomyHref('occasion', entry.slug)} data-media-frame="cover"
-            className={`relative isolate flex min-h-[140px] min-w-0 scroll-mt-44 flex-col gap-4 overflow-hidden rounded-[20px] p-4 md:min-h-[170px] md:gap-7 md:p-[22px] ${image ? 'justify-end bg-[#14213D] text-white' : `justify-between ${card}`} ${focus}`}>
+            className={`@container relative isolate flex min-h-[140px] min-w-0 scroll-mt-44 flex-col gap-4 overflow-hidden rounded-[20px] px-3 py-4 md:min-h-[170px] md:gap-7 md:p-[22px] ${image ? 'justify-end bg-[#14213D] text-white' : `justify-between ${card}`} ${focus}`}>
             {image ? (
               <>
                 <Image src={image} alt="" fill unoptimized={image.startsWith('/api/')} data-media-mode="cover"
@@ -132,11 +132,11 @@ function OccasionCards({ entries }: { entries: readonly OccasionRow[] }) {
             ) : (
               <span aria-hidden="true" className={`grid size-11 place-items-center rounded-[13px] ${icon}`}><Symbol className="size-[21px]" /></span>
             )}
-            <span className="relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2">
+            <span className="relative flex min-w-0 items-end justify-between gap-2">
               <span className="min-w-0 [overflow-wrap:anywhere]">
-                <span className="block font-heading text-[clamp(1.3125rem,2.1vw,1.625rem)] font-medium leading-[1.05]">{entry.nameEn}</span>
+                <span className="block font-heading text-[clamp(1rem,12.5cqw,1.625rem)] font-medium leading-[1.1]">{entry.nameEn}</span>
               </span>
-              <ArrowRight aria-hidden="true" className="size-4" />
+              <ArrowRight aria-hidden="true" className="hidden size-4 shrink-0 @min-[12rem]:block" />
             </span>
           </Link>
         );
