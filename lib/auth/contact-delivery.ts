@@ -161,6 +161,7 @@ export async function deliverContactCode(
       );
     await environment.EMAIL.send({
       to: message.contact,
+      verificationCode: true,
       subject: message.sellerRegistration ? 'Verify your Hastabazaar seller registration email' : 'Verify your Hastabazaar email',
       text,
       html: `<p>${text}</p>`,

@@ -5,6 +5,7 @@ export type EmailService = {
     subject: string;
     text: string;
     html: string;
+    verificationCode?: true;
   }): Promise<void>;
 };
 
@@ -39,5 +40,5 @@ export async function sendEmailLoginCode(
   ) {
     throw new Error('Email delivery is not configured.');
   }
-  await environment.EMAIL.send(buildEmailLoginCodeMessage(options));
+  await environment.EMAIL.send({ ...buildEmailLoginCodeMessage(options), verificationCode: true });
 }

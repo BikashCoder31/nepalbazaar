@@ -18,6 +18,7 @@ import {
 } from '../email/delivery-attempts';
 import { consumeAccountRateLimit } from '../http/rate-limit';
 import { isAllowedStagingAlias, numberedAccountAliasesEnabled, numberedAccountAliasesSetting, numberedSellerAliasesEnabled, numberedSellerAliasesSetting, stagingMailOrigin } from '../email/staging-qa-recipients.mjs';
+import { isTestGmail, stagingGmailFrom, verifiedGmailOrder } from '../email/staging-gmail';
 import { inspectPricingSchema } from '../operations/pricing-schema-readiness.mjs';
 import { VARIANT_PRICING_CAPABILITY } from '../products/variant-pricing';
 import releaseManifest from '../../deployment/babal/release-manifest.json';
@@ -583,6 +584,7 @@ export class LocalMediaBucket {
 }
 
 type OutgoingEmail = {
+  verificationCode?: true;
   to: string;
   subject: string;
   text: string;
@@ -724,6 +726,7 @@ export class SmtpEmailService {
   get configurationFingerprint() {
     const configuration = [process.env.SMTP_HOST, process.env.SMTP_PORT, process.env.SMTP_HELO,
       process.env.SMTP_USER, process.env.SMTP_PASSWORD, process.env.EMAIL_FROM, process.env.SMTP_RECIPIENT_ALLOWLIST];
+    if (stagingGmailFrom(process.env, this.clock()) !== null) configuration.push(process.env.STAGING_GMAIL_FROM);
     if (numberedSellerAliasesEnabled(process.env)) configuration.push(numberedSellerAliasesSetting);
     if (numberedAccountAliasesEnabled(process.env)) configuration.push(numberedAccountAliasesSetting);
     return createHash('sha256').update(JSON.stringify(configuration)).digest('hex');
@@ -805,6 +808,8 @@ export class SmtpEmailService {
 
   private async deliver(message: OutgoingEmail, context?: DeliveryContext): Promise<MailDeliveryReceipt> {
     if (!this.configured) throw new Error('Email delivery is not configured.');
+    let checkGmailOrder: (() => Promise<void>) | undefined;
+    let stagingGmail = false;
     const allowlist = process.env.SMTP_RECIPIENT_ALLOWLIST;
     if (allowlist !== undefined || process.env.APP_ORIGIN === stagingMailOrigin) {
       let recipients: unknown;
@@ -815,7 +820,21 @@ export class SmtpEmailService {
         throw new Error('SMTP recipient allowlist is invalid.');
       }
       const recipient = message.to.trim().toLowerCase();
-      if (!recipients.some((allowed: string) => allowed.toLowerCase() === recipient) &&
+      const fromTime = stagingGmailFrom(process.env, this.clock());
+      if (process.env.APP_ORIGIN === stagingMailOrigin && isTestGmail(recipient)) {
+        if (fromTime === null || (!context && message.verificationCode !== true)) {
+          throw new MailDeliveryError('configuration','configuration_invalid',{},'SMTP recipient is not permitted.');
+        }
+        stagingGmail = true;
+        if (context) {
+          checkGmailOrder = async () => {
+            if (!this.database || !await verifiedGmailOrder(this.database, context.deliveryId, recipient, fromTime)) {
+              throw new DeliveryObsolete();
+            }
+          };
+          await checkGmailOrder();
+        }
+      } else if (!recipients.some((allowed: string) => allowed.toLowerCase() === recipient) &&
         !isAllowedStagingAlias(recipient, process.env)) {
         throw new MailDeliveryError('configuration','configuration_invalid',{},'SMTP recipient is not permitted.');
       }
@@ -829,7 +848,7 @@ export class SmtpEmailService {
     const password = requiredEnvironment('SMTP_PASSWORD');
     const from = requiredEnvironment('EMAIL_FROM');
     const to = emailHeader(message.to);
-    const subject = emailHeader(message.subject);
+    const subject = emailHeader(stagingGmail ? '[Staging] ' + message.subject : message.subject);
     const boundary = `hastabazaar-${crypto.randomUUID()}`;
     const messageId = context?.messageId ?? `<${crypto.randomUUID()}@hastabazaar.com>`;
     const data = [
@@ -888,7 +907,10 @@ export class SmtpEmailService {
       await smtpCommand(socket, reader, `RCPT TO:<${smtpAddress(to)}>`, [250, 251]);
       phase='data';
       await smtpCommand(socket, reader, 'DATA', [354]);
-      try { await context?.beforeHandoff(); } catch(error) {
+      try {
+        await context?.beforeHandoff();
+        await checkGmailOrder?.();
+      } catch(error) {
         if(error instanceof DeliveryObsolete) throw error;
         throw new MailDeliveryError('temporary','delivery_failed');
       }

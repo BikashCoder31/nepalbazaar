@@ -9,6 +9,7 @@ export interface AccountSecurityEmailBindings {
       subject: string;
       text: string;
       html: string;
+      verificationCode?: true;
     }): Promise<unknown>;
   };
 }
@@ -50,6 +51,7 @@ export async function sendFirstPasswordCode(
   ];
   await delivery(bindings, address).send({
     to: address,
+    verificationCode: true,
     subject: 'Confirm your Hastabazaar security setup',
     text: lines.join('\n\n'),
     html: emailHtml(lines),

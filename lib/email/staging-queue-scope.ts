@@ -1,5 +1,6 @@
 import { sellerNotificationEmail } from '../sellers/registration-email';
 import { isAllowedStagingAlias } from './staging-qa-recipients.mjs';
+import { isTestGmail, stagingGmailFrom } from './staging-gmail';
 
 const maxPendingQaMessages = 100;
 
@@ -18,9 +19,12 @@ export async function assertStagingQaQueueRecipients(db: D1Database, createdFrom
   }
   const allowed = new Set<string>(configured);
   const environment = { ...process.env, APP_ORIGIN: origin };
+  // Only admit Gmail into the worker when explicitly enabled. The SMTP
+  // handoff checks each job's current owner, age, template and mailbox proof.
+  const gmailEnabled = stagingGmailFrom(process.env) !== null && origin === process.env.APP_ORIGIN;
   const isAllowed = (address: string | null) => {
     const email = address?.trim().toLowerCase() ?? '';
-    return allowed.has(email) || isAllowedStagingAlias(email, environment);
+    return allowed.has(email) || (gmailEnabled && isTestGmail(email)) || isAllowedStagingAlias(email, environment);
   };
 
   const orders = await db.prepare(`
