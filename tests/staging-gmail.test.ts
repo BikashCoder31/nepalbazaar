@@ -130,6 +130,11 @@ void test('a Gmail order needs new work, its own active verified user and an exa
       store.exec('ROLLBACK TO example;RELEASE example');
     }
     store.exec(
+      "UPDATE notification_messages SET template_key='business.cancellation.updated',business_event_key='business.cancellation.updated'",
+    );
+    assert.ok(await verifiedGmailOrder(db, 'business:n', address, start));
+    assert.equal(await verifiedGmailOrder(db, 'business:n', gmail('another'), start), false);
+    store.exec(
       "UPDATE notification_messages SET template_key='business.product.result',business_event_key='business.product.result'",
     );
     assert.equal(

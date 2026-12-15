@@ -7,6 +7,7 @@ export async function cancellationNotifications(
   review: boolean,
   now: number,
   decision?:{reviewId:string;status:'approved'|'rejected'},
+  wholeOrderCancelled = false,
 ) {
   const order = await db
     .prepare(
@@ -86,6 +87,9 @@ export async function cancellationNotifications(
   const emailed = new Set<string>();
   for (const r of recipients)
     for (const channel of r.id ? ['in_app', 'email'] : ['email']) {
+      // Closing the entire order already queues its dedicated cancellation
+      // email in the same transaction. Keep the in-app and seller updates.
+      if (wholeOrderCancelled && r.audience === 'customer' && channel === 'email') continue;
       if (channel === 'email') {
         const recipient = r.id ?? order.email;
         if (emailed.has(recipient)) continue;

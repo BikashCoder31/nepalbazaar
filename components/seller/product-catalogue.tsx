@@ -145,7 +145,7 @@ export function ProductCatalogue({ rows }: { rows: readonly CatalogueRow[] }) {
           <td className="col-span-full min-w-0 justify-self-end text-right md:col-span-1">
             {product.workspace ? <span aria-label="Draft stock">—</span> : product.offerManaged ? <div className="text-sm">
               <p className="font-bold tabular-nums">{product.inventoryQuantity || (product.pendingCounts ? 'Check counts' : product.status==='published' ? 0 : '—')}</p>
-              <Link className="section-link inline-flex min-h-11 items-center" href={base + '/availability'}>Manage stock</Link>
+              <Link className="section-link inline-flex min-h-11 items-center" href={base + '/availability'}>Update stock</Link>
             </div> : <InventoryEditor key={`${product.id}:${product.inventoryQuantity}`} productId={product.id} quantity={product.inventoryQuantity} productName={product.nameEn} disabled={!canEditSellerInventory(product.status)} compact />}
           </td>
           <td className="hidden min-w-0 text-right tabular-nums text-[#46536F] xl:block">{product.sold || '—'}</td>

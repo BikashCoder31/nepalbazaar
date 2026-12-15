@@ -33,7 +33,7 @@ import { ensureWallet } from '../lib/db/repositories/wallet';
 import { validateSellerFormSubmission } from '../lib/forms/submission';
 import { quoteCheckoutPromo } from '../lib/incentives/quote-intent';
 import { getProductWorkspace } from '../lib/products/intake-workspace';
-import { getOfferStock } from '../lib/products/offer-inventory';
+import { confirmOfferStock, getOfferStock } from '../lib/products/offer-inventory';
 import {
   getProductPublicationReview,
   reviewProductPublication,
@@ -767,5 +767,53 @@ void test('owner changes price additions, rejects stale checkout and keeps the p
     assert.equal(receipt?.grandTotalPaisa, 100500);
     assert.equal((await listBusinessSettingHistory(f.db, 'price_addition_policy')).length, 3);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE request_id LIKE 'price-policy-%'").get()?.n, 3);
+  } finally { f.dispose(); }
+});
+
+void test('cancelling a price-adjusted COD order releases only its reserved units and queues one email', async () => {
+  const { cancellationPreview, cancelSelectedParcels } = await import('../lib/cancellation/repository');
+  const f = await publicCheckoutFixture();
+  try {
+    await approveMediumPrice(f, f.approved, '399');
+    await acceptStandardCommission(f);
+    Object.assign(f.db, { [VARIANT_PRICING_CAPABILITY]: true });
+    const cart = await refreshCartChoice(f, 'cancel-reviewed-price', 2, 43_900);
+    const placed = await placeOrder(f, reviewedCartQuote(f, cart, { pricingRuleVersion: VARIANT_PRICING_RULE_VERSION }));
+    const access = { orderNumber: placed.orderNumber, customerId: 'customer' };
+    const sellerIds = ['registered'];
+    const stock = async () => {
+      const row = await getOfferStock(f.db, 'medium');
+      return [row?.available, row?.reserved];
+    };
+    assert.deepEqual(await stock(), [3, 2]);
+    const preview = await cancellationPreview(f.db, access, sellerIds);
+    assert.equal(preview.previous.subtotal, 87_800);
+    assert.equal(preview.next.total, 0);
+    assert.equal(preview.reviewRequired, false);
+    const command = { sellerIds, fingerprint: preview.fingerprint, requestId: 'cancel-priced-order',
+      note: 'Cancel this test parcel before it leaves the shop.', now: Date.now() };
+    await assert.rejects(cancelSelectedParcels(f.db, access, { ...command, fingerprint: 'stale' }));
+    assert.deepEqual(await stock(), [3, 2]);
+    // A seller can add new inventory while an order still holds two units.
+    const ctx = { actorId: 'registered-owner', requestId: 'adjust-while-reserved',
+      expectedRevision: String((await getOfferStock(f.db, 'medium'))?.revision), now: Date.now() };
+    const update = { offerId: 'medium', available: 4, reason: 'New stock received', independentStockConfirmed: true };
+    await confirmOfferStock(f.db, ctx, update);
+    assert.deepEqual(await stock(), [4, 2]);
+    const beforeCancel = (await getOfferStock(f.db, 'medium'))!.revision;
+    const result = await cancelSelectedParcels(f.db, access, command);
+    assert.equal(result.status, 'cancelled');
+    assert.deepEqual(await cancelSelectedParcels(f.db, access, command), result);
+    await assert.rejects(confirmOfferStock(f.db, { ...ctx, requestId: 'stale-before-cancellation',
+      expectedRevision: String(beforeCancel) }, update), /stock changed/i);
+    assert.deepEqual(await stock(), [6, 0]);
+    assert.equal((await getPublicOfferSet(f.db, f.productId))?.offers.find(o => o.id === 'medium')?.available, 6);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM offer_stock_events WHERE offer_id='medium' AND kind='release'").get()?.n, 1);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM order_email_jobs j JOIN orders o ON o.id=j.order_id WHERE o.order_number=? AND o.status='cancelled' AND j.order_status='cancelled'").get(placed.orderNumber)?.n, 1);
+    const notices = f.sqlite.prepare("SELECT audience_role, channel FROM notification_messages WHERE template_key='business.cancellation.updated' ORDER BY audience_role, channel").all();
+    assert.deepEqual(notices.map(row => [row.audience_role, row.channel]), [
+      ['customer', 'in_app'], ['seller', 'email'], ['seller', 'in_app'],
+    ]);
+    assert.equal(f.sqlite.prepare('SELECT line_total_paisa AS amount FROM order_items WHERE offer_reservation_id IS NOT NULL').get()?.amount, 79_800);
   } finally { f.dispose(); }
 });

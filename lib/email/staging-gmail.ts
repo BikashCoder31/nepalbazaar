@@ -32,6 +32,7 @@ export function isTestGmail(address: string) {
 
 const orderNotices = new Set([
   'business.order.response',
+  'business.cancellation.updated',
   'business.order.preparation_update',
   'business.order.pickup_ready',
   'business.payment.order',

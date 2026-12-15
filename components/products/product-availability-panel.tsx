@@ -40,7 +40,7 @@ function AvailabilityControls({view,scope,refresh}:{view:View;scope:'seller'|'ad
   return {...row,name:name+code,submitted:current?.offer.stockIntent};
  });
  const pending=stockRows.filter(row=>row.current&&row.needsReconfirmation&&!byOffer.get(row.offerId)?.offer.browseOnly);
- const [countDraft,setCountDraft]=useState<{key:string;quantity:string;reason:string}|null>(null);
+ const [countDraft,setCountDraft]=useState<{key:string;quantity:string;reason:string;adding:boolean}|null>(null);
  const stockHintId=useId();
  const [individual,setIndividual]=useState(false);
  function clearCount(){
@@ -63,18 +63,29 @@ function AvailabilityControls({view,scope,refresh}:{view:View;scope:'seller'|'ad
  // number on a recount, a reintroduced option or a change to an existing reservation.
  const startingCount=offer?.current&&offer.revision===null&&!byOffer.get(offer.offerId)?.offer.browseOnly
   &&/^\d+$/.test(offer.submitted??'')&&Number(offer.submitted)<=maximumStockCount?offer.submitted:'';
- const {quantity,reason:stockReason}=countDraft?.key===countingKey?countDraft:
-  {quantity:startingCount??'',reason:startingCount?'First stock count':''};
- function setStockReason(value:string){setCountDraft({key:countingKey,quantity,reason:value});command.setStatus('');}
+ const canUpdate=offer?.current&&offer.revision!==null&&!offer.needsReconfirmation&&!byOffer.get(offer.offerId)?.offer.browseOnly;
+ const draft=countDraft?.key===countingKey?countDraft:null;
+ const adding=Boolean(canUpdate&&draft?.adding);
+ const quantity=draft?.quantity??startingCount??'';
+ const stockReason=draft?.reason??(startingCount?'First stock count':canUpdate?'Stock recount':'');
+ // Submit an absolute count against this exact revision. Never add to reserved stock.
+ const available=(adding?offer.available:0)+Number(quantity);
+ const validCount=/^\d+$/.test(quantity)&&available<=maximumStockCount&&(!adding||Number(quantity)>0);
+ function setStockReason(value:string){setCountDraft({key:countingKey,quantity,reason:value,adding});command.setStatus('');}
+ function editCount(value:string,mode=adding,why=stockReason){
+  setCountDraft({key:countingKey,quantity:value,reason:why,adding:mode});
+  command.setStatus('');
+  setCounting(null);
+ }
  function chooseOption(id:string){
   setSelected(id);
   clearCount();
   setConfirmation(null);
   command.setStatus('');
  }
- const stockHint=!quantity?'Enter how many you can sell. Enter 0 if none are left.'
-  :!/^\d+$/.test(quantity)||Number(quantity)>maximumStockCount?'Enter a whole number from 0 to '+maximumStockCount.toLocaleString('en-US')+'.'
-  :!validOfferReason(stockReason)?(startingCount?'Open Edit beside Reason. ':'')+'Pick a reason or write at least '+minimumOfferReasonLength+' characters.'
+ const stockHint=!quantity?(adding?'Enter just the new stock.':'Enter how many you can sell. Enter 0 if none are left.')
+  :!validCount?'Enter a whole number from '+(adding?'1':'0')+' to '+(maximumStockCount-(adding?offer.available:0)).toLocaleString('en-US')+'.'
+  :!validOfferReason(stockReason)?(startingCount||canUpdate?'Open Edit beside Reason. ':'')+'Pick a reason or write at least '+minimumOfferReasonLength+' characters.'
   :!counted?'Tick the box to save this count.':'';
  const countBlocked=command.blocked||Boolean(stockHint);
  const pauseBlocked=listingBlocked||!offer||offer.revision===null||Boolean(offer.paused)&&(!confirmed||!view.publicVersionId||!offer.current);
@@ -86,9 +97,9 @@ function AvailabilityControls({view,scope,refresh}:{view:View;scope:'seller'|'ad
    productId:view.productId,requestId:crypto.randomUUID(),
    expectedRevision:offer.revision===null?null:String(offer.revision),offerId:offer.offerId,
    ...(paused===undefined
-    ?{action:'confirm_stock',reason:stockReason,available:Number(quantity),independentStockConfirmed:true}
+    ?{action:'confirm_stock',reason:stockReason,available,independentStockConfirmed:true}
     :{action:'pause_offer',reason,paused,...(!paused?{publicVersionId:view.publicVersionId}:{})}),
-  },paused===undefined?'Saved. '+offer.name+' has '+Number(quantity)+' available for new orders.':offer.name+(paused?' is paused.':' is no longer paused.'));
+  },paused===undefined?'Saved. '+offer.name+' has '+available+' available for new orders.':offer.name+(paused?' is paused.':' is no longer paused.'));
   if(recorded){clearCount();setReason('');setConfirmation(null);}
  }
  if(command.accessDenied)return <ProductAccessNotice command={command}/>;
@@ -107,12 +118,26 @@ function AvailabilityControls({view,scope,refresh}:{view:View;scope:'seller'|'ad
    onChange={event=>setStockReason(event.target.value)}/>
   <p className="text-sm text-muted-foreground">Only you and staff with access can see this reason.</p>
  </div>;
+ const stockButton='min-h-11 rounded-lg border px-1 py-2 leading-tight sm:px-4 aria-pressed:bg-[#14213D] aria-pressed:text-white';
  const countForm=<div className="space-y-3">
-  <label className="block text-sm font-semibold">How many can you sell now?
+  {canUpdate&&<fieldset aria-label="How to update stock" className="grid min-w-0 grid-cols-3 gap-1 text-sm font-semibold sm:flex sm:gap-2">
+   <button type="button" className={stockButton} aria-pressed={!adding}
+    onClick={()=>{if(adding)editCount('',false,'Stock recount');}}>Set total</button>
+   {offer.available<maximumStockCount&&<button type="button" className={stockButton} aria-pressed={adding}
+    onClick={()=>{if(!adding)editCount('',true,'New stock received');}}>Add stock</button>}
+   {offer.available>0&&<button type="button" className={stockButton}
+    onClick={()=>editCount('0',false,'Sold out after stock count')}>Set to zero</button>}
+  </fieldset>}
+  <label className="block text-sm font-semibold">{adding?'How many are you adding?':'How many can you sell now?'}
    <input className={field+' mt-1 font-normal'} inputMode="numeric" required value={quantity}
-    aria-describedby={stockHintId} onChange={event=>{setCountDraft({key:countingKey,quantity:event.target.value,reason:stockReason});command.setStatus('');setCounting(null);}}/>
+    aria-describedby={stockHintId} onChange={event=>editCount(event.target.value)}/>
   </label>
-  {startingCount?<details key={countingKey}>
+  {canUpdate&&validCount&&<p className="rounded-lg bg-[#EAF3ED] p-3 text-sm" aria-live="polite">
+   {adding&&<span>{offer.available} + {Number(quantity)} = </span>}<strong>{available} available after saving.</strong>{' '}
+   {offer.reserved>0&&<span>{offer.reserved} set aside for orders will stay reserved.</span>}
+   {available===0&&<span> Customers won’t be able to order this option.</span>}
+  </p>}
+  {startingCount||canUpdate?<details key={countingKey}>
    <summary className="min-h-11 cursor-pointer py-3 text-sm wrap-anywhere">Reason · {stockReason.length>48?'Your own reason':stockReason||'Pick a reason'} · <span className="underline">Edit</span></summary>
    {reasonFields}
   </details>:reasonFields}
@@ -122,7 +147,7 @@ function AvailabilityControls({view,scope,refresh}:{view:View;scope:'seller'|'ad
   </label>
   <div className="flex flex-wrap items-center gap-3">
    <button type="button" className={button+' w-full bg-[#14213D] font-semibold text-white sm:w-auto'} aria-describedby={stockHintId}
-    disabled={countBlocked} onClick={()=>void stock()}>Confirm available stock</button>
+    disabled={countBlocked} onClick={()=>void stock()}>{canUpdate?'Save stock':'Confirm available stock'}</button>
    <span id={stockHintId} aria-live="polite" className="text-sm text-muted-foreground">
     {command.busy?'Saving…':command.blocked?'':stockHint}
    </span>
@@ -168,8 +193,8 @@ function AvailabilityControls({view,scope,refresh}:{view:View;scope:'seller'|'ad
    {startingCount?<p className="text-sm">You entered <strong>{startingCount}</strong> when you applied. Only change it if you have a different count today.</p>:
     <p className="text-sm">{offer.available} available · {offer.reserved} set aside for orders{offer.needsReconfirmation?' · Check this count':''}</p>}
    {Boolean(offer.paused)&&<p className="text-sm font-semibold">This option is paused. {offer.current&&view.publicVersionId?'You can resume it below.':'It must be published before you can resume it.'}</p>}
-   {!offer.needsReconfirmation&&pending.length>0&&<button type="button" className={button+' bg-[#14213D] font-semibold text-white'} onClick={()=>chooseOption(pending[0].offerId)}>Check next option</button>}
-   {offer.needsReconfirmation?countForm:<details key={countingKey}>
+   {!offer.needsReconfirmation&&pending.length>0&&<button type="button" className="min-h-11 font-semibold underline" onClick={()=>chooseOption(pending[0].offerId)}>Check next option</button>}
+   {offer.needsReconfirmation||canUpdate?countForm:<details key={countingKey}>
     <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold underline">Update this count</summary>
     {countForm}
    </details>}

@@ -146,10 +146,18 @@ async function source(db: D1Database, a: CancellationAccess) {
       .all<Item>()
   ).results;
   const buyerPricing = await readOriginalBuyerLinePricing(db, order.id);
+  // Checkout stores the seller line on the item, and the buyer price in the
+  // accepted snapshot. Keep the item guard separate from the buyer calculation.
+  const storedLineTotals = new Map<string, number>();
   if (buyerPricing) {
     for (const item of items) {
       const saved = buyerPricing.get(item.id);
-      if (saved) item.amount = saved.customerSubtotalPaisa;
+      if (!saved) continue;
+      if (item.amount !== saved.commission?.basePaisa) {
+        throw new CancellationConflictError('Check the original seller price before cancelling this order.');
+      }
+      storedLineTotals.set(item.id, item.amount);
+      item.amount = saved.customerSubtotalPaisa;
     }
     if (items.reduce((sum, item) => sum + BigInt(item.amount), BigInt(0)) !== BigInt(order.subtotal)) {
       throw new CancellationConflictError('Reconcile original buyer prices before cancellation.');
@@ -163,7 +171,7 @@ async function source(db: D1Database, a: CancellationAccess) {
       .bind(order.id)
       .all<Parcel>()
   ).results;
-  return { order, items, parcels };
+  return { order, items, parcels, storedLineTotals };
 }
 async function deliveryRule(db: D1Database, order: Order, items: readonly Item[]) {
  if (usesSellerShipmentDelivery(order.deliverySnapshot)) {
@@ -726,7 +734,7 @@ export async function cancelSelectedParcels(
       ...guard(
         db,
         'EXISTS(SELECT 1 FROM order_items WHERE id=? AND fulfillment_status=? AND line_total_paisa=? AND COALESCE(made_to_order_snapshot,-1)=? AND promo_discount_paisa=? AND current_promo_discount_paisa=?)',
-        [i.id, i.status, i.amount, i.custom ?? -1, i.promo, i.currentPromo],
+        [i.id, i.status, p.storedLineTotals.get(i.id) ?? i.amount, i.custom ?? -1, i.promo, i.currentPromo],
       ),
     );
   for (const parcel of p.parcels) {
@@ -977,6 +985,7 @@ export async function cancelSelectedParcels(
       false,
       o.now,
       o.reviewId?{reviewId:o.reviewId,status:'approved'}:undefined,
+      status === 'cancelled',
     )),
   );
   for (const parcel of p.parcels.filter(
