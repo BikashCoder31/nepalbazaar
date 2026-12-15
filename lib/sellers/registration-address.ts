@@ -5,7 +5,7 @@ export type AddressField = 'province' | 'district' | 'municipality' | 'pickupAdd
 export type AddressIssue = { field: AddressField; message: string };
 
 // Area suggestions alone cannot identify a collection or return entrance.
-function hasLocalDetail(address: string, municipality: string) {
+export function hasLocalDetail(address: string, municipality: string) {
   return address.length >= 3 && address.length <= 500 && address.split(/[,;\n]/u).some(value => {
     const part = value.trim();
     return /\p{L}/u.test(part) && !/^(?:nepal|नेपाल|ward\s*(?:no\.?\s*)?[-\d ]+)$/iu.test(part)

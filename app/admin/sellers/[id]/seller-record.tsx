@@ -53,7 +53,7 @@ function StandingScore({ label, value, note, meter }: {
   );
 }
 
-function SellerStanding({ standing }: { standing: Standing }) {
+export function SellerStanding({ standing }: { standing: Standing }) {
   const { ready, returns, rating } = standing;
   const onTime = ready?.recorded ? ready.onTime / ready.recorded : undefined;
   const returnRate = returns?.orders ? returns.withReturn / returns.orders : undefined;
@@ -84,7 +84,7 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function MoneyPanel({ money, registered, payoutsHref, recoveryHref }: {
+export function MoneyPanel({ money, registered, payoutsHref, recoveryHref }: {
   money: Money | null; registered: boolean; payoutsHref: string | null; recoveryHref: string | null;
 }) {
   const rows = money ? [

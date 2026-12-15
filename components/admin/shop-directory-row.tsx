@@ -6,13 +6,14 @@ import type { SellerRegistryRow } from '@/lib/db/repositories/seller-application
 import type { SellerReadiness } from '@/lib/sellers/readiness';
 import { StatusBadge } from './status-badge';
 
-export function ShopDirectoryRow({ seller, readiness, returnTo }: {
+export function ShopDirectoryRow({ seller, readiness, returnTo, overview = false }: {
+  overview?: boolean;
   seller: SellerRegistryRow;
   readiness?: SellerReadiness | null;
   returnTo: string;
 }) {
   const name = readiness?.displayName || seller.tradingName || seller.legalName;
-  const href = withAdminReturnTo('/admin/sellers/' + encodeURIComponent(seller.id), returnTo);
+  const href = withAdminReturnTo('/admin/sellers/' + encodeURIComponent(seller.id) + (overview ? '?tab=overview' : ''), returnTo);
   const orderBlock = readiness?.blockers.find(item => item.capability === 'newOrders');
   const payoutBlock = readiness?.blockers.find(item => item.capability === 'payouts');
   const otherBlock = readiness?.blockers.find(item => item !== orderBlock && item !== payoutBlock);
@@ -44,8 +45,8 @@ export function ShopDirectoryRow({ seller, readiness, returnTo }: {
             </span>
           </div> : <output className="block py-2 text-sm">Readiness unavailable. Reopen the shop to check again.</output>}
         </div>
-        <Link href={href} className="section-link inline-flex min-h-11 items-center gap-1 text-sm" aria-label={'View shop · ' + name}>
-          View shop <ArrowRight className="size-4" aria-hidden />
+        <Link href={href} className="section-link inline-flex min-h-11 items-center gap-1 text-sm" aria-label={(overview ? 'Open overview · ' : 'View shop · ') + name}>
+          {overview ? 'Open overview' : 'View shop'} <ArrowRight className="size-4" aria-hidden />
         </Link>
       </div>
       <details className="text-sm sm:ml-[3.75rem]">

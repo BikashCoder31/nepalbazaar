@@ -31,7 +31,7 @@ import {
 export const dynamic = 'force-dynamic';
 
 const pageSize = 20;
-const directoryHref=(href:string)=>href+(href.includes('?')?'&':'?')+'workspace=directory';
+const overviewHref = '/admin/sellers?workspace=overview';
 
 
 function normalizedPage(value: string | undefined): number {
@@ -52,7 +52,11 @@ export default async function SellerRegistryPage({
     try{sellerId=await resolveManagedLiveNotice(database,staff.id,params.liveActivation);}catch(error){if(error instanceof ManagedLiveError&&(error.status===403||error.status===404))notFound();throw error;}
     redirect('/admin/sellers/'+encodeURIComponent(sellerId)+'#seller-readiness');
   }
-  const directory = params.workspace === 'directory';
+  const overview = params.workspace === 'overview';
+  if (overview && staff.role !== 'super_admin') notFound();
+  const directory = overview || params.workspace === 'directory';
+  const workspace = overview ? 'overview' : 'directory';
+  const directoryHref = (href: string) => href + (href.includes('?') ? '&' : '?') + 'workspace=' + workspace;
   const showApplications = !directory && (!params.reviewType || params.reviewType === 'seller_application');
   const filters = normalizeQueueFilters(params, sellerQueueStatuses);
   const appPage = Math.min(1000000, normalizedPage(params.appPage));
@@ -62,7 +66,7 @@ export default async function SellerRegistryPage({
     directory ? getSellerRegistryCounts(database) : null,
     directory ? getSellerRegistryCounts(database, filters) : null,
     loadQueryPresentationConfig(database, 'staff.seller-registry-filter'),
-    listReviewTasks(database,staff.id).catch(()=>null),
+    overview ? [] : listReviewTasks(database,staff.id).catch(()=>null),
     showApplications ? listSellerApplicationsForReview(database,20,appPage,oldest,filters.q) : [],
   ]);
   const pageCount = Math.max(1, Math.ceil((matchingCounts?.total ?? 0) / pageSize));
@@ -95,18 +99,20 @@ export default async function SellerRegistryPage({
   return (
     <div className="min-w-0 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <AdminPageTitle><h1 className="section-title">{directory ? 'All shops' : reviewTitles[params.reviewType ?? ''] ?? 'Sellers'}</h1></AdminPageTitle>
+        <AdminPageTitle><h1 className="section-title">{overview ? 'Seller overview' : directory ? 'All shops' : reviewTitles[params.reviewType ?? ''] ?? 'Sellers'}</h1></AdminPageTitle>
+        {staff.role === 'super_admin' && !overview && <Link className="section-link inline-flex min-h-11 items-center" href={overviewHref}>Seller overview</Link>}
         <Link className="section-link inline-flex min-h-11 items-center" href={directory ? '/admin/sellers' : '/admin/sellers?workspace=directory#seller-directory'}>
           {directory ? 'Return to review tasks' : 'Open the seller directory'} →
         </Link>
       </div>
+      {overview && <p>Choose a shop to see what’s missing, what it sells and what changed recently.</p>}
       {!directory && showApplications && <p className="text-sm">This list includes shops waiting for a seller to reply. Open a review to see whose turn it is.</p>}
       {directory || showApplications ? <section id="seller-directory" className="scroll-mt-28 rounded-2xl border bg-card p-5">
         {directory && <h2 className="mb-3 font-heading text-xl">Find a seller</h2>}
         <form data-form-id="staff.seller-registry-filter" method="GET" action="/admin/sellers"
           className={directory ? 'grid gap-3' : 'flex flex-wrap items-end gap-3'}>
           {directory ? <>
-            <input type="hidden" name="workspace" value="directory"/>
+            <input type="hidden" name="workspace" value={workspace}/>
             <AdminQueueFields id="seller-registry" formId="staff.seller-registry-filter"
               filters={filters} statuses={sellerQueueStatuses} presentation={presentation.config}
               searchHelp="Seller name, application reference, owner email or phone."/>
@@ -123,7 +129,7 @@ export default async function SellerRegistryPage({
           <div className="flex flex-wrap justify-end gap-2">
             {filters.q || (directory && filters.status) ? (
               <Button className="flex-1 sm:flex-none" variant="outline" nativeButton={false}
-                render={<Link href={directory ? '/admin/sellers?workspace=directory' : '/admin/sellers?reviewType=seller_application'} />}>
+                render={<Link href={overview ? overviewHref : directory ? '/admin/sellers?workspace=directory' : '/admin/sellers?reviewType=seller_application'} />}>
                 Clear filters
               </Button>
             ) : null}
@@ -144,7 +150,7 @@ export default async function SellerRegistryPage({
           </div>
           {matchingCounts.total ? (
             <ul className="divide-y border-t">
-              {sellers.map(seller => <ShopDirectoryRow key={seller.id} seller={seller} readiness={readiness.get(seller.id)} returnTo={returnTo} />)}
+              {sellers.map(seller => <ShopDirectoryRow overview={overview} key={seller.id} seller={seller} readiness={readiness.get(seller.id)} returnTo={returnTo} />)}
             </ul>
           ) : (
             <div className="flex flex-col items-center border-t px-5 py-12 text-center">
@@ -193,7 +199,7 @@ export default async function SellerRegistryPage({
         </dl>
       </details>
       </> : null}
-      {directory || showApplications && params.reviewType === 'seller_application'
+      {overview ? null : directory || showApplications && params.reviewType === 'seller_application'
         ? <details open={appliedReviewFilter || reviewTasks === null} className="rounded-2xl border bg-card p-4">
             <summary className="min-h-11 cursor-pointer content-center font-semibold">Review tasks and assignments</summary>
             {reviewQueue}

@@ -48,6 +48,7 @@ export default async function SellerDeskPage({searchParams}: {searchParams: Prom
     <div className="flex flex-wrap items-center justify-between gap-2">
       <AdminPageTitle><h1 className="section-title">Seller work in one place</h1></AdminPageTitle>
       <nav aria-label="More seller tools" className="flex flex-wrap gap-x-4 text-sm">
+        <Link className="section-link inline-flex min-h-11 items-center" href="/admin/sellers?workspace=overview">Seller overview</Link>
         <Link className="section-link inline-flex min-h-11 items-center" href="/admin/products/intakes">Help with a listing</Link>
         <Link className="section-link inline-flex min-h-11 items-center" href="/admin/programs">Maker programmes</Link>
         <Link className="section-link inline-flex min-h-11 items-center" href="/admin/payouts">Seller payments</Link>

@@ -1,3 +1,4 @@
+import { saveSellerRequestedChanges } from '../admin/seller-requested-changes';
 import {PublicProfileError,type PublicProfileValues} from './public-profile-types';
 import {savePublicProfileDraft,submitPublicProfileRevision,withdrawPublicProfileRevision,reviewPublicProfileRevision,reconcilePublicProfileLegacyClock} from './public-profile-workflow';
 import {requestPublicProfileCorrection,respondPublicProfileCorrection,requestStaffPublicProfileCorrection,reviewPublicProfileCorrection} from './public-profile-corrections';
@@ -35,6 +36,11 @@ export async function ownerPublicProfileCommand(db:D1Database,sellerId:string,ac
  return respondPublicProfileCorrection(db,{...context,correctionId:p.text('correctionId'),expectedVersion:p.integer('expectedVersion'),baseVersion:p.integer('baseVersion'),desired:body.desired as Partial<PublicProfileValues>,reason:p.text('reason')});
 }
 export async function staffPublicProfileCommand(db:D1Database,sellerId:string,actorId:string,body:Record<string,unknown>,now:number){
+ if(body.action==='seller_requested_changes'){
+  const p=parse(body,['expectedRevision','changes','reason','confirmed']);
+  return saveSellerRequestedChanges(db,{sellerId,actorId,requestId:p.requestId,now,
+   expectedRevision:p.text('expectedRevision'),changes:body.changes,reason:p.text('reason'),confirmed:body.confirmed===true});
+ }
  if(body.action==='reconcile_legacy'){
   const p=parse(body,['expectedVersion','reliableSavedAt','evidenceReference','reason']);
   if(body.reliableSavedAt!==null&&typeof body.reliableSavedAt!=='number')throw new PublicProfileError('Supply a reliable timestamp or explicitly select no reliable timestamp.',400);

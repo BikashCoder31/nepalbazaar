@@ -56,6 +56,10 @@ import { reviewTaskHref } from '@/lib/admin/review-task-links';
 import { reviewDueAt, reviewTaskLabels, reviewTaskOpen } from '@/lib/admin/review-queue-view';
 import { getReviewedPublicProfileExtras } from '@/lib/sellers/public-profile-media';
 import { SellerRecord } from './seller-record';
+import { SellerRequestedChanges } from './seller-requested-changes';
+import { readSellerRequestedChanges } from '@/lib/admin/seller-requested-changes';
+import { SellerOverview } from './seller-overview';
+import { readOverviewData } from './overview-data';
 import { ShopStatus } from '@/components/admin/shop-status';
 import { sellerReviewLink } from '@/components/admin/seller-review-links';
 import { taskTime } from '@/lib/admin/task-time';
@@ -135,7 +139,7 @@ export default async function SellerApplicationPage({
   params,searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams?:Promise<{returnTo?:string;tab?:string;page?:string;correction?:string}>;
+  searchParams?:Promise<{returnTo?:string;tab?:string;page?:string;correction?:string;productsPage?:string;ordersPage?:string}>;
 }) {
   const { id } = await params;
   const staff = await requireStaffPage(
@@ -144,7 +148,9 @@ export default async function SellerApplicationPage({
   );
   const database = requireDatabase(env as unknown as { DB?: D1Database });
   const query = await searchParams;
-  const backHref = safeAdminReturnTo(query?.returnTo, '/admin/sellers');
+  const overview = query?.tab === 'overview';
+  if (overview && staff.role !== 'super_admin') notFound();
+  const backHref = safeAdminReturnTo(query?.returnTo, overview ? '/admin/sellers?workspace=overview' : '/admin/sellers');
   const recordHref = '/admin/sellers/' + encodeURIComponent(id);
   function hrefFor(tab: SellerRecordTab, page = 1) {
     const filters = new URLSearchParams();
@@ -158,6 +164,7 @@ export default async function SellerApplicationPage({
     readSellerReviewEvidence(database,id,staff,query?.correction),
   ]);
   const {observedAt,readiness}=evidence;
+  if (overview && evidence.kind === 'restricted') notFound();
   if(evidence.kind==='restricted'){
     const summary=await database.prepare('SELECT p.display_name AS name,s.application_reference AS reference FROM seller_profiles s JOIN seller_public_profile_states p ON p.seller_id=s.id WHERE s.id=?').bind(id).first<{name:string;reference:string|null}>();
     if(!summary)notFound();
@@ -170,6 +177,8 @@ export default async function SellerApplicationPage({
   const sellerName = application.tradingName.trim() || application.legalName.trim() || application.applicationReference;
   const independent = application.userId !== staff.id;
   const allowedOrders = independent && can(staff, 'order.manage');
+  const canSeeOverview = staff.role === 'super_admin' && independent;
+  if (overview && !canSeeOverview) notFound();
   const cancellationSchema = allowedOrders ? cancellationCauseSchemaAvailable(database) : false;
   const allowedProducts = independent && can(staff, 'product.review');
   const allowedFinance = independent && can(staff, 'payout.prepare');
@@ -179,7 +188,7 @@ export default async function SellerApplicationPage({
   const tabs = sellerRecordTabs.filter(([key]) => key === 'orders' ? allowedOrders : key === 'products' ? allowedProducts : true);
   const tab = tabs.find(([key]) => key === query?.tab)?.[0] ?? 'work';
   const needsReview = applying && application.applicationStage !== 'active' && application.applicationStage !== 'approved_for_activation';
-  const reviewing = needsReview && tab === 'work';
+  const reviewing = !overview && needsReview && tab === 'work';
   const requestedPage = Number(query?.page);
   const page = (tab === 'orders' || tab === 'products') && Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 100000
     ? requestedPage : 1;
@@ -196,7 +205,7 @@ export default async function SellerApplicationPage({
     onboarding, intake, submission, recoveryTarget, managedDetails, managedTerms,
     operationalAddresses, governance, managedProgram, acceptedManagedTerms,
     applications, publicExtras, standing, money, extraWork, tabRows, payoutHistory, staffNotes,
-    documentProblems, payoutFixes,
+    documentProblems, payoutFixes, assistance,
   ] = await Promise.all([
     staff.role === 'super_admin' ? getSellerOnboardingChecklist(database, {
       sellerId: application.id, ownerId: application.userId, stage: application.applicationStage ?? application.status,
@@ -205,7 +214,7 @@ export default async function SellerApplicationPage({
     applying && (!needsReview || (reviewing && staff.role !== 'super_admin')) ? database
       .prepare('SELECT version FROM seller_registration_intakes WHERE seller_id=? AND user_id=?')
       .bind(application.id, application.userId).first<{version:number}>() : null,
-    reviewing && staff.role === 'super_admin'
+    (reviewing || overview) && staff.role === 'super_admin'
       ? readSellerApplicationSubmission(database, application, staff.id, observedAt) : null,
     staff.role === 'super_admin' && independent
       ? database.prepare(`SELECT u.id,u.email,u.display_name AS displayName,CASE WHEN EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='admin') THEN 'admin' ELSE 'seller' END AS role FROM users u WHERE u.id=? AND u.status='active' AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role IN ('seller','admin')) AND NOT EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='super_admin')`).bind(application.userId).first<{id:string;email:string;displayName:string;role:'admin'|'seller'}>()
@@ -217,16 +226,17 @@ export default async function SellerApplicationPage({
     getSellerGovernance(database, id),
     getManagedProgramWorkspace(database, id),
     registered ? null : readAcceptedManagedTerms(database, id),
-    applying ? listSellerApplicationsForReview(database) : [],
+    applying && !overview ? listSellerApplicationsForReview(database) : [],
     getReviewedPublicProfileExtras(database, id, observedAt).catch(() => null),
     readSellerStanding(database, id, staff, independent, cancellationSchema),
     allowedFinance && registered ? readSellerMoney(database, id, observedAt) : null,
     independent ? readSellerOpenWork(database, id, staff, observedAt) : null,
     tab === 'orders' ? readSellerOrders(database, id, staff.id, page, cancellationSchema) : tab === 'products' ? readSellerProducts(database, id, page) : [],
-    tab === 'history' && allowedFinance && registered ? readPaidPayoutHistory(database, id) : [],
+    (overview || tab === 'history') && allowedFinance && registered ? readPaidPayoutHistory(database, id) : [],
     independent ? listSellerStaffNotes(database, application.id) : null,
     canSetDocumentDeadline ? readApplicationDocumentProblems(database,id) : [],
     registered && staff.role==='super_admin' && application.status==='approved' ? readSellerPayoutFixes(database,id) : [],
+    canSeeOverview && !overview ? readSellerRequestedChanges(database,id,staff.id) : null,
   ]);
   const checklist = staff.role === 'super_admin' ? await getSellerChecklist(database, id, {
     ownerId: application.userId, actorId: staff.id, audience: 'staff', now: observedAt, readiness, onboarding, fixes: payoutFixes,
@@ -268,22 +278,21 @@ export default async function SellerApplicationPage({
       && typeof createdAt === 'number' && Number.isFinite(createdAt) && typeof actorName === 'string'
       ? [{ id, text: privateReason, at: createdAt, actor: actorName }] : [];
   }) : [];
-  const history = tab === 'history' ? application.history.map((event): RecordListItem => ({
+  const history = overview || tab === 'history' ? application.history.map((event): RecordListItem => ({
     id: event.id, title: 'Application ' + event.toStatus.replaceAll('_', ' '),
     detail: [taskTime(event.createdAt), event.actorName].filter(Boolean).join(' · '), status: 'Record',
     href: '#seller-history', at: event.createdAt,
   })) : [];
-  if (tab === 'history' && bank?.current?.verifiedAt) history.push({
+  if ((overview || tab === 'history') && bank?.current?.verifiedAt) history.push({
     id: bank.current.id, title: 'Bank account verified', detail: taskTime(bank.current.verifiedAt),
     status: 'Record', href: '#seller-bank', at: bank.current.verifiedAt,
   });
-  if (tab === 'history') history.push(...payoutHistory);
+  if (overview || tab === 'history') history.push(...payoutHistory);
   history.sort((a,b) => b.at - a.at);
   const payoutsHref = allowedFinance ? registered ? withAdminReturnTo('/admin/payouts?sellerId=' + encodeURIComponent(id), hrefFor(tab, page))
     : '#seller-managed-program' : null;
   const recoveryHref = allowedFinance && registered ? withAdminReturnTo('/admin/payments/recoveries', hrefFor(tab, page)) : null;
 
-  const messages = await readRecordMessages({ db: database, actor: staff, scope: { kind: 'seller', id } });
   const task = reviewTasks?.find(item => item.sourceType === 'seller_application' && item.sourceId === id && reviewTaskOpen(item));
   const dueAt = task?.status === 'awaiting_review' ? reviewDueAt(task) : null;
   const latestDocuments = new Map<string, SellerApplicationDetail['documents'][number]>();
@@ -295,6 +304,22 @@ export default async function SellerApplicationPage({
   }
   const displayDocuments = [...latestDocuments.values()].map(doc =>
     doc.status === 'verified' && doc.validUntil != null && doc.validUntil <= observedAt ? {...doc,status:'expired'} : doc);
+  if (overview) {
+    if (!allowedProducts || !allowedOrders || !allowedFinance || !checklist || !submission) notFound();
+    const overviewData = await readOverviewData(database, application, staff.id, query, cancellationSchema);
+    return <StaffReviewAccessBoundary actorId={staff.id} sourceId={id}>
+      <SellerOverview application={application} submission={submission} managed={managedDetails}
+        data={overviewData} checklist={checklist} readiness={readiness} bank={bankSummary}
+        currentProfile={publicProfile.state?.current} documents={displayDocuments}
+        checkedAt={observedAt} backHref={backHref} recordHref={recordHref} dueAt={dueAt}
+        standing={standing} money={money} work={work} history={history} staffNotes={staffNotes}
+        workUnavailable={reviewTasks === null} workLimited={Boolean(extraWork?.limited) || (money?.waitingCount ?? 0) > (money?.approvals.length ?? 0)}
+        restriction={restricted ? governance.restriction : null} />
+    </StaffReviewAccessBoundary>;
+  }
+  const messages = await readRecordMessages({ db: database, actor: staff, scope: { kind: 'seller', id } });
+  const requestedChanges = assistance ? <SellerRequestedChanges key={staff.id+':'+id}
+    actorId={staff.id} sellerId={id} details={assistance}/> : null;
   const reviewHistory = (
     application.history.length === 0 ? (
       <p className="text-sm text-muted-foreground">
@@ -426,7 +451,11 @@ export default async function SellerApplicationPage({
   </>;
   return (
     <StaffReviewAccessBoundary actorId={staff.id} sourceId={id}><div id="seller-application" className="scroll-mt-28 space-y-5">
-      <ReviewBackLink actorId={staff.id} returnTo={backHref}/>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <ReviewBackLink actorId={staff.id} returnTo={backHref}/>
+        {canSeeOverview && <Link className="section-link inline-flex min-h-11 items-center" href={withAdminReturnTo(recordHref+'?tab=overview',backHref)}>Seller overview</Link>}
+      </div>
+      {!reviewing && requestedChanges}
       <SellerRecord
         name={submission?.tradingName || sellerName} avatar={publicPhoto ? '/api/profile-media/' + encodeURIComponent(publicPhoto.id) : undefined}
         meta={summary} status={status} sellerId={id} phone={application.supportPhone} email={submission?.email ?? application.supportEmail}
@@ -444,6 +473,7 @@ export default async function SellerApplicationPage({
               bank={bankSummary} problemCount={documentProblems.length} documents={displayDocuments}
               dueAt={dueAt} observedAt={observedAt}
               assignment={!task ? null : task.ownerId === staff.id ? 'Assigned to you' : task.ownerId ? 'Assigned to another reviewer' : 'Nobody assigned yet'}/>
+            {requestedChanges}
             {documentReview}
             {bank && (bank.current || bank.proposed) ? bankReview : null}
             {application.payoutAccountReference || application.settlementTermsReference ?

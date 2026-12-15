@@ -1,6 +1,7 @@
 import { getFormAnswerById } from '../db/repositories/form-answers';
 import type { SellerApplicationDetail } from '../db/repositories/seller-applications';
 import { staffMutationGuard } from '../db/repositories/staff-mutation-guard';
+import { registrationAnswerSource } from './seller-requested-changes';
 import { registrationAddressIssue } from '../sellers/registration-address';
 import { sellerNotificationEmail } from '../sellers/registration-email';
 import { parseRegistrationMapPin } from '../sellers/registration-map-pins';
@@ -21,11 +22,11 @@ function pinLabel(value: string) {
 export async function readSellerApplicationSubmission(db: D1Database, application: SellerApplicationDetail, actorId: string, now: number) {
   const checkAccess = () => staffMutationGuard(db,actorId,'seller.application.review',Error,'super_admin');
   await checkAccess();
-  const row = await db.prepare(`SELECT r.version,r.updated_at AS updatedAt,r.answers_json AS answers,
+  const row = await db.prepare(`SELECT u.email AS accountEmail,r.version,r.updated_at AS updatedAt,r.answers_json AS answers,
       r.documents_json AS documents,r.review_ready AS ready
     FROM seller_registration_intakes r JOIN seller_profiles s ON s.id=r.seller_id AND s.user_id=r.user_id
-    WHERE r.seller_id=? AND r.user_id=?`).bind(application.id,application.userId)
-    .first<{version:number;updatedAt:number;answers:string;documents:string;ready:number}>();
+    JOIN users u ON u.id=s.user_id WHERE r.seller_id=? AND r.user_id=?`).bind(application.id,application.userId)
+    .first<{accountEmail:string;version:number;updatedAt:number;answers:string;documents:string;ready:number}>();
   const record: RegistrationRecord | null = row ? {
     sellerId: application.id, version: row.version, answers: JSON.parse(row.answers),
     documents: JSON.parse(row.documents), ready: Boolean(row.ready),
@@ -34,7 +35,9 @@ export async function readSellerApplicationSubmission(db: D1Database, applicatio
     const answer = record?.answers[key]?.[0];
     return typeof answer === 'string' ? answer.trim() : '';
   };
-  const email = sellerNotificationEmail(application.supportEmail,row?.answers ?? null);
+  const email = sellerNotificationEmail(row?.accountEmail ?? application.supportEmail,row?.answers ?? null);
+  // Staff corrections advance the edit version without creating a new seller declaration.
+  const source = row && await registrationAnswerSource(db,application.id,row.version,row.updatedAt);
   const [progress, snapshot] = await Promise.all([
     record ? readRegistrationProgress(db,record,email ?? '',now) : null,
     // This review only covers the owner's answers saved with this exact submission.
@@ -45,9 +48,9 @@ export async function readSellerApplicationSubmission(db: D1Database, applicatio
         AND f.form_id='seller.application' AND f.created_at=? AND a.action=?
         AND COALESCE(json_extract(a.next_json,'$.version'),1)=?
       ORDER BY f.id DESC LIMIT 1`)
-      .bind(application.id, application.userId, row?.updatedAt ?? application.createdAt,
-        row && row.version > 1 ? 'seller.registration.updated' : 'seller.application.submitted',
-        row?.version ?? 1).first<{id:string}>(),
+      .bind(application.id, application.userId, source?.at ?? application.createdAt,
+        source && source.version > 1 ? 'seller.registration.updated' : 'seller.application.submitted',
+        source?.version ?? 1).first<{id:string}>(),
   ]);
   const saved = snapshot ? await getFormAnswerById(db,snapshot.id) : null;
   const extra = saved?.answers.answers.map(({label, choiceLabels, value}) => ({

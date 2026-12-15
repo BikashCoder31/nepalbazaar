@@ -53,8 +53,8 @@ export function ApplicationReview({ application: a, submission, managed, address
   const acceptedAt = maker ? managed?.agreementAcceptedAt : a.sellerAgreementAcceptedAt;
   const accepted = submission?.version ? submission.agreementAccepted : Boolean(acceptedAt);
   const version = submission?.agreementVersion || managed?.agreementVersion || a.sellerAgreementVersion;
-  const pickup = submission?.pickupAddress || addresses.find(row=>row.purpose==='pickup')?.locality;
-  const returns = submission?.returnAddress || addresses.find(row=>row.purpose==='returns')?.locality;
+  const pickup = addresses.find(row=>row.purpose==='pickup')?.locality || submission?.pickupAddress;
+  const returns = addresses.find(row=>row.purpose==='returns')?.locality || submission?.returnAddress;
   const issues = submission?.missing ?? [];
   const verified = documents.filter(doc=>doc.status==='verified').length;
   const grid = 'grid min-w-0 gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3';
@@ -131,8 +131,8 @@ export function ApplicationReview({ application: a, submission, managed, address
     <Group icon={MapPin} title="Pickup and returns">
       <dl className={grid}>
         <Field label="Operating address">{[a.locality,a.ward && 'Ward '+a.ward,a.municipality,a.district,a.province].filter(Boolean).join(', ')}</Field>
-        <Field label="Pickup address">{pickup || 'Not provided'}{submission?.pickupPin ? <span className="mt-1 block text-xs font-normal text-muted-foreground">Map pin · {submission.pickupPin}</span> : null}</Field>
-        <Field label="Return address">{returns || 'Not provided'}{submission?.returnPin ? <span className="mt-1 block text-xs font-normal text-muted-foreground">Map pin · {submission.returnPin}</span> : null}</Field>
+        <Field label="Pickup address">{pickup || 'Not provided'}{submission?.pickupPin && pickup===submission.pickupAddress ? <span className="mt-1 block text-xs font-normal text-muted-foreground">Map pin · {submission.pickupPin}</span> : null}</Field>
+        <Field label="Return address">{returns || 'Not provided'}{submission?.returnPin && returns===submission.returnAddress ? <span className="mt-1 block text-xs font-normal text-muted-foreground">Map pin · {submission.returnPin}</span> : null}</Field>
       </dl>
     </Group>
     {submission?.extra.length ? <Group icon={FileCheck2} title="Other registration answers">

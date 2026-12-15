@@ -74,6 +74,13 @@ void test('seller review opens with the submitted evidence and saves decisions f
     };
     // Includes the existing maker in this fixture.
     await checkApplications(3);
+    const directory=(await import('../app/admin/sellers/page')).default;
+    const directoryTree=await directory({searchParams:Promise.resolve({workspace:'overview',q:'Fictional studio'})});
+    const directoryHtml=renderToStaticMarkup(directoryTree);
+    assert.match(directoryHtml,/Seller overview/);
+    assert.match(directoryHtml,/new-maker\?tab=overview/);
+    assert.match(directoryHtml,/new-company\?tab=overview/);
+    const editRoute=await import('../app/api/admin/sellers/[id]/public-profile/route');
     const {POST} = await import('../app/api/admin/seller-applications/[id]/review/route');
     const css = (await postcss([tailwind()]).process((await readFile('app/globals.css','utf8'))
       .replace("@import 'tailwindcss';","@import 'tailwindcss' source(none); @source './admin/sellers'; @source '../components/admin/seller*.tsx'; @source '../components/ui';"),
@@ -82,6 +89,10 @@ void test('seller review opens with the submitted evidence and saves decisions f
       import React from 'react';
       import { createRoot } from 'react-dom/client';
       import { SellerReviewActions } from './components/admin/seller-review-actions';
+      import { SellerRequestedChanges } from './app/admin/sellers/[id]/seller-requested-changes';
+      const box=document.querySelector('#seller-corrections');
+      const editor=document.createElement('div');box.replaceWith(editor);
+      createRoot(editor).render(<SellerRequestedChanges {...window.editProps}/>);
       const form=document.querySelector('#seller-decision form');
       const root=document.createElement('div');form.replaceWith(root);
       createRoot(root).render(<SellerReviewActions {...window.reviewProps}/>);
@@ -104,6 +115,11 @@ void test('seller review opens with the submitted evidence and saves decisions f
         if(url.origin!==origin) return route.abort();
         if(url.pathname==='/api/forms/'+formId) return route.fulfill({json:{config:{formId,version:1,fields:[],publishedAt:1}}});
         const id=url.pathname.split('/')[4];
+        if(request.method()==='POST' && url.pathname==='/api/admin/sellers/'+id+'/public-profile') {
+          const response=await editRoute.POST(new Request(url,{method:'POST',headers:{origin,'content-type':'application/json',
+            'X-Hastabazaar-Actor':request.headers()['x-hastabazaar-actor']},body:request.postData()}),{params:Promise.resolve({id})});
+          return route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});
+        }
         if(request.method()==='POST' && url.pathname==='/api/admin/seller-applications/'+id+'/review') {
           received.push(request.postDataJSON());
           const response=await POST(new Request(url,{method:'POST',headers:{origin,'content-type':'application/json'},body:request.postData()}),
@@ -114,7 +130,25 @@ void test('seller review opens with the submitted evidence and saves decisions f
         return route.abort();
       });
       for(const [id,width] of [['new-maker',390],['new-company',1366]] as const) {
-        const draw = async () => {
+        const overview = async () => {
+          const tree=await record({params:Promise.resolve({id}),searchParams:Promise.resolve({tab:'overview'})});
+          const html=renderToStaticMarkup(tree);
+          for(const label of ['Seller overview','Shop and contact details','What needs attention','Staff notes','Products','Orders','Recent activity',id+'-owner@local.hastabazaar.test'])
+            assert.ok(html.includes(label),label);
+          assert.ok(!html.includes((id==='new-maker'?'new-company':'new-maker')+'-owner'));
+          assert.doesNotMatch(html,/private\/seller-documents|managedAgreementContext/);
+          await page.setViewportSize({width,height:860});
+          await page.goto(origin+'/admin/sellers/'+id+'?tab=overview');
+          await page.addStyleTag({content:css});
+          await page.locator('main').evaluate((node,content)=>{node.innerHTML=content;},html);
+          assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+          await page.getByRole('navigation',{name:'Seller overview sections'}).getByText('Products').click();
+          assert.equal(new URL(page.url()).hash,'#products');
+          if(process.env.HB_SELLER_REVIEW_SCREENSHOTS) await page.screenshot({fullPage:true,path:resolve(process.env.HB_SELLER_REVIEW_SCREENSHOTS,'overview-'+width+'.png')});
+          return html;
+        };
+        assert.match(await overview(),/17 Fictional Street/);
+        const draw = async (edited=false) => {
           const pageTree=await record({params:Promise.resolve({id})});
           const review=componentProps(pageTree,'SellerRecord')?.applicationReview as ReactNode;
           assert.ok(review);
@@ -127,11 +161,12 @@ void test('seller review opens with the submitted evidence and saves decisions f
           await page.goto(origin+'/admin/sellers/'+id);
           await page.addStyleTag({content:css});
           await page.locator('main').evaluate((node,content)=>{node.innerHTML=content;},html);
-          await page.evaluate(props=>{Object.assign(window,{reviewProps:props});},componentProps(review,'SellerReviewActions'));
+          await page.evaluate(props=>{Object.assign(window,props);},{reviewProps:componentProps(review,'SellerReviewActions'),
+            editProps:componentProps(review,'SellerRequestedChanges')});
           await page.addScriptTag({content:bundle.outputFiles[0].text});
           await page.getByText(id==='new-maker'?'FAKE-ID-213':'REG-123',{exact:true}).waitFor();
-          assert.ok(await page.getByText('17 Fictional Street').isVisible());
-          assert.ok(await page.getByText('23 Return Street').isVisible());
+          assert.ok(await page.getByText(edited?'31 New Loom Lane':'17 Fictional Street',{exact:true}).first().isVisible());
+          assert.ok(await page.getByText('23 Return Street',{exact:true}).first().isVisible());
           assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
           await page.locator('a[href="#seller-evidence"]').first().click();
           assert.equal(new URL(page.url()).hash,'#seller-evidence');
@@ -156,14 +191,26 @@ void test('seller review opens with the submitted evidence and saves decisions f
         assert.equal(await history.getByText('Review started.',{exact:true}).isVisible(),false);
         const note='Please confirm the current registration and contact details.';
         await page.getByLabel('Review note',{exact:true}).fill(note);
+        const editor=page.locator('#seller-corrections');
+        await editor.locator('summary').first().click();
+        await editor.getByLabel('Pickup address',{exact:true}).fill('31 New Loom Lane');
+        await editor.getByLabel('Shop email',{exact:true}).fill('support@local.hastabazaar.test');
+        await editor.getByLabel(/Why did the seller/).fill('Seller asked us to change the pickup door and email.');
+        await editor.getByRole('checkbox').check();
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+        if(process.env.HB_SELLER_REVIEW_SCREENSHOTS) await editor.screenshot({path:resolve(process.env.HB_SELLER_REVIEW_SCREENSHOTS,'edit-'+width+'.png')});
+        const editResult=page.waitForResponse(response=>response.url().endsWith('/public-profile'));
+        await editor.getByRole('button',{name:'Save seller changes'}).click();
+        const result=await editResult;
+        assert.equal(result.status(),200,await result.text());
+        await page.getByText(/Saved. The seller/).waitFor();
         if(id==='new-maker') {
-          f.sqlite.prepare('UPDATE seller_registration_intakes SET version=version+1 WHERE seller_id=?').run(id);
           await decide('Approve for activation',409);
           await checkApplications(3);
           assert.equal(received.at(-1)?.expectedRegistrationVersion,1);
           assert.equal((await getSellerParticipationProfile(f.db,id))?.applicationStage,'under_review');
           await page.getByText(/This registration changed/).waitFor();
-          await draw();
+          await draw(true);
           await page.getByLabel('Review note',{exact:true}).fill('Checked the revised registration for this fictional maker.');
           await decide('Approve for activation');
           assert.equal(received.at(-1)?.expectedRegistrationVersion,2);
@@ -171,6 +218,13 @@ void test('seller review opens with the submitted evidence and saves decisions f
           await checkApplications(2);
           assert.equal(f.sqlite.prepare('SELECT status FROM seller_documents WHERE seller_id=?').get(id)?.status,'pending');
         } else {
+          const htmlAfterEdit=await overview();
+          assert.match(htmlAfterEdit,/31 New Loom Lane/);
+          assert.match(htmlAfterEdit,/support@local.hastabazaar.test/);
+          await draw(true);
+          await editor.getByText(/Changes made for this seller/).click();
+          assert.ok(await editor.getByText(/Seller asked us to change the pickup/).isVisible());
+          await page.getByLabel('Review note',{exact:true}).fill(note);
           await decide('Hold, ask to fix first');
           await checkApplications(1);
           const updated = await record({params:Promise.resolve({id})});
