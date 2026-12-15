@@ -25,6 +25,7 @@ import { explainShopDelivery } from '@/lib/checkout/delivery-presentation';
 import { formatPaisaExact } from '@/lib/marketplace/money-display';
 import { checkoutFonepay } from '@/lib/payments/fonepay-service';
 
+import { resolvePublishedForm } from '@/lib/forms/runtime';
 import { CustomerOrderCancellation } from '@/components/commerce/customer-order-cancellation';
 import { CustomerAftercare } from '@/components/commerce/customer-aftercare';
 import { AnswerDetails } from '@/components/forms/answer-details';
@@ -110,6 +111,11 @@ export default async function OrderReceiptPage({
   const canReviewCancellation = (!isFonepay || (['paid','part_refunded'].includes(receipt.paymentStatus) && receipt.status!=='placed')) && ['placed', 'confirmed', 'packing', 'ready_for_pickup', 'dispatched'].includes(receipt.status);
   if (query?.cancel === '1' && canReviewCancellation) {
     const [choices, parcels] = await Promise.all([cancellationChoices(database, access), parcelsPromise]);
+    // Only a verified receipt for a guest order needs the form here. The general
+    // customer forms endpoint stays private. Both POSTs recheck receipt and version.
+    const guestForm = !customer && receiptTokenHash && receiptOrder && receiptOrder.customerId === null
+      ? await resolvePublishedForm(database, 'commerce.order-cancellation').catch(() => null)
+      : undefined;
     const parcelCash = Object.fromEntries(parcels.flatMap(parcel => parcel.codPaisa === null ? [] : [[parcel.sellerId, parcel.codPaisa]]));
     return (
       <div className="min-h-screen bg-[#F5EFE3] text-[#14213D]">
@@ -123,7 +129,7 @@ export default async function OrderReceiptPage({
           <section className={panel}>
             <h1 className="font-heading text-4xl tracking-tight">Cancel a parcel</h1>
             <p className="text-sm text-[#465573]">Order {receipt.orderNumber}. Each seller’s parcel is cancelled as a whole. Parcels already with the courier need a staff review.</p>
-            <CustomerOrderCancellation orderNumber={receipt.orderNumber} actorId={customer?.userId ?? null} viewerScope={scope}
+            <CustomerOrderCancellation orderNumber={receipt.orderNumber} actorId={customer?.userId ?? null} viewerScope={scope} guestForm={guestForm}
               initialChoices={choices} initialSellerId={typeof query.parcel === 'string' ? query.parcel : undefined}
               previousTotal={receipt.grandTotalPaisa} paymentMode={receipt.paymentMode} parcelCash={parcelCash} />
           </section>

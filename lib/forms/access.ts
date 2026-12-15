@@ -177,11 +177,16 @@ export async function currentStaffGrant(db: D1Database, viewer: FormAnswerViewer
 
 type AnswerLink = Pick<StoredFormAnswer, 'id' | 'formId' | 'subjectType' | 'subjectId' | 'actorId' | 'requestId'>;
 
+// A guest has a null actor. Keep the audit match null-safe on both databases.
+function actorEquality(db: D1Database): string {
+  return (db as D1Database & { dialect?: string }).dialect === 'mariadb' ? '<=>' : 'IS';
+}
+
 async function committedAnswerVersion(db: D1Database, answer: AnswerLink): Promise<string | null> {
   const row = await db.prepare(`SELECT a.config_version_id AS versionId FROM ${formAnswerSourceSql(db)} a
     LEFT JOIN form_config_versions v ON v.id=a.config_version_id AND v.form_id=a.form_id
     WHERE a.id=? AND a.form_id=? AND a.subject_type=? AND a.subject_id=?
-      AND a.request_id=? AND a.actor_id IS ?
+      AND a.request_id=? AND a.actor_id ${actorEquality(db)} ?
       AND (v.id IS NOT NULL OR (a.core_config IS NOT NULL AND a.config_version_id=? AND ?=1)) LIMIT 1`)
     .bind(answer.id, answer.formId, answer.subjectType, answer.subjectId, answer.requestId, answer.actorId,
       coreFormVersionId(answer.formId), coreFormContract(answer.formId) ? 1 : 0)
@@ -201,14 +206,16 @@ const isDigest = (value: unknown): value is string => typeof value === 'string' 
 /** Cancellation history uses the immutable event/review and its configured-action audit. */
 async function cancellationAnswerOrder(db: D1Database, answer: AnswerLink): Promise<{ orderId: string; customerId: string | null } | null> {
   const { formId, subjectType, subjectId, requestId, actorId } = answer;
+  const equal = actorEquality(db);
+  const maria = equal === '<=>';
   if (!['commerce.order-cancellation', 'staff.order-fulfillment', 'staff.cancellation-review'].includes(formId) ||
       !await committedAnswerVersion(db, answer)) return null;
   if (formId === 'staff.cancellation-review' && subjectType === 'order_cancellation_review') {
     const row = await db.prepare(`SELECT r.order_id AS orderId,o.customer_id AS customerId,a.action,a.next_json AS nextJson
       FROM order_cancellation_reviews r JOIN orders o ON o.id=r.order_id JOIN audit_logs a
-        ON a.subject_type='order' AND a.subject_id=o.id AND a.actor_id IS ? AND a.request_id=?
+        ON a.subject_type='order' AND a.subject_id=o.id AND a.actor_id ${equal} ? AND a.request_id=?
         AND a.action='cancellation.review_rejected'
-      WHERE r.id=? AND ?='review-reject:'||r.id AND r.reviewed_by IS ? AND r.status='rejected' LIMIT 1`)
+      WHERE r.id=? AND ?=${maria ? "CONCAT('review-reject:',r.id)" : "'review-reject:'||r.id"} AND r.reviewed_by ${equal} ? AND r.status='rejected' LIMIT 1`)
       .bind(actorId, requestId, subjectId, requestId, actorId)
       .first<ActionAudit & { orderId: string; customerId: string | null }>();
     return row && isDigest(auditContext(row)?.catalogDigest) ? row : null;
@@ -218,15 +225,15 @@ async function cancellationAnswerOrder(db: D1Database, answer: AnswerLink): Prom
   if (formId === 'staff.cancellation-review' && !event) return null;
   const row = await db.prepare(`SELECT p.order_id AS orderId,o.customer_id AS customerId,a.action,a.next_json AS nextJson
     FROM ${event ? 'order_cancellation_events' : 'order_cancellation_reviews'} p JOIN orders o ON o.id=p.order_id
-    JOIN audit_logs a ON a.subject_type='order' AND a.subject_id=o.id AND a.actor_id IS ?
+    JOIN audit_logs a ON a.subject_type='order' AND a.subject_id=o.id AND a.actor_id ${equal} ?
       AND a.request_id=? AND a.action='cancellation.form_submitted'
-    WHERE p.id=? AND p.id=? AND p.${event ? 'actor_id' : 'requested_by'} IS ?
+    WHERE p.id=? AND p.id=? AND p.${event ? 'actor_id' : 'requested_by'} ${equal} ?
       ${event ? `AND EXISTS(SELECT 1 FROM audit_logs cancelled WHERE cancelled.subject_type='order'
-        AND cancelled.subject_id=o.id AND cancelled.request_id=p.id AND cancelled.actor_id IS p.actor_id
+        AND cancelled.subject_id=o.id AND cancelled.request_id=p.id AND cancelled.actor_id ${equal} p.actor_id
         AND cancelled.action='order.parcel_cancelled')` : ''}
       ${formId === 'staff.cancellation-review' ? `AND EXISTS(SELECT 1 FROM order_cancellation_reviews review
-        WHERE p.id='review:'||review.id AND review.order_id=p.order_id
-          AND review.reviewed_by IS p.actor_id AND review.status='approved')` : ''}
+        WHERE p.id=${maria ? "CONCAT('review:',review.id)" : "'review:'||review.id"} AND review.order_id=p.order_id
+          AND review.reviewed_by ${equal} p.actor_id AND review.status='approved')` : ''}
     LIMIT 1`).bind(actorId, `${requestId}:catalog`, subjectId, requestId, actorId)
     .first<ActionAudit & { orderId: string; customerId: string | null }>();
   const context = row && auditContext(row);

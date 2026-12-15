@@ -4,15 +4,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { build } from 'esbuild';
 
-async function cancellationClientBundle() {
+async function cancellationClientBundle(receipts = false) {
   return build({ stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
     import React from 'react';
     import {createRoot} from 'react-dom/client';
     import {CustomerOrderCancellation} from './components/commerce/customer-order-cancellation';
     import {CancellationReviewControl} from './components/admin/cancellation-review-control';
     createRoot(document.getElementById('root')).render(<>
+      ${receipts ? `
+        <CustomerOrderCancellation actorId={null} orderNumber="ORDER-2" initialSellerId="shop-a"
+          initialChoices={[{id:'shop-a',name:'Attached shop',eligible:true,items:[]}]} />
+        <CustomerOrderCancellation actorId={null} orderNumber="ORDER-3" initialSellerId="shop-b"
+          guestForm={{formId:'commerce.order-cancellation',version:3,fields:[],publishedAt:1}}
+          initialChoices={[{id:'shop-b',name:'Guest shop',eligible:true,items:[]}]} />
+      ` : `
       <CustomerOrderCancellation actorId="fixture-customer" viewerScope="fixture-customer" orderNumber="ORDER-1" />
-      <CancellationReviewControl actorId="fixture-staff" reviewId="review-one" />
+      <CancellationReviewControl actorId="fixture-staff" reviewId="review-one" />`}
     </>);
   ` }, bundle: true, write: false, platform: 'browser', format: 'iife',
     define: { 'process.env.NODE_ENV': '"production"' },
@@ -282,4 +289,27 @@ void test('cancellation clients reject malformed 2xx previews and retain uncerta
       } finally {await page.close();}
     }
   } finally {await browser.close();}
+});
+
+void test('account receipts keep the selected parcel through sign-in and guest receipts use their own form', async () => {
+  const modulePath = process.env.PLAYWRIGHT_MODULE ?? 'playwright';
+  const { chromium } = await import(modulePath) as { chromium: { launch(options: object): Promise<FixtureBrowser> } };
+  const browser = await chromium.launch({headless:true, executablePath:process.env.CHROME_PATH});
+  try {
+    const bundle = await cancellationClientBundle(true);
+    const page = await browser.newPage();
+    await page.route('https://cancel-validation.test/**', route => route.fulfill({
+      status:200, contentType:'text/html', body:'<div id="root"></div>',
+    }));
+    await page.goto('https://cancel-validation.test/');
+    await page.addScriptTag({content:bundle.outputFiles[0].text});
+    await page.getByRole('link', {name:'Sign in to continue'}).waitFor({timeout:5000});
+    assert.equal(await page.evaluate(() => {
+      const link = document.querySelector<HTMLAnchorElement>('a[href^="/login?"]');
+      return link && new URL(link.href).searchParams.get('return_to');
+    }), '/orders/ORDER-2?cancel=1&parcel=shop-a');
+    assert.equal(await page.getByRole('button', {name:'Review cancellation amounts'}).count(), 1);
+    assert.equal(await page.getByText('Cancellation context').count(), 0);
+    assert.equal(await page.getByText(/Guest shop/).count(), 1);
+  } finally { await browser.close(); }
 });

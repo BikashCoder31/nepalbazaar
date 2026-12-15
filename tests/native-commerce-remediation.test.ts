@@ -8,6 +8,8 @@ import { createCodOrder } from '../lib/db/repositories/orders';
 import { prepareSellerParcels, operateParcel, listParcels } from '../lib/operations/parcels';
 import { SELLER_AGREEMENT_VERSION } from '../lib/content/legal-policies';
 import { assertNativeFixtureScope } from './helpers/native-fixture-scope';
+import { listCustomerCancellationAnswers } from '../lib/forms/cancellation-history';
+import { validateSellerFormSubmission } from '../lib/forms/submission';
 import { cancellationPreview, cancelSelectedParcels } from '../lib/cancellation/repository';
 import { allocateOriginalDelivery, ORIGINAL_DELIVERY_ALLOCATION } from '../lib/returns/delivery-allocation';
 import { getReturnHandling, recordReturnHandling } from '../lib/returns/handling';
@@ -416,8 +418,15 @@ void test('native real email-only COD checkout cancellation restores stock once 
   const access = {orderNumber: purchased.orderNumber, customerId: f.buyer, receiptTokenHash: receipt};
   await assert.rejects(cancellationPreview(db, {...access, customerId: 'another-fictional-customer', receiptTokenHash: null}, [f.seller]));
   const preview = await cancellationPreview(db, access, [f.seller]);
-  const cancel = {sellerIds: [f.seller], fingerprint: preview.fingerprint, requestId: f.prefix + '-cancel', note: 'SIMULATED native cancellation', now};
+  const requestId = f.prefix + '-cancel';
+  const checked = await validateSellerFormSubmission(db, 'commerce.order-cancellation', 1, [], requestId);
+  const cancel = {sellerIds: [f.seller], fingerprint: preview.fingerprint, requestId, note: 'SIMULATED native cancellation', now,
+    form: {formId: 'commerce.order-cancellation' as const, requestId, versionId: checked.versionId, answers: checked.answers}};
   await cancelSelectedParcels(db, access, cancel); await cancelSelectedParcels(db, access, cancel);
+  // Opening the receipt also reads the customer's private cancellation history.
+  const history = await listCustomerCancellationAnswers(db, {customerId: f.buyer, orderId: order.id});
+  assert.deepEqual(history.items.map(item => item.requestId), [requestId]);
+  assert.equal((await listCustomerCancellationAnswers(db, {customerId: f.owner, orderId: order.id})).items.length, 0);
   const after = await db.prepare('SELECT status,grand_total_paisa AS original,current_total_paisa AS current FROM orders WHERE id=?').bind(order.id).first();
   assert.deepEqual({...after}, {status: 'cancelled', original: order.original, current: 0});
   assert.equal((await db.prepare('SELECT inventory_quantity AS n FROM products WHERE id=?').bind(f.products[0]).first<{n: number}>())?.n, 1);

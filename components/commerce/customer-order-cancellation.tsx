@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { Truck } from 'lucide-react';
 import { formatPaisaExact } from '@/lib/marketplace/money-display';
 import { ConfiguredFields } from '@/components/forms/configured-fields';
+import type { PublishedFormConfig } from '@/lib/forms/types';
 import { usePublishedFormConfig } from '@/components/forms/form-config-client';
 import { configuredJsonPayload, readConfiguredSubmission } from '@/lib/forms/client-submission';
 import { clearSessionAttempt, getOrCreateSessionAttempt, hasSessionAttempt, sessionAttemptKey } from '@/lib/forms/client-attempt';
@@ -49,6 +50,7 @@ type Props = {
   viewerScope?: string;
   initialChoices?: Choice[];
   initialSellerId?: string;
+  guestForm?: PublishedFormConfig | null;
   previousTotal?: number;
   paymentMode?: string;
   parcelCash?: Record<string, number>;
@@ -57,9 +59,13 @@ export function CustomerOrderCancellation(props:Props){
  const scope=useOwnedFormScope(JSON.stringify([props.viewerScope??props.actorId??'legacy-receipt',props.orderNumber]));
  return <ScopedCustomerOrderCancellation key={scope.key} {...props} isCurrent={scope.isCurrent}/>;
 }
-function ScopedCustomerOrderCancellation({orderNumber,actorId,viewerScope,isCurrent,initialChoices,initialSellerId,previousTotal,paymentMode='cod',parcelCash}:Props&{isCurrent:()=>boolean}){
+function ScopedCustomerOrderCancellation({orderNumber,actorId,viewerScope,guestForm,isCurrent,initialChoices,initialSellerId,previousTotal,paymentMode='cod',parcelCash}:Props&{isCurrent:()=>boolean}){
   const router = useRouter();
-  const catalog = usePublishedFormConfig(FORM_ID);
+  const signedOut = actorId === null && initialChoices !== undefined;
+  const accountForm = usePublishedFormConfig(FORM_ID, { enabled: !signedOut });
+  const catalog = signedOut && guestForm?.formId === FORM_ID
+    ? { ...accountForm, config: guestForm, canSubmit: true }
+    : accountForm;
   const formRef = useRef<HTMLFormElement>(null);
   const attemptKey = sessionAttemptKey(FORM_ID, JSON.stringify([viewerScope??actorId??'legacy-receipt',orderNumber]));
   const intentHeaders:Record<string,string>=actorId===undefined?{}:{[ACTOR_INTENT_HEADER]:actorId??''};
@@ -129,7 +135,10 @@ function ScopedCustomerOrderCancellation({orderNumber,actorId,viewerScope,isCurr
         d = (await r.json().catch(() => null)) as (Preview & { id?: string; error?: string; status?: string; code?: string }) | null;
       if(!isCurrent())return;
       if([401,403,404].includes(r.status)){setReason('');setAccessDenied(true);router.refresh();}
-      if (d?.code === 'stale_version') catalog.handleSubmissionResponse(r, d.code);
+      if (d?.code === 'stale_version') {
+        if (signedOut) router.refresh();
+        else catalog.handleSubmissionResponse(r, d.code);
+      }
       if (!d) throw Error('The cancellation response could not be verified. Retry this attempt.');
       if (!r.ok) throw Error(d.error);
       if (confirm) {
@@ -160,6 +169,24 @@ function ScopedCustomerOrderCancellation({orderNumber,actorId,viewerScope,isCurr
   const page = initialChoices !== undefined;
   const orderHref = '/orders/' + encodeURIComponent(orderNumber);
   if(accessDenied)return <section role="alert"><p>Account or order access changed. Previous private cancellation fields are hidden; original request references are retained.</p><button type="button" className={bordered} onClick={()=>window.location.reload()}>Reload current order</button></section>;
+  if (signedOut && !guestForm) {
+    const parcel = initialSellerId && initialChoices.some(item => item.id === initialSellerId)
+      ? '&parcel=' + encodeURIComponent(initialSellerId) : '';
+    const back = orderHref + '?cancel=1' + parcel;
+    return <section className="space-y-4">
+      {guestForm === null ? <>
+        <p>We couldn’t open the form. Try again or ask us for help.</p>
+        <button className={action} type="button" onClick={() => router.refresh()}>Try again</button>
+      </> : <>
+        <p>Sign in with the account you used for this order. You’ll see the amount before you cancel.</p>
+        <a href={'/login?return_to=' + encodeURIComponent(back)} className={action}>Sign in to continue</a>
+      </>}
+      <div className="flex flex-wrap gap-3">
+        <a className={bordered} href={orderHref}>Keep my order</a>
+        <a className={bordered} href={orderHref + '#order-help'}>Get help with this order</a>
+      </div>
+    </section>;
+  }
   return (
     <section className={page ? 'w-full space-y-4' : 'w-full space-y-4 rounded-xl border border-[#E3D6C3] p-4'}>
       {attemptPresent?<button type="button" disabled={busy} className={bordered} onClick={()=>void recover()}>Check saved cancellation outcome</button>:null}
