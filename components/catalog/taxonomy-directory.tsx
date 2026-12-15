@@ -35,8 +35,8 @@ function CategoryCards({ entries }: { entries: readonly DiscoveryCategory[] }) {
         const wide = largeGrid && (index === 0 || index === 5 || index === 6);
         const tall = largeGrid && index === 0;
         return (
-          <Link key={entry.id} href={shopTaxonomyHref('category', entry.slug)} data-media-frame="cover"
-            className={`group relative isolate flex min-h-[11.875rem] min-w-0 flex-col justify-end overflow-hidden rounded-[22px] bg-[#e6d8c4] text-white ${wide || entries.length === 1 ? 'col-span-2' : ''} ${tall ? 'lg:row-span-2' : ''} ${entries.length === 1 ? 'lg:col-span-3' : ''} ${focus}`}>
+          <Link key={entry.id} href={shopTaxonomyHref('category', entry.slug)} prefetch={false} data-media-frame="cover"
+            className={`@container group relative isolate flex min-h-[11.875rem] min-w-0 flex-col justify-end overflow-hidden rounded-[22px] bg-[#e6d8c4] text-white ${wide || entries.length === 1 ? 'col-span-2' : ''} ${tall ? 'lg:row-span-2' : ''} ${entries.length === 1 ? 'lg:col-span-3' : ''} ${focus}`}>
             {image ? (
               <Image data-media-mode="cover" src={image.src} alt="" fill
                 unoptimized={image.src.startsWith('/api/')}
@@ -55,11 +55,11 @@ function CategoryCards({ entries }: { entries: readonly DiscoveryCategory[] }) {
                 {entry.productCount} {entry.productCount === 1 ? 'piece' : 'pieces'}
               </span>
             )}
-            <div className="relative flex min-w-0 items-end justify-between gap-2 p-3.5 md:gap-3 md:p-[22px]">
+            <div className="relative flex min-w-0 items-end justify-between gap-2 p-3 @min-[17rem]:p-3.5 md:gap-3 md:@min-[17rem]:p-[22px]">
               <div className="min-w-0 [overflow-wrap:anywhere]">
-                <h2 className="font-heading text-[clamp(1.375rem,2.6vw,2.125rem)] font-medium leading-[1.05]">{entry.nameEn}</h2>
+                <h2 className="font-heading text-[clamp(1.0625rem,11cqw,1.375rem)] font-medium leading-[1.1] md:text-[clamp(1.375rem,11cqw,2.125rem)]">{entry.nameEn}</h2>
               </div>
-              <span aria-hidden="true" className="grid size-[34px] shrink-0 place-items-center rounded-full bg-white text-[#14213D] md:size-11">
+              <span aria-hidden="true" className="hidden size-[34px] shrink-0 place-items-center rounded-full bg-white text-[#14213D] @min-[17rem]:grid md:size-11">
                 <ArrowRight className="size-4" />
               </span>
             </div>
