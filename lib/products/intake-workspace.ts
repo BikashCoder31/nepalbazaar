@@ -118,15 +118,15 @@ async function submitIntakeVersion(db:D1Database,ctx:CommandContext,input:Produc
  if(workspace.publication?.needsRebase&&input.intent==='review')throw new CategoryContractError('The shop page changed. Compare it with your draft and confirm the new version before you send it again. You can still ask for help.');
  if(input.confirmInitialStock!==undefined&&(input.confirmInitialStock!==true||input.intent!=='review'||reviewOnly))
   throw new CategoryContractError('Only the seller can confirm stock when sending a new product for review.',400);
- if(input.confirmInitialStock&&(workspace.legacy||workspace.publication||!workspace.guidance.reviewReady))
+ const categoryReviewPending=!reviewOnly&&input.intent==='review'&&!workspace.legacy&&!workspace.publication?.currentVersionId
+  &&!workspace.guidance.reviewReady&&workspace.category.status==='unmapped'
+  &&workspace.guidance.publication.every(issue=>issue.code==='eligibility'||isPendingCategoryPolicy(issue,workspace.category.status));
+ if(input.confirmInitialStock&&(workspace.legacy||workspace.publication||(!workspace.guidance.reviewReady&&!categoryReviewPending)))
   throw new CategoryContractError('Use Manage stock for existing products. For a new product, check that the category and details are ready for review.');
  const firstCounts=input.confirmInitialStock?initialStockPlan(workspace.offers):null;
  if(input.confirmInitialStock&&!firstCounts)throw new CategoryContractError('Check the stock for each option you want to sell before confirming.',400);
  const stockIssue=workspace.guidance.publication.find(issue=>issue.field==='inventoryQuantity'&&issue.offerId);
  if(input.intent==='review'&&stockIssue)throw new CategoryContractError(stockIssue.reason,400);
- const categoryReviewPending=!reviewOnly&&input.intent==='review'&&!workspace.legacy&&!workspace.publication?.currentVersionId
-  &&!workspace.guidance.reviewReady&&workspace.category.status==='unmapped'
-  &&workspace.guidance.publication.every(issue=>issue.code==='eligibility'||isPendingCategoryPolicy(issue,workspace.category.status));
  const previous=workspace.case,old=previous?.state==='resolved'?null:previous,cycleNumber=old?.cycleNumber??(previous?.cycleNumber??-1)+1,caseId=old?.caseId??crypto.randomUUID(),eventKey=await digestFormRequest(['intake-received',input.draftId,cycleNumber,input.versionId,input.note.trim(),workspace.guidance.categoryVersionId,workspace.guidance.reviewReady?'complete':'assistance']),prior=await db.prepare('SELECT case_id FROM product_intake_events WHERE event_key=?').bind(eventKey).first();
  if(previous&&(input.expectedCaseId!==undefined?input.expectedCaseId!==previous.caseId:previous.cycleNumber>0))throw new CategoryContractError('The review cycle changed. Compare the exact current case before sending.');
  const ownerGuard=()=>offerGuard(db,"EXISTS(SELECT 1 FROM product_intake_drafts d JOIN users u ON u.id=d.owner_id JOIN seller_profiles s ON s.id=d.seller_id WHERE d.id=? AND d.owner_id=? AND s.user_id=u.id AND u.status='active' AND d.revision=? AND EXISTS(SELECT 1 FROM user_roles WHERE user_id=u.id AND role IN ('customer','seller')))",[input.draftId,ctx.actorId,workspace.revision]);

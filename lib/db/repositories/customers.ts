@@ -1,7 +1,7 @@
 import { validateSellerFormSubmission } from '../../forms/submission';
 import { currentFormVersionCondition } from '../../forms/native-version';
 import { formAnswerSourceSql } from '../../forms/answer-proof';
-import {publicCatalogueQuery} from '@/lib/products/public-catalogue-query';
+import {PublicCatalogueRequest, publicCatalogueQuery} from '@/lib/products/public-catalogue-query';
 import {CURRENT_CUSTOMER_ROLE_SQL,assertCurrentCustomerScope} from '@/lib/auth/customer-scope';
 import {attachPublicOfferRows,publicOfferQueryColumns,type PublicOfferProductFields,type PublicOfferQueryFields} from '@/lib/products/public-offers';
 import {currentProductMediaSql,currentProductMediaOrder} from '../../products/publication-media';
@@ -139,7 +139,7 @@ export async function listPublishedProductsByMaker(database: D1Database, sellerI
      WHERE products.seller_id = ? AND ${publicProductVisibility()}
      ORDER BY products.published_at DESC`,
   ).bind(sellerId).all<MakerProductRow & PublicOfferQueryFields>();
-  return attachPublicOfferRows(database,result.results.map(item=>({...item,nameEn:publicProductName(item.nameEn)})),catalogue.now);
+  return attachPublicOfferRows(database,result.results.map(item=>({...item,nameEn:publicProductName(item.nameEn)})),catalogue);
 }
 
 export async function listCustomerOrders(database: D1Database, userId: string, limit = 100): Promise<readonly CustomerOrderRow[]> {
@@ -457,8 +457,8 @@ export async function updateCustomerProfile(database: D1Database, options: { use
   }
 }
 
-export async function listWishlist(database: D1Database, userId: string): Promise<readonly WishlistProductRow[]> {
-  const catalogue=await publicCatalogueQuery(database);
+export async function listWishlist(database: D1Database, userId: string, request = new PublicCatalogueRequest(database)): Promise<readonly WishlistProductRow[]> {
+  const catalogue = await request.read(database);
   const result = await database.prepare(
     `${catalogue.withClause} SELECT ${publicOfferQueryColumns(catalogue)}, CASE WHEN ${catalogue.purchasable()} THEN 1 ELSE 0 END AS purchasable, products.id, products.slug, products.name_en AS nameEn, products.name_ne AS nameNe,
       ${catalogue.price()} AS pricePaisa, ${catalogue.stock()} AS inventoryQuantity,
@@ -469,7 +469,7 @@ export async function listWishlist(database: D1Database, userId: string): Promis
      WHERE wishlist_items.user_id = ? AND ${publicProductVisibility()}
      ORDER BY wishlist_items.created_at DESC`,
   ).bind(userId).all<WishlistProductRow & PublicOfferQueryFields>();
-  return attachPublicOfferRows(database,result.results.map(item=>({...item,nameEn:publicProductName(item.nameEn)})),catalogue.now);
+  return attachPublicOfferRows(database,result.results.map(item=>({...item,nameEn:publicProductName(item.nameEn)})),catalogue);
 }
 
 export async function isWishlisted(database: D1Database, userId: string, productId: string): Promise<boolean> {

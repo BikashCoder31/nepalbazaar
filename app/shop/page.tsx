@@ -15,6 +15,7 @@ import { SiteHeader } from '@/components/layout/site-header';
 import { loadShopQueryConfig, parseShopQueryCriteria, queryFieldPresentation } from '@/lib/catalog/shop-query';
 import { companyPublicContacts } from '@/lib/content/company-details';
 import { requireDatabase } from '@/lib/db/d1';
+import { PublicCatalogueRequest } from '@/lib/products/public-catalogue-query';
 import {
   countPublishedProducts,
   listActiveOccasions,
@@ -137,7 +138,8 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
   const categoryPage = selectedCategories.length === 1 && !query
     ? categories.find(category => category.slug === selectedCategories[0]) : undefined;
   const bannerId = values(params.banner)[0]?.slice(0, 80);
-  const banners = await readShopHomepageBanners(database, categories, { categoryId: categoryPage?.id, bannerId })
+  const catalogue = new PublicCatalogueRequest(database);
+  const banners = await readShopHomepageBanners(database, categories, { categoryId: categoryPage?.id, bannerId }, catalogue.now, catalogue)
     .catch(() => []);
   const collection = bannerId ? banners[0] : undefined;
   const collectionFilters = collection ? homepageBannerCatalogue(collection, categories) : null;
@@ -158,12 +160,12 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
     productIds: outsideCollection ? [] : collectionFilters?.productIds,
     occasionSlugs: selectedOccasions,
     minimumPricePaisa: priceCriteria.minimumPricePaisa, maximumPricePaisa, readyToDispatch };
-  const total = queryError ? 0 : await countPublishedProducts(database, filterValues);
+  const total = queryError ? 0 : await countPublishedProducts(database, filterValues, catalogue);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(page, totalPages);
-  const products = queryError || !total ? [] : await listPublishedProducts(database, { ...filterValues, sort, page: safePage, limit: pageSize });
+  const products = queryError || !total ? [] : await listPublishedProducts(database, { ...filterValues, sort, page: safePage, limit: pageSize }, catalogue);
   const alternatives = !collection && !queryError && !products.length && (query || activeCount)
-    ? await listPublishedProducts(database, { categorySlugs: selectedCategories, limit: 4 }) : [];
+    ? await listPublishedProducts(database, { categorySlugs: selectedCategories, limit: 4 }, catalogue) : [];
   const suggestedCategory = categories.find(category => category.slug === selectedCategories[0])
     ?? categories.find(category => category.nameEn === alternatives[0]?.categoryName);
   const words = query.split(/\s+/);

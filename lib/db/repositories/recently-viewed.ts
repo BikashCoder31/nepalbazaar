@@ -103,7 +103,7 @@ export async function listRecentlyViewedProducts(
     'AND recently_viewed_products.user_id=? AND recently_viewed_products.last_viewed_at>=? ORDER BY recently_viewed_products.last_viewed_at DESC,products.id ASC LIMIT ?',
     options.now,query,
   )).bind(options.userId, cutoff, options.policy.maxItems).all<ProductRow>();
-  return (await attachPublicOfferRows(database,result.results,options.now)).map(asProduct);
+  return (await attachPublicOfferRows(database,result.results,query)).map(asProduct);
 }
 
 export async function resolveRecentlyViewedProducts(
@@ -117,7 +117,7 @@ export async function resolveRecentlyViewedProducts(
   const query=await publicCatalogueQuery(database,options.now);
   const result = await database.prepare(productSelect('', `AND products.id IN (${ids.map(() => '?').join(',')})`, options.now,query))
     .bind(...ids).all<ProductRow>();
-  return (await attachPublicOfferRows(database,result.results,options.now)).map(asProduct).sort((left, right) => (positions.get(left.id) ?? 999) - (positions.get(right.id) ?? 999));
+  return (await attachPublicOfferRows(database,result.results,query)).map(asProduct).sort((left, right) => (positions.get(left.id) ?? 999) - (positions.get(right.id) ?? 999));
 }
 
 export async function clearRecentlyViewed(database: D1Database, userId: string): Promise<void> {

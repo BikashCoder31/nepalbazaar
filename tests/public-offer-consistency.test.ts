@@ -19,6 +19,31 @@ import { VARIANT_PRICING_CAPABILITY } from '../lib/products/variant-pricing';
 import { pauseOfferStock, getOfferStock, mapLegacyProductOffer } from '../lib/products/offer-inventory';
 import {getPublishedProductBySlug,getProductMediaObject,listPublishedProducts,countPublishedProducts,listHomepageLatestProducts} from '../lib/db/repositories/products';
 import {inspectLegacyProduct,openLegacyProductWorkspace} from '../lib/products/legacy-workspace';
+import { getProductForReview, listProductsForReview, listHomepageProductControls } from '../lib/db/repositories/products';
+
+void test('staff see the same available stock as the storefront after approval and when one choice is paused', async () => {
+  const f = await published();
+  try {
+    const { db, productId, slug } = f;
+    async function checkAvailable(expected: number) {
+      const queue = await listProductsForReview(db, 100, true);
+      const detail = await getProductForReview(db, productId);
+      const controls = await listHomepageProductControls(db);
+      const publicPage = await getPublishedProductBySlug(db, slug);
+      assert.equal(queue.find(item => item.id === productId)?.inventoryQuantity, expected);
+      assert.equal(detail?.inventoryQuantity, expected);
+      assert.equal(controls.items.find(item => item.id === productId)?.inventoryQuantity, expected);
+      assert.equal(publicPage?.inventoryQuantity, expected);
+    }
+    await checkAvailable(7);
+    const current = await getOfferStock(db, 'medium');
+    await pauseOfferStock(db, {
+      actorId: 'registered-owner', requestId: 'pause-medium', expectedRevision: String(current!.revision), now: f.now + 11,
+    }, { offerId: 'medium', paused: true, reason: 'Hold this size aside while checking its packaging.' });
+    await checkAvailable(2);
+  } finally { f.dispose(); }
+});
+
 async function publicApi(){const path='../lib/products/public-offers',m=await import(path).catch(()=>null);assert.equal(typeof m?.getPublicOfferSet,'function','Public consumers need one source-bound offer projection.');return m!;}
 void test('public display uses exact published offers and available prices; all-unavailable fallback retains real choices',async()=>{
  const m=await publicApi(),f=await published();try{let view=await m.getPublicOfferSet(f.db,f.productId,f.now+10);assert.ok(view);assert.equal(view.display.pricePaisa,80000);assert.equal(view.display.maximumPricePaisa,100000);assert.equal(view.display.from,true);assert.equal(view.display.compareAtPricePaisa,null);assert.equal(view.offers.find((row:{id:string})=>row.id==='small').orderable,false);assert.equal(view.offers.find((row:{id:string})=>row.id==='medium').selection[0].value,'Medium');assert.equal(view.orderable,true);assert.doesNotMatch(JSON.stringify(view),/Private licence|Private review|object_key|content_digest|stockIntent|sellerSku/);

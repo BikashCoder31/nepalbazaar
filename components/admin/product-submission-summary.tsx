@@ -77,6 +77,13 @@ export function SubmissionSummary({
   const omit =
     approved || published ? view.approvedOmittedDiscountOfferIds : [];
   const stockByOffer = new Map(view.operationalStock?.map(stock => [stock.offerId, stock]));
+  const sellable = included.filter(row => !row.browseOnly);
+  const firstStockReady = view.canReview && view.inventoryMapped && !view.currentVersionId
+    && view.pendingVersionId === view.candidate.versionId && sellable.length > 0
+    && sellable.every(row => {
+      const stock = stockByOffer.get(row.id);
+      return stock && stock.revision !== null && !stock.needsReconfirmation;
+    });
   const reported = included.filter(
     (offer) => offer.stockIntent.trim() !== '',
   ).length;
@@ -234,6 +241,11 @@ export function SubmissionSummary({
             Prices in NPR per choice
           </p>
         </div>
+        {firstStockReady && (
+          <p className="bg-[#DFECE4] px-3 py-2 text-sm text-[#236548]">
+            Stock confirmed. Publishing uses the latest counts. The seller only needs to update them if they change.
+          </p>
+        )}
         <table
           aria-label="Price and stock for each choice"
           className="block w-full text-sm tabular-nums @3xl:table @3xl:table-fixed"
@@ -331,7 +343,8 @@ export function SubmissionSummary({
                       {row.stockIntent || 'Not provided'}
                       {!row.browseOnly && <small className="block text-muted-foreground">
                         {!stock || stock.needsReconfirmation || stock.revision === null
-                          ? 'Awaiting confirmation' : 'Confirmed · ' + stock.available}
+                          ? 'Waiting for the seller to confirm'
+                          : 'Confirmed · ' + stock.available + (stock.reserved ? ' · Reserved · ' + stock.reserved : '') + (stock.paused ? ' · Paused' : '')}
                       </small>}
                     </td>
                   )}

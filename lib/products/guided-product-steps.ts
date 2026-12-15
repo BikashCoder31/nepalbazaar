@@ -1,6 +1,6 @@
 import { detailText, type CategoryDetailModel, type ProductDetailAnswers, type ReadinessIssue } from './category-fields';
 import { offerCount } from './guided-offers';
-import { offerChoiceName, type OfferMatrix } from './offer-contracts';
+import { maximumStockCount, offerChoiceName, type OfferMatrix } from './offer-contracts';
 
 export const productSteps = ['Photos', 'About it', 'Price & stock', 'Details & delivery', 'Check & send'] as const;
 
@@ -33,9 +33,12 @@ export function firstDraftStockIssue(matrix: OfferMatrix, { allowMissing = false
   for (const [index, offer] of matrix.offers.entries()) {
     if (!offer.included || offer.browseOnly || (allowMissing && !offer.stockIntent.trim())) continue;
     const count = offerCount(offer.stockIntent);
-    if (count !== null && count > 0) continue;
+    if (count !== null && count > 0 && count <= maximumStockCount) continue;
     const name = offerChoiceName(matrix.axes.map(axis => axis.values.find(value => value.id === offer.selection[axis.id])?.label ?? ''), index);
     const amount = offer.baseUnit !== 'piece' || Number(offer.unitsPerOffer) > 1 ? 'pack' : 'item';
+    if (count !== null && count > maximumStockCount) {
+      return { field: 'inventoryQuantity', reason: `${name} can have at most ${maximumStockCount.toLocaleString('en')} ${amount}s.`, code: 'invalid', offerId: offer.id };
+    }
     const reason = matrix.axes.length
       ? `${name} needs at least 1 ${amount} ready to sell.`
       : `Enter a whole number of 1 or more for ${amount}s ready to sell.`;

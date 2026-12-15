@@ -4,7 +4,7 @@ import { maximumProductGiftOccasions } from '../../products/gift-occasion-policy
 import { categoryOrderSql } from '../../catalog/taxonomy';
 import { taxonomyPlaceholderSql } from '../../catalog/taxonomy-image-storage';
 import {formAnswerSourceSql} from '../../forms/answer-proof';
-import {publicCatalogueQuery} from '@/lib/products/public-catalogue-query';
+import {publicCatalogueInventory, PublicCatalogueRequest, type publicCatalogueQuery} from '@/lib/products/public-catalogue-query';
 import {attachPublicOfferRows,publicOfferQueryColumns,type PublicOfferProductFields,type PublicOfferQueryFields} from '@/lib/products/public-offers';
 import {currentProductMediaSql,currentProductMediaOrder} from '../../products/publication-media';
 import { publicProductDetails, publicProductName } from '@/lib/products/truthful-presentation';
@@ -995,7 +995,7 @@ export async function listProductsForReview(
       `SELECT products.id, products.slug, products.sku,
         products.name_en AS nameEn, products.name_ne AS nameNe,
         products.price_paisa AS pricePaisa,
-        products.inventory_quantity AS inventoryQuantity,
+        ${publicCatalogueInventory(database).stock()} AS inventoryQuantity,
         products.status, products.review_note AS reviewNote,
         products.updated_at AS updatedAt, products.created_at AS createdAt,
         products.created_at AS submittedAt,
@@ -1104,7 +1104,7 @@ export async function getProductForReview(
         products.description_ne AS descriptionNe,
         products.price_paisa AS pricePaisa,
         products.compare_at_price_paisa AS compareAtPricePaisa,
-        products.inventory_quantity AS inventoryQuantity,
+        ${publicCatalogueInventory(database).stock()} AS inventoryQuantity,
         products.producer, products.country_of_origin AS countryOfOrigin,
         products.origin_evidence_status AS originEvidenceStatus, products.origin_evidence_reference AS originEvidenceReference,
         products.materials, products.origin_story AS originStory, products.dimensions,
@@ -1580,9 +1580,10 @@ export async function listHomepagePromotedProducts(
   database: D1Database,
   now = Date.now(),
   limit = 8,
+  request = new PublicCatalogueRequest(database, now),
 ): Promise<readonly HomepageProduct[]> {
   homepageLimit(limit);
-  const catalogue=await publicCatalogueQuery(database,now);
+  const catalogue = await request.read(database, now);
   const result = await database
     .prepare(
       `${catalogue.withClause} SELECT ${publicSellingIdentityColumns(catalogue.now)}, ${publicOfferQueryColumns(catalogue)}, CASE WHEN ${catalogue.purchasable()} THEN 1 ELSE 0 END AS purchasable, products.id, products.slug, products.name_en AS name, ${catalogue.price()} AS pricePaisa, products.compare_at_price_paisa AS compareAtPricePaisa,
@@ -1614,7 +1615,7 @@ export async function listHomepagePromotedProducts(
     .bind(now, now, Math.min(limit * 3, 24))
     .all<HomepageProductQueryRow>();
   const unique = new Map<string, HomepageProduct>();
-  for (const row of await attachPublicOfferRows(database,result.results,catalogue.now)) {
+  for (const row of await attachPublicOfferRows(database,result.results,catalogue)) {
     if (!unique.has(row.slug)) unique.set(row.slug, homepageProduct(row, 'Offer'));
   }
   return [...unique.values()].slice(0, limit);
@@ -1623,8 +1624,9 @@ export async function listHomepagePromotedProducts(
 export async function listActiveHomepagePromotions(
   database: D1Database,
   now = Date.now(),
+  request = new PublicCatalogueRequest(database, now),
 ): Promise<readonly HomepagePromotion[]> {
-  const catalogue=await publicCatalogueQuery(database,now);
+  const catalogue = await request.read(database, now);
   const result = await database
     .prepare(
       `${catalogue.withClause} SELECT promotions.id, promotions.name_en AS nameEn,
@@ -1667,9 +1669,10 @@ export async function listActiveHomepagePromotions(
 export async function listHomepageLatestProducts(
   database: D1Database,
   limit = 8,
+  request = new PublicCatalogueRequest(database),
 ): Promise<readonly HomepageProduct[]> {
   homepageLimit(limit);
-  const catalogue=await publicCatalogueQuery(database);
+  const catalogue = await request.read(database);
   const result = await database
     .prepare(
       `${catalogue.withClause} SELECT ${publicSellingIdentityColumns(catalogue.now)}, ${publicOfferQueryColumns(catalogue)}, CASE WHEN ${catalogue.purchasable()} THEN 1 ELSE 0 END AS purchasable, products.id, products.slug, products.name_en AS name,
@@ -1701,20 +1704,21 @@ export async function listHomepageLatestProducts(
     )
     .bind(limit)
     .all<HomepageProductQueryRow>();
-  return (await attachPublicOfferRows(database,result.results,catalogue.now)).map(row=>homepageProduct(row,'New'));
+  return (await attachPublicOfferRows(database,result.results,catalogue)).map(row=>homepageProduct(row,'New'));
 }
 
 export async function listHomepageTopProducts(
   database: D1Database,
   options: { now?: number; windowDays?: number; limit?: number } = {},
+  request = new PublicCatalogueRequest(database, options.now),
 ): Promise<readonly HomepageProduct[]> {
-  const now = options.now ?? Date.now();
+  const now = options.now ?? request.now;
   const windowDays = options.windowDays ?? 90;
   const limit = homepageLimit(options.limit ?? 8);
   if (!Number.isInteger(windowDays) || windowDays < 1 || windowDays > 3650)
     throw new RangeError('Homepage sales window must be from 1 through 3650 days.');
   const since = now - windowDays * 86_400_000;
-  const catalogue=await publicCatalogueQuery(database,now);
+  const catalogue = await request.read(database, now);
   const result = await database
     .prepare(
       `${catalogue.withClause} SELECT ${publicSellingIdentityColumns(catalogue.now)}, ${publicOfferQueryColumns(catalogue)}, CASE WHEN ${catalogue.purchasable()} THEN 1 ELSE 0 END AS purchasable, products.id, products.slug, products.name_en AS name,
@@ -1756,7 +1760,7 @@ export async function listHomepageTopProducts(
       soldQuantity: number;
       deliveredOrderCount: number;
     }>();
-  return (await attachPublicOfferRows(database,result.results,catalogue.now)).map(row=>homepageProduct(row,'Popular'));
+  return (await attachPublicOfferRows(database,result.results,catalogue)).map(row=>homepageProduct(row,'Popular'));
 }
 
 function escapeLike(value: string): string {
@@ -1815,7 +1819,7 @@ export async function listHomepageProductControls(
       .prepare(
         `SELECT products.id, products.slug, products.name_en AS nameEn,
           products.price_paisa AS pricePaisa,
-          products.inventory_quantity AS inventoryQuantity,
+          ${publicCatalogueInventory(database).stock()} AS inventoryQuantity,
           products.published_at AS publishedAt,
           seller_profiles.trading_name AS tradingName,
           categories.name_en AS categoryName,
@@ -2036,8 +2040,9 @@ function appendCollectionDispatchAndPriceFilters(
 export async function listPublishedProducts(
   database: D1Database,
   filters: PublicCatalogueFilters = {},
+  request = new PublicCatalogueRequest(database),
 ): Promise<readonly PublicProductRow[]> {
-  const catalogue=await publicCatalogueQuery(database);
+  const catalogue = await request.read(database);
   const limit = filters.limit ?? 60;
   if (!Number.isInteger(limit) || limit < 1 || limit > 120) {
     throw new RangeError(
@@ -2162,14 +2167,15 @@ export async function listPublishedProducts(
     )
     .bind(...bindings, limit, (page - 1) * limit)
     .all<PublicProductRow & PublicOfferQueryFields>();
-  return attachPublicOfferRows(database,result.results.map(product=>publicProductDetails(product)),catalogue.now);
+  return attachPublicOfferRows(database,result.results.map(product=>publicProductDetails(product)),catalogue);
 }
 
 export async function countPublishedProducts(
   database: D1Database,
   filters: Omit<PublicCatalogueFilters, 'limit' | 'page' | 'sort'> = {},
+  request = new PublicCatalogueRequest(database),
 ): Promise<number> {
-  const catalogue=await publicCatalogueQuery(database);
+  const catalogue = await request.read(database);
   const conditions = [
     `${publicProductVisibility()}`,
     `categories.is_active = 1`,
@@ -2229,8 +2235,9 @@ export async function countPublishedProducts(
 export async function getPublishedProductBySlug(
   database: D1Database,
   slug: string,
+  request = new PublicCatalogueRequest(database),
 ): Promise<(PublicProductRow & PublicSellingIdentity & { media: readonly Pick<ProductMediaRow,'id'|'altEn'|'mimeType'>[] }) | null> {
-  const catalogue=await publicCatalogueQuery(database);
+  const catalogue = await request.read(database);
   const product = await database
     .prepare(
       `${catalogue.withClause} SELECT ${publicSellingIdentityColumns(catalogue.now)}, ${publicOfferQueryColumns(catalogue)}, CASE WHEN ${catalogue.purchasable()} THEN 1 ELSE 0 END AS purchasable, products.id, products.slug, products.sku, products.name_en AS nameEn,
@@ -2272,7 +2279,7 @@ export async function getPublishedProductBySlug(
     )
     .bind(product.id)
     .all<ProductMediaRow>();
-  const [current]=await attachPublicOfferRows(database,[publicProductDetails(product)],catalogue.now);
+  const [current]=await attachPublicOfferRows(database,[publicProductDetails(product)],catalogue);
   return current?{...current,media:media.results.map(item=>({id:item.id,mimeType:item.mimeType,altEn:publicProductName(item.altEn)}))}:null;
 }
 

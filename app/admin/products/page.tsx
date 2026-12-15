@@ -246,6 +246,7 @@ export default async function ProductReviewQueuePage({
                                 {submission.choices === 1
                                   ? 'choice'
                                   : 'choices'}
+                                {published && ` · Stock · ${product.inventoryQuantity}`}
                                 {!published &&
                                   (submission.reported === submission.choices
                                     ? ' with stock submitted'

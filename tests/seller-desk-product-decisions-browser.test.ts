@@ -93,6 +93,8 @@ void test('desk decisions call the original product, document and payout actions
             const confirm=page.getByRole('checkbox',{name:'I reviewed all product details'});
             assert.equal(await page.getByRole('checkbox').count(),1);
             assert.equal(await confirm.isChecked(),false);
+            const stockNotice=page.getByText('Stock confirmed. Publishing uses the latest counts.',{exact:false});
+            assert.equal(await stockNotice.count(),action==='approve_only'?1:0);
             if(process.env.HB_SELLER_REVIEW_SCREENSHOTS)await page.screenshot({
               path:process.env.HB_SELLER_REVIEW_SCREENSHOTS+'/desk-'+(compareAt?'discount':'regular')+'.png',fullPage:true,
             });

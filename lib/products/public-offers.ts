@@ -6,6 +6,8 @@ import {offerMoney,physicalOfferIdentity,type OfferDraft,type OfferMatrix} from 
 import {publicPricePreview} from './price-guidance';
 import {priceApprovedVariant,variantPricingMode,variantPricingPublishedOfferSql,type VARIANT_PRICING_RULE_VERSION} from './variant-pricing';
 import { summarizePublicOffers } from './offer-price-display';
+import type { PricingMode } from './price-additions';
+import type { publicCatalogueQuery } from './public-catalogue-query';
 export { summarizePublicOffers } from './offer-price-display';
 
 export interface PublicOffer {
@@ -20,7 +22,12 @@ export interface PublicOfferSet {
 }
 /** Explicit public allowlist. No private workspace, evidence reference, cost or stock intent is returned. */
 export async function getPublicOfferSet(db:D1Database,productId:string,now=Date.now(),expectedPublicVersionId?:string|null,orderingAllowed?:boolean):Promise<PublicOfferSet|null>{
- const mode=await variantPricingMode(db);
+ return readPublicOfferSet(db,productId,now,await variantPricingMode(db),expectedPublicVersionId,orderingAllowed);
+}
+
+// Direct reads (including the cart) always check pricing independently.
+// A catalogue row uses the policy that already priced and sorted that row.
+async function readPublicOfferSet(db:D1Database,productId:string,now:number,mode:PricingMode,expectedPublicVersionId?:string|null,orderingAllowed?:boolean):Promise<PublicOfferSet|null>{
  const pricingSource=mode?variantPricingPublishedOfferSql('p.id','h.current_version_id'):'0';
  const head=await db.prepare(`SELECT p.seller_id AS sellerId,h.current_version_id AS versionId,pub.current_version_id AS publicVersionId,
  pub_dec.public_json AS publicJson,v.matrix_json AS matrix,p.return_eligible AS returnEligible,
@@ -66,16 +73,17 @@ export async function getPublicOfferSet(db:D1Database,productId:string,now=Date.
 
 export interface PublicOfferProductFields {offerSet?:PublicOfferSet|null;priceFrom?:boolean;maximumPricePaisa?:number|null;}
 export interface PublicOfferQueryFields {offerMapped?:number;sourcePublicVersionId?:string|null;sourceOrderingAllowed?:number;}
-export function publicOfferQueryColumns(query:Awaited<ReturnType<typeof import('./public-catalogue-query').publicCatalogueQuery>>,product='products'){
+type CatalogueQuery = Awaited<ReturnType<typeof publicCatalogueQuery>>;
+export function publicOfferQueryColumns(query:CatalogueQuery,product='products'){
  if(!/^[a-z_]+$/.test(product))throw new Error('Invalid public source alias.');
  return `CASE WHEN ${query.mapped(product)} THEN 1 ELSE 0 END AS offerMapped,
  (SELECT current_version_id FROM product_publication_heads WHERE product_id=${product}.id) AS sourcePublicVersionId,
  CASE WHEN ${query.orderingAllowed(product)} THEN 1 ELSE 0 END AS sourceOrderingAllowed`;
 }
-export async function attachPublicOfferRows<T extends {id:string;pricePaisa:number|null;purchasable?:boolean|number;inventoryQuantity?:number;compareAtPricePaisa?:number|null}&PublicOfferQueryFields>(db:D1Database,rows:readonly T[],now:number){
+export async function attachPublicOfferRows<T extends {id:string;pricePaisa:number|null;purchasable?:boolean|number;inventoryQuantity?:number;compareAtPricePaisa?:number|null}&PublicOfferQueryFields>(db:D1Database,rows:readonly T[],catalogue:CatalogueQuery){
  const projected=await Promise.all(rows.map(async row=>{
   const {offerMapped,sourcePublicVersionId,sourceOrderingAllowed,...publicRow}=row;
-  const offerSet=offerMapped?await getPublicOfferSet(db,row.id,now,sourcePublicVersionId,Boolean(sourceOrderingAllowed)):null;
+  const offerSet=offerMapped?await readPublicOfferSet(db,row.id,catalogue.now,catalogue.pricingMode,sourcePublicVersionId,Boolean(sourceOrderingAllowed)):null;
   if(offerMapped&&!offerSet)return null;
   return {...publicRow,purchasable:offerSet?offerSet.orderable:Number(row.purchasable)===1,
    ...(offerSet?{offerSet,pricePaisa:offerSet.display.pricePaisa,compareAtPricePaisa:offerSet.display.compareAtPricePaisa,priceFrom:offerSet.display.from,maximumPricePaisa:offerSet.display.maximumPricePaisa,inventoryQuantity:offerSet.offers.filter(offer=>offer.orderable).reduce((total,offer)=>total+offer.available,0)}:{offerSet:null,priceFrom:false,maximumPricePaisa:row.pricePaisa})};

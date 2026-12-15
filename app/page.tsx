@@ -21,6 +21,7 @@ import { getCustomerReadContext } from '@/lib/auth/customer';
 import { categoryImage } from '@/lib/catalog/category-presentation';
 import { companyPublicContacts } from '@/lib/content/company-details';
 import { requireDatabase } from '@/lib/db/d1';
+import { PublicCatalogueRequest } from '@/lib/products/public-catalogue-query';
 import { getEffectiveBusinessSetting } from '@/lib/db/repositories/business-settings';
 import { listWishlist } from '@/lib/db/repositories/customers';
 import { getPublishedLoyaltyTerms } from '@/lib/db/repositories/loyalty';
@@ -112,14 +113,15 @@ async function resolveHomepageOccasions(database: D1Database, now: number) {
 
 async function readHomepage(database: D1Database) {
   const now = Date.now();
+  const catalogue = new PublicCatalogueRequest(database, now);
   const [
     promoted, latestProducts, topProducts, activePromotions, categories, occasions, heroSlides,
     occasionSlides, makers, loyalty, { customer, authenticated },
   ] = await Promise.all([
-    listHomepagePromotedProducts(database, now),
-    listHomepageLatestProducts(database),
-    listHomepageTopProducts(database, { now, limit: 5 }),
-    listActiveHomepagePromotions(database, now),
+    listHomepagePromotedProducts(database, now, undefined, catalogue),
+    listHomepageLatestProducts(database, undefined, catalogue),
+    listHomepageTopProducts(database, { now, limit: 5 }, catalogue),
+    listActiveHomepagePromotions(database, now, catalogue),
     listPublicDiscoveryCategories(database),
     listActiveOccasions(database),
     resolveHomepageHero(database, now),
@@ -130,8 +132,8 @@ async function readHomepage(database: D1Database) {
   ]);
 
   const [[actions, wishlist], banners] = await Promise.all([
-    customer ? Promise.all([readAccountYourTurn(database, customer), listWishlist(database, customer.userId)]) : [null, []] as const,
-    visibleHomepageBanners(database, heroSlides, categories, now, slide => slide.campaign?.placement !== 'category')
+    customer ? Promise.all([readAccountYourTurn(database, customer), listWishlist(database, customer.userId, catalogue)]) : [null, []] as const,
+    visibleHomepageBanners(database, heroSlides, categories, now, slide => slide.campaign?.placement !== 'category', catalogue)
       .catch(() => []),
   ]);
   const heroBannerIds = new Set(banners.filter(slide => slide.campaign?.placement === 'hero').map(slide => slide.id));

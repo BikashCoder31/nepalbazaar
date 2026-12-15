@@ -7,7 +7,8 @@ import {commandReceipt,type CommandContext} from '../workflows/contracts';
 import {CategoryContractError,retainProductDetailAnswers,getCategoryDetailGroups,readCategoryReviewSubmission} from './category-contracts';
 import type {ProductDetailAnswers} from './category-fields';
 import {getProductWorkspace,prepareProductWorkspace,mediaGuard,type IntakeSnapshot} from './intake-workspace';
-import {retainOfferMatrix,type OfferMatrix} from './offer-contracts';
+import {initialStockPlan,retainOfferMatrix,type OfferMatrix} from './offer-contracts';
+import {firstReviewStockStatements} from './offer-inventory';
 import {offerGuard,productReadGuardConflict} from './offer-support';
 import {pricingSubjectAuthority} from './private-price-inputs';
 import {prepareProductPublicationCandidate} from './publication-candidates';
@@ -108,6 +109,16 @@ export async function triageProductIntake(db:D1Database,ctx:CommandContext,input
  if(submission&&(row.activeProposalId||row.state==='waiting_seller'))throw new CategoryContractError('Wait for the seller’s response before continuing this review.');
  const candidate=submission?await prepareProductPublicationCandidate(db,ctx,{draftId:row.draftId,caseId:row.id,workspaceVersionId:row.versionId,
   categoryReviewSubmission:{ownerId:row.ownerId,eventId:submission.id}}):null;
+ // A pending category has no offer identities yet. Apply only the owner's recorded
+ // confirmation for this exact version, in the batch that creates those identities.
+ if(submission&&candidate&&JSON.parse(submission.detail).confirmedInitialStock===true){
+  const counts=initialStockPlan((JSON.parse(row.snapshot) as IntakeSnapshot).offers);
+  if(!candidate.newProduct||!counts)throw new CategoryContractError('The starting stock changed. Check the latest product before continuing.');
+  candidate.statements.push(
+   ...offerGuard(db,'EXISTS(SELECT 1 FROM product_intake_events WHERE id=? AND detail_json=?)',[submission.id,submission.detail]),
+   ...firstReviewStockStatements(db,{actorId:row.ownerId,requestId:submission.id,expectedRevision:null,now:ctx.now},candidate.result.productId,counts),
+  );
+ }
  const taskId=crypto.randomUUID();
  const reviewDueAt=candidate?calculateServiceDueAt({startedAt:ctx.now,amount:1,unit:'service_day',calendarVersion:CONTINUOUS_CALENDAR_VERSION}):null;
  const statements=[...authority.statements,...guards,db.prepare(`UPDATE product_intake_cases SET revision=?,state=?,triaged_at=COALESCE(triaged_at,?),first_reviewed_at=COALESCE(first_reviewed_at,?),first_complete_at=COALESCE(first_complete_at,?),review_due_at=COALESCE(review_due_at,?),last_event_id=? WHERE id=?`)

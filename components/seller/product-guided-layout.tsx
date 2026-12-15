@@ -45,15 +45,14 @@ export function GuidedStepBar({ step, complete, summaries, onChange }: {
   </nav>;
 }
 
-export function StartingStock({ rows, checked, disabled, onChange }: {
+export function StartingStock({ rows, disabled, onDefer }: {
   rows: NonNullable<ReturnType<typeof initialStockPlan>>;
-  checked: boolean;
   disabled: boolean;
-  onChange: (value: boolean) => void;
+  onDefer: () => void;
 }) {
   return <fieldset disabled={disabled} className="mt-3 min-w-0 space-y-3 rounded-xl border border-[#E4DACA] p-4 text-sm">
     <legend className="px-1 font-bold">Starting stock</legend>
-    <p>Here are the numbers you entered. Check how many you can sell.</p>
+    <p>These are the counts you entered. Count each item once. Leave out anything set aside for other orders.</p>
     <ul className="divide-y divide-[#E4DACA]">
       {rows.map(row => <li key={row.offerId} className="flex flex-wrap justify-between gap-2 py-2">
         <span className="min-w-0 wrap-anywhere">{row.label}</span>
@@ -62,13 +61,12 @@ export function StartingStock({ rows, checked, disabled, onChange }: {
           : (row.available === 1 ? 'pack' : 'packs') + ' of ' + row.units + (row.unit === 'piece' ? '' : row.unit === 'gram' ? ' g' : ' ml')}</strong>
       </li>)}
     </ul>
-    <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-[#F7F3EC] p-3 font-medium">
-      <input type="checkbox" checked={checked} className="mt-0.5 size-4 shrink-0" onChange={event=>onChange(event.target.checked)} />
-      <span>Save these counts when I send. I counted each item once and left out items already set aside for orders.</span>
-    </label>
-    <p className="text-[#46536F]" aria-live="polite">{checked
-      ? 'You won’t need to enter these numbers again after approval. Customers can buy when the product is live and your shop can take orders.'
-      : 'You can send without ticking this box. If you do, check your counts later in Manage stock before customers can buy.'}</p>
+    <p className="rounded-lg bg-[#DFECE4] p-3 text-[#236548]">Sending for review saves these counts. You won’t need to enter them again after approval.</p>
+    <details>
+      <summary className="cursor-pointer py-3 font-medium">Still counting?</summary>
+      <p>Only use this if you’re unsure of your counts. Customers will have to wait until you confirm them in Manage stock.</p>
+      <button type="button" className="min-h-11 font-semibold underline underline-offset-2" onClick={onDefer}>Send without stock</button>
+    </details>
   </fieldset>;
 }
 
@@ -117,7 +115,7 @@ export function GuidedCheck({ summaries, issues, sent, busy, hasSaved, onChange,
     {stockReview}
     {!sent && <div className="mt-2 space-y-1.5 rounded-xl bg-[#F4EFE6] p-3.5 text-sm">
       <h3 className="font-bold">After you send</h3>
-      <p className="leading-relaxed text-[#46536F]">Hastabazaar checks the photos, details and price. Your product goes live if approved, or we send you a note about what to change.</p>
+      <p className="leading-relaxed text-[#46536F]">Hastabazaar checks the photos, details, stock and price. Customers can order once the product is live and your shop can take orders.</p>
     </div>}
     {!sent && <div className="mt-3 flex flex-wrap items-center gap-x-4">
       <button type="button" disabled={busy} className="min-h-11 text-left text-sm font-semibold text-[#A8232E] underline underline-offset-2 disabled:opacity-50" onClick={onHelp}>

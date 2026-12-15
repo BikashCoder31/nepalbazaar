@@ -78,6 +78,10 @@ void test('MariaDB pricing readiness checks all definitions with a bounded trigg
   await expectMissing([...setFindings, triggerFinding]);
 
   const [plan] = await db.query<RowDataPacket[]>(`EXPLAIN ${sql}`);
+  assert.deepEqual(plan.filter(row => /Scanned all databases/i.test(row.Extra ?? '')).map(row => row.table), [],
+    'Each metadata lookup must be restricted to the current database');
+  assert.match(plan.find(row => /^views$/i.test(row.table ?? ''))?.key ?? '', /TABLE_NAME/i,
+    'The single pricing view must be looked up by name');
   const triggerScans = plan.filter(row => /^triggers$/i.test(row.table ?? '')).length;
   assert.ok(triggerScans >= 1 && triggerScans <= 2,
     `Expected at most two MariaDB TRIGGERS scans, found ${triggerScans}`);

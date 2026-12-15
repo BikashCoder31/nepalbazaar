@@ -86,5 +86,20 @@ export async function publicCatalogueQuery(db:D1Database,now=Date.now()){
  (SELECT MIN(${displayedOfferPrice}) ${source(product)})) ELSE ${product}.price_paisa END`;
  };
  const purchasable=(p='products')=>`CASE WHEN ${mapped(p)} THEN ${available(p)} ELSE ${orderable(p)} END`;
- return {now,withClause,price,stock,purchasable,mapped,orderingAllowed:orderable};
+ return {now,withClause,price,stock,purchasable,mapped,orderingAllowed:orderable,pricingMode:pricingEnabled};
+}
+
+/** One storefront render only. Share the in-flight policy and seller checks,
+ * never product rows, stock, customer details or work from another request. */
+export class PublicCatalogueRequest {
+  #query?: ReturnType<typeof publicCatalogueQuery>;
+
+  constructor(private readonly database: D1Database, readonly now = Date.now()) {}
+
+  read(database: D1Database, now = this.now) {
+    if (database !== this.database || now !== this.now) {
+      throw new Error('Catalogue reads must use the same database and observation time.');
+    }
+    return this.#query ??= publicCatalogueQuery(database, now);
+  }
 }

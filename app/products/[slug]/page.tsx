@@ -19,7 +19,9 @@ import {
 
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
+import { cache } from 'react';
 import { requireDatabase } from '@/lib/db/d1';
+import { PublicCatalogueRequest } from '@/lib/products/public-catalogue-query';
 import { getPublishedProductBySlug, getUnavailablePublishedProductBySlug, listPublishedProducts } from '@/lib/db/repositories/products';
 import { getCustomerReadContext } from '@/lib/auth/customer';
 import {
@@ -38,12 +40,13 @@ import { mediaSizes } from '@/lib/media/responsive-media';
 
 export const dynamic = 'force-dynamic';
 
-async function loadProduct(slug: string) {
-  return getPublishedProductBySlug(
-    requireDatabase(env as unknown as { DB?: D1Database }),
-    slug,
-  );
-}
+// React shares these reads between metadata and the page for this render only.
+const loadProduct = cache(async (slug: string) => {
+  const database = requireDatabase(env as unknown as { DB?: D1Database });
+  const catalogue = new PublicCatalogueRequest(database);
+  const product = await getPublishedProductBySlug(database, slug, catalogue);
+  return { product, database, catalogue };
+});
 
 export async function generateMetadata({
   params,
@@ -51,7 +54,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const product = await loadProduct(slug);
+  const { product } = await loadProduct(slug);
   if (!product) return { title: 'Product not found', robots:{index:false,follow:false} };
   return {
     alternates:{canonical:publicUrl('/products/'+encodeURIComponent(product.slug))},
@@ -67,8 +70,7 @@ export default async function ProductPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const product = await loadProduct(slug);
-  const database = requireDatabase(env as unknown as { DB?: D1Database });
+  const { product, database, catalogue } = await loadProduct(slug);
   if (!product) {
     const unavailable = await getUnavailablePublishedProductBySlug(database, slug);
     if (!unavailable) notFound();
@@ -99,7 +101,7 @@ export default async function ProductPage({
       : null,
     customer ? database.prepare('SELECT status FROM product_reviews WHERE customer_id=? AND product_id=? ORDER BY created_at DESC LIMIT 1').bind(customer.userId,product.id).first<{status:string}>() : null,
     publishedRating(database,product.id),
-    listPublishedProducts(database, { sellerId: product.sellerId, limit: 5 }),
+    listPublishedProducts(database, { sellerId: product.sellerId, limit: 5 }, catalogue),
   ]);
   const extras = await getReviewExtras(database, reviews.map(review => review.id));
   const related = relatedListings.filter(item => item.id !== product.id && item.primaryMediaId).slice(0, 4);

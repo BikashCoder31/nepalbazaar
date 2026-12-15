@@ -59,6 +59,18 @@ void test('the pricing package preserves the checked bootstrap and makes the six
   assert.match(query, /VIEW_DEFINITION/);
   assert.match(query, /ACTION_STATEMENT/);
   assert.match(query, /CHECK_CLAUSE/);
+  // Verify the bounded lookup against all six pinned migrations, including
+  // guards that live on existing tables outside the 11 pricing tables.
+  const sources = await Promise.all(orderedPaths.map(path => readFile(join(bundle, path), 'utf8')));
+  const declarations = [...sources.join('\n').matchAll(
+    /CREATE (?:OR REPLACE )?TRIGGER (?:IF NOT EXISTS )?(\w+)\s+(?:BEFORE|AFTER) \w+ ON (\w+)/gi,
+  )];
+  assert.deepEqual(new Set(declarations.map(match => match[1])), new Set(Object.keys(pricingSchema.triggers)));
+  const hosts = /EVENT_OBJECT_SCHEMA=DATABASE\(\) AND EVENT_OBJECT_TABLE IN\(([^)]+)\)/.exec(query);
+  assert.ok(hosts);
+  assert.deepEqual(new Set(hosts[1].split(',')), new Set(declarations.map(match => `'${match[2]}'`)));
+  assert.match(query, /f\.CONSTRAINT_SCHEMA=DATABASE\(\) AND f\.TABLE_NAME IN\(/);
+  assert.match(query, /VIEWS WHERE TABLE_SCHEMA=DATABASE\(\) AND TABLE_NAME='refund_route_bank_terminal_evidence'/);
   assert.doesNotMatch(query, /\b(?:ALTER TABLE|CREATE TABLE|UPDATE \w+ SET|INSERT INTO|DELETE FROM)\b/);
   assert.equal((await inspectPricingSchema({ prepare() { throw new Error('Metadata unavailable'); } }, pricingSchema)).ready, false);
   assert.equal((await inspectPricingSchema({ prepare() { return { async all() { return { results: [] }; } }; } }, pricingSchema)).ready, false);

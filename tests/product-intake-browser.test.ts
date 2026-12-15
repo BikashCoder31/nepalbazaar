@@ -2,7 +2,8 @@ import {addSellerGiftOccasion,listOwnerGiftOccasions} from '../lib/products/sell
 import {stubFixtureLink,stubFixtureImage} from './helpers/browser-fixture-link';
 import type {Plugin} from 'esbuild';
 import {getProductAvailability} from '../lib/products/availability';
-import {getProductPublicationReview} from '../lib/products/publication';
+import {getProductPublicationReview,reviewProductPublication} from '../lib/products/publication';
+import {getPublicOfferSet} from '../lib/products/public-offers';
 import {getProductIntakeHistory} from '../lib/products/intake-history';
 import {resolvePublishedForm} from '../lib/forms/runtime';
 import {saveFormDraft,publishFormDraft} from '../lib/db/repositories/form-catalog';
@@ -600,7 +601,7 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   assert.equal(await creamStock.evaluate((input:Element)=>document.activeElement===input),true);
   await creamStock.fill('5');
   await owner.getByRole('button',{name:/Step 5: Check & send/}).click();
-  await owner.getByRole('button',{name:'Send for review',exact:true}).click();
+  await owner.getByRole('button',{name:'Confirm stock & send for review',exact:true}).click();
   await owner.getByRole('button',{name:'Sent for review',exact:true}).waitFor();
   await checkScreen.getByText('Your product is in review.',{exact:true}).waitFor();
   assert.equal(await owner.getByRole('region',{name:'Assistance progress'}).count(),0);
@@ -626,6 +627,9 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   assert.equal(received.length,1);
   assert.ok(typeof received[0].detail==='string');
   assert.equal(JSON.parse(received[0].detail).intent,'review');
+  assert.equal(JSON.parse(received[0].detail).confirmedInitialStock,true);
+  const waitingCounts=()=>categoryDraft.offers.offers.map(row=>f.sqlite.prepare('SELECT available FROM offer_stock WHERE offer_id=?').get(row.id)?.available);
+  assert.deepEqual(waitingCounts(),[undefined,undefined]);
   assert.equal(categoryDraft.categoryReviewPending,true);
   assert.equal(categoryDraft.submitted?.snapshot.mediaIds.length,8);
   assert.equal(categoryDraft.submitted?.snapshot.offers.offers[0]?.stockIntent,'2');
@@ -654,6 +658,12 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   const staffCandidate=await getProductPublicationReview(f.db,'reviewer',submittedCase.caseId);
   assert.equal(staffCandidate.candidate.workspaceVersionId,submittedCase.versionId);
   assert.equal(staffCandidate.candidate.snapshot.answers.unitContents,'One boxed gift');
+  assert.deepEqual(waitingCounts(),[2,5]);
+  assert.equal(staffCandidate.operationalStock.filter(row=>row.needsReconfirmation).length,0);
+  for(const row of categoryDraft.offers.offers){
+   const events=f.sqlite.prepare('SELECT actor_id FROM offer_stock_events WHERE offer_id=?').all(row.id);
+   assert.deepEqual(events.map(event=>event.actor_id),[photoCtx.actorId]);
+  }
   assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM product_intake_events WHERE case_id=? AND kind='received'").get(submittedCase.caseId)?.n,1);
   assert.equal((await getProductWorkspace(f.db,photoCtx.actorId,newDraft.id)).publication?.currentVersionId,null);
 
@@ -896,17 +906,13 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   const startStock=checkScreen.getByRole('group',{name:'Starting stock'});
   await startStock.getByText('2 packs of 2',{exact:true}).waitFor();
   await startStock.getByText('5 items',{exact:true}).waitFor();
-  const confirm=startStock.getByRole('checkbox');
-  assert.equal(await confirm.isChecked(),false);
-  assert.equal(await owner.getByRole('button',{name:'Send for review',exact:true}).isEnabled(),true);
-  await confirm.check();
+  assert.equal(await startStock.getByRole('checkbox').count(),0);
+  assert.equal(await owner.getByRole('button',{name:'Send for review',exact:true}).count(),0);
   const combined=owner.getByRole('button',{name:'Confirm stock & send for review',exact:true});
   assert.equal(await combined.isEnabled(),true);
   assert.equal(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await startStock.screenshot({path:screenshots+'/seller-initial-stock-mobile.png'});
-  await confirm.uncheck();
-  assert.equal(await combined.count(),0);
-  await confirm.check();
+  assert.equal(await startStock.getByRole('button',{name:'Send without stock'}).isVisible(),false);
   const readStock=()=>startingOffers.offers.map(row=>f.sqlite.prepare('SELECT available FROM offer_stock WHERE offer_id=?').get(row.id)?.available);
   assert.deepEqual(readStock(),[undefined,undefined]);
   await combined.click();
@@ -915,6 +921,28 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   await owner.reload();
   await checkScreen.getByText('Starting stock confirmed.',{exact:true}).waitFor();
   assert.equal(await combined.count(),0);
+  const submitted=await getProductWorkspace(f.db,photoCtx.actorId,reviewDraft.id);
+  const review=await getProductPublicationReview(f.db,'reviewer',submitted.case!.caseId);
+  assert.equal(await getPublicOfferSet(f.db,review.productId),null);
+  const approve={caseId:submitted.case!.caseId,versionId:review.candidate.versionId,expectedCaseRevision:String(review.caseRevision),
+   action:'approve_and_publish' as const,reason:'Reviewed both choices, the seller counts and photos.',checks:{sameItem:true,accurateCover:true,eligibilityEvidence:[]}};
+  const reviewer={actorId:'reviewer',requestId:'approve-starting-counts',expectedRevision:String(review.revision),now:++clock};
+  // The fixture starts with a disabled seller. A stock count cannot lift that restriction.
+  await assert.rejects(reviewProductPublication(f.db,reviewer,approve),{status:409});
+  assert.deepEqual(readStock(),[2,5]);
+  assert.equal(f.sqlite.prepare("DELETE FROM seller_restrictions WHERE seller_id='registered' AND reason_code='fixture'").run().changes,1);
+  const published=await reviewProductPublication(f.db,reviewer,approve);
+  assert.deepEqual(await reviewProductPublication(f.db,reviewer,approve),published);
+  assert.deepEqual(readStock(),[2,5]);
+  const availability=await getProductAvailability(f.db,photoCtx.actorId,review.productId);
+  assert.equal(availability.startingCounts,undefined);
+  const buyerView=await getPublicOfferSet(f.db,review.productId,++clock);
+  assert.ok(buyerView);
+  for(const [index,row] of startingOffers.offers.entries()){
+   assert.equal(availability.offers.find(item=>item.offerId===row.id)?.needsReconfirmation,0);
+   assert.equal(buyerView.offers.find(item=>item.id===row.id)?.available,[2,5][index]);
+   assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM offer_stock_events WHERE offer_id=?').get(row.id)?.n,1);
+  }
   assert.deepEqual(errors,[]);
  }finally{await browser?.close();f.dispose();}
 });

@@ -102,7 +102,6 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  const categories=refreshedCategories??initialCategories;
  const categoryListRequest=useRef<AbortController|null>(null);
  const editor=useProductIntake(initial,actorId??initial?.actorId,guided),[step,setStep]=useState(()=>initialProductStep(initial,initialCategoryModel,guided)),[requestedField,setRequestedField]=useState<{key:ProductDetailKey;token:number}|null>(null),[category,setCategory]=useState(initialCategoryModel),[categoryMessage,setCategoryMessage]=useState(''),[selectedOffer,setSelectedOffer]=useState(initialOfferId??initial?.offers.offers[0]?.id??''),[photoOffer,setPhotoOffer]=useState<string|null>(null),[uploads,setUploads]=useState<UploadJob[]>([]),[help,setHelp]=useState<ProductWorkspace|null>(null),[message,setMessage]=useState(''),[operating,setOperating]=useState(false),[pendingAction,setPendingAction]=useState<Record<string,unknown>|null>(null);
- const [confirmedStockVersion,setConfirmedStockVersion]=useState<string|null>(null);
  const [stepError,setStepError]=useState<string|null>(null);
  const [addedOccasions,setAddedOccasions]=useState<GiftOccasion[]>([]);
  const guidedHeading=useRef<HTMLHeadingElement>(null);
@@ -147,11 +146,11 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  const reviewedVersionInShop=!!editor.saved?.publication?.currentVersionId&&caseState==='resolved'&&!editor.dirty;
  const awaitingCategoryReview=caseState==='details_needed'&&(editor.saved?.categoryReviewPending||categoryModel.status==='unmapped');
  const sent=(inReview||awaitingCategoryReview)&&!editor.dirty&&editor.saved?.case?.versionId===editor.saved?.versionId;
- // The seller's choice belongs only to the exact saved version shown on Check & send.
+ // The combined action confirms only the exact saved counts shown on Check & send.
  const firstProduct=guided&&!editor.saved?.legacy&&!editor.saved?.publication;
- const firstCounts=firstProduct&&!sent&&step===4&&readyToSend&&editor.saved?.guidance.reviewReady&&!editor.dirty
+ const firstCounts=firstProduct&&!sent&&step===4&&readyToSend&&editor.saved?.versionId&&!editor.dirty
+  &&(editor.saved.guidance.reviewReady||editor.saved.category.status==='unmapped')
   ?initialStockPlan(editor.saved.offers):null;
- const confirmStock=!!firstCounts&&!!confirmedStockVersion&&confirmedStockVersion===editor.saved?.versionId;
  const stockWasConfirmed=sent&&editor.saved?.activity.some(event=>event.confirmedInitialStock);
  const offerId=offer?.id;useEffect(()=>{if(!offerId)return;const url=new URL(window.location.href);url.searchParams.set('offer',offerId);window.history.replaceState(window.history.state,'',url);},[offerId]);
  const updateAnswer=(key:ProductDetailKey,value:string|readonly string[])=>{
@@ -253,7 +252,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   if(current.dirty||current.saved?.versionId!==work.versionId){setMessage('Your draft changed. Save and check the latest version before sending.');return;}
   await runAction({action:'send',requestId:crypto.randomUUID(),expectedRevision:String(work.revision),draftId:work.id,versionId:work.versionId,intent,note,...(confirmInitialStock?{confirmInitialStock:true}:{}),...(work.case?{expectedCaseRevision:String(work.case.revision),expectedCaseId:work.case.caseId}:{}),...(work.case&&(work.case.state==='resolved'||work.case.versionId!==work.versionId)?{replaceVersionId:work.case.versionId}:{})});
  }
- async function sendForReview() {
+ async function sendForReview(deferStock=false) {
   if(operating||pendingAction||sent||(guided&&!readyToSend))return;
   const work=await editor.flush();
   if(!work)return;
@@ -265,11 +264,11 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
     return;
    }
   }
-  if(confirmStock&&work.versionId!==confirmedStockVersion){
-   setStepError('Your draft changed. Check the latest counts and confirm them again.');
+  if(firstProduct&&work.versionId!==editor.saved?.versionId){
+   setStepError('Your draft changed. Check the latest counts before sending.');
    return;
   }
-  await sendSaved(work,'review','',confirmStock);
+  await sendSaved(work,'review','',!!firstCounts&&!deferStock);
  }
  function moveGuided(next: number, issue?: { field: string; reason: string; offerId?: string; optionId?: string }) {
   setStep(next);
@@ -498,8 +497,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   <section className={studio?panelClass+' order-3':'space-y-4'} hidden={guided?step!==2:!studio&&step!==0} aria-label="Price and stock">
   {studio?<h2 ref={guided&&step===2?guidedHeading:undefined} tabIndex={guided?-1:undefined} className="text-lg font-bold">Price &amp; stock</h2>:null}
   {guided&&<p className="text-sm text-[#46536F]">{!firstProduct?'Changing a draft won’t change your available stock. Use Manage stock to update counts.':
-   draftCategoryStatus==='unmapped'?'This category needs review first. After publication, check the counts in Manage stock.':
-   'Count only what you can sell. Count each item once, even if you also sell packs. You can confirm these counts in Check & send.'}</p>}
+   'Enter what you can sell. Count each item once, even if you also sell packs. Your counts go with the product for review.'}</p>}
   {guided?<GuidedProductOffers matrix={draft.offers} examples={examples}
     onChange={updateGuidedOffers} onPhoto={showPhotos}
     context={offerPricingContext} photos={offerPhotos} onReturn={()=>moveGuided(1,{field:'returnEligible',reason:''})}/>:null}
@@ -692,18 +690,18 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   </section>:null}
   </fieldset>
   {guided&&step===4?<GuidedCheck
-    stockReview={firstCounts?<StartingStock rows={firstCounts} checked={confirmStock}
+    stockReview={firstCounts?<StartingStock rows={firstCounts}
       disabled={editor.busy||operating||!!pendingAction||!!editor.comparison||editor.pendingSave}
-      onChange={checked=>setConfirmedStockVersion(checked?editor.saved?.versionId??null:null)} />:
+      onDefer={()=>void sendForReview(true)} />:
      sent&&stockWasConfirmed?<p className="mt-3 rounded-xl bg-[#DFECE4] p-3 text-sm text-[#236548]">
       <strong>Starting stock confirmed.</strong> You only need to update it if your counts change.
       {editor.saved?.publication&&<Link className="ml-1 inline-block font-semibold underline" href={'/seller/products/'+encodeURIComponent(editor.saved.publication.productId)+'/availability'}>Manage stock</Link>}</p>:
-     (sent||draftCategoryStatus==='unmapped'&&readyToSend)?<p className="mt-3 rounded-xl bg-[#F4EFE6] p-3 text-sm">
-      {draftCategoryStatus==='unmapped'?'This category needs review first. ':''}After publication, open Manage stock to check your saved counts. Only change the numbers that are different.</p>:null}
+     sent&&editor.saved?.offers.offers.some(row=>row.included&&!row.browseOnly)?<p className="mt-3 rounded-xl bg-[#F4EFE6] p-3 text-sm">
+      {editor.saved.categoryReviewPending?'Your category is being reviewed. ':''}This submission didn’t change your stock. Use Manage stock for any counts you still need to add or change.</p>:null}
     summaries={checkSummaries} issues={stepIssues} sent={sent} onChange={moveGuided}
     busy={editor.busy||operating||!!pendingAction||!!editor.comparison} hasSaved={!!editor.saved}
     onHelp={()=>void openHelp()} onCompare={()=>void editor.compare()}/>:null}
-  {guided?<GuidedBottomBar confirmStock={confirmStock} step={step} busy={operating||!!pendingAction||!!editor.comparison} sent={step===4&&sent} canSend={readyToSend&&(!firstProduct||!editor.dirty&&!editor.busy&&!editor.pendingSave)} saved={!!editor.saved&&!editor.dirty&&!editor.pendingSave}
+  {guided?<GuidedBottomBar confirmStock={!!firstCounts} step={step} busy={operating||!!pendingAction||!!editor.comparison} sent={step===4&&sent} canSend={readyToSend&&(!firstProduct||!editor.dirty&&!editor.busy&&!editor.pendingSave)} saved={!!editor.saved&&!editor.dirty&&!editor.pendingSave}
     status={editor.status} error={stepError} missing={redesigned?(stepIssues[step]?.length??stepIssues.flat().length):undefined}
     onBack={()=>moveGuided(step-1)} onNext={nextGuided} onSave={()=>void editor.flush()}/>:null}
   {!studio?<div className="flex flex-wrap items-center justify-between gap-3 border-t pt-5"><button type="button" className={buttonClass} disabled={editor.busy||operating||!!pendingAction} onClick={()=>void openHelp()}>Get help with this product</button><div className="flex gap-2">{step>0&&<button type="button" className={buttonClass} onClick={()=>setStep(step-1)}>Back</button>}{step<2&&<button type="button" className={buttonClass} onClick={()=>setStep(step+1)}>Continue</button>}</div></div>:null}
