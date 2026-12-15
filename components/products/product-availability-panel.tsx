@@ -89,7 +89,10 @@ function AvailabilityControls({view,scope,refresh}:{view:View;scope:'seller'|'ad
   :!counted?'Tick the box to save this count.':'';
  const countBlocked=command.blocked||Boolean(stockHint);
  const pauseBlocked=listingBlocked||!offer||offer.revision===null||Boolean(offer.paused)&&(!confirmed||!view.publicVersionId||!offer.current);
- async function change(action:ProductAvailabilityAction){const restore=['owner_resume','owner_restore','staff_restore'].includes(action);if(listingBlocked||restore&&(!confirmed||!view.publicVersionId))return;const recorded=await command.run({action,productId:view.productId,requestId:crypto.randomUUID(),expectedRevision:view.state.revision===null?null:String(view.state.revision),reason,...(restore?{publicVersionId:view.publicVersionId}:{})},'Saved. Check the order status at the top of this section.');if(recorded){setReason('');setConfirmation(null);}}
+ const countedOffers=view.offers.filter(row=>!row.offer.browseOnly);
+ const soldOut=countedOffers.length>0&&countedOffers.every(row=>row.confirmedAt!==null&&!row.needsReconfirmation&&row.available===0);
+ const quickHide=view.owner&&view.visible&&view.publicVersionId&&soldOut;
+ async function change(action:ProductAvailabilityAction,why=reason){const restore=['owner_resume','owner_restore','staff_restore'].includes(action);if(command.blocked||!validOfferReason(why)||restore&&(!confirmed||!view.publicVersionId))return;const recorded=await command.run({action,productId:view.productId,requestId:crypto.randomUUID(),expectedRevision:view.state.revision===null?null:String(view.state.revision),reason:why,...(restore?{publicVersionId:view.publicVersionId}:{})},'Saved. Check the order status at the top of this section.');if(recorded){setReason('');setConfirmation(null);}}
  async function stock(paused?:boolean){
   if(!offer||(paused===undefined?countBlocked:pauseBlocked))return;
   setSelected(offer.offerId);
@@ -158,13 +161,25 @@ function AvailabilityControls({view,scope,refresh}:{view:View;scope:'seller'|'ad
    <h3 className="min-w-0 wrap-anywhere text-xl font-semibold">{view.name}</h3>
    <button type="button" className={button+' text-sm'} disabled={command.busy} onClick={()=>void refresh().catch(error=>command.setStatus(error instanceof Error?error.message:'Could not check stock. Try again.'))}>Refresh stock</button>
   </header>
-  <div className="space-y-1 text-sm">
+  <div id="listing-visibility" className="scroll-mt-24 space-y-1 text-sm">
    <p className="font-semibold" aria-live="polite">{view.visible
     ?view.canOrder?'Customers can see and order this product.':'Customers can see this product but can’t order it yet.'
     :view.canOrder?'This product is hidden. Orders are open.':'This product is hidden. Customers can’t order it yet.'}</p>
+   {quickHide&&<div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted p-4">
+    <div className="min-w-0 flex-1 basis-56 space-y-1">
+     <p className="font-semibold">Sold out</p>
+     <p>Hide this product until you’re ready to sell again. Existing orders stay the same.</p>
+    </div>
+    <button type="button" className={button+' bg-[#14213D] text-white'} disabled={command.blocked}
+     onClick={()=>void change('owner_stop','Sold out. Hide until I restock.')}>Hide product</button>
+   </div>}
    {staffWithdrawn&&<p>Hastabazaar hid this product. Staff need to lift the hold.</p>}
-   {ownerWithdrawn&&<p>{view.owner?'You hid this product. Restore it before you resume orders.':'The seller hid this product.'}</p>}
-   {ownerPaused&&<p>{view.owner?'You paused new orders.':'The seller paused new orders.'}</p>}
+   {ownerWithdrawn&&<p>{view.owner?'You hid this product. Adding stock won’t show it again.':'The seller hid this product.'}</p>}
+   {view.owner&&ownerWithdrawn&&!staffWithdrawn&&soldOut&&<p>Add stock first. Then restore your listing and resume orders below.</p>}
+   {view.owner&&ownerPaused&&!staffWithdrawn&&!soldOut&&view.publicVersionId&&<a href="#sales-controls" className="inline-flex min-h-11 items-center font-semibold underline">
+    {ownerWithdrawn?'Restore your listing, then resume orders':'Resume orders when you’re ready'}
+   </a>}
+   {ownerPaused&&!ownerWithdrawn&&<p>{view.owner?'You paused new orders.':'The seller paused new orders.'}</p>}
    {!view.owner&&pending.length>0&&<p>The seller still needs to check {pending.length===1?'1 stock count':pending.length+' stock counts'}.</p>}
    {view.owner&&view.orderBlockers.length>0&& <Link className="inline-block py-1 font-medium underline" href="/seller/registration#shop-checklist-title">See your shop checklist</Link>}
    <ProductOrderChecks owner={view.owner} checks={view.orderBlockers}/>
@@ -202,13 +217,17 @@ function AvailabilityControls({view,scope,refresh}:{view:View;scope:'seller'|'ad
   {command.status&&<output className="block break-words rounded-lg bg-muted p-3 text-sm">{command.status}</output>}
   <ProductOutcomeCheck command={command} label="Check if the change was saved"/>
   {command.pending?.payload&&command.pending.body&&<button type="button" className={button} disabled={command.busy} onClick={()=>void command.retry()}>Try the same change again</button>}
-  <details className="rounded-lg border p-4" open={!view.owner||canRestore}>
+  <details id="sales-controls" className="scroll-mt-24 rounded-lg border p-4" open={!view.owner||canRestore}>
    <summary className="min-h-11 cursor-pointer py-2 font-medium">{view.owner?'Pause, stop or resume sales':'Manage product visibility'}</summary>
    <fieldset className="min-w-0 space-y-3 text-sm" disabled={command.blocked}>
     <legend className="sr-only">Sales controls</legend>
     <p>Changes take effect right away. Existing orders, drafts and reviews stay the same.</p>
     {view.owner&&<p>Pausing stops new orders. Stopping the listing also hides the product from customers.</p>}
+    {view.owner&&ownerPaused&&!staffWithdrawn&&view.publicVersionId&&<p>{ownerWithdrawn?
+     'Restoring shows the product again. You still need to resume orders.':'Check your stock and resume orders to let customers buy again.'}</p>}
     <label className="block font-medium" htmlFor={stockHintId+'-sales'}>Why are you making this change?</label>
+    {view.owner&&ownerPaused&&!staffWithdrawn&&countedOffers.some(row=>row.available>0&&!row.paused&&!row.needsReconfirmation)&&
+     <button type="button" className={button} onClick={()=>setReason('Back in stock')}>Back in stock</button>}
     <textarea id={stockHintId+'-sales'} aria-describedby={stockHintId+'-sales-help'} className={field+' mt-1'} value={reason} onChange={event=>setReason(event.target.value)} maxLength={maximumOfferReasonLength} rows={2}/>
     <p id={stockHintId+'-sales-help'} className="text-muted-foreground">Write at least {minimumOfferReasonLength} characters to continue. Only the seller and staff with access can see this.</p>
     {canRestore&&(view.publicVersionId?<label className="flex min-h-11 cursor-pointer items-start gap-3"><input className="mt-0.5 size-4 shrink-0" type="checkbox" checked={confirmed} onChange={event=>setConfirmation(event.target.checked?confirmationKey:null)}/>I checked the latest approved product and fixed the problem that stopped sales.</label>:

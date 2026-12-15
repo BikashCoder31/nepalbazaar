@@ -14,7 +14,7 @@ import { sendJson } from '@/lib/http/client-request';
 import type { SellerProductRow } from '@/lib/db/repositories/products';
 import { canEditSellerInventory, sellerDate, sellerMoney } from '@/lib/seller/presentation';
 
-export type CatalogueRow = SellerProductRow & { workspace?: boolean; offerManaged?: boolean; pendingCounts?: number; orderingEnabled?: boolean; displayStatus?: SellerProductRow['status']; sold: number; blockers: string[] };
+export type CatalogueRow = SellerProductRow & { workspace?: boolean; hiddenBy?: 'staff' | 'seller' | null; offerManaged?: boolean; pendingCounts?: number; orderingEnabled?: boolean; displayStatus?: SellerProductRow['status']; sold: number; blockers: string[] };
 
 const editable = new Set(['draft', 'needs_changes', 'rejected', 'approved', 'published']);
 const grid = 'md:grid-cols-[44px_minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1.3fr)_minmax(0,0.65fr)_126px] xl:grid-cols-[44px_minmax(0,1.55fr)_minmax(0,0.75fr)_minmax(0,1.35fr)_minmax(0,0.65fr)_126px_minmax(0,0.6fr)]';
@@ -22,8 +22,15 @@ const grid = 'md:grid-cols-[44px_minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1.3fr)
 function productState(product: CatalogueRow): { status: string; tone: string; turn: WhoseTurnStatus; note: string; turnLabel?: string; action?: string } {
   switch (product.displayStatus ?? product.status) {
     case 'published':
+      if (product.hiddenBy) return {
+        status: 'Hidden', tone: 'bg-[#EBE2D0] text-[#314364]',
+        turn: product.hiddenBy === 'staff' ? 'with-hastabazaar' : 'your-turn',
+        turnLabel: 'Customers can’t see this product',
+        note: product.hiddenBy === 'staff' ? 'Hastabazaar needs to lift the hold.' :
+          product.inventoryQuantity ? 'Open Update stock to restore your listing.' : 'Add stock when you’re ready. The product stays hidden until you restore it.',
+      };
       if (!product.inventoryQuantity && product.pendingCounts) return { status: 'Check stock', tone: 'bg-[#F7E8C6] text-[#80520A]', turn: 'your-turn', note: 'Open Manage stock to confirm your counts. Only edit numbers that have changed.' };
-      if (!product.inventoryQuantity) return { status: 'Sold out', tone: 'bg-[#F7E8C6] text-[#80520A]', turn: 'your-turn', note: 'Sold out. Add stock so customers can order.' };
+      if (!product.inventoryQuantity) return { status: 'Sold out', tone: 'bg-[#F7E8C6] text-[#80520A]', turn: 'your-turn', note: product.offerManaged ? 'Add stock or hide this product from customers.' : 'Sold out. Add stock so customers can order.' };
       if (product.orderingEnabled === false) return { status: 'Published', tone: 'bg-[#E3E9F4] text-[#264880]', turn: 'with-hastabazaar', turnLabel: 'Orders unavailable', note: 'Stock is confirmed. Open Manage stock to check what still needs attention.' };
       return { status: 'Live', tone: 'bg-[#DFECE4] text-[#236548]', turn: 'done', turnLabel: 'Customers can buy it', note: product.inventoryQuantity <= 5 ? 'Running low. Add stock if you can make more.' : 'Nothing to do.' };
     case 'needs_changes':
@@ -127,7 +134,7 @@ export function ProductCatalogue({ rows }: { rows: readonly CatalogueRow[] }) {
                 <summary className="flex min-h-11 cursor-pointer items-center text-xs font-semibold text-[#46536F]">Product actions</summary>
                 <div className="space-y-1">
                   <Link className="section-link inline-flex min-h-11 items-center" href={base + '/answers'}>Answer history</Link>
-                  {product.status === 'published' ? <Link className="section-link inline-flex min-h-11 items-center" href={'/products/' + product.slug}>View product</Link> : null}
+                  {product.status === 'published' && !product.hiddenBy ? <Link className="section-link inline-flex min-h-11 items-center" href={'/products/' + product.slug}>View product</Link> : null}
                   {product.status === 'archived' ? <ArchiveProductButton blocked={product.blockers.length > 0} productId={product.id} productName={product.nameEn} deleting /> : null}
                   {product.blockers.length ? <p className="break-words text-xs text-[#665B4C]">{product.blockers.join(' ')}</p> : null}
                   <p className="break-words text-xs text-[#665B4C]">{product.categoryName} · Updated {sellerDate(product.updatedAt)}</p>
@@ -139,6 +146,8 @@ export function ProductCatalogue({ rows }: { rows: readonly CatalogueRow[] }) {
           <td className="col-span-full min-w-0 space-y-1 md:col-span-1">
             <WhoseTurn status={state.turn} label={state.turnLabel} />
             <p className="whitespace-pre-wrap break-words text-[0.8125rem] leading-relaxed text-[#46536F]">{state.note}</p>
+            {product.status === 'published' && product.offerManaged && !product.hiddenBy && !product.inventoryQuantity && !product.pendingCounts ?
+              <Link className="section-link inline-flex min-h-11 items-center" href={base + '/availability#listing-visibility'}>Hide product…</Link> : null}
             {state.action ? <Link className="inline-flex min-h-11 items-center text-[0.8125rem] font-semibold text-[#A8232E] underline underline-offset-4" href={editHref}>{state.action}</Link> : null}
           </td>
           <td className="col-start-3 row-start-1 self-start pt-2 text-right font-bold tabular-nums md:col-start-auto md:row-start-auto md:self-center md:pt-0">{product.pricePaisa > 0 ? sellerMoney(product.pricePaisa) : '—'}</td>

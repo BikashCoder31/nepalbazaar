@@ -22,6 +22,7 @@ export const dynamic = 'force-dynamic';
 const tabs = [
   ['all', 'All'],
   ['published', 'Live'],
+  ['hidden', 'Hidden'],
   ['needs_changes', 'Needs changes'],
   ['pending', 'In review'],
   ['draft', 'Drafts'],
@@ -31,6 +32,8 @@ const legacyFilters = ['rejected', 'out_of_stock', 'archived'];
 function matchesStatus(product: CatalogueRow, status: string) {
   const state = product.displayStatus ?? product.status;
   if (status === 'all') return true;
+  if (status === 'hidden') return product.status === 'published' && Boolean(product.hiddenBy);
+  if (status === 'published' && product.hiddenBy) return false;
   if (status === 'pending') return ['submitted', 'under_review', 'approved'].includes(state);
   if (status === 'out_of_stock') return product.status === 'published' && product.inventoryQuantity === 0;
   return state === status;
@@ -68,10 +71,12 @@ export default async function SellerProductsPage({
       WHERE d.owner_id=? AND d.seller_id=?`)
       .bind(seller.userId, sellerId).all<{ id: string; answers: string; updatedAt: number; productId: string | null; state: string | null; detail: string | null }>(),
     database.prepare(`SELECT products.id, (${stock()}) AS quantity, (${pendingCounts()}) AS pendingCounts,
+      (SELECT CASE WHEN a.staff_withdrawn=1 THEN 'staff' WHEN a.owner_withdrawn=1 THEN 'seller' END
+       FROM product_availability_states a WHERE a.product_id=products.id) AS hiddenBy,
       CASE WHEN (${publicProductEligibility('products',now)}) THEN 1 ELSE 0 END AS eligible,
       (EXISTS(SELECT 1 FROM product_publication_links l WHERE l.product_id=products.id) OR
        EXISTS(SELECT 1 FROM product_offer_heads h WHERE h.product_id=products.id AND h.inventory_mapped=1)) AS offerManaged
-      FROM products WHERE products.seller_id=?`).bind(sellerId).all<{ id: string; quantity: number; offerManaged: number; pendingCounts: number; eligible: number }>(),
+      FROM products WHERE products.seller_id=?`).bind(sellerId).all<{ id: string; quantity: number; offerManaged: number; pendingCounts: number; eligible: number; hiddenBy: 'seller' | 'staff' | null }>(),
     getSellerReadiness(database, sellerId, now).catch(() => null),
   ]);
   const searchField = queryFieldPresentation('seller.product-filter', presentation.config, 'q', {
@@ -100,6 +105,7 @@ export default async function SellerProductsPage({
     return {
       ...product,
       displayStatus: state,
+      hiddenBy: availableStock.get(product.id)?.hiddenBy,
       offerManaged: Boolean(availableStock.get(product.id)?.offerManaged),
       pendingCounts: Number(availableStock.get(product.id)?.pendingCounts ?? 0),
       orderingEnabled: Boolean(readiness?.newOrders && availableStock.get(product.id)?.eligible),

@@ -817,3 +817,61 @@ void test('cancelling a price-adjusted COD order releases only its reserved unit
     assert.equal(f.sqlite.prepare('SELECT line_total_paisa AS amount FROM order_items WHERE offer_reservation_id IS NOT NULL').get()?.amount, 79_800);
   } finally { f.dispose(); }
 });
+
+void test('seller hides a sold-out product and a cancellation returns stock without reopening it', async () => {
+  const { cancellationPreview, cancelSelectedParcels } = await import('../lib/cancellation/repository');
+  const { changeProductAvailability, getProductAvailability } = await import('../lib/products/availability');
+  const f = await publicCheckoutFixture();
+  try {
+    await approveMediumPrice(f, f.approved, '399');
+    await acceptStandardCommission(f);
+    Object.assign(f.db, { [VARIANT_PRICING_CAPABILITY]: true });
+    const cart = await refreshCartChoice(f, 'buy-last-units-of-product', 2, 43_900);
+    const placed = await placeOrder(f, reviewedCartQuote(f, cart, { pricingRuleVersion: VARIANT_PRICING_RULE_VERSION }));
+    const { db, productId } = f;
+    const actorId = 'registered-owner';
+    const read = () => getProductAvailability(db, actorId, productId);
+    for (const row of (await read()).offers) {
+      if (!row.available || row.offer.browseOnly) continue;
+      await confirmOfferStock(db, { actorId, requestId: 'sold-out-' + row.offerId,
+        expectedRevision: String(row.revision), now: Date.now() }, {
+        offerId: row.offerId, available: 0, reason: 'Sold out after stock count', independentStockConfirmed: true,
+      });
+    }
+    const before = await read();
+    assert.equal(before.visible, true);
+    assert.equal(before.canOrder, false);
+    assert.equal((await getOfferStock(db, 'medium'))?.reserved, 2);
+    assert.ok(before.publicVersionId);
+    const version = before.publicVersionId;
+    const change = async (action: 'owner_stop' | 'owner_restore' | 'owner_resume') => {
+      const { state } = await read();
+      return changeProductAvailability(db, { actorId, requestId: 'seller-stock-' + action,
+        expectedRevision: state.revision === null ? null : String(state.revision), now: Date.now() },
+      { productId, action, ...(action === 'owner_stop' ? { reason: 'Sold out. Hide until I restock.' } :
+        { publicVersionId: version, reason: 'Back in stock' }) });
+    };
+    const hidden = async () => {
+      assert.equal((await read()).visible, false);
+      assert.equal(await getPublicOfferSet(db, productId), null);
+      assert.ok(!await getPublishedProductBySlug(db, f.slug));
+      assert.equal(await countPublishedProducts(db, { minimumPricePaisa: 43_900 }), 0);
+    };
+    await change('owner_stop');
+    await hidden();
+    const access = { orderNumber: placed.orderNumber, customerId: 'customer' };
+    const sellerIds = ['registered'];
+    const preview = await cancellationPreview(db, access, sellerIds);
+    await cancelSelectedParcels(db, access, { sellerIds, fingerprint: preview.fingerprint,
+      requestId: 'return-hidden-stock', note: 'Cancel before this order leaves the shop.', now: Date.now() });
+    const returned = await getOfferStock(db, 'medium');
+    assert.deepEqual([returned?.available, returned?.reserved], [2, 0]);
+    await hidden();
+    await change('owner_restore');
+    assert.equal((await read()).canOrder, false);
+    await change('owner_resume');
+    assert.equal((await read()).canOrder, true);
+    assert.ok(await getPublishedProductBySlug(db, f.slug));
+    assert.equal((await getPublicOfferSet(db, productId))?.offers.find(o => o.id === 'medium')?.orderable, true);
+  } finally { f.dispose(); }
+});
