@@ -3,6 +3,26 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto
 export const emailOtpLifetimeMs = 10 * 60_000;
 export const emailOtpMaximumAttempts = 5;
 export const emailOtpCookieName = 'hastabazaar_email_otp';
+const addressCookieName = 'hastabazaar_code_address';
+
+// Remember only what the visitor typed, even for unknown accounts. This is
+// an editable form default, never proof of identity or a source of permissions.
+export function emailCodeAddressCookie(address: string) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  return `${addressCookieName}=${encodeURIComponent(address)}; Path=/login/code; HttpOnly; SameSite=Lax; Max-Age=${address ? 900 : 0}${secure}`;
+}
+
+export function readEmailCodeAddress(headers: Pick<Headers, 'get'>): string {
+  const prefix = addressCookieName + '=';
+  const value = headers.get('cookie')?.split(';').map(part => part.trim()).find(part => part.startsWith(prefix));
+  if (!value) return '';
+  try {
+    const address = decodeURIComponent(value.slice(prefix.length));
+    return address.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address) ? address : '';
+  } catch {
+    return '';
+  }
+}
 
 export type EmailOtpChallengeRecord = {
   tokenHash: string;

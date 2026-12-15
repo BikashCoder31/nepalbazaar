@@ -10,6 +10,7 @@ import { acceptIdentityCodeRequest } from '../lib/auth/identity-code-request';
 
 
 registerHooks({ resolve(specifier, context, nextResolve) {
+  if (specifier === 'next/headers') return { url: 'data:text/javascript,export async function headers(){return new Headers({cookie:globalThis.identityPageCookie??""})}', shortCircuit: true };
   if (specifier === 'next/link') return { url: 'data:text/javascript,export default function Link(props){return props.children}', shortCircuit: true };
   if (specifier === 'next/navigation') return { url: 'data:text/javascript,export function redirect(){throw Error("Unexpected redirect")};export function notFound(){throw Error("Not found")}', shortCircuit: true };
   if (specifier === '@/components/auth/google-sign-in') return { url: 'data:text/javascript,export function GoogleSignIn(){return null}', shortCircuit: true };
@@ -23,6 +24,7 @@ registerHooks({ resolve(specifier, context, nextResolve) {
 } });
 
 declare global { var identityCatalogDb: D1Database; var identityEmailMessages: Array<{to:string;text:string}>; var identityEmailFails: boolean;
+  var identityPageCookie: string;
   var identityCurrentAuth: {userId:string} | null; var identityCurrentStaff: {id:string;role:'admin'|'super_admin'} | null;
   var identityBeforeAnswerBatch: (() => void) | null }
 
@@ -60,6 +62,7 @@ function fixture(skippedForms: readonly string[] = []) {
     },
   } as unknown as D1Database;
   globalThis.identityCatalogDb = db;
+  globalThis.identityPageCookie = '';
   globalThis.identityEmailMessages = [];
   globalThis.identityEmailFails = false;
   globalThis.identityCurrentAuth = null;
@@ -575,7 +578,7 @@ void test('every identity and recovery page binds each form to its published ver
     ]);
     const expected = [
       ['/api/auth/login', '/api/auth/email-code/request'],
-      ['/api/auth/email-code/verify'],
+      ['/api/auth/email-code/verify', '/api/auth/email-code/request?resend=1'],
       ['/api/auth/password-reset/request'],
       ['/api/auth/password-reset/complete'],
     ];
@@ -783,6 +786,80 @@ void test('email-code request reserves restricted answers before delivery and re
     assert.equal(identityEmailMessages.length, 1);
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM email_login_challenges").get()?.n, 1);
   } finally { sqlite.close(); }
+});
+
+void test('requesting another sign-in code stays on the code page and replaces the old challenge', async t => {
+  const { sqlite } = fixture();
+  t.after(() => sqlite.close());
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ offline: true });
+  const register = await import('../app/api/auth/register/route');
+  const request = await import('../app/api/auth/email-code/request/route');
+  const verify = await import('../app/api/auth/email-code/verify/route');
+  const screen = await import('../app/login/code/page');
+  const email = 'shop+customer@example.test';
+  const return_to = '/checkout';
+  const path = '/api/auth/email-code/request';
+  const resend = path + '?resend=1';
+  const send = (action: string, requestId: string) => request.POST(identityPost(action,
+    { email, return_to, requestId, formVersion: '1' }));
+  const openCodePage = async (response: Response) => {
+    const url = new URL(response.headers.get('location')!, 'http://localhost:3000');
+    assert.equal(url.pathname, '/login/code');
+    assert.equal(url.searchParams.get('return_to'), return_to);
+    assert.doesNotMatch(url.href, /customer|example/);
+    const cookies = response.headers.getSetCookie();
+    const address = cookies.find(value => value.startsWith('hastabazaar_code_address='));
+    if (address) {
+      assert.match(address, /Path=\/login\/code; HttpOnly; SameSite=Lax; Max-Age=900/);
+      globalThis.identityPageCookie = address.split(';')[0];
+    }
+    const html = renderToStaticMarkup(await screen.default({ searchParams: Promise.resolve(Object.fromEntries(url.searchParams)) }));
+    await page.setContent('<!doctype html><meta name="viewport" content="width=device-width">' + html);
+    return cookies.find(value => value.startsWith('hastabazaar_email_otp='))?.split(';')[0];
+  };
+  assert.equal((await register.POST(registration('create-resend-account', undefined, email))).status, 303);
+  const firstCookie = await openCodePage(await send(path, 'request-first-code'));
+  assert.ok(firstCookie);
+  const firstCode = identityEmailMessages[0].text.split('\n')[2];
+  const button = page.getByRole('button', { name: 'Request another code' });
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await button.click({ trial: true });
+    assert.equal(await page.getByLabel(/Email address/).inputValue(), email);
+  }
+  // Submit the rendered form, including its own version and request ID, to the real handler.
+  const fields = await button.evaluate(node => {
+    const form = node.closest('form')!;
+    return [form.method, form.getAttribute('action'), Object.fromEntries(new FormData(form))] as const;
+  });
+  assert.equal(fields[0], 'post');
+  assert.equal(fields[1], resend);
+  const second = await request.POST(identityPost(resend, fields[2] as Record<string, string>));
+  const newCookie = await openCodePage(second);
+  assert.ok(newCookie && newCookie !== firstCookie);
+  assert.match(await page.getByRole('status').innerText(), /New code requested/);
+  assert.equal(identityEmailMessages.length, 2);
+  assert.equal(identityEmailMessages[1].to, email);
+  const latest = identityEmailMessages[1].text.split('\n')[2];
+  assert.equal(typeof fields[2].requestId, 'string');
+  const retry = await send(resend, fields[2].requestId as string);
+  assert.match(retry.headers.get('location')!, /\/login\/code\?.*error=duplicate/);
+  const limited = await send(resend, 'request-over-limit');
+  assert.equal(await openCodePage(limited), undefined);
+  assert.match(await page.getByRole('alert').innerText(), /wait \d+ minutes?/);
+  assert.equal(identityEmailMessages.length, 2);
+  const submitCode = (cookie: string, code: string, requestId: string) =>
+    verify.POST(identityPost('/api/auth/email-code/verify', { code, return_to, requestId, formVersion: '1' }, undefined, cookie));
+  const stale = await submitCode(firstCookie, firstCode, 'verify-stale-code');
+  assert.match(stale.headers.get('location')!, /error=invalid/);
+  const ok = await submitCode(newCookie, latest, 'verify-latest-code');
+  assert.equal(ok.headers.get('location'), return_to);
+  assert.match(ok.headers.get('set-cookie')!, /hastabazaar_session=/);
+  assert.match(ok.headers.get('set-cookie')!, /hastabazaar_code_address=;.*Max-Age=0/);
+  assert.match((await submitCode(newCookie, latest, 'verify-used-code')).headers.get('location')!, /error=invalid/);
 });
 
 void test('password-reset request reserves a restricted answer and never resends for a duplicate ID', async () => {
@@ -1067,7 +1144,7 @@ void test('all six identity form sites render the newly published required field
       visit(element.props.children);
     }
     pages.forEach(visit);
-    assert.equal(fields.length, 6);
+    assert.equal(fields.length, 7);
     for (const html of fields) {
       assert.match(html, /name="formVersion" value="2"/);
       assert.match(html, /Sign-in context/);

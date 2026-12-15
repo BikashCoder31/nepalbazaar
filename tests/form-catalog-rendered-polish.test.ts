@@ -11,6 +11,7 @@ registerHooks({ resolve(specifier, context, nextResolve) {
   const mock = specifier === 'cloudflare:workers' ? 'export const env={DB:{}}'
     : specifier === '@/lib/db/d1' ? 'export function requireDatabase(){return {prepare(){return {bind(){return {first(){return {found:1}}}}}}}}'
     : (specifier === '@/lib/forms/runtime' || specifier === '../forms/runtime') ? `export async function resolvePublishedForm(db,formId){return {formId,version:1,publishedAt:1,fields:formId==='commerce.order-tracking'?[{id:'orderNumber',key:'orderNumber',label:'Published order number',type:'short_text',required:true,order:0,status:'active'}]:[]}}`
+    : specifier === 'next/headers' ? 'export async function headers(){return new Headers()}'
     : specifier === '@/app/auth' ? 'export async function getAuthenticatedUser(){return null}'
     : specifier === 'next/navigation' ? 'export function redirect(){throw Error("Unexpected redirect")};export function useRouter(){return {refresh(){}}}'
     : specifier === 'next/link' ? 'export default function Link(props){return globalThis.React.createElement("a",{href:props.href},props.children)}'
@@ -23,7 +24,7 @@ void test('identity and seller forms render their exact registered form IDs', as
   const identity = [
     ['../app/login/page', ['identity.login-password', 'identity.email-code-request', 'commerce.order-tracking']],
     ['../app/register/page', ['identity.register', 'commerce.order-tracking']],
-    ['../app/login/code/page', ['identity.email-code-verify']],
+    ['../app/login/code/page', ['identity.email-code-verify', 'identity.email-code-request']],
     ['../app/forgot-password/page', ['identity.password-reset-request']],
     ['../app/forgot-password/reset/page', ['identity.password-reset-complete']],
   ] as const;

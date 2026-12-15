@@ -8,6 +8,7 @@ import { env } from 'cloudflare:workers';
 import {
   checkEmailOtpChallenge,
   clearEmailOtpCookie,
+  emailCodeAddressCookie,
   emailOtpTokenHash,
   readEmailOtpCookie,
 } from '@/lib/auth/email-otp';
@@ -178,5 +179,6 @@ export async function POST(request: Request): Promise<Response> {
   });
   headers.append('Set-Cookie', hostedSessionCookie(session));
   headers.append('Set-Cookie', clearEmailOtpCookie());
+  headers.append('Set-Cookie', emailCodeAddressCookie(''));
   return new Response(null, { status: 303, headers });
 }
