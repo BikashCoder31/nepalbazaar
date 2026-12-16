@@ -3,6 +3,7 @@ import test from 'node:test';
 import { cartCookie, receiptCookie } from '../lib/cart/session';
 import {
   addCartItem,
+  getCart,
   updateCartItem,
   removeCartItem,
   CartConflictError,
@@ -113,6 +114,20 @@ async function fixture(lines: number, quantity = 1) {
   } as unknown as D1Database;
   return { ...f, db };
 }
+
+void test('ordinary cart lines keep packing time separate from how the item is made', async () => {
+  const f = await fixture(2);
+  try {
+    f.sqlite.exec("UPDATE products SET preparation_days=2, made_to_order=CASE WHEN id='security-product-1' THEN 1 ELSE 0 END WHERE category_id='security-cat'");
+    const cart = await getCart(f.database, 'security-token');
+    assert.deepEqual(cart.items.map(item => [item.productId, item.madeToOrder, item.preparationDays] as const).sort(([a], [b]) => a.localeCompare(b)), [
+      ['security-product-0', 0, 2],
+      ['security-product-1', 1, 2],
+    ]);
+  } finally {
+    f.dispose();
+  }
+});
 
 void test('parallel additions preserve every accepted quantity increment', async () => {
   const f = await fixture(1);

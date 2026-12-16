@@ -6,6 +6,7 @@ type ParcelLine = {
   pricePaisa: number | null;
   quantity: number;
   preparationDays?: number;
+  madeToOrder?: number | null;
 };
 
 export type CheckoutParcel<T extends ParcelLine = ParcelLine> = {
@@ -14,6 +15,24 @@ export type CheckoutParcel<T extends ParcelLine = ParcelLine> = {
   items: T[];
   preparationDays: number | null;
 };
+
+function dispatchTime(days: number) {
+  return days === 0 ? 'Ready to send' : `Ready to send in ${days} ${days === 1 ? 'day' : 'days'}`;
+}
+
+export function cartPreparationLabel(item: Pick<ParcelLine, 'preparationDays' | 'madeToOrder'>) {
+  const days = item.preparationDays;
+  if (days === undefined || !Number.isSafeInteger(days) || days < 0) return null;
+  const duration = `${days} ${days === 1 ? 'day' : 'days'}`;
+  if (item.madeToOrder === 1) return days ? `Made to order · about ${duration}` : 'Made to order';
+  if (item.madeToOrder === 0 && days > 0) return `Already made · ${duration} to pack`;
+  return dispatchTime(days);
+}
+
+export function parcelPreparationLabel(parcel: CheckoutParcel) {
+  if (parcel.items.some(item => item.madeToOrder === 1)) return 'Includes a made-to-order item';
+  return parcel.preparationDays === null ? null : dispatchTime(parcel.preparationDays);
+}
 
 export function groupCheckoutParcels<T extends ParcelLine>(items: readonly T[]) {
   const groups = new Map<string, CheckoutParcel<T>>();

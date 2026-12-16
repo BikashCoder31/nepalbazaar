@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { allocateOrderCash } from '../lib/operations/parcels';
-import { bagNeedsReview, checkoutParcelCash, groupCheckoutParcels } from '../lib/checkout/parcel-display';
+import { bagNeedsReview, cartPreparationLabel, checkoutParcelCash, groupCheckoutParcels, parcelPreparationLabel } from '../lib/checkout/parcel-display';
 
 const first = { sellerId: 'seller-b', tradingName: 'Same public name', pricePaisa: 140000, quantity: 1, preparationDays: 0 };
 const second = { sellerId: 'seller-a', tradingName: 'Same public name', pricePaisa: 130000, quantity: 1, preparationDays: 4 };
@@ -30,4 +30,18 @@ void test('the checkout preview uses the recorded parcel allocator or real attri
   assert.equal(checkoutParcelCash(groups, { ...attributed, totalPaisa: 305499 }), null);
   assert.equal(checkoutParcelCash(groups, { ...attributed, discountsPaisa: 1 }), null);
   assert.equal(checkoutParcelCash(groups, { ...attributed, paymentMethod: 'manual_bank' }), null);
+});
+
+void test('packing days never decide whether an item or parcel is made to order', () => {
+  const ready = { ...first, preparationDays: 2, madeToOrder: 0 };
+  const custom = { ...ready, madeToOrder: 1 };
+  assert.equal(cartPreparationLabel(ready), 'Already made · 2 days to pack');
+  assert.equal(cartPreparationLabel({ ...ready, preparationDays: 1 }), 'Already made · 1 day to pack');
+  assert.equal(cartPreparationLabel(custom), 'Made to order · about 2 days');
+  assert.equal(cartPreparationLabel({ ...custom, preparationDays: 0 }), 'Made to order');
+  assert.equal(cartPreparationLabel({ ...ready, preparationDays: 0 }), 'Ready to send');
+  assert.equal(cartPreparationLabel({ ...ready, madeToOrder: null }), 'Ready to send in 2 days');
+  assert.equal(cartPreparationLabel({}), null);
+  assert.equal(parcelPreparationLabel(groupCheckoutParcels([ready, first])[0]), 'Ready to send in 2 days');
+  assert.equal(parcelPreparationLabel(groupCheckoutParcels([ready, custom])[0]), 'Includes a made-to-order item');
 });

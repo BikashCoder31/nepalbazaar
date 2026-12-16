@@ -60,7 +60,13 @@ export async function updateOfferCartLine(db:D1Database,tokenHash:string,input:U
 }
 
 export async function listOfferCartLines(db:D1Database,cartId:string,now=Date.now()):Promise<Array<CartItemRow&{createdAt:number}>>{
- const rows=await db.prepare(`SELECT ${columns} FROM cart_offer_lines WHERE cart_id=? ORDER BY created_at,id`).bind(cartId).all<Line>(),sets=new Map<string,Awaited<ReturnType<typeof getPublicOfferSet>>>();
+ // Older saved options have packing days but no preparation choice. Read the
+ // published choice for all carts and only expose it for a usable option.
+ const rows = await db.prepare(`SELECT ${columns},
+   (SELECT p.made_to_order FROM products p WHERE p.id = cart_offer_lines.product_id) AS madeToOrder
+   FROM cart_offer_lines WHERE cart_id=? ORDER BY created_at,id`)
+   .bind(cartId).all<Line & { madeToOrder: number | null }>();
+ const sets=new Map<string,Awaited<ReturnType<typeof getPublicOfferSet>>>();
  await Promise.all([...new Set(rows.results.map(row=>row.productId))].map(async id=>sets.set(id,await getPublicOfferSet(db,id,now))));
  return rows.results.map(line=>{
   const {offer,...product}=JSON.parse(line.snapshotJson) as Snapshot;
@@ -73,6 +79,6 @@ export async function listOfferCartLines(db:D1Database,cartId:string,now=Date.no
     compareAtPricePaisa: current?.compareAtPricePaisa ?? null,
     ...(usable && current?.pricingRuleVersion ? { pricingRuleVersion: current.pricingRuleVersion } : {}),
   };
-  return {...product,id:line.id,productId:line.productId,offerId:line.offerId,offerVersionId:line.versionId,publicVersionId:line.publicVersionId,revision:line.revision,selectedOffer,pricePaisa:offer.pricePaisa,quantity:line.quantity,inventoryQuantity:current?.orderable?current.available:0,productStatus:usable?'published':'archived',primaryMediaId:changed?null:current?.mediaId??null,createdAt:line.createdAt,unavailableReason:usable?null:!current?'This saved option is no longer available. Choose an actual current option.':changed?'This option changed. Review its current price and details before checkout.':current.orderable?'The requested quantity is no longer available.':'This exact option is currently unavailable.',currentChoice:current&&set?{versionId:set.versionId,publicVersionId:set.publicVersionId,pricePaisa:current.pricePaisa,orderable:current.orderable}:null};
+  return {...product,madeToOrder:usable ? line.madeToOrder : null,id:line.id,productId:line.productId,offerId:line.offerId,offerVersionId:line.versionId,publicVersionId:line.publicVersionId,revision:line.revision,selectedOffer,pricePaisa:offer.pricePaisa,quantity:line.quantity,inventoryQuantity:current?.orderable?current.available:0,productStatus:usable?'published':'archived',primaryMediaId:changed?null:current?.mediaId??null,createdAt:line.createdAt,unavailableReason:usable?null:!current?'This saved option is no longer available. Choose an actual current option.':changed?'This option changed. Review its current price and details before checkout.':current.orderable?'The requested quantity is no longer available.':'This exact option is currently unavailable.',currentChoice:current&&set?{versionId:set.versionId,publicVersionId:set.publicVersionId,pricePaisa:current.pricePaisa,orderable:current.orderable}:null};
  });
 }

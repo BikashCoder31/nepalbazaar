@@ -27,6 +27,7 @@ export interface CartItemRow extends Partial<PublicSellingIdentity> {
   quantity: number;
   inventoryQuantity: number;
   preparationDays: number;
+  madeToOrder?: number | null;
   productStatus: string;
   primaryMediaId: string | null;
 }
@@ -60,6 +61,7 @@ export async function getCart(
         CASE WHEN ${publicProductVisibility('products',catalogue.now)} AND NOT (${catalogue.mapped()}) THEN products.price_paisa ELSE NULL END AS pricePaisa, cart_items.quantity,
         products.inventory_quantity AS inventoryQuantity,
         products.preparation_days AS preparationDays,
+        CASE WHEN ${publicProductVisibility('products',catalogue.now)} THEN products.made_to_order ELSE NULL END AS madeToOrder,
         CASE WHEN ${catalogue.purchasable()} AND NOT (${catalogue.mapped()}) THEN 'published' ELSE 'archived' END AS productStatus,
         (SELECT product_media.id FROM product_media
           WHERE product_media.product_id = products.id AND ${currentProductMediaSql('product_media')}

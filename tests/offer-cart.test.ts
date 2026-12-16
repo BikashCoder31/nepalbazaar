@@ -10,6 +10,31 @@ import {getPublicOfferSet} from '../lib/products/public-offers';
 import {getCart} from '../lib/db/repositories/cart';
 import {getOfferStock,pauseOfferStock} from '../lib/products/offer-inventory';
 async function api(){const path='../lib/cart/offer-cart',m=await import(path).catch(()=>null);assert.equal(typeof m?.addOfferCartLine,'function','Cart additions must bind one exact offer and an idempotent request.');return m!;}
+void test('saved options read the published preparation choice even without it in the saved cart', async () => {
+  const m = await api(), f = await publishedOfferFixture();
+  try {
+    const set = await getPublicOfferSet(f.db, f.productId);
+    assert.ok(set);
+    f.sqlite.prepare('UPDATE products SET made_to_order=0, preparation_days=2 WHERE id=?').run(f.productId);
+    await m.addOfferCartLine(f.db, 'preparation-cart', {
+      productId: f.productId, offerId: 'medium', versionId: set.versionId,
+      publicVersionId: set.publicVersionId, pricePaisa: 80000, quantity: 1, requestId: 'cart-preparation-001',
+    }, f.now + 20);
+    const read = async () => (await getCart(f.db, 'preparation-cart')).items[0];
+    const ready = await read();
+    assert.equal(ready.madeToOrder, 0);
+    assert.equal(ready.preparationDays, 2);
+    f.sqlite.prepare('UPDATE products SET made_to_order=1 WHERE id=?').run(f.productId);
+    const custom = await read();
+    assert.equal(custom.madeToOrder, 1);
+    assert.equal(custom.pricePaisa, ready.pricePaisa);
+    f.sqlite.prepare("UPDATE products SET status='archived' WHERE id=?").run(f.productId);
+    assert.equal((await read()).madeToOrder, null);
+  } finally {
+    f.dispose();
+  }
+});
+
 void test('a held seller line remains in a mixed-seller cart without leaking unpublished facts or losing another seller’s choice',async()=>{const m=await api(),f=await publishedOfferFixture();try{
  const set=await getPublicOfferSet(f.db,f.productId);assert.ok(set);await m.addOfferCartLine(f.db,'mixed-cart',{productId:f.productId,offerId:'medium',versionId:set.versionId,publicVersionId:set.publicVersionId,pricePaisa:80000,quantity:1,requestId:'mixed-cart-medium-add'},f.now+20);
  // Model a retained old cart line whose other seller is no longer order-ready.

@@ -31,7 +31,7 @@ import type {CartSelectedOffer, OfferCartChoice} from '@/lib/cart/offer-cart';
 import type { WishlistProductRow } from '@/lib/db/repositories/customers';
 import { ACTOR_INTENT_HEADER } from '@/lib/http/actor-intent';
 import { explainShopDelivery } from '@/lib/checkout/delivery-presentation';
-import { bagNeedsReview, groupCheckoutParcels } from '@/lib/checkout/parcel-display';
+import { bagNeedsReview, cartPreparationLabel, groupCheckoutParcels, parcelPreparationLabel } from '@/lib/checkout/parcel-display';
 import { formatPaisaExact } from '@/lib/marketplace/money-display';
 import { phaseOneMarketplacePolicy } from '@/lib/marketplace/policy';
 import {
@@ -45,6 +45,7 @@ interface CartItem {
   productId: string;
   sellerId?: string;
   preparationDays?: number;
+  madeToOrder?: number | null;
   slug: string;
   nameEn: string;
   tradingName: string;
@@ -281,7 +282,7 @@ export function CartView({ serviceFee, customerId, savedProducts = [], walletBal
                   <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#f1e4c5] text-[#704d15]"><Package className="size-4" aria-hidden="true" /></span>
                   <div className="min-w-0 wrap-anywhere">
                     <h2 id={`bag-parcel-${index}`} className="font-semibold text-[#14213d]">Parcel {index + 1} · from {parcel.sellerName}</h2>
-                    {parcel.preparationDays !== null ? <p className="text-sm text-[#655848]">{parcel.preparationDays > 0 ? 'Has made-to-order items' : 'Ready to dispatch'}</p> : null}
+                    {!parcel.items.some(bagNeedsReview) && parcel.preparationDays !== null ? <p className="text-sm text-[#655848]">{parcelPreparationLabel(parcel)}</p> : null}
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e3d6c3] bg-white px-2.5 py-1 text-xs font-semibold text-[#344766]"><Truck className="size-3.5" aria-hidden="true" /> Delivery worked out at checkout</span>
@@ -291,6 +292,7 @@ export function CartView({ serviceFee, customerId, savedProducts = [], walletBal
                   const options = item.selectedOffer?.selection.map(choice => `${choice.name}: ${choice.value}`) ?? [];
                   const itemLabel = [item.nameEn, ...options].join(' · ');
                   const needsReview = bagNeedsReview(item);
+                  const preparation = needsReview ? null : cartPreparationLabel(item);
                   const current = item.currentChoice;
                   const itemHref = `/products/${item.slug}${item.offerId ? `?offer=${encodeURIComponent(item.offerId)}` : ''}`;
                   return (
@@ -329,9 +331,9 @@ export function CartView({ serviceFee, customerId, savedProducts = [], walletBal
                         ) : null}
                         {needsReview ? <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={itemHref}>Review product options</Link> : null}
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          {typeof item.preparationDays === 'number' ? (
-                            <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${item.preparationDays > 0 ? 'bg-[#f1e4c5] text-[#704d15]' : 'bg-[#ddece3] text-[#205d42]'}`}>
-                              {item.preparationDays > 0 ? `Made to order · about ${item.preparationDays} ${item.preparationDays === 1 ? 'day' : 'days'}` : 'Ready to dispatch'}
+                          {preparation ? (
+                            <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${item.madeToOrder === 1 ? 'bg-[#f1e4c5] text-[#704d15]' : 'bg-[#ddece3] text-[#205d42]'}`}>
+                              {preparation}
                             </span>
                           ) : null}
                           <div className="flex flex-wrap items-center gap-1">
