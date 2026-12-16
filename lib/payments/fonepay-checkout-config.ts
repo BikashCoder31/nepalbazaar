@@ -10,19 +10,43 @@ function inside(root: string, path: string) {
   return part !== '..' && !part.startsWith('..' + sep) && !isAbsolute(part);
 }
 
+const stagingOrigin = 'https://staging.hastabazaar.com';
+const stagingWindowMs = 30 * 60_000;
+
+// A separate, time-limited opt-in. The usual production variables alone must
+// never enable a merchant on staging, even with a production-mode Node build.
+function stagingDeadline(env: Record<string, string | undefined>) {
+  const start = env.FONEPAY_STAGING_STARTED_AT;
+  if (env.APP_ORIGIN !== stagingOrigin || env.FONEPAY_STAGING_APPROVED_ORIGIN !== stagingOrigin ||
+      env.APP_ALLOWED_ORIGINS || env.DB_HOST !== 'localhost' || env.DB_PORT !== '3306' ||
+      env.DB_NAME !== 'hastabaz_staging' || env.DB_USER !== 'hastabaz_stageapp' ||
+      env.HASTABAZAAR_PAYMENT_MODE || env.FONEPAY_AUTO_RELEASE !== 'off' ||
+      Object.keys(env).some(key => key.startsWith('NCM_') && env[key]) ||
+      !start || !/^\d{13}$/.test(start) || Number(start) > Date.now()) return null;
+  return Number(start) + stagingWindowMs;
+}
+
 export function readFonepayPilotConfig(environment: Record<string, string | undefined>) {
-  return environment.FONEPAY_CHECKOUT_MODE === 'restricted' ? readMerchant(environment) : null;
+  const config = readMerchant(environment);
+  return config && !config.publicCheckout ? config : null;
 }
 
 // Only an explicit public mode admits new public orders. Off still permits
 // status checks for existing references if the merchant keys are present.
 export function readMerchant(environment: Record<string, string | undefined>, existing = false) {
   const mode = environment.FONEPAY_CHECKOUT_MODE;
-  const restricted = mode === 'restricted';
-  if (!restricted && mode !== 'public' && !(existing && mode === 'off')) return null;
   if (environment.NODE_ENV !== 'production' || environment.HASTABAZAAR_RUNTIME_ENV !== 'production' ||
-      environment.APP_ORIGIN !== 'https://hastabazaar.com' ||
       environment.HASTABAZAAR_PAYMENT_MODE === 'simulated') return null;
+  const staging = mode === 'staging-restricted' || mode === 'staging-status';
+  const restricted = mode === 'restricted' || staging;
+  const stagingUntil = staging ? stagingDeadline(environment) : null;
+  if (staging) {
+    if (!stagingUntil) return null;
+  } else if (environment.APP_ORIGIN !== 'https://hastabazaar.com' ||
+      environment.FONEPAY_STAGING_APPROVED_ORIGIN || environment.FONEPAY_STAGING_STARTED_AT ||
+      (!restricted && mode !== 'public' && mode !== 'off')) return null;
+  const paused = mode === 'off' || mode === 'staging-status' || (stagingUntil !== null && Date.now() >= stagingUntil);
+  if (paused && !existing) return null;
   const {
     FONEPAY_CHECKOUT_TEST_BUYER_ID: buyerId, FONEPAY_CHECKOUT_TEST_PRODUCT_ID: productId,
     FONEPAY_USERNAME: username, FONEPAY_PASSWORD: password, FONEPAY_TERMINAL_ID: terminalId,
@@ -36,7 +60,8 @@ export function readMerchant(environment: Record<string, string | undefined>, ex
       (environment.MEDIA_ROOT && inside(resolve(environment.MEDIA_ROOT), keyPath)) || !/^\d{3,9}$/.test(amountLimit ?? '') ||
       maxAmountPaisa < 100 || maxAmountPaisa > 999_999_900) return null;
   return { buyerId: restricted ? buyerId! : '', productId: restricted ? productId! : '', username, password, terminalId, keyPath, passphrase, maxAmountPaisa,
-    publicCheckout: !restricted, paused: mode === 'off',
+    publicCheckout: !restricted, paused,
+    ...(stagingUntil ? { stagingUntil } : {}),
     ...(environment.FONEPAY_AUTO_RELEASE === 'on' ? {autoRelease: true} : {}) } satisfies FonepayTarget & {
     username: string; password: string; keyPath: string; passphrase: string;
   };

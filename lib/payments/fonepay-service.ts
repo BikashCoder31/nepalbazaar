@@ -33,6 +33,7 @@ export function checkoutFonepay(
     publicCheckout: config.publicCheckout,
     autoRelease: config.autoRelease,
     paused: config.paused,
+    ...(config.stagingUntil ? { stagingUntil: config.stagingUntil } : {}),
   };
 }
 
@@ -63,7 +64,11 @@ export async function paymentClient(
     };
   }
   const config = readMerchant(process.env, true);
-  if (simulate || !config || target.terminalId !== config.terminalId)
+  if (simulate || !config || target.terminalId !== config.terminalId ||
+      target.stagingUntil !== config.stagingUntil ||
+      (config.stagingUntil && (target.buyerId !== config.buyerId || target.productId !== config.productId ||
+        target.maxAmountPaisa !== config.maxAmountPaisa || target.autoRelease || target.publicCheckout ||
+        (!target.paused && config.paused))))
     throw new Error('Payment settings changed.');
   return createFonepayCheckoutClient(
     { ...config, privateKey: await loadFonepaySigningKey(config) },

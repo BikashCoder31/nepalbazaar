@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createLocalEnvironment } from '../scripts/start-local.mjs';
-import { loadFonepaySigningKey, readFonepayPilotConfig } from '../lib/payments/fonepay-checkout-config';
+import { loadFonepaySigningKey, readFonepayPilotConfig, readMerchant } from '../lib/payments/fonepay-checkout-config';
 import { createFonepayCheckoutClient, FonepayCheckoutError } from '../lib/payments/fonepay-checkout-v2';
 import { fictionalFonepayQr } from './helpers/fictional-fonepay-qr';
 
@@ -25,7 +25,7 @@ const success = {
   totalTransactionAmount: '12.45',
 };
 
-function fixture(respond: (endpoint: string) => Response) {
+function fixture(respond: (endpoint: string) => Response, accessToken: unknown = 'fictional-token') {
   const requests: string[] = [];
   const client = createFonepayCheckoutClient({ username: 'fictional-user', password: 'fictional-password', terminalId, privateKey }, async (url, init) => {
     const endpoint = url.toString().replace(`${origin}${path}`, '');
@@ -63,11 +63,30 @@ function fixture(respond: (endpoint: string) => Response) {
       assert.equal(verify('RSA-SHA256', Buffer.from(raw), publicKey, Buffer.from(headers.get('signature') ?? '', 'base64')), true);
     }
     return endpoint === '/login'
-      ? Response.json({ accessToken: 'fictional-token', tokenType: 'Bearer', expiresIn: 60 })
+      ? Response.json({ accessToken, tokenType: 'Bearer', expiresIn: 60 })
       : respond(endpoint);
   });
   return { client, requests };
 }
+
+void test('accepts the documented Bearer prefix once across QR generation and payment checks', async () => {
+  const { client, requests } = fixture(endpoint => endpoint === '/generate-intent-qr'
+    ? Response.json({ status: 'Success', prn: referenceLabel, qrString: qr, qrDisplayName: 'Fictional merchant' })
+    : Response.json(success), 'Bearer fictional-token');
+  assert.equal((await client.generateQr(order)).qrString, qr);
+  assert.deepEqual(await client.getStatus(order), { status: 'success', traceId: '3301232' });
+  assert.deepEqual(requests, ['/login', '/generate-intent-qr', '/thirdPartyDynamicQrGetStatus']);
+});
+
+void test('rejects malformed login responses before sending an authenticated request', async () => {
+  for (const value of [null, 123, '', 'Bearer ', 'Bearer  fictional-token', 'Bearer Bearer fictional-token',
+    'Bearer fictional-token\n', 'Bearer fictional-token\r\nOther: header', 'Basic fictional-token',
+    'Bearer ' + 'a'.repeat(8193)]) {
+    const { client, requests } = fixture(() => Response.json(success), value);
+    await assert.rejects(client.getStatus(order), { code: 'invalid_evidence' });
+    assert.deepEqual(requests, ['/login']);
+  }
+});
 
 void test('signs the exact v2 JSON body, uses the confirmed endpoints and reuses an unexpired token', async () => {
   const { client, requests } = fixture(endpoint => {
@@ -138,6 +157,40 @@ void test('the production pilot requires the canonical runtime and a protected e
     await assert.rejects(loadFonepaySigningKey(config), { code: 'configuration' });
   } finally {
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+void test('staging is a separate restricted window and can only check existing payments after it closes', () => {
+  const start = Date.now();
+  const env = {
+    NODE_ENV:'production', HASTABAZAAR_RUNTIME_ENV:'production', APP_ORIGIN:'https://staging.hastabazaar.com',
+    DB_NAME:'hastabaz_staging', DB_HOST:'localhost', DB_PORT:'3306', DB_USER:'hastabaz_stageapp',
+    FONEPAY_CHECKOUT_MODE:'staging-restricted', FONEPAY_STAGING_APPROVED_ORIGIN:'https://staging.hastabazaar.com',
+    FONEPAY_STAGING_STARTED_AT:String(start), FONEPAY_AUTO_RELEASE:'off', FONEPAY_USERNAME:'fixture',
+    FONEPAY_PASSWORD:'fixture', FONEPAY_TERMINAL_ID:terminalId, FONEPAY_PRIVATE_KEY_PATH:join(tmpdir(),'fixture.pem'),
+    FONEPAY_PRIVATE_KEY_PASSPHRASE:'fixture', FONEPAY_CHECKOUT_TEST_BUYER_ID:'buyer',
+    FONEPAY_CHECKOUT_TEST_PRODUCT_ID:'product', FONEPAY_CHECKOUT_MAX_PAISA:'1245',
+  };
+  const pilot = readFonepayPilotConfig(env);
+  assert.ok(pilot && !pilot.autoRelease && !pilot.publicCheckout && !pilot.paused);
+  assert.equal(pilot.stagingUntil, start + 1_800_000);
+  for (const bad of [
+    {APP_ORIGIN:'https://hastabazaar.com'}, {APP_ALLOWED_ORIGINS:'https://example.test'},
+    {FONEPAY_STAGING_APPROVED_ORIGIN:''}, {FONEPAY_STAGING_STARTED_AT:''},
+    {FONEPAY_STAGING_STARTED_AT:String(start+86400000)}, {FONEPAY_CHECKOUT_MODE:'public'},
+    {FONEPAY_CHECKOUT_MODE:'restricted'}, {FONEPAY_CHECKOUT_MODE:'off'}, {FONEPAY_AUTO_RELEASE:'on'},
+    {NODE_ENV:'development'}, {HASTABAZAAR_RUNTIME_ENV:'local_staging'}, {HASTABAZAAR_PAYMENT_MODE:'simulated'},
+    {DB_HOST:'remote'}, {DB_PORT:'3307'}, {DB_NAME:'other'}, {DB_USER:'other'}, {NCM_AUTO_BOOK_STAFF_ID:'staff'},
+    {NCM_API_BASE_URL:'https://courier.invalid'}, {FONEPAY_CHECKOUT_TEST_BUYER_ID:' '},
+    {FONEPAY_CHECKOUT_TEST_PRODUCT_ID:''}, {FONEPAY_CHECKOUT_MAX_PAISA:'99'},
+    {FONEPAY_CHECKOUT_MODE:'restricted', APP_ORIGIN:'https://hastabazaar.com'},
+  ]) assert.equal(readMerchant({...env,...bad},true),null, Object.keys(bad).join(','));
+  for (const change of [{FONEPAY_CHECKOUT_MODE:'staging-status'}, {FONEPAY_STAGING_STARTED_AT:String(start-1_800_001)}]) {
+    assert.equal(readMerchant({...env,...change}),null);
+    const status = readMerchant({...env,...change},true);
+    assert.ok(status?.paused && !status.publicCheckout && !status.autoRelease);
+    assert.equal(status.buyerId,env.FONEPAY_CHECKOUT_TEST_BUYER_ID);
+    assert.equal(status.productId,env.FONEPAY_CHECKOUT_TEST_PRODUCT_ID);
   }
 });
 

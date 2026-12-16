@@ -856,7 +856,9 @@ function ScopedCheckoutForm({
                 {paymentCapabilities.fonepay ? (
                   <label htmlFor="checkout-pay-fonepay" aria-label="Fonepay" className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border bg-white p-3.5 ${paymentMethod === 'fonepay' ? 'border-[#14213d] ring-1 ring-[#14213d]' : 'border-[#d5c1a5]'}`}>
                     <input className="mt-1 size-4 shrink-0 accent-[#14213d]" type="radio" name="paymentMethod" id="checkout-pay-fonepay" value="fonepay" checked={paymentMethod === 'fonepay'} onChange={() => setPaymentMethod('fonepay')} disabled={submitting || fonepayOutOfRange} />
-                    <span><strong>Fonepay</strong><span className="block text-sm text-[#465573]">Pay with your banking app. We’ll check the payment for you.{paymentCapabilities.fonepayPilot ? ' For this test, leave out credit and discount codes.' : ''}{fonepayOutOfRange ? <span className="block font-semibold text-[#A8232E]">Choose another way to pay. Fonepay accepts totals from NPR 1 to {money(paymentCapabilities.fonepayLimit!)}.</span> : null}</span></span>
+                    <span><strong>Fonepay</strong>
+                      {paymentCapabilities.fonepayStaging ? <strong className="block text-sm text-[#A8232E]">This test uses real money. We won’t ship this order.</strong> : null}
+                      <span className="block text-sm text-[#465573]">Pay with your banking app. We’ll check the payment for you.{paymentCapabilities.fonepayPilot ? ' For this test, leave out credit and discount codes.' : ''}{fonepayOutOfRange ? <span className="block font-semibold text-[#A8232E]">Choose another way to pay. Fonepay accepts totals from NPR 1 to {money(paymentCapabilities.fonepayLimit!)}.</span> : null}</span></span>
                   </label>
                 ) : null}
                 {paymentCapabilities.cod && paymentMethod === 'cod' && codConfirmationRequired ? <p className="rounded-xl bg-[#f1e4c5] p-3.5 text-sm leading-relaxed">{COD_CONFIRMATION_NOTICE}</p> : null}

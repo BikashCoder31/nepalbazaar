@@ -8,6 +8,7 @@ export interface CheckoutPaymentCapabilities{
  readonly fonepay?:boolean;
  readonly fonepayLimit?:number;
  readonly fonepayPilot?:boolean;
+ readonly fonepayStaging?:boolean;
  readonly state:'ready'|'empty'|'cart_unavailable'|'unknown';
 }
 const unavailable=(state:CheckoutPaymentCapabilities['state']):CheckoutPaymentCapabilities=>({cod:false,manual_bank:false,state});
@@ -32,5 +33,6 @@ export async function readCheckoutPaymentCapabilities(db:D1Database,input:{cartH
  ]);
  let manual_bank=false;
  if(bankSchema)try{manual_bank=Boolean(await getVerifiedCompanyReceivingAccount(db,input.now??Date.now()));}catch{ /* Unknown account state cannot enable bank instructions. */ }
- return{cod,manual_bank,...(fonepay ? {fonepay,fonepayLimit:input.fonepay!.maxAmountPaisa,fonepayPilot:!input.fonepay!.publicCheckout} : {}),state:cod||manual_bank||fonepay?'ready':'unknown'};
+ return{cod,manual_bank,...(fonepay ? {fonepay,fonepayLimit:input.fonepay!.maxAmountPaisa,fonepayPilot:!input.fonepay!.publicCheckout,
+  ...(input.fonepay!.stagingUntil ? {fonepayStaging:true} : {})} : {}),state:cod||manual_bank||fonepay?'ready':'unknown'};
 }

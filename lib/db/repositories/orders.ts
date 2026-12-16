@@ -16,7 +16,7 @@ import { orderMessageStatements } from '../../operations/order-message-statement
 import { prepareFonepayIntent, type FonepayTarget } from '../../payments/fonepay-checkout-orders';
 import {prepareNewCompanyPaymentInstruction} from '../../payments/company-accounts';
 import {calculateServiceDueAt} from '../../workflows/service-clock';
-import {checkoutCurrentPolicyGuards} from '../../checkout/commit-policy-guards';
+import {checkoutCommitClock, checkoutCurrentPolicyGuards} from '../../checkout/commit-policy-guards';
 import {withOrderOfferSnapshots} from '../../products/offer-order-contract';
 import { priceApprovedVariant, readPricingPolicy, variantPricingPublishedOfferSql, VARIANT_PRICING_RULE_VERSION, type ApprovedVariantPricing } from '../../products/variant-pricing';
 import { buildVariantOrderPricingSnapshot } from '../../checkout/variant-order-pricing';
@@ -344,7 +344,7 @@ async function createCodOrderAttempt(
 
   if(!allowNewOrders || fonepay && (!target || target.paused || target.buyerId !== customerId || ncmCheckout?.kind === 'demo'))throw new CheckoutUnavailableError('This payment method is temporarily unavailable. Your cart has been kept; no new order or payment was created.');
   const priorFonepayOrder = `SELECT 1 FROM fonepay_checkout_intents f JOIN orders o ON o.id=f.order_id
-    WHERE o.customer_id=? AND f.terminal_id=? AND o.status<>'cancelled'`;
+    WHERE o.customer_id=? AND f.terminal_id=?${target?.stagingUntil ? '' : " AND o.status<>'cancelled'"}`;
   if (fonepay && !target!.publicCheckout && await database.prepare(priorFonepayOrder).bind(customerId, target!.terminalId).first()) {
     throw new CheckoutConflictError('Check the existing Fonepay pilot order in My orders.');
   }
@@ -865,6 +865,7 @@ async function createCodOrderAttempt(
   }
   statements.unshift(...checkoutContactGuards(database,contactProof),
     ...((promo || fonepay) && customerId ? promoCustomerGuards(database,customerId,input.customerAuthSubject!) : []),
+    ...(fonepay && target?.stagingUntil ? checkedCheckoutGuard(database, `${checkoutCommitClock(database)} < ?`, [target.stagingUntil]) : []),
     ...(fonepay && !target!.publicCheckout ? checkedCheckoutGuard(database, `NOT EXISTS(${priorFonepayOrder})`, [customerId, target!.terminalId]) : []),
     ...snapshotGuards);
 

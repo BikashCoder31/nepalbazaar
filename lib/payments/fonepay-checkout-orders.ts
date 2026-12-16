@@ -6,7 +6,7 @@ import { payableOrderTotalSql } from '../db/repositories/platform-service-fee';
 import { offerGuard } from '../products/offer-support';
 import { FonepayCheckoutError, type createFonepayCheckoutClient } from './fonepay-checkout-v2';
 
-export type FonepayTarget = { buyerId: string; productId: string; terminalId: string; maxAmountPaisa: number; autoRelease?: boolean; publicCheckout?:boolean; paused?:boolean; simulated?:boolean };
+export type FonepayTarget = { buyerId: string; productId: string; terminalId: string; maxAmountPaisa: number; autoRelease?: boolean; publicCheckout?:boolean; paused?:boolean; simulated?:boolean; stagingUntil?:number };
 type Client = Pick<ReturnType<typeof createFonepayCheckoutClient>, 'generateQr'|'authenticate'|'getStatus'>;
 
 type StoredIntent = {
@@ -74,6 +74,8 @@ export async function readFonepayIntent(db: D1Database, target: FonepayTarget, o
     JOIN orders o ON o.id=f.order_id JOIN users u ON u.id=o.customer_id AND u.status='active'
     JOIN user_roles r ON r.user_id=u.id AND r.role='customer'
     WHERE o.order_number=? AND o.customer_id=? AND f.terminal_id=? AND o.payment_mode='prepaid' AND o.currency='NPR'
+    ${target.stagingUntil ? `AND EXISTS(SELECT 1 FROM order_fulfillment_holds h WHERE h.source_id=o.id
+      AND h.source_type='fonepay_pilot' AND h.ended_at IS NULL AND h.prevents_preparation=1 AND h.prevents_handoff=1)` : ''}
     AND p.provider='fonepay' AND p.currency='NPR' AND (p.amount_paisa=${payableOrderTotalSql('o')}
       OR (o.status='cancelled' AND p.status='cancelled')
       OR (f.captured_at IS NOT NULL AND f.trace_id IS NOT NULL AND p.amount_paisa=o.grand_total_paisa))
@@ -99,7 +101,8 @@ function blockQr(db: D1Database, intent: StoredIntent, now: number) {
 export async function requestFonepayQr(db: D1Database, target: FonepayTarget, orderNumber: string, client: Client, now = Date.now()) {
   const intent = await readFonepayIntent(db, target, orderNumber);
   if (target.paused || !intent || intent.amountPaisa > target.maxAmountPaisa || !isPending(intent) || intent.qrBlockedAt !== null) return null;
-  if (intent.deadline!==null && Math.max(intent.checkedAt,now)>=intent.deadline) return null;
+  const deadline = target.stagingUntil ?? intent.deadline;
+  if (deadline!==null && Math.max(intent.checkedAt,now)>=deadline) return null;
   if (intent.qrPayload && intent.qrDisplayName) return { qrString: intent.qrPayload, displayName: intent.qrDisplayName };
   if (intent.qrRequestedAt !== null) return null;
   await client.authenticate();
@@ -107,7 +110,7 @@ export async function requestFonepayQr(db: D1Database, target: FonepayTarget, or
     WHERE order_id=? AND reference_label=? AND qr_requested_at IS NULL AND qr_blocked_at IS NULL AND captured_at IS NULL
     AND (? IS NULL OR ${checkoutCommitClock(db)}<?)
     AND EXISTS(SELECT 1 FROM orders WHERE id=? AND status='pending_payment' AND payment_status='pending')`)
-    .bind(now,intent.orderId,intent.referenceLabel,intent.deadline,intent.deadline,intent.orderId).run();
+    .bind(now,intent.orderId,intent.referenceLabel,deadline,deadline,intent.orderId).run();
   if (reserved.meta.changes !== 1) return null;
   // A timeout, duplicate or invalid QR can mean the provider created a QR. Keep the
   // original reference and reconcile via the status endpoint before another attempt.

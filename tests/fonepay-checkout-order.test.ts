@@ -16,16 +16,20 @@ const schema = readFileSync(new URL('../drizzle/0173_fonepay_checkout.sql', impo
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const terminalId = '1234567890123456';
 
-for (const scenario of ['pilot','paid','dispute','wrong amount','public','paused'] as const)
+for (const scenario of ['pilot','staging','paid','dispute','wrong amount','public','paused'] as const)
 void test('Fonepay checkout · '+scenario+' · preserves one order and releases only verified, unblocked payments', async () => {
   const f = await publicCheckoutFixture();
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'hastabazaar-fonepay-order-')));
   const keyPath = join(directory, 'fictional.encrypted.pem');
   const originalFetch = globalThis.fetch;
+  const staging = scenario === 'staging';
+  const site = staging ? 'https://staging.hastabazaar.com' : 'https://hastabazaar.com';
   const environment = {
-    NODE_ENV: 'production', APP_ORIGIN: 'https://hastabazaar.com', HASTABAZAAR_RUNTIME_ENV: 'production',
-    FONEPAY_AUTO_RELEASE: scenario === 'pilot' ? 'off' : 'on',
-    FONEPAY_CHECKOUT_MODE: 'restricted', FONEPAY_CHECKOUT_TEST_BUYER_ID: 'customer', FONEPAY_CHECKOUT_TEST_PRODUCT_ID: f.productId,
+    NODE_ENV: 'production', APP_ORIGIN: site, HASTABAZAAR_RUNTIME_ENV: 'production',
+    ...(staging ? {DB_NAME:'hastabaz_staging',DB_USER:'hastabaz_stageapp',DB_HOST:'localhost',DB_PORT:'3306',
+      FONEPAY_STAGING_APPROVED_ORIGIN:site,FONEPAY_STAGING_STARTED_AT:String(Date.now())} : {}),
+    FONEPAY_AUTO_RELEASE: scenario === 'pilot' || staging ? 'off' : 'on',
+    FONEPAY_CHECKOUT_MODE: staging ? 'staging-restricted' : 'restricted', FONEPAY_CHECKOUT_TEST_BUYER_ID: 'customer', FONEPAY_CHECKOUT_TEST_PRODUCT_ID: f.productId,
     FONEPAY_CHECKOUT_MAX_PAISA: String(f.body.reviewedQuote.payablePaisa), FONEPAY_USERNAME: 'fictional', FONEPAY_PASSWORD: 'fictional',
     FONEPAY_TERMINAL_ID: terminalId, FONEPAY_PRIVATE_KEY_PATH: keyPath, FONEPAY_PRIVATE_KEY_PASSPHRASE: 'fictional',
   };
@@ -42,9 +46,9 @@ void test('Fonepay checkout · '+scenario+' · preserves one order and releases 
     const place = () => {
       const request = f.request({ ...f.body, paymentMethod: 'fonepay' });
       const headers = new Headers(request.headers);
-      headers.set('origin', 'https://hastabazaar.com');
+      headers.set('origin', site);
       headers.set('X-Hastabazaar-Actor', 'customer');
-      return POST(new Request('https://hastabazaar.com/api/checkout', { method: 'POST', headers, body: request.body, duplex: 'half' } as RequestInit));
+      return POST(new Request(site+'/api/checkout', { method: 'POST', headers, body: request.body, duplex: 'half' } as RequestInit));
     };
     process.env.FONEPAY_CHECKOUT_TEST_PRODUCT_ID = 'other-product';
     assert.equal((await place()).status, 503);
@@ -56,6 +60,15 @@ void test('Fonepay checkout · '+scenario+' · preserves one order and releases 
       delete process.env.FONEPAY_CHECKOUT_TEST_PRODUCT_ID;
       process.env.FONEPAY_CHECKOUT_MODE='public';
     }else process.env.FONEPAY_CHECKOUT_TEST_PRODUCT_ID = f.productId;
+    if (staging) {
+      process.env.FONEPAY_CHECKOUT_TEST_BUYER_ID = 'someone-else';
+      assert.equal((await place()).status,503);
+      process.env.FONEPAY_CHECKOUT_TEST_BUYER_ID = 'customer';
+      process.env.FONEPAY_CHECKOUT_MAX_PAISA = String(target.maxAmountPaisa - 1);
+      assert.equal((await place()).status,409);
+      process.env.FONEPAY_CHECKOUT_MAX_PAISA = String(target.maxAmountPaisa);
+      assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM fonepay_checkout_intents').get()?.n,0);
+    }
     const created = await place();
     const body = await created.json() as { orderNumber: string; grandTotalPaisa: number };
     assert.equal(created.status, 201, JSON.stringify(body));
@@ -78,7 +91,7 @@ void test('Fonepay checkout · '+scenario+' · preserves one order and releases 
     let qrRequests = 0;
     const fixtureTransport = async (url: string) => {
       assert.ok(url.startsWith('https://thirdparty-merchantapi.fonepay.com/api/merchant/third-party/v2/'));
-      if (url.endsWith('/login')) return Response.json({ accessToken: 'fictional', tokenType: 'Bearer', expiresIn: 3600 });
+      if (url.endsWith('/login')) return Response.json({ accessToken: staging ? 'Bearer fictional' : 'fictional', tokenType: 'Bearer', expiresIn: 3600 });
       if (url.endsWith('/generate-intent-qr')) {
         qrRequests++;
         const qrString = fictionalFonepayQr(terminalId, amount, original.referenceLabel);
@@ -95,10 +108,11 @@ void test('Fonepay checkout · '+scenario+' · preserves one order and releases 
       return fixtureTransport(input);
     };
     const paymentApi = await import('../app/api/account/fonepay/[orderNumber]/route');
-    const post = (action: 'qr' | 'status', origin = 'https://hastabazaar.com', accept = 'text/html') => paymentApi.POST(
-      new Request('https://hastabazaar.com/api/account/fonepay/' + body.orderNumber, { method: 'POST',
+    const post = (action: 'qr' | 'status' | 'simulate', origin = site, accept = 'text/html') => paymentApi.POST(
+      new Request(site+'/api/account/fonepay/' + body.orderNumber, { method: 'POST',
         headers: { origin, accept }, body: new URLSearchParams({ action }) }), { params: Promise.resolve({ orderNumber: body.orderNumber }) });
-    assert.equal((await post('qr', 'https://staging.hastabazaar.com')).status, 403);
+    assert.equal((await post('qr', staging ? 'https://hastabazaar.com' : 'https://staging.hastabazaar.com')).status, 403);
+    if (staging) assert.equal((await post('simulate')).status,400);
     assert.equal((await post('qr')).status, 303);
     assert.equal((await post('qr')).status, 303);
     assert.equal(qrRequests, 1);
@@ -116,6 +130,31 @@ void test('Fonepay checkout · '+scenario+' · preserves one order and releases 
       assert.equal((await post('qr')).status,400);
     }
     status = 'success';
+    if (staging) {
+      const {default: paymentPage} = await import('../app/account/fonepay/[orderNumber]/page');
+      const {renderToStaticMarkup} = await import('react-dom/server');
+      const page = async () => renderToStaticMarkup(await paymentPage({
+        params:Promise.resolve({orderNumber:body.orderNumber}),searchParams:Promise.resolve({}),
+      }));
+      const markup = await page();
+      assert.match(markup,/uses real money/);
+      assert.match(markup,/Nepal time/);
+      assert.match(markup,/Scan this Fonepay QR/);
+      assert.doesNotMatch(markup,/Complete test payment/);
+      process.env.FONEPAY_STAGING_STARTED_AT=String(Date.now()-1_800_001);
+      assert.equal((await post('qr')).status,400);
+      assert.doesNotMatch(await page(),/Scan this Fonepay QR|Generate payment QR/);
+      for (let i=0;i<2;i++)
+        assert.deepEqual(await (await post('status',site,'application/json')).json(),{status:'paid'});
+      assert.match(await page(),/test order will stay on hold/);
+      assert.equal(qrRequests,1);
+      assert.equal(paymentCount(),1);
+      assert.equal((await readFonepayIntent(f.db,target,body.orderNumber))?.orderStatus,'placed');
+      assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM order_fulfillment_holds WHERE source_type='fonepay_pilot' AND prevents_preparation=1 AND prevents_handoff=1 AND ended_at IS NULL").get()?.n,1);
+      assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM order_response_portions").get()?.n,0);
+      assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='payment.fonepay_captured'").get()?.n,1);
+      return;
+    }
     if (scenario!=='pilot') {
       const {env}=await import('cloudflare:workers');
       const secret='isolated-scheduled-payment-fixture-only';

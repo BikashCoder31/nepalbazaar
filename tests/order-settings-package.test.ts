@@ -39,6 +39,19 @@ void test('standalone provider checks accept a private test key and reject missi
       FONEPAY_AUTO_RELEASE: '', NCM_AUTO_BOOK_STAFF_ID: '', NCM_API_TOKEN: '', NCM_WEBHOOK_KEY: '', NCM_API_BASE_URL: '',
     };
     assert.equal(check(pilot, '--restricted'), 0);
+    const staging = {
+      ...pilot, APP_ORIGIN: 'https://staging.hastabazaar.com', DB_HOST:'localhost', DB_PORT:'3306',
+      DB_NAME:'hastabaz_staging', DB_USER:'hastabaz_stageapp', FONEPAY_CHECKOUT_MODE:'staging-restricted',
+      FONEPAY_AUTO_RELEASE:'off', FONEPAY_STAGING_APPROVED_ORIGIN:'https://staging.hastabazaar.com',
+      FONEPAY_STAGING_STARTED_AT:String(Date.now()),
+    };
+    assert.equal(check(staging,'--staging-restricted'),0);
+    assert.equal(check(staging,'--restricted'),1);
+    assert.equal(check(pilot,'--staging-restricted'),1);
+    assert.equal(check({...staging,FONEPAY_CHECKOUT_MODE:'staging-status'},'--staging-status'),0);
+    assert.equal(check({...staging,FONEPAY_STAGING_STARTED_AT:String(Date.now()-1_800_001)},'--staging-restricted'),1);
+    assert.equal(check({...staging,FONEPAY_AUTO_RELEASE:'on'},'--staging-restricted'),1);
+    assert.equal(check({...staging,NCM_API_TOKEN:'fixture'},'--staging-restricted'),1);
     assert.equal(check({ ...pilot, FONEPAY_AUTO_RELEASE: 'on' }, '--restricted'), 1);
     assert.equal(check({ ...pilot, NCM_AUTO_BOOK_STAFF_ID: 'staff' }, '--restricted'), 1);
     assert.equal(check({ ...pilot, FONEPAY_CHECKOUT_TEST_BUYER_ID: '' }, '--restricted'), 1);

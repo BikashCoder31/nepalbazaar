@@ -5,16 +5,18 @@ import { automaticPickupActor, ncmApiConfiguration } from '../../lib/shipping/ne
 const args = process.argv.slice(2);
 const mode = args.length === 1 ? args[0] : '';
 if (mode === '--help') {
-  console.log('Usage: node check-order-settings.mjs --restricted | --public');
-} else if (mode !== '--restricted' && mode !== '--public') {
-  console.error('Choose --restricted for a pilot or --public for the public checkout check.');
+  console.log('Usage: node check-order-settings.mjs --restricted | --staging-restricted | --staging-status | --public');
+} else if (!['--restricted', '--staging-restricted', '--staging-status', '--public'].includes(mode)) {
+  console.error('Choose a restricted pilot, staging status check or public checkout check.');
   process.exitCode = 1;
 } else {
   const env = process.env;
   const issues: string[] = [];
-  const merchant = readMerchant(env);
+  const merchant = readMerchant(env, mode === '--staging-status');
   if (!merchant || env.FONEPAY_CHECKOUT_MODE !== mode.slice(2)) {
-    issues.push('Check the site address, production mode, Fonepay settings, payment limit and selected checkout mode.');
+    issues.push(mode.startsWith('--staging-')
+      ? 'Check staging approval, database, buyer, product, payment limit and test time. Keep pickup and order release off.'
+      : 'Check the site address, production mode, Fonepay settings, payment limit and selected checkout mode.');
   } else {
     try {
       await loadFonepaySigningKey(merchant);
@@ -22,7 +24,7 @@ if (mode === '--help') {
       issues.push('Check the Fonepay signing key, its location, file permissions and passphrase.');
     }
   }
-  const pilot = mode === '--restricted';
+  const pilot = mode !== '--public';
   const keys = [env.ORDER_EMAIL_JOB_SECRET];
   if (pilot) {
     if (env.FONEPAY_AUTO_RELEASE === 'on' || env.NCM_AUTO_BOOK_STAFF_ID)
@@ -47,7 +49,9 @@ if (mode === '--help') {
     for (const issue of issues) console.error(issue);
     process.exitCode = 1;
   } else {
-    console.log(pilot
+    console.log(mode.startsWith('--staging-')
+      ? 'Private staging settings passed offline. No payment was made. Keep the order on hold.'
+      : pilot
       ? 'Fonepay pilot settings passed the offline check. Keep the parcel on hold and verify the payment privately.'
       : 'Order settings passed the offline check. Still verify provider access, staff permissions, pickup branches and scheduled runs.');
   }

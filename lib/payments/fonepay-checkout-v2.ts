@@ -92,7 +92,11 @@ export function createFonepayCheckoutClient(credentials: Credentials, transport:
     const startedAt = Date.now();
     const authorization = 'Basic ' + Buffer.from(`${username}:${password}`, 'utf8').toString('base64');
     const response = await request('/login', { authorization }, { username, password });
-    const { accessToken, expiresIn, tokenType } = response;
+    const { accessToken: rawToken, expiresIn, tokenType } = response;
+    // The v2 guide includes "Bearer " in accessToken. Store only the token
+    // so that both documented and bare responses produce exactly one prefix.
+    const accessToken = typeof rawToken === 'string' && rawToken.startsWith('Bearer ')
+      ? rawToken.slice(7) : rawToken;
     if (typeof accessToken !== 'string' || !/^[A-Za-z0-9._~+/=-]{1,8192}$/.test(accessToken) || tokenType !== 'Bearer' ||
         typeof expiresIn !== 'number' || !Number.isSafeInteger(expiresIn) || expiresIn < 1 || expiresIn > 86_400) {
       throw new FonepayCheckoutError('invalid_evidence');
