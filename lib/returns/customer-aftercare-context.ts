@@ -1,3 +1,4 @@
+import { guestReceiptMatchSql } from '../orders/receipt-access';
 import { currentProductMediaOrder, currentProductMediaSql } from '@/lib/products/publication-media';
 import { getCustomerComplaintDetail } from '@/lib/db/repositories/complaints';
 import { getCustomerReturnDetail } from '@/lib/db/repositories/returns';
@@ -38,7 +39,7 @@ export async function readCustomerAftercareContext(db: D1Database, scope: {
   receiptTokenHash: string | null;
   customerId: string | null;
 }): Promise<CustomerAftercareContext | null> {
-  const orderScope = 'orders.order_number = ? AND (orders.receipt_token_hash = ? OR orders.customer_id = ?)';
+  const orderScope = `orders.order_number = ? AND (${guestReceiptMatchSql()} OR orders.customer_id = ?)`;
   const binding = [scope.orderNumber, scope.receiptTokenHash, scope.customerId] as const;
   const order = await db.prepare(`SELECT orders.id, orders.payment_mode AS paymentMode,
     orders.return_policy_snapshot_json AS policyJson FROM orders WHERE ${orderScope} LIMIT 1`)

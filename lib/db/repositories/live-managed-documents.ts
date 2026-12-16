@@ -1,3 +1,4 @@
+import { guestReceiptMatchSql } from '../../orders/receipt-access';
 import type {ReceiptGroup,BillingContext} from '../../documents/billing';
 import type {OrderDocumentSnapshot} from './orders';
 type LiveInvoiceSnapshot=ReceiptGroup&{recordKind:'live';taxDocument:false;orderNumber:string;currency:'NPR';issuedAt:number;customer:BillingContext['customer'];deliveryAddress:BillingContext['deliveryAddress']};
@@ -6,7 +7,7 @@ export async function getLiveManagedInvoiceDocument(db:D1Database,input:{orderNu
  const row=await db.prepare(`SELECT g.id,g.invoice_number invoiceNumber,g.status,g.issued_at issuedAt,g.qr_payload qrPayload,g.snapshot_json snapshotJson,d.snapshot_json orderSnapshotJson
   FROM managed_invoice_groups g JOIN orders o ON o.id=g.order_id JOIN order_documents d ON d.order_id=o.id AND d.kind='order_statement'
   WHERE g.record_kind='live' AND g.simulation_label IS NULL AND o.order_number=? AND g.id=?
-   AND ((? IS NOT NULL AND o.receipt_token_hash=?) OR (? IS NOT NULL AND o.customer_id=?)) LIMIT 1`)
+   AND ((? IS NOT NULL AND ${guestReceiptMatchSql('o')}) OR (? IS NOT NULL AND o.customer_id=?)) LIMIT 1`)
   .bind(input.orderNumber,input.invoiceId,input.receiptTokenHash,input.receiptTokenHash,input.customerId,input.customerId)
   .first<{id:string;invoiceNumber:string;status:string;issuedAt:number;qrPayload:string;snapshotJson:string;orderSnapshotJson:string}>();
  if(!row)return null;

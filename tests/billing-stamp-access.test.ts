@@ -16,7 +16,7 @@ void test('actual stamp GET protects stored issued company receipts for customer
     f.sqlite.exec(`CREATE TABLE orders(id TEXT PRIMARY KEY,order_number TEXT,receipt_token_hash TEXT,customer_id TEXT);
       CREATE TABLE order_documents(id TEXT PRIMARY KEY,order_id TEXT,kind TEXT,document_number TEXT,status TEXT,issued_at INTEGER,snapshot_json TEXT);`);
     const token='fixture-receipt-capability';
-    f.sqlite.prepare('INSERT INTO orders VALUES (?,?,?,?)').run('order','SAMPLE-ORDER-001',await hashOpaqueToken(token),'buyer');
+    f.sqlite.prepare('INSERT INTO orders VALUES (?,?,?,?)').run('order','SAMPLE-ORDER-001',await hashOpaqueToken(token),null);
     const snapshot=billingPreviewSnapshot('mixed',1);
     const original=JSON.stringify(snapshot);
     f.sqlite.prepare("INSERT INTO order_documents VALUES ('doc','order','payment_receipt','RCPT','issued',1,?)").run(original);
@@ -44,8 +44,13 @@ void test('actual stamp GET protects stored issued company receipts for customer
     const allowed=await call(token);assert.equal(allowed.status,200);assert.match(allowed.headers.get('cache-control')??'',/private, no-store/);
     assert.equal(allowed.headers.get('x-content-type-options'),'nosniff');assert.equal(allowed.headers.get('content-type'),'image/png');
     assert.deepEqual(Buffer.from(await allowed.arrayBuffer()),png);
+    f.sqlite.exec("UPDATE orders SET customer_id='buyer' WHERE id='order'");
+    assert.equal((await call(token)).status,404, 'an old receipt cannot reveal a signed-out account stamp');
+    state.customer={userId:'other'};
+    assert.equal((await call(token)).status,404);
     state.customer={userId:'buyer'};assert.equal((await call()).status,200);
     state.customer={userId:'other'};assert.equal((await call()).status,404);state.customer=null;
+    f.sqlite.exec("UPDATE orders SET customer_id=NULL WHERE id='order'");
     for(const edit of [(s:typeof snapshot)=>{s.paymentStatus='pending';},(s:typeof snapshot)=>{s.billing!.receiptIssuance='pending_clearance';},(s:typeof snapshot)=>{delete s.billing;},
       (s:typeof snapshot)=>{delete s.billing!.receiptGroups!.find(g=>g.key===key)!.billSequence;},(s:typeof snapshot)=>{s.billing!.receiptGroups!.find(g=>g.key===key)!.issuer.pan='111111111';}]){
       const altered=JSON.parse(original) as typeof snapshot;edit(altered);

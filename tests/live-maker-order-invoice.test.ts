@@ -33,7 +33,8 @@ void test('actual offer checkout retains live proof and one original company inv
   const document=await getLiveManagedInvoiceDocument(f.db,request);assert.ok(document);
   assert.equal(document.group.canonicalInvoiceId,invoices[0].id);assert.equal(document.group.billNumber,invoices[0].invoiceNumber);
   assert.equal(await getLiveManagedInvoiceDocument(f.db,{...request,customerId:'foreign-customer'}),null);
-  assert.ok(await getLiveManagedInvoiceDocument(f.db,{...request,customerId:null,receiptTokenHash:'actual-live-receipt-token'}));
+  assert.equal(await getLiveManagedInvoiceDocument(f.db,{...request,customerId:null,receiptTokenHash:'actual-live-receipt-token'}),null);
+  assert.equal(await getLiveManagedInvoiceDocument(f.db,{...request,customerId:'other',receiptTokenHash:'actual-live-receipt-token'}),null);
   assert.equal(await getLiveManagedInvoiceDocument(f.db,{...request,customerId:null,receiptTokenHash:'foreign-receipt-token'}),null);
   const html=renderToStaticMarkup(createElement(LiveManagedInvoiceDocumentView,{document}));
   assert.match(html,/COMMERCIAL INVOICE/);assert.ok(html.includes(invoices[0].invoiceNumber));assert.match(html,/not a tax invoice/);

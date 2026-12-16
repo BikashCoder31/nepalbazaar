@@ -110,7 +110,7 @@ export async function POST(request: Request): Promise<Response> {
     const response = json(
       result,
       201,
-      receiptCookie(request, parsed.value.idempotencyKey),
+      customer ? undefined : receiptCookie(request, parsed.value.idempotencyKey),
     );
     response.headers.append(
       'Set-Cookie',

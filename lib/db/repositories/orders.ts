@@ -1,3 +1,4 @@
+import { guestReceiptMatchSql } from '../../orders/receipt-access';
 import { LEGACY_MANUAL_BANK_TRANSFER_WINDOW_MS } from '@/lib/payments/manual-payment-deadline';
 import {allocateOriginalDelivery,ORIGINAL_DELIVERY_ALLOCATION} from '../../returns/delivery-allocation';
 import type { NcmRateCheckout } from '../../delivery/ncm-checkout';
@@ -1426,7 +1427,7 @@ export async function getOrderReceipt(
        FROM orders INNER JOIN shipments ON shipments.order_id = orders.id
        LEFT JOIN order_policy_acceptances ON order_policy_acceptances.order_id = orders.id
        WHERE orders.order_number = ?
-         AND ((? IS NOT NULL AND orders.receipt_token_hash = ?) OR (? IS NOT NULL AND orders.customer_id = ?))
+         AND ((? IS NOT NULL AND ${guestReceiptMatchSql()}) OR (? IS NOT NULL AND orders.customer_id = ?))
        LIMIT 1`,
     )
     .bind(
@@ -1546,7 +1547,7 @@ export async function getOrderDocument(
       order_documents.snapshot_json AS snapshotJson
      FROM order_documents INNER JOIN orders ON orders.id = order_documents.order_id
      WHERE orders.order_number = ? AND order_documents.id = ?
-       AND ((? IS NOT NULL AND orders.receipt_token_hash = ?)
+       AND ((? IS NOT NULL AND ${guestReceiptMatchSql()})
          OR (? IS NOT NULL AND orders.customer_id = ?))
      LIMIT 1`,
     )

@@ -554,7 +554,8 @@ void test('checkout snapshots the two-store surcharge; later changes and idempot
     const receipt = await getOrderReceipt(
       db,
       order.orderNumber,
-      'rate-receipt',
+      null,
+      'checkout-buyer',
     );
     const operations = await getOperationsOrderDetail(
       db,
@@ -676,7 +677,8 @@ void test('receipt store count uses seller identity when two stores share a disp
     const receipt = await getOrderReceipt(
       db,
       order.orderNumber,
-      'same-name-receipt',
+      null,
+      'checkout-buyer',
     );
     assert.equal(receipt?.deliveryPricing?.currentStoreCount, 2);
   } finally {

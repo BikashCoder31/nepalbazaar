@@ -20,7 +20,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
 
   let authorised = false;
   const receiptToken = readCookie(request, RECEIPT_COOKIE);
-  if (receiptToken && evidence.receiptTokenHash) {
+  if (evidence.customerId === null && evidence.uploadedByType === 'customer' && receiptToken && evidence.receiptTokenHash) {
     authorised = (await hashOpaqueToken(receiptToken)) === evidence.receiptTokenHash;
   }
   if (!authorised) {

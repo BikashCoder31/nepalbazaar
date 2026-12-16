@@ -1,3 +1,4 @@
+import { guestReceiptMatchSql } from '../../orders/receipt-access';
 import { SIMULATED_RECORD_LABEL } from '@/lib/staging/environment';
 import { buildFormAnswerInsert } from './form-answers';
 import { staffMutationGuard } from './staff-mutation-guard';
@@ -70,7 +71,7 @@ export async function getManagedInvoiceGroup(database:D1Database,options:{orderN
   const row=await database.prepare(`SELECT g.id,g.invoice_number AS invoiceNumber,g.status,g.snapshot_json AS snapshotJson,
     g.barcode_payload AS barcodePayload,g.qr_payload AS qrPayload,g.simulation_label AS simulationLabel,g.issued_at AS issuedAt
     FROM managed_invoice_groups g JOIN orders o ON o.id=g.order_id
-    WHERE g.record_kind='simulation' AND o.order_number=? AND g.id=? AND ((? IS NOT NULL AND o.receipt_token_hash=?) OR (? IS NOT NULL AND o.customer_id=?)) LIMIT 1`).bind(
+    WHERE g.record_kind='simulation' AND o.order_number=? AND g.id=? AND ((? IS NOT NULL AND ${guestReceiptMatchSql('o')}) OR (? IS NOT NULL AND o.customer_id=?)) LIMIT 1`).bind(
       options.orderNumber,options.invoiceId,options.receiptTokenHash,options.receiptTokenHash,options.customerId,options.customerId,
     ).first<{id:string;invoiceNumber:string;status:string;snapshotJson:string;barcodePayload:string;qrPayload:string;simulationLabel:string;issuedAt:number}>();
   if(!row)return null;

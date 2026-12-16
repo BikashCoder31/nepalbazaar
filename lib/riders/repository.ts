@@ -1,3 +1,4 @@
+import { guestReceiptMatchSql } from '../orders/receipt-access';
 import {formAnswerSourceSql} from '../forms/answer-proof';
 import {
   createHash,
@@ -1248,7 +1249,7 @@ export async function issueRiderOtp(
 ) {
   const policy = await riderPolicy(db);
   const ownership =
-    "((o.customer_id IS NOT NULL AND o.customer_id=? AND EXISTS(SELECT 1 FROM users u WHERE u.id=o.customer_id AND u.status='active')) OR (? IS NOT NULL AND o.receipt_token_hash=?))";
+    `((o.customer_id IS NOT NULL AND o.customer_id=? AND EXISTS(SELECT 1 FROM users u WHERE u.id=o.customer_id AND u.status='active')) OR (? IS NOT NULL AND ${guestReceiptMatchSql('o')}))`;
   const job = await db
     .prepare(
       'SELECT p.rider_user_id AS riderId,p.version,o.id AS orderId,o.customer_id AS orderCustomerId,o.customer_email AS customerEmail,o.recipient_email AS recipientEmail,EXISTS(SELECT 1 FROM order_items mi JOIN managed_commercial_snapshots ms ON ms.order_item_id=mi.id WHERE mi.order_id=o.id) AS managedOrder FROM shipping_parcels p JOIN shipping_jobs j ON j.id=p.shipping_job_id JOIN orders o ON o.id=j.order_id WHERE j.id=? AND ' +

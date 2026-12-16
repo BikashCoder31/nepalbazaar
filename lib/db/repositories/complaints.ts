@@ -1,3 +1,4 @@
+import { guestReceiptMatchSql } from '../../orders/receipt-access';
 import { routeNewReviewTask } from '../../workflows/review-tasks';
 import {aftercareFollowup,publicAftercareFollowup,type PublicAftercareFollowup} from '../../returns/followup';
 import {checkoutCommitClock} from '../../checkout/commit-policy-guards';
@@ -75,7 +76,7 @@ export async function createCustomerComplaint(
         complaints.subject, complaints.detail, complaints.locale
        FROM complaints INNER JOIN orders ON orders.id = complaints.order_id
        WHERE complaints.created_request_id = ? AND orders.order_number = ?
-         AND (orders.receipt_token_hash = ? OR orders.customer_id = ?) LIMIT 1`,
+         AND (${guestReceiptMatchSql()} OR orders.customer_id = ?) LIMIT 1`,
     )
     .bind(
       options.requestId,
@@ -99,7 +100,7 @@ export async function createCustomerComplaint(
         CASE WHEN ? IS NULL THEN NULL ELSE order_items.seller_id END AS sellerId
        FROM orders LEFT JOIN order_items ON order_items.order_id = orders.id AND order_items.id = ?
        WHERE orders.order_number = ?
-         AND (orders.receipt_token_hash = ? OR orders.customer_id = ?)
+         AND (${guestReceiptMatchSql()} OR orders.customer_id = ?)
          AND (? IS NULL OR order_items.id IS NOT NULL) LIMIT 1`,
     )
     .bind(
@@ -135,7 +136,7 @@ export async function createCustomerComplaint(
           ) SELECT ?, ?, ?, id, ?, ?, ?, ?, ?, ?, ?, 'open', NULL,
             NULL, NULL, ?, ?, ?, ?, NULL,${clock},?,?,? FROM orders
             WHERE id = ? AND order_number = ?
-              AND (receipt_token_hash = ? OR customer_id = ?)`,
+              AND (${guestReceiptMatchSql()} OR customer_id = ?)`,
         )
         .bind(
           id,
@@ -338,7 +339,7 @@ export async function listComplaintsForCustomerReceipt(
 ): Promise<readonly ComplaintRow[]> {
   const result = await database
     .prepare(
-      `${complaintSelect} WHERE orders.order_number = ? AND (orders.receipt_token_hash = ? OR orders.customer_id = ?) ORDER BY complaints.updated_at DESC`,
+      `${complaintSelect} WHERE orders.order_number = ? AND (${guestReceiptMatchSql()} OR orders.customer_id = ?) ORDER BY complaints.updated_at DESC`,
     )
     .bind(orderNumber, receiptTokenHash, customerId)
     .all<ComplaintRow>();
@@ -354,7 +355,7 @@ export async function getCustomerComplaintDetail(
 ): Promise<ComplaintDetail | null> {
   const row = await database
     .prepare(
-      `${complaintSelect} WHERE complaints.id = ? AND orders.order_number = ? AND (orders.receipt_token_hash = ? OR orders.customer_id = ?) LIMIT 1`,
+      `${complaintSelect} WHERE complaints.id = ? AND orders.order_number = ? AND (${guestReceiptMatchSql()} OR orders.customer_id = ?) LIMIT 1`,
     )
     .bind(complaintId, orderNumber, receiptTokenHash, customerId)
     .first<ComplaintRow>();
@@ -390,7 +391,7 @@ export async function addCustomerComplaintReply(
           operation_request_id = ?, updated_at = ? WHERE id = ? AND status = 'waiting_customer'
           AND EXISTS (SELECT 1 FROM orders WHERE orders.id = complaints.order_id
             AND orders.order_number = ?
-            AND (orders.receipt_token_hash = ? OR orders.customer_id = ?))`,
+            AND (${guestReceiptMatchSql()} OR orders.customer_id = ?))`,
       )
       .bind(
         `\n\nCustomer reply: ${options.message}`,

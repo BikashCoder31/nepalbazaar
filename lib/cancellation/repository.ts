@@ -1,3 +1,4 @@
+import { guestReceiptMatchSql } from '../orders/receipt-access';
 import { routeNewReviewTask } from '../workflows/review-tasks';
 import {readActionProof,type ActionReference,type AtomicActionProof} from '../orders/action-recovery';
 import { formAnswerSourceSql } from '../forms/answer-proof';
@@ -109,7 +110,7 @@ async function source(db: D1Database, a: CancellationAccess) {
     );
   const order = await db
     .prepare(
-      `SELECT id,status,customer_id AS customerId,item_subtotal_paisa AS subtotal,delivery_charge_paisa AS delivery,buyer_platform_fee_paisa AS serviceFee,wallet_credit_paisa AS wallet,referral_discount_paisa+promo_discount_paisa AS discount,referral_discount_paisa AS referral,promo_discount_paisa AS promo,grand_total_paisa AS total,cancellation_version AS version,${payableOrderTotalSql()} AS currentTotal,payment_mode AS paymentMode,payment_status AS paymentStatus,delivery_rate_snapshot_json AS deliverySnapshot FROM orders WHERE order_number=? AND (? IS NOT NULL OR (? IS NOT NULL AND customer_id=?) OR (? IS NOT NULL AND receipt_token_hash=?))`,
+      `SELECT id,status,customer_id AS customerId,item_subtotal_paisa AS subtotal,delivery_charge_paisa AS delivery,buyer_platform_fee_paisa AS serviceFee,wallet_credit_paisa AS wallet,referral_discount_paisa+promo_discount_paisa AS discount,referral_discount_paisa AS referral,promo_discount_paisa AS promo,grand_total_paisa AS total,cancellation_version AS version,${payableOrderTotalSql()} AS currentTotal,payment_mode AS paymentMode,payment_status AS paymentStatus,delivery_rate_snapshot_json AS deliverySnapshot FROM orders WHERE order_number=? AND (? IS NOT NULL OR (? IS NOT NULL AND customer_id=?) OR (? IS NOT NULL AND ${guestReceiptMatchSql()}))`,
     )
     .bind(
       a.orderNumber,
@@ -588,7 +589,7 @@ export async function cancelSelectedParcels(
       ...(a.actorId?await independentCancellationReviewer(db,a.actorId,p.order.id):[]),
       ...privateParcelGuard(),
       ...(!a.actorId ? guard(db,
-        'EXISTS(SELECT 1 FROM orders WHERE id=? AND ((? IS NOT NULL AND customer_id=?) OR (? IS NOT NULL AND receipt_token_hash=?)))',
+        `EXISTS(SELECT 1 FROM orders WHERE id=? AND ((? IS NOT NULL AND customer_id=?) OR (? IS NOT NULL AND ${guestReceiptMatchSql()})))`,
         [p.order.id, a.customerId ?? null, a.customerId ?? null,
           a.receiptTokenHash ?? null, a.receiptTokenHash ?? null]) : []),
       db
@@ -700,7 +701,7 @@ export async function cancelSelectedParcels(
     statements.push(
       ...guard(
         db,
-        'EXISTS(SELECT 1 FROM orders WHERE id=? AND ((? IS NOT NULL AND customer_id=?) OR (? IS NOT NULL AND receipt_token_hash=?)))',
+        `EXISTS(SELECT 1 FROM orders WHERE id=? AND ((? IS NOT NULL AND customer_id=?) OR (? IS NOT NULL AND ${guestReceiptMatchSql()})))`,
         [
           p.order.id,
           a.customerId ?? null,

@@ -73,9 +73,10 @@ void test('new checkout snapshots preserve the truthful public title, original s
     assert.equal(statement.itemSubtotalPaisa,164800);
     assert.equal(statement.grandTotalPaisa,placed.grandTotalPaisa);
     assert.equal(f.sqlite.prepare("SELECT name_en FROM products WHERE id='product'").get()?.name_en,importedName);
-    const receipt = await getOrderReceipt(f.db,placed.orderNumber,'receipt-token');
+    assert.equal(await getOrderReceipt(f.db,placed.orderNumber,'receipt-token'),null);
+    const receipt = await getOrderReceipt(f.db,placed.orderNumber,null,'buyer');
     assert.equal(receipt?.items[0]?.productName,publicName);
-    assert.equal((await getOrderDocument(f.db,placed.orderNumber,String(document.id),'receipt-token'))?.snapshot.items[0]?.productName,publicName);
+    assert.equal((await getOrderDocument(f.db,placed.orderNumber,String(document.id),null,'buyer'))?.snapshot.items[0]?.productName,publicName);
     assert.deepEqual(await createCodOrder(f.db,'cart-token','receipt-token',f.input,now+1,'buyer',undefined,'email_only'),placed);
     assert.equal(f.sqlite.prepare('SELECT count(*) AS n FROM orders').get()?.n,1);
   } finally { f.dispose(); }
@@ -96,9 +97,10 @@ void test('historical accepted item and statement snapshots are returned and rep
     f.sqlite.prepare("UPDATE products SET name_en=? WHERE id='product'").run(importedName);
     const beforeItems = f.sqlite.prepare('SELECT * FROM order_items').all();
     const beforeDocuments = f.sqlite.prepare('SELECT * FROM order_documents').all();
-    const receipt = await getOrderReceipt(f.db,placed.orderNumber,'receipt-token');
+    assert.equal(await getOrderReceipt(f.db,placed.orderNumber,'receipt-token'),null);
+    const receipt = await getOrderReceipt(f.db,placed.orderNumber,null,'buyer');
     assert.equal(receipt?.items[0]?.productName,importedName);
-    const accepted = await getOrderDocument(f.db,placed.orderNumber,String(document.id),'receipt-token');
+    const accepted = await getOrderDocument(f.db,placed.orderNumber,String(document.id),null,'buyer');
     assert.deepEqual(accepted?.snapshot,historical);
     assert.equal(accepted?.snapshot.items[0]?.productName,importedName);
     assert.deepEqual(await createCodOrder(f.db,'cart-token','receipt-token',f.input,now+1,'buyer',undefined,'email_only'),placed);

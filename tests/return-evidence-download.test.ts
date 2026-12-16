@@ -6,6 +6,7 @@ import { hashOpaqueToken, RECEIPT_COOKIE } from '../lib/cart/session';
 const fixture = {
   name: 'नेपाली.jpg',
   receiptHash: '',
+  customerId: null as string | null,
   mimeType: 'image/jpeg',
   identity: null as string | null,
   uploadedByType: 'customer',
@@ -19,7 +20,7 @@ registerHooks({
     const modules: Record<string, string> = {
       'cloudflare:workers': `export const env={DB:{prepare(sql){return{bind(...values){return{async first(){return sql.includes('WHERE id = ? AND auth_subject = ?')&&values[0]==='order-owner'&&values[1]==='owner-subject'?{id:values[0]}:null}}}}}},MEDIA:{async get(){return {body:new Response(globalThis.evidenceDownloadFixture.bytes).body}}}};`,
       '@/app/auth': 'export async function getAuthenticatedUser(){const subject=globalThis.evidenceDownloadFixture.identity;return subject?{userId:subject}:null}',
-      '@/lib/db/repositories/returns': `export async function getReturnEvidenceAccess(){const f=globalThis.evidenceDownloadFixture;return {objectKey:'private/evidence',originalName:f.name,mimeType:f.mimeType,receiptTokenHash:f.receiptHash,sellerId:'seller',customerId:'order-owner',uploadedByType:f.uploadedByType}}`,
+      '@/lib/db/repositories/returns': `export async function getReturnEvidenceAccess(){const f=globalThis.evidenceDownloadFixture;return {objectKey:'private/evidence',originalName:f.name,mimeType:f.mimeType,receiptTokenHash:f.receiptHash,sellerId:'seller',customerId:f.customerId,uploadedByType:f.uploadedByType}}`,
       '@/lib/db/repositories/staff-permissions':
         'export async function hasStaffPermissionBySubject(){return false}',
     };
@@ -37,15 +38,23 @@ void test('a signed-in order owner can open customer-uploaded evidence without r
   const download = () => GET(new Request('https://example.test/api/return-evidence/e'),
     { params: Promise.resolve({ id: 'e' }) });
   try {
+    fixture.customerId = 'order-owner';
+    fixture.receiptHash = await hashOpaqueToken('old-checkout');
+    const oldReceipt = () => GET(new Request('https://example.test/api/return-evidence/e',
+      { headers: { cookie: RECEIPT_COOKIE + '=old-checkout' } }), { params: Promise.resolve({ id: 'e' }) });
+    assert.equal((await oldReceipt()).status, 403);
     fixture.identity = 'owner-subject';
     assert.equal((await download()).status, 200);
     fixture.identity = 'other-subject';
+    assert.equal((await oldReceipt()).status, 403);
     assert.equal((await download()).status, 403);
     fixture.identity = 'owner-subject';
     fixture.uploadedByType = 'seller';
     assert.equal((await download()).status, 403);
   } finally {
     fixture.identity = null;
+    fixture.customerId = null;
+    fixture.receiptHash = '';
     fixture.uploadedByType = 'customer';
   }
 });

@@ -7,7 +7,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import { headers } from 'next/headers';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
+import { signInPath } from '@/app/auth';
 import { CircleHelp, FileText, Package } from 'lucide-react';
 import { CustomerActingChip } from '@/components/storefront/customer-acting-chip';
 import { CustomerParcelCard } from '@/components/commerce/customer-parcel-card';
@@ -75,7 +76,15 @@ export default async function OrderReceiptPage({
   const requestHeaders = await headers();
   const token = readCookieHeader(requestHeaders.get('cookie'), RECEIPT_COOKIE);
   const customer = await getCustomerUser();
-  if (!token && !customer) notFound();
+  const query = await searchParams;
+  const base = '/orders/' + encodeURIComponent(orderNumber);
+  const target = new URLSearchParams();
+  if (query?.cancel === '1') {
+    target.set('cancel', '1');
+    if (typeof query.parcel === 'string') target.set('parcel', query.parcel);
+  }
+  const returnTo = target.size ? base + '?' + target.toString() : base;
+  if (!token && !customer) redirect(signInPath(returnTo));
   const database = requireDatabase(env as unknown as { DB?: D1Database });
   const receiptTokenHash = token ? await hashOpaqueToken(token) : null;
   const receipt = await getOrderReceipt(
@@ -84,7 +93,10 @@ export default async function OrderReceiptPage({
     receiptTokenHash,
     customer?.userId ?? null,
   );
-  if (!receipt) notFound();
+  if (!receipt) {
+    if (!customer) redirect(signInPath(returnTo));
+    notFound();
+  }
   const receiptOrder = await database
     .prepare(`SELECT id,customer_id AS customerId,
       EXISTS(SELECT 1 FROM payments p WHERE p.order_id=orders.id AND p.provider='fonepay') AS fonepay
@@ -97,7 +109,6 @@ export default async function OrderReceiptPage({
     : null;
   const codPending =
     codReview?.status === 'pending' && receipt.status !== 'cancelled';
-  const query = await searchParams;
   const ownedOrder = customer && receiptOrder?.customerId === customer.userId ? receiptOrder : null;
   if (!isFonepay && query?.placed === '1' && receiptOrder && ['placed', 'confirmed'].includes(receipt.status)) {
     return <CustomerOrderPlaced database={database} receipt={receipt} orderId={receiptOrder.id}
@@ -106,7 +117,6 @@ export default async function OrderReceiptPage({
   }
   const access = { orderNumber, receiptTokenHash, customerId: customer?.userId ?? null };
   const parcelsPromise = receiptOrder ? readCustomerOrderParcels(database, [receiptOrder.id], {withNcmProgress:true}).then(rows => rows.get(receiptOrder.id) ?? []) : Promise.resolve([]);
-  const base = '/orders/' + encodeURIComponent(orderNumber);
   const scope = JSON.stringify([customer?.userId ?? null, ownedOrder ? 'account' : receiptTokenHash]);
   const canReviewCancellation = (!isFonepay || (['paid','part_refunded'].includes(receipt.paymentStatus) && receipt.status!=='placed')) && ['placed', 'confirmed', 'packing', 'ready_for_pickup', 'dispatched'].includes(receipt.status);
   if (query?.cancel === '1' && canReviewCancellation) {

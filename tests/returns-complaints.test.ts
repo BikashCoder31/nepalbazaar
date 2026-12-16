@@ -877,7 +877,7 @@ void test('partial refunds allocate original shopping credit and discounts, and 
     const split = await splitCreditRefund(db, 'order-1', 50000);
     assert.equal(split.walletPaisa, 5000);
     assert.equal(split.discountPaisa, 5000);
-    const created=await auditReturn(db);
+    const created=await auditReturn(db, 'item-1', 'admin-1');
     await reviewReturnAsAdmin(db,{...auditReview(created.id,'credit-refund-approved'),actorId:'super-1',actorRole:'super_admin',responsibility:'platform',itemRefundPaisa:50000});
     await recordFictionalReturnDisposition(db,created.id);
     const actual=await startLegacyReturnPacket(db,{caseId:created.id,actorId:'super-1'});await actual.complete();await actual.complete();
@@ -917,7 +917,7 @@ void test('open returns and complaints hold referral rewards, and a cleared inve
       .run();
     const complaint = await createCustomerComplaint(db, {
       orderNumber: 'HK-TEST-1',
-      receiptTokenHash: 'receipt-hash-1',
+      receiptTokenHash: null, customerId: 'admin-1',
       orderItemId: 'item-1',
       category: 'product',
       subject: 'Product condition issue',
@@ -938,7 +938,7 @@ void test('open returns and complaints hold referral rewards, and a cleared inve
       .run();
     const returned = await createCustomerReturnRequest(db, {
       orderNumber: 'HK-TEST-1',
-      receiptTokenHash: 'receipt-hash-1',
+      receiptTokenHash: null, customerId: 'admin-1',
       orderItemId: 'item-1',
       quantity: 1,
       reason: 'defective',
@@ -1867,7 +1867,8 @@ void test('mixed-seller checkout includes preparation, adds half the base and pr
     const receipt = await getOrderReceipt(
       db,
       order.orderNumber,
-      'delivery-receipt',
+      null,
+      'checkout-buyer',
     );
     assert.ok(receipt?.items.every((item) => item.returnEligible));
     assert.deepEqual(receipt?.deliveryPricing, {
@@ -1952,7 +1953,8 @@ void test('checkout retains accepted terms and issues immutable order and COD do
     const receipt = await getOrderReceipt(
       db,
       order.orderNumber,
-      'receipt-token-docs',
+      null,
+      'checkout-buyer',
     );
     assert.equal(receipt?.policyVersion, CUSTOMER_POLICY_VERSION);
     const acceptedTerms = await db
@@ -1981,11 +1983,13 @@ void test('checkout retains accepted terms and issues immutable order and COD do
     assert.equal(receipt?.documents.length, 1);
     const statement = receipt?.documents[0];
     assert.ok(statement);
+    assert.equal(await getOrderDocument(db,order.orderNumber,statement.id,'receipt-token-docs'),null);
     const statementDetail = await getOrderDocument(
       db,
       order.orderNumber,
       statement.id,
-      'receipt-token-docs',
+      null,
+      'checkout-buyer',
     );
     assert.equal(statementDetail?.snapshot.taxDocument, false);
     assert.equal(
@@ -2008,13 +2012,14 @@ void test('checkout retains accepted terms and issues immutable order and COD do
       .first<{ id: string }>();
     assert.ok(orderId);
     const custody=await deliverLegacyCheckout(db,{orderId:orderId.id,requestId:'checkout-original-documents',at:now+2});
-    const uncollected=await getOrderReceipt(db,order.orderNumber,'receipt-token-docs');
+    const uncollected=await getOrderReceipt(db,order.orderNumber,null,'checkout-buyer');
     assert.equal(uncollected?.documents.length,1);assert.notEqual(uncollected?.paymentStatus,'paid','Delivery alone is not actual customer cash.');
     await custody.collect();await custody.collect();
     const delivered = await getOrderReceipt(
       db,
       order.orderNumber,
-      'receipt-token-docs',
+      null,
+      'checkout-buyer',
     );
     assert.equal(delivered?.documents.length, 2);
     assert.equal(delivered?.paymentStatus, 'paid');
@@ -2027,7 +2032,8 @@ void test('checkout retains accepted terms and issues immutable order and COD do
       db,
       order.orderNumber,
       paymentDocument.id,
-      'receipt-token-docs',
+      null,
+      'checkout-buyer',
     );
     assert.equal(paymentDetail?.snapshot.paymentStatus, 'paid');
   } finally {
@@ -2904,7 +2910,7 @@ void test('item return, refund liability, maker-checker, idempotency, and owners
       .run();
     const created = await createCustomerReturnRequest(db, {
       orderNumber: 'HK-TEST-1',
-      receiptTokenHash: 'receipt-hash-1',
+      receiptTokenHash: null, customerId: 'legacy-refund-customer',
       orderItemId: 'item-1',
       quantity: 1,
       reason: 'defective',
@@ -2917,7 +2923,7 @@ void test('item return, refund liability, maker-checker, idempotency, and owners
     });
     const repeated = await createCustomerReturnRequest(db, {
       orderNumber: 'HK-TEST-1',
-      receiptTokenHash: 'receipt-hash-1',
+      receiptTokenHash: null, customerId: 'legacy-refund-customer',
       orderItemId: 'item-1',
       quantity: 1,
       reason: 'defective',
@@ -3034,7 +3040,7 @@ void test('item return, refund liability, maker-checker, idempotency, and owners
     await prepareLegacyReturnSources(db,'order-2');
     const high = await createCustomerReturnRequest(db, {
       orderNumber: 'HK-TEST-2',
-      receiptTokenHash: 'receipt-hash-2',
+      receiptTokenHash: null, customerId: 'legacy-refund-customer',
       orderItemId: 'item-2',
       quantity: 1,
       reason: 'wrong_item',
@@ -4959,7 +4965,7 @@ void test('R004 case notification reads follow customer order ownership and supp
       .run();
     const complaint = await createCustomerComplaint(db, {
       orderNumber: 'HK-TEST-1',
-      receiptTokenHash: 'receipt-hash-1',
+      receiptTokenHash: null, customerId: 'seller-user-1',
       orderItemId: 'item-1',
       category: 'product',
       subject: 'Synthetic item concern',
@@ -5377,6 +5383,8 @@ void test('receipt-authorized cancellation keeps a null answer actor and recheck
         key: 'context_note', type: 'short_text', label: 'Cancellation context', required: true,
         order: 0, status: 'active' }] })).run();
     const guest = { orderNumber: access.orderNumber, receiptTokenHash: 'guest-receipt-one' };
+    await assert.rejects(cancellationPreview(db, guest, [sellerIds[0]]), /access could not be verified/);
+    await db.prepare("UPDATE orders SET customer_id=NULL,wallet_credit_paisa=0,referral_discount_paisa=0,grand_total_paisa=215000 WHERE id='order-1'").run();
     const p = await cancellationPreview(db, guest, [sellerIds[0]]);
     const form = { formId: 'commerce.order-cancellation' as const, requestId: 'guest-cancel-one',
       versionId: 'cancel-guest-v1', answers: { formId: 'commerce.order-cancellation' as const,
@@ -5827,6 +5835,7 @@ void test('customer cancellation retains submitted authorization when ownership 
   const f = await cancellationFixture();
   try {
     const db = f.db;
+    await db.prepare("UPDATE orders SET customer_id=NULL,wallet_credit_paisa=0,referral_discount_paisa=0,grand_total_paisa=215000 WHERE id='order-1'").run();
     const receipt = await db
       .prepare(
         "SELECT receipt_token_hash AS hash FROM orders WHERE id='order-1'",
@@ -5866,6 +5875,7 @@ void test('customer cancellation retains submitted authorization when ownership 
         now: Date.now(),
       }),
     );
+    assert.equal(changed, true, 'the guest reached the ownership change before the final write');
     assert.equal(
       (
         await prepare(
@@ -6048,9 +6058,9 @@ for(const failure of ['excess','demoted','suspended'] as const)void test('actual
     } finally {await f.dispose();}
 });
 
-async function auditReturn(db: D1Database, itemId = 'item-1', customerId?: string,requestKey?:string) {
+async function auditReturn(db: D1Database, itemId = 'item-1', customerId = 'legacy-refund-customer',requestKey?:string) {
   await prepareLegacyReturnSources(db,'order-1');
-  return createCustomerReturnRequest(db, { orderNumber: 'HK-TEST-1', receiptTokenHash: 'receipt-hash-1',
+  return createCustomerReturnRequest(db, { orderNumber: 'HK-TEST-1', receiptTokenHash: null,
     orderItemId: itemId, quantity: 1, reason: 'defective', requestedResolution: 'refund',
     detail: 'SIMULATED audit regression: defective delivered item.', locale: 'en-NP',
     idempotencyKey: requestKey??'audit-return-' + itemId, evidence: [], now, customerId });
@@ -6229,7 +6239,7 @@ void test('F06 managed partial refund completion appends one proportional revers
     await accrueManagedEntitlements(db,{orderId:'order-1',actorId:'admin-1',requestId:'audit-managed-earned',now});
     await prepareLegacyReturnSources(db,'order-1');
     for (const [index,amount] of [25000,25000].entries()) {
-      const created = await createCustomerReturnRequest(db, {orderNumber:'HK-TEST-1',receiptTokenHash:'receipt-hash-1',orderItemId:'item-1',
+      const created = await createCustomerReturnRequest(db, {orderNumber:'HK-TEST-1',receiptTokenHash: null, customerId: 'legacy-refund-customer',orderItemId:'item-1',
         quantity:1,reason:'defective',requestedResolution:'refund',detail:'SIMULATED partial managed refund.',locale:'en-NP',
         idempotencyKey:'audit-managed-return-'+index,evidence:[],now});
       await reviewReturnAsAdmin(db,{...auditReview(created.id,'audit-managed-review-'+index),itemRefundPaisa:amount});
@@ -6268,7 +6278,7 @@ void test('F06 tiny partial refunds reconcile cumulative retention rounding thro
     await accrueManagedEntitlements(db,{orderId:'order-1',actorId:'admin-1',requestId:'audit-round-earned',now});
     await prepareLegacyReturnSources(db,'order-1');
     for(let index=0;index<3;index++) {
-      const created=await createCustomerReturnRequest(db,{orderNumber:'HK-TEST-1',receiptTokenHash:'receipt-hash-1',orderItemId:'item-1',quantity:1,
+      const created=await createCustomerReturnRequest(db,{orderNumber:'HK-TEST-1',receiptTokenHash: null, customerId: 'legacy-refund-customer',orderItemId:'item-1',quantity:1,
         reason:'defective',requestedResolution:'refund',detail:'SIMULATED tiny item refund.',locale:'en-NP',idempotencyKey:'audit-round-return-'+index,evidence:[],now});
       await reviewReturnAsAdmin(db,{...auditReview(created.id,'audit-round-review-'+index),itemRefundPaisa:1});
       await recordFictionalReturnDisposition(db,created.id);
@@ -6484,7 +6494,7 @@ void test('F06 several unearned tiny refunds aggregate original rounding and con
   try {
     await collectLegacyManagedBeforeAccrual(db,now);
     for(let index=0;index<3;index++) {
-      const created=await createCustomerReturnRequest(db,{orderNumber:'HK-TEST-1',receiptTokenHash:'receipt-hash-1',orderItemId:'item-1',quantity:1,
+      const created=await createCustomerReturnRequest(db,{orderNumber:'HK-TEST-1',receiptTokenHash: null, customerId: 'legacy-refund-customer',orderItemId:'item-1',quantity:1,
         reason:'defective',requestedResolution:'refund',detail:'SIMULATED unearned tiny refund.',locale:'en-NP',idempotencyKey:'audit-unearned-tiny-'+index,evidence:[],now});
       await reviewReturnAsAdmin(db,{...auditReview(created.id,'audit-unearned-tiny-review-'+index),itemRefundPaisa:1});
       await recordFictionalReturnDisposition(db,created.id);
@@ -6505,11 +6515,14 @@ void test('F06 several unearned tiny refunds aggregate original rounding and con
 
 async function auditHighValueCase(db:D1Database,customerId?:string,orderCustomerId?:string|null) {
   await prepareLegacyReturnSources(db,'order-2');
+  // Preserve historical ownership changes without opening an account order as a guest.
+  const requester = orderCustomerId === undefined ? 'legacy-refund-customer' : customerId;
+  await db.prepare("UPDATE orders SET customer_id=? WHERE id='order-2'").bind(requester ?? null).run();
+  const created=await createCustomerReturnRequest(db,{orderNumber:'HK-TEST-2',receiptTokenHash:requester ? null : 'receipt-hash-2',orderItemId:'item-2',quantity:1,
+    reason:'wrong_item',requestedResolution:'refund',detail:'SIMULATED high-value ownership review.',locale:'en-NP',
+    idempotencyKey:'audit-high-owner-create',evidence:[],now,customerId:requester});
   if(orderCustomerId!==undefined)
     await db.prepare("UPDATE orders SET customer_id=? WHERE id='order-2'").bind(orderCustomerId).run();
-  const created=await createCustomerReturnRequest(db,{orderNumber:'HK-TEST-2',receiptTokenHash:'receipt-hash-2',orderItemId:'item-2',quantity:1,
-    reason:'wrong_item',requestedResolution:'refund',detail:'SIMULATED high-value ownership review.',locale:'en-NP',
-    idempotencyKey:'audit-high-owner-create',evidence:[],now,customerId});
   await reviewReturnAsAdmin(db,{...auditReview(created.id,'audit-high-owner-admin'),itemRefundPaisa:2000000});
   return created;
 }

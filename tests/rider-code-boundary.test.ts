@@ -75,6 +75,9 @@ void test('protected customer code discovery is off by default and rejects COD, 
       }),
       [],
     );
+    const signedOut = { ...owner, customerId: null, receiptTokenHash: 'exact-receipt-hash' };
+    assert.deepEqual(await customerRiderCodeJobs(db, signedOut), []);
+    await assert.rejects(requestCustomerRiderCode(db, { ...signedOut, jobId: 'job', now: 1 }));
     sqlite.exec("UPDATE orders SET payment_mode='cod' WHERE id='order'");
     assert.deepEqual(await customerRiderCodeJobs(db, owner), []);
     sqlite.exec(

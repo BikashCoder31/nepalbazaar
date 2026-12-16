@@ -1,3 +1,4 @@
+import { guestReceiptMatchSql } from '../../orders/receipt-access';
 import { prepareHandoverStock } from '../../products/order-stock-settlement';
 import type {AtomicActionProof} from '../../orders/action-recovery';
 import {formAnswerSourceSql} from '../../forms/answer-proof';
@@ -978,7 +979,7 @@ export async function cancelCustomerOrder(
     .prepare(
       `SELECT id, status FROM orders
        WHERE order_number = ?
-         AND (receipt_token_hash = ? OR customer_id = ?) LIMIT 1`,
+         AND (${guestReceiptMatchSql()} OR customer_id = ?) LIMIT 1`,
     )
     .bind(
       options.orderNumber,

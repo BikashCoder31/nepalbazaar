@@ -1,3 +1,4 @@
+import { guestReceiptMatchSql } from '../../orders/receipt-access';
 import { routeNewReviewTask } from '../../workflows/review-tasks';
 import {paymentGuard} from '../../payments/manual-receipts';
 import {readRefundCurrentProgress,readReturnRefundPaymentProgress,refundBankReturnSettlementSql,type CustomerRefundPaymentProgress,type RefundCurrentProgress} from '../../payments/refund-current-progress';
@@ -162,7 +163,7 @@ export async function createCustomerReturnRequest(
        INNER JOIN orders ON orders.id = order_items.order_id
        WHERE return_requests.created_request_id = ?
          AND orders.order_number = ?
-         AND (orders.receipt_token_hash = ? OR orders.customer_id = ?)
+         AND (${guestReceiptMatchSql()} OR orders.customer_id = ?)
        LIMIT 1`,
     )
     .bind(
@@ -196,7 +197,7 @@ export async function createCustomerReturnRequest(
         order_items.return_eligible_snapshot AS returnEligible
        FROM orders INNER JOIN order_items ON order_items.order_id = orders.id
        WHERE orders.order_number = ?
-         AND (orders.receipt_token_hash = ? OR orders.customer_id = ?)
+         AND (${guestReceiptMatchSql()} OR orders.customer_id = ?)
          AND order_items.id = ? LIMIT 1`,
     )
     .bind(
@@ -271,7 +272,7 @@ export async function createCustomerReturnRequest(
           'undetermined', ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL,${checkoutCommitClock(database)},?,?,?,?
           FROM order_items INNER JOIN orders ON orders.id = order_items.order_id
           WHERE order_items.id = ? AND orders.order_number = ?
-            AND (orders.receipt_token_hash = ? OR orders.customer_id = ?)
+            AND (${guestReceiptMatchSql()} OR orders.customer_id = ?)
             AND COALESCE(${itemDeliverySql()},-1)=?
             AND order_items.fulfillment_status = 'delivered'
             AND NOT EXISTS (
@@ -613,7 +614,7 @@ export async function listReturnsForCustomerReceipt(
     .prepare(
       `${returnSelect}
        WHERE orders.order_number = ?
-         AND (orders.receipt_token_hash = ? OR orders.customer_id = ?)
+         AND (${guestReceiptMatchSql()} OR orders.customer_id = ?)
        ORDER BY return_requests.requested_at DESC`,
     )
     .bind(orderNumber, receiptTokenHash, customerId)
@@ -633,7 +634,7 @@ export async function getCustomerReturnDetail(
     .prepare(
       `${returnSelect}
        WHERE return_requests.id = ? AND orders.order_number = ?
-         AND (orders.receipt_token_hash = ? OR orders.customer_id = ?) LIMIT 1`,
+         AND (${guestReceiptMatchSql()} OR orders.customer_id = ?) LIMIT 1`,
     )
     .bind(returnRequestId, orderNumber, receiptTokenHash, customerId)
     .first<ReturnCaseRow>();
@@ -652,7 +653,7 @@ function readCustomerReturnClarificationSource(database: D1Database, options: Cu
   return database.prepare(`SELECT r.status, h.waiting_for AS waitingFor, h.clarification_at AS clarificationAt
     FROM return_requests r JOIN order_items i ON i.id = r.order_item_id JOIN orders o ON o.id = i.order_id
     LEFT JOIN return_handling h ON h.case_id = r.id
-    WHERE r.id = ? AND o.order_number = ? AND (o.receipt_token_hash = ? OR o.customer_id = ?)`)
+    WHERE r.id = ? AND o.order_number = ? AND (${guestReceiptMatchSql('o')} OR o.customer_id = ?)`)
     .bind(options.returnRequestId, options.orderNumber, options.receiptTokenHash, options.customerId ?? null)
     .first<{ status: string; waitingFor: string | null; clarificationAt: number | null }>();
 }
@@ -709,7 +710,7 @@ export async function addCustomerReturnClarification(
              SELECT 1 FROM order_items INNER JOIN orders ON orders.id = order_items.order_id
              WHERE order_items.id = return_requests.order_item_id
                AND orders.order_number = ?
-               AND (orders.receipt_token_hash = ? OR orders.customer_id = ?)
+               AND (${guestReceiptMatchSql()} OR orders.customer_id = ?)
            )`,
       )
       .bind(

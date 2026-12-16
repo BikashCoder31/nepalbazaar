@@ -68,7 +68,7 @@ export async function prepareLegacyCancelledDeliveryOrder(db:D1Database,options:
  await db.prepare("UPDATE orders SET status='confirmed',payment_status='pending',delivered_at=NULL,item_subtotal_paisa=2300000,delivery_charge_paisa=60000,grand_total_paisa=2360000,delivery_rate_snapshot_json=? WHERE id='order-1'").bind(JSON.stringify(delivery)).run();
  await db.prepare("UPDATE payments SET status='pending',amount_paisa=2360000 WHERE order_id='order-1'").run();
  await prepareLegacyReturnSources(db,'order-1',{collect:false});
- const access={orderNumber:'HK-TEST-1',receiptTokenHash:'receipt-hash-1'},preview=await cancellationPreview(db,access,['seller-2']);
+ const access={orderNumber:'HK-TEST-1',customerId:'legacy-refund-customer'},preview=await cancellationPreview(db,access,['seller-2']);
  assert.equal(preview.reviewRequired,false);assert.equal(preview.next.delivery,40000);
  await cancelSelectedParcels(db,access,{sellerIds:['seller-2'],fingerprint:preview.fingerprint,requestId:'legacy-original-delivery-cancellation',note:'Cancel this ordinary unpaid whole seller portion before physical handoff.',now:original.at-10});
  await prepareLegacyReturnSources(db,'order-1',{occurredAt:original.at});
