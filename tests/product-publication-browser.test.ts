@@ -132,6 +132,7 @@ for(const grouped of [true,false])void test(grouped?'first publication lets the 
    assert.equal(events(),0);
    await confirm.click();
    await page.getByText('Saved all 5 counts.',{exact:false}).waitFor({timeout:6000});
+   await page.getByLabel('Choose an option',{exact:true}).waitFor({timeout:6000});
    assert.equal(await confirm.count(),0);
    assert.equal(events(),5);
    const body=moves[0];
