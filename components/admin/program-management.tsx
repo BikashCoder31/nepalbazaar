@@ -34,6 +34,18 @@ export function ProgramManagement({
 }) {
   const applicationsOnly = programMode === 'applications_only';
   const simulationAllowed = environmentVerified && (environment?.simulationAllowed ?? false);
+  const production = environmentVerified && environment?.kind === 'production';
+  const model = capabilities.find(item => item.code === activeModel);
+  const individualReview = production && programMode === 'activation_enabled' && model?.selectableForLiveActivation;
+  const programmeStep = () => {
+    if (!production && !simulationAllowed) return 'Check the site environment before activating a maker.';
+    if (simulationAllowed) return applicationsOnly
+      ? 'Applications are open. Choose a model and enable activation to test the next steps.'
+      : model ? 'Review each maker separately in this test.' : 'Choose a model for this test.';
+    if (!model?.selectableForLiveActivation) return 'Choose the sale-linked percentage model in Program settings.';
+    if (applicationsOnly) return 'Applications are open. Enable activation in Program settings to review makers for selling.';
+    return 'Check each maker’s documents, selling terms and invoice setup before allowing orders.';
+  };
   const totals = workspace?.totals;
   return (
     <div className="min-w-0 space-y-6">
@@ -45,20 +57,21 @@ export function ProgramManagement({
       <Card id="program-readiness" className="border-amber-300/60 bg-amber-50/50 dark:bg-amber-950/10">
         <CardHeader>
           <div className="flex flex-wrap items-center gap-3">
-            <Badge variant="outline">
-              {applicationsOnly ? 'Applications Only' : !environmentVerified ? 'Environment unverified' : simulationAllowed ? 'Simulation configured' : 'Production activation blocked'}
+            {applicationsOnly && <Badge variant="outline">Applications Only</Badge>}
+            <Badge variant="secondary">
+              {simulationAllowed ? environment?.recordLabel
+                : !production ? 'Environment unverified'
+                : individualReview ? 'Individual review enabled' : 'Production activation blocked'}
             </Badge>
-            <Badge variant="secondary">{!environmentVerified ? 'Environment unverified' : simulationAllowed ? 'SIMULATED — NOT VALID FOR PRODUCTION' : 'Production activation blocked'}</Badge>
           </div>
           <CardTitle>Managed Maker program readiness</CardTitle>
           <CardDescription>
-            Applicants may create profiles, respond to review, and prepare product drafts.
-            {simulationAllowed ? ' Activation and transaction records in this workspace are for disposable local testing.' : !environmentVerified ? ' The runtime environment has not been verified. Simulation activation remains unavailable.' : ' Both commercial models remain blocked for live activation.'}
-            {' '}Program configuration, maker approval, and product approval are checked separately.
+            Makers can create profiles, answer questions and prepare product drafts.
+            {' '}Each maker and product still needs separate approval.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-3">
-          <ReadinessItem title="Program readiness" detail={applicationsOnly ? 'Applications are open. Configure a commercial model and activation mode for local testing.' : activeModel ? 'A model is selected. Each maker still needs independent review and activation inputs.' : 'Select a commercial model before local activation.'} />
+          <ReadinessItem title="Program readiness" detail={programmeStep()} />
           <ReadinessItem title="Maker readiness" detail={totals ? `${totals.makers} Managed Maker applications · ${totals.awaitingReview} awaiting review. Check each maker’s requirements below.` : 'The shared onboarding and route-specific evidence must be approved.'} />
           <ReadinessItem title="Product readiness" detail={totals ? `${totals.approvedProducts} approved · ${totals.draftProducts} drafts or submissions · ${totals.publishedProducts} published. Publication remains a separate review action.` : 'Each Managed Maker product must pass its own publication review.'} />
         </CardContent>
@@ -85,9 +98,9 @@ export function ProgramManagement({
                   : capability.description}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
-                <p className="text-sm text-muted-foreground">
+                {simulationAllowed && <p className="text-sm text-muted-foreground">
                   {capability.selectableForStagingSimulation ? 'Workflow verified for disposable local testing.' : 'Local workflow unavailable.'}
-                </p>
+                </p>}
                 <p className="text-sm font-medium">
                   {selected
                     ? 'Selected in configuration; transaction use still follows readiness checks.'

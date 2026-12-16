@@ -246,6 +246,39 @@ void test('empty production workspace shows real empty states and keeps simulati
     assert.match(html, /No Managed Maker applications/);
     assert.match(html, /No Managed Maker products/);
     assert.match(html, /Production activation blocked/);
+    assert.doesNotMatch(html, /Individual review enabled/);
     assert.doesNotMatch(html, /SIMULATED — NOT VALID FOR PRODUCTION|Simulated route ready/);
+  } finally { sqlite.close(); }
+});
+
+void test('the production programme and the checklist agree after enabling sale-linked reviews', async () => {
+  const { sqlite } = await fixture();
+  try {
+    globalThis.programHubRuntime = 'production';
+    const Page = (await import('../app/admin/programs/page')).default;
+    const insert = sqlite.prepare(`INSERT INTO business_setting_versions
+      (id,setting_key,version,value_json,status,revision,change_control,effective_from,reason,created_by,created_at,last_request_id)
+      VALUES (?,?,1,?,'published',1,'controlled',1,'Fixture','reviewer',1,?)`);
+    insert.run('mode', 'managed_maker_program_mode', JSON.stringify('activation_enabled'), 'mode-fixture');
+    const missingModel = renderToStaticMarkup(await Page());
+    assert.match(missingModel, /Production activation blocked/);
+    assert.doesNotMatch(missingModel, /Individual review enabled/);
+
+    insert.run('model', 'managed_maker_active_model', JSON.stringify('managed_sale_linked_percentage_v1'), 'model-fixture');
+    const enabled = renderToStaticMarkup(await Page());
+    assert.match(enabled, /The sale-linked programme is enabled/);
+    assert.match(enabled, /Individual review enabled/);
+    assert.match(enabled, /Check order eligibility/);
+    assert.match(enabled, /Live activation unavailable/); // The fixed-price model stays restricted.
+    assert.doesNotMatch(enabled, /Production activation blocked|Both commercial models remain blocked|disposable local testing|Complete simulation inputs|Review simulation requirements/);
+
+    globalThis.programHubRuntime = 'local_staging';
+    const simulated = renderToStaticMarkup(await Page());
+    assert.match(simulated, /SIMULATED — NOT VALID FOR PRODUCTION/);
+    assert.doesNotMatch(simulated, /Individual review enabled/);
+    globalThis.programHubRuntime = '';
+    const unknown = renderToStaticMarkup(await Page());
+    assert.match(unknown, /Environment unverified/);
+    assert.doesNotMatch(unknown, /Individual review enabled/);
   } finally { sqlite.close(); }
 });
