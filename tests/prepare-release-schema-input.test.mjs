@@ -109,7 +109,7 @@ void test('schema generation cannot target canonical assets, an ancestor, or a d
   }
 });
 
-void test('only pushes to main can deploy staging and verification jobs have no deployment credentials', async () => {
+void test('only enabled code pushes to main can use the staging environment and deployment credentials', async () => {
   // GitHub owns workflow scheduling; it cannot be exercised locally without dispatch.
   // Inspect the job-level YAML scalars, rather than running any retained SSH step.
   const source = await readFile(resolve(root, '.github/workflows/verify-release.yml'), 'utf8');
@@ -120,8 +120,10 @@ void test('only pushes to main can deploy staging and verification jobs have no 
   const conditions = [...staging[2].matchAll(/^    if: (.+)\r?$/gm)];
   assert.equal(conditions.length, 1, 'Exactly one job-level deployment condition');
   const expression = conditions[0][1].trim().match(/^\$\{\{\s*(.*?)\s*\}\}$/)?.[1];
-  assert.equal(expression, "github.event_name == 'push' && github.ref == 'refs/heads/main'");
-  assert.deepEqual([...staging[2].matchAll(/secrets\.([A-Z_]+)/g)].map((match) => match[1]), ['BABAL_STAGING_SSH_KEY']);
+  assert.equal(expression, "github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository_id == '1483902540' && vars.HASTABAZAAR_STAGING_ENABLED == 'true' && needs.plan.outputs.lane == 'code'");
+  assert.match(staging[2], /^    environment: staging$/m);
+  assert.match(staging[2], /^    needs: \[plan, package\]$/m);
+  assert.deepEqual([...staging[2].matchAll(/secrets\.([A-Z_]+)/g)].map((match) => match[1]), ['BABAL_STAGING_SSH_KEY', 'BABAL_STAGING_TARGET', 'BABAL_STAGING_HOST_KEY']);
   assert.match(staging[2], /node scripts\/deployment\/send-staging\.mjs verified-release/);
   for (const job of jobs.filter(job => job[1] !== 'staging')) {
     assert.doesNotMatch(job[2], /secrets\.|STAGING_(?:KEY|KNOWN_HOSTS)|send-staging|\bssh(?:-agent|-add|-keyscan)?\b|\bscp\b/i, job[1]);
