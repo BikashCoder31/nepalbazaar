@@ -193,6 +193,7 @@ export const CURRENT_SCHEMA_TABLE_GROUPS = {
     'service_incident_governance',
     'service_incident_legacy_links',
     'service_incident_links',
+    'shop_invoice_counter',
     'team_access_reviews',
     'team_availability',
     'team_checkpoints',

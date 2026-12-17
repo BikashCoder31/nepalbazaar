@@ -475,6 +475,29 @@ void test('all private, public and unreferenced media bytes/metadata survive enc
   }
 });
 
+void test('the last shared shop invoice number is durable in encrypted backups', async () => {
+  const f = fixture();
+  try {
+    const migration = await readFile('drizzle/0178_shop_invoices.sql', 'utf8');
+    f.sqlite.exec(migration.split('--> statement-breakpoint').slice(0, 4).join('\n'));
+    f.sqlite.exec('UPDATE shop_invoice_counter SET last_number=last_number+1 WHERE id=1');
+    const name = 'shop_invoice_counter';
+    assert.equal(classifySqlTransferTable(name), 'durable');
+    assert.equal(requiredPortableTableClass(name), 'durable');
+    assert.throws(() => classifySqlTransferTable(name, { [name]: 'transient' }), /overridden/i);
+    const passphrase = 'fictional shop invoice backup passphrase';
+    const chunks = [];
+    for await (const chunk of preparePortableTransfer(f.source, { passphrase })) chunks.push(chunk);
+    const report = await inspectPortableTransfer(Buffer.concat(chunks), passphrase);
+    const table = report.inventory.tables.find(entry => entry.name === name);
+    assert.equal(table?.classification, 'durable');
+    assert.equal(table?.rowCount, 1);
+    assert.equal(f.sqlite.prepare('SELECT last_number FROM shop_invoice_counter').get()?.last_number, 1);
+  } finally {
+    f.dispose();
+  }
+});
+
 void test('retained seller dispatch evidence requires its exact private media and preserves the archived bytes', async () => {
   const f = fixture();
   const key = 'private/seller-dispatch-evidence/fictional-photo';
