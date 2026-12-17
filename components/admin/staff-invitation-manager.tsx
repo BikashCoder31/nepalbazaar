@@ -241,7 +241,7 @@ function StaffInvitationManagerBody({
           <Link href="/admin/staff-form-history?kind=staff-invitation" className="inline-flex min-h-11 items-center text-sm underline">View invitation form history</Link>
         </fieldset>
       </form>
-      {message ? <output aria-live="polite" className="block text-sm font-medium text-emerald-700">{message}</output> : null}
+      {message ? <output aria-live="polite" className="block text-sm font-medium text-foreground">{message}</output> : null}
       {error ? <p role="alert" className="text-sm font-medium text-destructive">{error}</p> : null}
       {command.pending ? (
         <section className="space-y-3 rounded-lg border p-4" aria-label="Original invitation action recovery">
@@ -259,6 +259,10 @@ function StaffInvitationManagerBody({
       {pendingInvitations.length ? (
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">Pending access</h3>
+          <p className="text-sm text-muted-foreground">
+            Still waiting for an email? Ask the person to open <strong>/admin</strong> in their own browser,
+            sign in with the address below and set up two-step sign-in if asked.
+          </p>
           {pendingInvitations.map((invitation) => (
             <div key={invitation.id} className="flex items-center justify-between gap-3 rounded-lg border bg-card px-3">
               <span className="min-w-0 break-all text-sm">{invitation.email}</span>

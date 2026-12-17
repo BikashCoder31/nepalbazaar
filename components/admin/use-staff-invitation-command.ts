@@ -40,7 +40,10 @@ export function useStaffInvitationCommand(actorId:string,callbacks:Callbacks){
    if(!response.ok){if(rejected){forget(attempt.ref);setRam(null);}else{original={...original,uncertain:true};setRam(original);}if([401,403].includes(response.status))deny();else if(rejected&&object(data))callbacks.rejected?.(response,data);setError(object(data)&&typeof data.error==='string'?data.error:'The original invitation action remains unconfirmed.');return false;}
    const valid=attempt.ref.kind==='invite'?validCreation(data,attempt.ref,true):object(data)&&data.id===attempt.ref.id&&data.actorId===actorId&&data.revoked===true;
    if(!valid){setRam({...original,uncertain:true});setError('The original invitation is unconfirmed. Check its saved outcome or retry the retained exact request.');return false;}
-   complete(attempt.ref,attempt.ref.kind==='invite'?'The original invitation creation is recorded. Current invitation status: '+String((data as Record<string,unknown>).status)+'. Email delivery is not confirmed here.':'The invitation revocation is recorded.');return true;
+   const result = attempt.ref.kind === 'invite'
+    ? object(data) && typeof data.message === 'string' ? data.message : 'Invitation saved. Check the email status before trying again.'
+    : 'The invitation revocation is recorded.';
+   complete(attempt.ref,result);return true;
   }catch{if(current()){setRam({...original,uncertain:true});setError('The original invitation is unconfirmed. Check its saved outcome or retry the retained exact request.');}return false;}
   finally{if(flight.current===token)flight.current=null;if(current())setBusy(false);}
  }

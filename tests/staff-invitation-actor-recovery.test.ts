@@ -3,13 +3,13 @@ import test from 'node:test';
 import {registerHooks} from 'node:module';
 import {completeVersionFixture} from './helpers/complete-version-fixture';
 
-const state={db:null as D1Database|null,subject:'external-staff-b',email:'foreign@local.hastabazaar.test',mail:0};
+const state={db:null as D1Database|null,subject:'external-staff-b',email:'foreign@local.hastabazaar.test',mail:0,send:() => undefined as unknown};
 (globalThis as typeof globalThis&{staffInvitationFixture:typeof state}).staffInvitationFixture=state;
 registerHooks({resolve(specifier,context,next){const modules:Record<string,string>={
  'cloudflare:workers':'export const env={get DB(){return globalThis.staffInvitationFixture.db},HASTABAZAAR_RUNTIME_ENV:"local_staging",NODE_ENV:"development",APP_ORIGIN:"http://localhost:3018"};',
  'next/navigation':'export function redirect(url){throw Error(url)};',
  '@/app/auth':'export async function getAuthenticatedUser(){return{userId:globalThis.staffInvitationFixture.subject,email:globalThis.staffInvitationFixture.email,fullName:"Fictional staff",mailboxVerified:true}};export const requireAuthenticatedUser=getAuthenticatedUser;',
- '@/lib/email/staff-invitation':'export async function sendStaffInvitationEmail(){globalThis.staffInvitationFixture.mail++;}',
+ '@/lib/email/staff-invitation':'export async function sendStaffInvitationEmail(){globalThis.staffInvitationFixture.mail++;return globalThis.staffInvitationFixture.send();}',
  };return modules[specifier]?{url:'data:text/javascript,'+encodeURIComponent(modules[specifier]),shortCircuit:true}:next(specifier,context);}});
 const input={email:'fictional-invited@local.hastabazaar.test',role:'admin',permissions:['order.manage'],requestId:'original-invitation',formVersion:1,customAnswers:[]};
 function request(path:string,actor:string,method='POST',body:unknown=input){return new Request('http://localhost:3018'+path,{method,headers:{origin:'http://localhost:3018','content-type':'application/json','X-Hastabazaar-Actor':actor},...(method==='GET'||method==='DELETE'?{}:{body:JSON.stringify(body)})});}
@@ -56,8 +56,10 @@ void test('actual staff invitation and permission routes reject another eligible
   let original:{id:string;expiresAt:number};
   await t.test('matched internal actor creates once and GET/replay never resend',async()=>{
    const created=await collection.POST(request('/api/admin/staff-invitations','foreign'));assert.equal(created.status,201,await created.clone().text());
+   assert.equal((await created.clone().json() as {emailStatus:string}).emailStatus,'unconfirmed');
    original=await created.json() as typeof original;assert.equal(state.mail,1);
    const replay=await collection.POST(request('/api/admin/staff-invitations','foreign'));assert.equal(replay.status,200,await replay.clone().text());assert.equal(state.mail,1);
+   assert.equal((await replay.json() as {emailStatus:string}).emailStatus,'skipped');
    const outcome=await collection.GET(request('/api/admin/staff-invitations?requestId='+input.requestId,'foreign','GET'));
    assert.equal(outcome.status,200,await outcome.clone().text());assert.deepEqual(await outcome.json(),{recorded:true,requestId:input.requestId,id:original.id,expiresAt:original.expiresAt,status:'pending'});assert.equal(state.mail,1);
    const missing=await collection.GET(request('/api/admin/staff-invitations?requestId=unknown-original','foreign','GET'));assert.equal(missing.status,404);assert.equal((await missing.json() as {code:string}).code,'outcome_unconfirmed');assert.equal(state.mail,1);
@@ -190,4 +192,29 @@ void test('original invitation receipt binds original command and authenticated 
    assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='staff.invitation.created' AND request_id='legacy-original'").get()!.n,1);
   });
  }finally{f.dispose();}
+});
+
+void test('an invitation stays pending even when the sender cannot confirm an email',async()=>{
+ const f=await completeVersionFixture(Date.now());
+ state.db=f.db;state.mail=0;state.subject='external-staff-b';state.email='foreign@local.hastabazaar.test';
+ retainedPublication(f);
+ f.sqlite.exec("UPDATE users SET auth_subject='external-staff-b' WHERE id='foreign';INSERT INTO user_roles(user_id,role,assigned_at) VALUES('foreign','super_admin',1)");
+ try{
+  const collection=await import('../app/api/admin/staff-invitations/route');
+  for(const [expected,send,copy] of [
+   ['accepted',()=>({transport:'provider',outcome:'accepted'}),/mail service accepted/],
+   ['captured',()=>({transport:'capture',outcome:'captured'}),/test inbox/],
+   ['unconfirmed',()=>{throw Error('private transport fault');},/sign in at \/admin/],
+  ] as const){
+   state.send=send;
+   const body={...input,email:expected+'@local.hastabazaar.test',requestId:'invite-'+expected};
+   const result=await collection.POST(request('/api/admin/staff-invitations','foreign','POST',body));
+   assert.equal(result.status,201,await result.clone().text());
+   const data=await result.json() as Record<string,unknown>;
+   assert.equal(data.status,'pending');assert.equal(data.emailStatus,expected);
+   assert.equal(data.emailDelivered,false);assert.equal(data.emailAttempted,true);
+   assert.match(String(data.message),copy);assert.doesNotMatch(JSON.stringify(data),/private transport fault/);
+  }
+  assert.equal(state.mail,3);
+ }finally{state.send=()=>undefined;state.db=null;f.dispose();}
 });

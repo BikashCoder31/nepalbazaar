@@ -1,16 +1,9 @@
 import { env } from 'cloudflare:workers';
 
 import type { StaffRole } from '@/lib/auth/staff';
+import type { DeliveryMailService, MailDeliveryReceipt } from '@/lib/email/delivery-attempts';
 
-type EmailService = {
-  configured?: boolean;
-  send(message: {
-    to: string;
-    subject: string;
-    text: string;
-    html: string;
-  }): Promise<void>;
-};
+type EmailService = Pick<DeliveryMailService, 'send'> & { configured?: boolean };
 
 type EmailEnvironment = {
   APP_ORIGIN?: string;
@@ -44,7 +37,7 @@ export async function sendStaffInvitationEmail(options: {
   email: string;
   role: StaffRole;
   expiresAt: number;
-}): Promise<void> {
+}): Promise<MailDeliveryReceipt | void> {
   const current = bindings();
   if (!current.EMAIL || !isEmailDeliveryConfigured()) {
     throw new Error('Email delivery is not configured.');
@@ -60,7 +53,7 @@ export async function sendStaffInvitationEmail(options: {
     timeZone: 'Asia/Kathmandu',
   }).format(new Date(options.expiresAt));
 
-  await current.EMAIL.send({
+  return current.EMAIL.send({
     to: options.email,
     subject: `Your Hastabazaar ${roleLabel} invitation`,
     text: [

@@ -726,7 +726,15 @@ export async function deliverBusinessEmails(
         if(outcome.outcome==='cancelled'){
           await db.prepare("UPDATE notification_messages SET status='cancelled',failure_reason='obsolete_or_access_changed',delivery_claim_token=NULL,delivery_lease_until=0 WHERE id=? AND delivery_claim_token=?").bind(job.id,token).run();cancelled++;
         }else{
-          await db.prepare("UPDATE notification_messages SET status='failed',failure_reason=?,delivery_next_attempt_at=?,delivery_attempts=delivery_attempts-?,delivery_claim_token=NULL,delivery_lease_until=0 WHERE id=? AND delivery_claim_token=?").bind(outcome.failureCode??'delivery_held',outcome.retryAt??(outcome.outcome==='intervention'?clock()+60_000:0),outcome.outcome==='held'?1:0,job.id,token).run();
+          // A rate limit can delay the first send before the provider is contacted.
+          const waiting = outcome.outcome === 'held' && outcome.retryAt != null && attemptNumber === 1;
+          await db.prepare(`UPDATE notification_messages SET status=?,failure_reason=?,delivery_next_attempt_at=?,
+            delivery_attempts=delivery_attempts-?,delivery_claim_token=NULL,delivery_lease_until=0
+            WHERE id=? AND delivery_claim_token=?`).bind(
+            waiting ? 'queued' : 'failed', waiting ? null : outcome.failureCode ?? 'delivery_held',
+            outcome.retryAt ?? (outcome.outcome === 'intervention' ? clock() + 60_000 : 0),
+            outcome.outcome === 'held' ? 1 : 0, job.id, token,
+          ).run();
           if(outcome.outcome!=='held')failed++;
         }
       }
@@ -804,6 +812,9 @@ export async function businessEmailQueue(db: D1Database, now = Date.now(), optio
   }));
 }
 
+// Older workers wrote failed for a first-send hold. Never override actual delivery history.
+export const unattemptedBusinessHoldSql = "(n.status='failed' AND COALESCE(n.failure_reason,'')='delivery_held' AND n.delivery_attempts=0 AND a.id IS NULL)";
+
 export async function businessEmailQueueSummary(db:D1Database,now=Date.now(),transport?:Pick<OrderMailService,'transportKey'|'configurationFingerprint'>) {
   const allowed=supportedTemplates.map(()=>'?').join(',');
   const pending="n.status IN ('queued','failed') AND COALESCE(a.phase,'') NOT IN ('accepted','captured','cancelled')";
@@ -813,7 +824,7 @@ export async function businessEmailQueueSummary(db:D1Database,now=Date.now(),tra
   const eligible=`${pending} AND ${accounted} AND COALESCE(a.phase,'') NOT IN ('handoff_started','uncertain') AND NOT(COALESCE(a.phase,'')='not_accepted' AND COALESCE(a.failure_category,'') IN ('permanent_recipient','configuration')) AND n.delivery_next_attempt_at<=? AND n.delivery_lease_until<=?`;
   const row=await db.prepare(`SELECT
     COALESCE(SUM(CASE WHEN ${pending} THEN 1 ELSE 0 END),0) AS pending,
-    COALESCE(SUM(CASE WHEN ${pending} AND n.status='failed' THEN 1 ELSE 0 END),0) AS failures,
+    COALESCE(SUM(CASE WHEN ${pending} AND n.status='failed' AND NOT ${unattemptedBusinessHoldSql} THEN 1 ELSE 0 END),0) AS failures,
     COALESCE(SUM(CASE WHEN ${intervention} THEN 1 ELSE 0 END),0) AS intervention,
     COALESCE(SUM(CASE WHEN ${uncertain} THEN 1 ELSE 0 END),0) AS uncertain,
     COALESCE(SUM(CASE WHEN ${pending} AND n.delivery_lease_until>? THEN 1 ELSE 0 END),0) AS activeLeases,

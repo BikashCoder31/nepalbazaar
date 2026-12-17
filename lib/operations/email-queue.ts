@@ -40,6 +40,7 @@ export function orderEmailHistorySource(now: number) {
       WHEN source.status IN ('queued','retry','sending') AND source.accountedHistory=0 AND source.leaseUntil<=? THEN 'uncertain'
       WHEN source.status='cancelled' OR source.skipReason IS NOT NULL THEN 'skipped'
       WHEN source.deliveryPhase='not_accepted' AND COALESCE(source.failureCategory,'unknown')<>'temporary' THEN 'intervention'
+      WHEN source.status='retry' AND source.failureCode='delivery_held' AND source.attempts=0 AND source.deliveryPhase IS NULL THEN 'queued'
       ELSE source.status END AS displayStatus FROM (
     SELECT j.id,j.order_id AS orderId,o.order_number AS orderNumber,j.order_status AS orderStatus,
       o.status AS currentStatus,j.status,j.attempts,j.created_at AS createdAt,

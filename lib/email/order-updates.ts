@@ -324,7 +324,13 @@ export async function deliverOrderEmails(
         if(outcome.outcome==='cancelled'){
           await db.prepare("UPDATE order_email_jobs SET status='cancelled',failure_code='obsolete_order_state',lease_until=0,claim_token=NULL WHERE id=? AND claim_token=?").bind(job.id,claim).run();cancelled++;
         }else{
-          await db.prepare("UPDATE order_email_jobs SET status='retry',next_attempt_at=?,failure_code=?,lease_until=0,claim_token=NULL,attempts=attempts-? WHERE id=? AND claim_token=?").bind(outcome.retryAt??(outcome.outcome==='intervention'?(options.now??Date.now())+60_000:0),outcome.failureCode??'delivery_held',outcome.outcome==='held'?1:0,job.id,claim).run();
+          const waiting = outcome.outcome === 'held' && outcome.retryAt != null && (data.attempts ?? job.attempts + 1) === 1;
+          await db.prepare(`UPDATE order_email_jobs SET status=?,next_attempt_at=?,failure_code=?,
+            lease_until=0,claim_token=NULL,attempts=attempts-? WHERE id=? AND claim_token=?`).bind(
+            waiting ? 'queued' : 'retry',
+            outcome.retryAt ?? (outcome.outcome === 'intervention' ? (options.now ?? Date.now()) + 60_000 : 0),
+            waiting ? null : outcome.failureCode ?? 'delivery_held', outcome.outcome === 'held' ? 1 : 0, job.id, claim,
+          ).run();
           if(outcome.outcome!=='held')failed++;
         }
         continue;

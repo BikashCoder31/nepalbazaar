@@ -5,7 +5,7 @@ import { marketplaceSubject } from '../email/message-layout';
 import { bankPaymentInstructionsSubject } from '../email/business-message';
 import { orderEmailSubject } from '../email/order-updates';
 import { sellerNotificationEmail } from '../sellers/registration-email';
-import { supportedTemplates } from './business-notifications';
+import { supportedTemplates, unattemptedBusinessHoldSql } from './business-notifications';
 import { EmailDeliveryOverviewError, type EmailDeliveryOverview } from './email-delivery-overview';
 import { orderEmailHistorySource } from './email-queue';
 import { orderStatusMessages } from './message-event-catalog';
@@ -93,6 +93,7 @@ function queueSource(db: D1Database, now: number, scope?: MessageScope, target?:
     WHEN n.status='sent' THEN 'sent_record'
     WHEN n.status='cancelled' OR a.phase='cancelled' THEN 'expired'
     WHEN n.delivery_lease_until>? THEN 'waiting'
+    WHEN ${unattemptedBusinessHoldSql} THEN 'waiting'
     WHEN n.status='failed' OR a.phase IN ('handoff_started','uncertain','not_accepted')
       OR NOT ${accountedDeliveryAttemptsSql('business','n.id','n.delivery_attempts')} THEN 'failed'
     ELSE 'waiting' END AS state,

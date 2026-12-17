@@ -102,15 +102,19 @@ export async function POST(request: Request): Promise<Response> {
     );
     const outcome=await readStaffInvitationOutcome(db,{actorId:staff.id,actorAuthSubject:staff.authSubject,requestId:body.requestId,now:Date.now()});
     if(!outcome)return fail({recorded:false,code:'outcome_unconfirmed',error:'Check the original invitation outcome before trying again.'},503);
-    let emailAttempted=false,emailFailed=false;
+    let emailStatus: 'accepted' | 'captured' | 'unconfirmed' | 'skipped' = 'skipped';
     if(!invitation.duplicate&&outcome.status==='pending')try {
-      emailAttempted=true;
-      await sendStaffInvitationEmail({
+      const receipt = await sendStaffInvitationEmail({
         email,
         role: role as StaffRole,
         expiresAt: invitation.expiresAt,
       });
-    } catch {emailFailed=true;}
+      if (receipt?.transport === 'provider' && receipt.outcome === 'accepted') emailStatus = 'accepted';
+      else if (receipt?.transport === 'capture' && receipt.outcome === 'captured') emailStatus = 'captured';
+      else emailStatus = 'unconfirmed';
+    } catch {
+      emailStatus = 'unconfirmed';
+    }
     const confirmed=await requireStaffIntentApi(request,'admin.invite',staff.id);
     if(confirmed.authSubject!==staff.authSubject)throw new StaffAuthorizationError('Refresh the current staff workspace.',403);
     const current=await readStaffInvitationOutcome(db,{actorId:staff.id,actorAuthSubject:staff.authSubject,requestId:body.requestId,now:Date.now()});
@@ -119,11 +123,14 @@ export async function POST(request: Request): Promise<Response> {
       {
         ...invitation,
         ...reference,recorded:true,status:current.status,phase:'recorded',
-        message:invitation.duplicate?'Invitation already created for this request.':emailFailed?
-          'Access invitation created, but its email could not be confirmed. Check the email settings.':
-          'Access invitation created. Check the recipient mailbox or local mail capture.',
-        // This legacy sender returns void; resolution is not provider acceptance proof.
-        emailDelivered:false,emailAttempted,
+        message: current.status !== 'pending' ? 'Invitation status is ' + current.status + '.' : {
+          accepted: 'Invitation saved. The mail service accepted the email. Ask them to check their inbox or spam folder.',
+          captured: 'Invitation saved. The test inbox caught the email. No email went out.',
+          unconfirmed: 'Invitation saved. We could not confirm the email was sent. Ask them to sign in at /admin with the invited address.',
+          skipped: 'This invitation was already saved. No second email was sent.',
+        }[emailStatus],
+        // Acceptance by the sender cannot prove arrival in an inbox.
+        emailStatus, emailDelivered: false, emailAttempted: emailStatus !== 'skipped',
       },
       invitation.duplicate?200:201,
     );

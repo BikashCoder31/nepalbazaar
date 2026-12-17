@@ -1,7 +1,11 @@
 import {createStaffApplicationNotice} from './helpers/second-maker-notification';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deliverBusinessEmails } from '../lib/operations/business-notifications';
+import { businessEmailQueueSummary, deliverBusinessEmails } from '../lib/operations/business-notifications';
+import { deliverOrderEmails } from '../lib/email/order-updates';
+import { emailQueueSummary, listOrderEmailHistory } from '../lib/operations/email-queue';
+import { manualOrderFixture } from './helpers/manual-payment-fixture';
+import { fakeProviderMail } from './helpers/fake-provider-mail';
 import { auditManualEmailProcessing } from '../lib/operations/manual-email-audit';
 import { emailDeliveryWarning, emailSenderStatus, readAdminMessages, readMessageResendTarget } from '../lib/operations/admin-message-history';
 import { operationalNotificationRequestId } from '../lib/operations/event-catalog';
@@ -9,6 +13,59 @@ import { MailDeliveryError, type DeliveryMailService } from '../lib/email/delive
 import { completeVersionFixture } from './helpers/complete-version-fixture';
 
 const now = 1_800_000_000_000;
+
+void test('a first send waiting for its slot stays queued in seller and order history until accepted once', async () => {
+  const f = await manualOrderFixture({ method: 'cod' });
+  try {
+    const start = f.now + 60_000;
+    const due = start + 60_000;
+    const origin = 'https://mailtest.local.hastabazaar.test';
+    await createStaffApplicationNotice(f.db, start);
+    const business = String(f.sqlite.prepare(`SELECT id FROM notification_messages WHERE related_id='another-maker'
+      AND channel='email' AND recipient_user_id='second-maker-user' AND template_key='business.seller_application.submitted'`).get()!.id);
+    const order = String(f.sqlite.prepare(`SELECT id FROM order_email_jobs WHERE order_id=?
+      AND order_status=(SELECT status FROM orders WHERE id=?)`).get(f.orderId, f.orderId)!.id);
+    const sent: string[] = [];
+    const sender = fakeProviderMail({ async send(_message, context) { sent.push(context!.deliveryId); } });
+    const run = async (at: number, mail = sender) => {
+      await deliverBusinessEmails(f.db, mail, origin, { now: at, jobId: business });
+      await deliverOrderEmails(f.db, mail, origin, { now: at, jobId: order });
+    };
+    await run(start, { ...sender, async reserveQueuedSend() { return due; } });
+    assert.equal(f.sqlite.prepare('SELECT status FROM notification_messages WHERE id=?').get(business)?.status, 'queued');
+    assert.equal(f.sqlite.prepare('SELECT status FROM order_email_jobs WHERE id=?').get(order)?.status, 'queued');
+    const waiting = async () => {
+      for (const [id, kind, scope] of [
+        [business, 'business', { kind: 'seller', id: 'another-maker' }],
+        [order, 'order', { kind: 'order', id: f.orderId }],
+      ] as const) {
+        const history = await readAdminMessages(f.db, 'reviewer', { now: start, scope, view: 'waiting' });
+        const row = history.messages.find(message => message.id === id);
+        assert.ok(row);
+        assert.equal(row.nextAt, due);
+        assert.equal(row.reason, null);
+        assert.equal(row.resendAllowed, false);
+        assert.equal(await readMessageResendTarget(f.db, 'reviewer', kind, id, start), null);
+      }
+      assert.equal((await businessEmailQueueSummary(f.db, start)).failures, 0);
+      assert.equal((await emailQueueSummary(f.db, start)).failures, 0);
+      assert.equal((await listOrderEmailHistory(f.db, { reference: order }, start)).jobs[0]?.displayStatus, 'queued');
+    };
+    await waiting();
+    // Rows written by the previous sender must read correctly without a migration.
+    f.sqlite.prepare("UPDATE notification_messages SET status='failed',failure_reason='delivery_held' WHERE id=?").run(business);
+    f.sqlite.prepare("UPDATE order_email_jobs SET status='retry',failure_code='delivery_held' WHERE id=?").run(order);
+    await waiting();
+    await run(due - 1);
+    assert.deepEqual(sent, []);
+    assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM email_delivery_attempts WHERE queue_id IN (?,?)').get(business,order)?.n, 0);
+    await run(due);
+    await run(due + 60_000);
+    assert.deepEqual(sent, ['business:' + business, 'order:' + order]);
+    const history = await readAdminMessages(f.db, 'reviewer', { now: due + 60_000, view: 'delivered' });
+    for (const id of [business, order]) assert.equal(history.messages.find(row => row.id === id)?.sentAt, due);
+  } finally { f.dispose(); }
+});
 
 void test('the email workspace preserves capture and failure evidence and scopes pairs to the exact record and recipient', async () => {
   const f = await completeVersionFixture(now - 20 * 60_000);
@@ -110,13 +167,21 @@ void test('targeted resend keeps other jobs and uses the original id with an aud
     } };
     const early = await deliverBusinessEmails(f.db, mode, 'http://localhost:3018', { jobId: fixture.id, limit: 1, now });
     assert.equal(early.accepted, 0);
+    // Pacing a retry must not erase a real rejection, or let a resend jump the queue.
+    const retryAt = original.nextAt + 60_000;
+    await deliverBusinessEmails(f.db, { ...mode, async reserveQueuedSend() { return retryAt; } },
+      'http://localhost:3018', { jobId: fixture.id, limit: 1, now: original.nextAt });
+    const deferred = await readMessageResendTarget(f.db, 'reviewer', 'business', fixture.id, original.nextAt);
+    assert.equal(deferred?.resendAllowed, true);
+    assert.equal(deferred.nextAt, retryAt);
+    assert.equal((await businessEmailQueueSummary(f.db, original.nextAt)).failures, 1);
     const attempts = await auditManualEmailProcessing(f.db, 'reviewer', () => deliverBusinessEmails(
-      f.db, mode, 'http://localhost:3018', { jobId: fixture.id, limit: 1, now: original.nextAt },
+      f.db, mode, 'http://localhost:3018', { jobId: fixture.id, limit: 1, now: retryAt },
     ), 'capture-one', () => now, 'business', fixture.id);
     assert.equal(attempts.accepted, 1);
     const sent = f.sqlite.prepare("SELECT queue_id AS id FROM email_delivery_attempts WHERE phase='captured'").all();
     assert.deepEqual(sent.map(row => row.id), [fixture.id]);
-    const again = await deliverBusinessEmails(f.db, mode, 'http://localhost:3018', { jobId: fixture.id, limit: 1, now: original.nextAt });
+    const again = await deliverBusinessEmails(f.db, mode, 'http://localhost:3018', { jobId: fixture.id, limit: 1, now: retryAt });
     assert.equal(again.accepted, 0);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM audit_logs WHERE subject_id=? AND request_id LIKE 'capture-one:%'").get(fixture.id)?.n, 2);
   } finally { f.dispose(); }
