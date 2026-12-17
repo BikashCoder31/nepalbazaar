@@ -23,7 +23,7 @@ export default async function LinkGooglePage() {
     {matches && session.mailboxVerified ? <>
       <h1 className="font-heading text-3xl">Link your Google account?</h1>
       <p className="break-words">Next time, you can use Google to sign in to {identity.email}. Your orders and password stay the same.</p>
-      <form method="post" action="/api/auth/google/link" className="grid gap-3">
+      <form data-form-id="system.google-link" method="post" action="/api/auth/google/link" className="grid gap-3">
         <input type="hidden" name="confirmation" value={pending.confirmation} />
         <button className="min-h-11 rounded-xl bg-primary px-4 py-3 font-semibold text-white" name="choice" value="link">Link Google and continue</button>
         <button className="min-h-11 rounded-xl border px-4 py-3 font-semibold" name="choice" value="skip">Continue without linking</button>

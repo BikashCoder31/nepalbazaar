@@ -49,6 +49,7 @@ void test('cart, logout and local-role controls retain explicit protected no-ans
 
 void test('security and backup controls reject configurable questions and generic secret answers without requiring publication', () => {
   const controls = [
+    ['system.google-link', '/api/auth/google/link', 'customer'],
     ['system.manual-payment-replacement', '/api/admin/payments', 'super_admin'],
     ['system.backup-export', '/api/admin/backup-transfer', 'super_admin'],
     ['system.backup-key-recovery', '/api/admin/backup-transfer', 'super_admin'],

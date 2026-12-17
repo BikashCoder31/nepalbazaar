@@ -35,6 +35,7 @@ void test('the reviewed source inventory includes fixed security controls beside
     { path: 'app/admin/orders/page.tsx', ordinal: 1, formId: 'staff.order-queue-filter' },
     { path: 'app/admin/referrals/page.tsx', ordinal: 1, formId: 'staff.referral-report-filter' },
     { path: 'app/admin/sellers/page.tsx', ordinal: 1, formId: 'staff.seller-registry-filter' },
+    { path: 'app/auth/link-google/page.tsx', ordinal: 1, formId: 'system.google-link' },
     { path: 'app/seller-access-denied/page.tsx', ordinal: 1, formId: 'identity.logout' },
     { path: 'app/staff-access-denied/page.tsx', ordinal: 1, formId: 'identity.logout' },
     { path: 'components/account/account-navigation.tsx', ordinal: 1, formId: 'identity.logout' },

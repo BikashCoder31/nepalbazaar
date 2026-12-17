@@ -36,6 +36,13 @@ function fixedSecurityForm(
 /** Source inventory only: native security and portability handlers own these controls. */
 export const SECURITY_FORM_CONTRACTS: Readonly<Record<string, FormDefinition>> =
   Object.freeze({
+    'system.google-link': fixedSecurityForm(
+      'system.google-link',
+      'customer',
+      '/api/auth/google/link',
+      ['confirmation', 'choice'],
+      'Link Google only after the account holder signs in again and agrees. Choosing to skip keeps the current sign-in method.',
+    ),
     'system.assisted-recovery-request': fixedSecurityForm(
       'system.assisted-recovery-request',
       'super_admin',
