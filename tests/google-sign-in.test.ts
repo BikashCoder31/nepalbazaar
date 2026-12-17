@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { commissionDatabase } from './helpers/commission-database';
 import { googleConfiguration } from '../lib/auth/google-oauth';
@@ -40,6 +42,26 @@ void test('Google sign-in and explicit account linking use a verified Google ID 
   const start = await import('../app/api/auth/google/route');
   const callback = await import('../app/api/auth/google/callback/route');
   const link = await import('../app/api/auth/google/link/route');
+  const { GoogleSignIn } = await import('../components/auth/google-sign-in');
+  const globals = globalThis as unknown as { React?: typeof React };
+  const originalReact = globals.React;
+  globals.React = React;
+  t.after(() => { if (originalReact) globals.React = originalReact; else delete globals.React; });
+  // A visitor may start on a www alias. The host-only flow cookie must reach the callback.
+  const button = () => renderToStaticMarkup(GoogleSignIn({ returnTo: '/sell' }));
+  const html = button();
+  const href = html.match(/href="([^"]+)"/)?.[1];
+  assert.ok(href);
+  for (const host of [origin, 'https://www.shop.example.test']) {
+    const url: URL = new URL(href, host);
+    assert.equal(url.origin, new URL(config.redirectUri).origin);
+    assert.equal(url.pathname, '/api/auth/google');
+    assert.equal(url.searchParams.get('return_to'), '/sell');
+  }
+  assert.equal(html.includes(settings.GOOGLE_CLIENT_SECRET), false);
+  runtime.googleTestBindings.GOOGLE_CLIENT_SECRET = '';
+  assert.equal(button(), '');
+  runtime.googleTestBindings.GOOGLE_CLIENT_SECRET = settings.GOOGLE_CLIENT_SECRET;
   const email = 'shopper@example.test';
   async function login(sub: string, address = email, verified = true, audience = config.clientId) {
     const request = await start.GET(new Request(origin + '/api/auth/google?return_to=%2Fsell'));

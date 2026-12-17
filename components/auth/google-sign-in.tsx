@@ -9,7 +9,7 @@ export function GoogleSignIn({ returnTo, showEmailDivider = true }: { returnTo: 
   return (
     <>
       <a
-        href={`/api/auth/google?return_to=${encodeURIComponent(returnTo)}`}
+        href={`${config.appOrigin}/api/auth/google?return_to=${encodeURIComponent(returnTo)}`}
         className="mt-4 flex min-h-11 w-full items-center justify-center gap-3 rounded-xl border bg-white px-5 py-3 font-semibold text-[#14213d] transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-[#a8232e]"
       >
         <span aria-hidden="true" className="grid size-6 place-items-center rounded-full border font-sans text-sm font-bold text-[#4285f4]">G</span>
