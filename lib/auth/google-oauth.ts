@@ -8,7 +8,7 @@ const googleIssuer = ['https://accounts.google.com', 'accounts.google.com'];
 const googleKeys = createRemoteJWKSet(
   new URL('https://www.googleapis.com/oauth2/v3/certs'),
 );
-const flowCookieName = 'hastabazaar_google_oauth';
+const flowCookieName = '__Host-hastabazaar_google_oauth';
 
 export type GoogleConfiguration = {
   clientId: string;
@@ -46,6 +46,11 @@ export function googleConfiguration(environment: {
   if (!clientId || !clientSecret || !appOrigin || !appOrigin.startsWith('https://')) {
     return null;
   }
+  try {
+    if (new URL(appOrigin).origin !== appOrigin) return null;
+  } catch {
+    return null;
+  }
   return {
     clientId,
     clientSecret,
@@ -80,7 +85,7 @@ export function beginGoogleFlow(
   const encoded = Buffer.from(JSON.stringify(flow)).toString('base64url');
   return {
     location: authorization.toString(),
-    cookie: `${flowCookieName}=${encoded}; Path=/api/auth/google; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
+    cookie: `${flowCookieName}=${encoded}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
   };
 }
 
@@ -96,7 +101,7 @@ function cookieValue(request: Request, name: string): string | null {
 }
 
 export function clearGoogleFlowCookie(): string {
-  return `${flowCookieName}=; Path=/api/auth/google; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+  return `${flowCookieName}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 }
 
 export function readGoogleFlow(request: Request, now = Date.now()): FlowCookie | null {
@@ -105,10 +110,10 @@ export function readGoogleFlow(request: Request, now = Date.now()): FlowCookie |
   try {
     const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as FlowCookie;
     if (
-      !parsed.state ||
-      !parsed.nonce ||
-      !parsed.verifier ||
-      !parsed.returnTo ||
+      typeof parsed.state !== 'string' || !/^[\w-]{43}$/.test(parsed.state) ||
+      typeof parsed.nonce !== 'string' || !/^[\w-]{43}$/.test(parsed.nonce) ||
+      typeof parsed.verifier !== 'string' || !/^[\w-]{64}$/.test(parsed.verifier) ||
+      typeof parsed.returnTo !== 'string' || !Number.isSafeInteger(parsed.createdAt) ||
       now - parsed.createdAt > 10 * 60_000 ||
       parsed.createdAt > now + 60_000
     ) {
@@ -141,14 +146,19 @@ export async function finishGoogleFlow(options: {
   const tokens = (await tokenResponse.json()) as { id_token?: unknown };
   if (typeof tokens.id_token !== 'string') throw new Error('Google did not return an identity token.');
   const { payload } = await jwtVerify(tokens.id_token, googleKeys, {
+    algorithms: ['RS256'],
+    requiredClaims: ['exp', 'iat', 'sub'],
     issuer: googleIssuer,
     audience: options.configuration.clientId,
   });
   if (
     payload.nonce !== options.flow.nonce ||
     payload.email_verified !== true ||
-    typeof payload.sub !== 'string' ||
-    typeof payload.email !== 'string'
+    (payload.azp !== undefined && payload.azp !== options.configuration.clientId) ||
+    (Array.isArray(payload.aud) && payload.aud.length !== 1) ||
+    typeof payload.sub !== 'string' || !/^[!-~]{1,184}$/.test(payload.sub) ||
+    typeof payload.email !== 'string' || payload.email.length > 191 ||
+    !/^[^\s@]+@[^\s@]+$/.test(payload.email)
   ) {
     throw new Error('Google identity verification failed.');
   }

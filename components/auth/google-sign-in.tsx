@@ -1,4 +1,11 @@
+import { env } from 'cloudflare:workers';
+import { googleConfiguration } from '@/lib/auth/google-oauth';
+
 export function GoogleSignIn({ returnTo, showEmailDivider = true }: { returnTo: string; showEmailDivider?: boolean }) {
+  const config = googleConfiguration(env as unknown as {
+    APP_ORIGIN?: string; GOOGLE_CLIENT_ID?: string; GOOGLE_CLIENT_SECRET?: string;
+  });
+  if (!config) return null;
   return (
     <>
       <a

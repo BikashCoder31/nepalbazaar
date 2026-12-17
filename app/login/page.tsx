@@ -20,7 +20,7 @@ const errors: Record<string, string> = {
   session_expired: SESSION_EXPIRED_MESSAGE,
   google: 'Google sign-in could not be completed. Please try again.',
   google_unavailable: 'Google sign-in is temporarily unavailable. Please use your email and password.',
-  email_code_unavailable: 'Email sign-in is temporarily unavailable. Please use your password or Google.',
+  email_code_unavailable: 'Email sign-in is temporarily unavailable. Please use your password.',
 };
 
 export default async function LoginPage({
@@ -31,8 +31,9 @@ export default async function LoginPage({
   const identity = await getAuthenticatedUser();
   const query = await searchParams;
   const returnTo = safeSignInReturnPath(query.return_to ?? '/account');
+  const linkingGoogle = returnTo === '/auth/link-google';
   const passwordStep = query.reauth === 'password';
-  const freshChallenge = passwordStep || query.reauth === '1';
+  const freshChallenge = linkingGoogle || passwordStep || query.reauth === '1';
   if (identity&&!freshChallenge) redirect(returnTo);
   const error = query.error ? errors[query.error] : null;
   const db = requireDatabase(env as unknown as { DB?: D1Database });
@@ -50,6 +51,7 @@ export default async function LoginPage({
     <AuthPanels page="login" returnTo={returnTo} challenge={freshChallenge} trackingPresentation={trackingPresentation}>
         <h1 className="font-heading text-4xl tracking-tight">{freshChallenge?'Confirm your sign-in':'Welcome back'}</h1>
         {passwordStep ? <p className="mt-3">Enter your password to continue to your authenticator.</p>
+          : linkingGoogle ? <p className="mt-3">You already have an account. Sign in with the same email to link Google. You’ll choose whether to link it next.</p>
           : freshChallenge ? <p className="mt-3">Enter your password or a new email sign-in code to confirm this sensitive account change.</p> : null}
         {query.reset === 'success' ? <output className="block mt-4 rounded-xl bg-secondary p-3 text-sm">Your password has been reset. Sign in with your new password.</output> : null}
 
@@ -84,7 +86,7 @@ export default async function LoginPage({
           <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">or</span>
           <span className="h-px flex-1 bg-border" />
         </div> : null}
-        {passwordStep ? null : emailRequestConfig ? <details open={!passwordConfig} className="mt-4 rounded-lg border bg-white">
+        {passwordStep ? null : emailRequestConfig ? <details open={linkingGoogle || !passwordConfig} className="mt-4 rounded-lg border bg-white">
           <summary className="flex min-h-11 cursor-pointer items-center justify-center rounded-lg px-2 py-2 text-center text-sm font-semibold focus-visible:outline-2 focus-visible:outline-[#a8232e]">Email me a sign-in code instead</summary>
           <form data-form-id="identity.email-code-request" action="/api/auth/email-code/request" method="post" className="space-y-4 px-4 pb-4">
       <FormGuide formId="identity.email-code-request" />
@@ -100,7 +102,7 @@ export default async function LoginPage({
 
         {!passwordStep && <details className="mt-3 text-sm">
           <summary className="min-h-11 cursor-pointer content-center font-medium">Need help signing in?</summary>
-          <p>If you used Google or an email code before, try that again. To set a password, choose Forgot password and check your email.</p>
+          <p>Use an email code if you don’t have a password. To set a password, choose Forgot password and check your email.</p>
         </details>}
         {!passwordStep ? <p className="mt-6 text-center text-sm text-muted-foreground">New to Hastabazaar? <Link className="font-semibold text-primary" href={`/register?return_to=${encodeURIComponent(returnTo)}`}>Create an account</Link></p> : null}
     </AuthPanels>

@@ -17,7 +17,10 @@ export async function GET(request: Request): Promise<Response> {
   if (!configuration) {
     const location = new URL('/login', request.url);
     location.searchParams.set('error', 'google_unavailable');
-    return new Response(null, { status: 303, headers: { Location: location.pathname + location.search } });
+    location.searchParams.set('return_to', safeSignInReturnPath(requestUrl.searchParams.get('return_to') ?? undefined));
+    return new Response(null, { status: 303, headers: {
+      Location: location.pathname + location.search, 'Cache-Control': 'no-store',
+    } });
   }
   const flow = beginGoogleFlow(configuration, safeSignInReturnPath(requestUrl.searchParams.get('return_to') ?? undefined));
   return new Response(null, {

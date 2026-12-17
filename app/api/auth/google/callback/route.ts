@@ -11,6 +11,7 @@ import {
   createHostedSessionForUser,
   hostedSessionCookie,
 } from '@/lib/auth/hosted-session';
+import { canLink, clearGoogleLink, googleLinkCookie, linkPage, type GoogleAccount } from '@/lib/auth/google-link';
 import { requireDatabase } from '@/lib/db/d1';
 
 export const dynamic = 'force-dynamic';
@@ -52,13 +53,29 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const identity = await finishGoogleFlow({ configuration, code, flow });
     const database = requireDatabase(env as unknown as { DB?: D1Database });
-    const existing = await database
-      .prepare('SELECT id, status FROM users WHERE lower(email) = ? LIMIT 1')
-      .bind(identity.email)
-      .first<{ id: string; status: string }>();
-    let userId = existing?.id;
-    if (existing && existing.status !== 'active')
+    const subject = 'google:' + identity.subject;
+    // One Google account and one mailbox must never resolve to different owners.
+    const matches = await database.prepare(
+      'SELECT id, auth_subject AS subject, email, status FROM users WHERE auth_subject=? OR lower(email)=? LIMIT 2',
+    ).bind(subject, identity.email).all<GoogleAccount>();
+    const existing = matches.results[0];
+    if (matches.results.length > 1 || (existing &&
+      (existing.status !== 'active' || existing.email.toLowerCase() !== identity.email))) {
       return failed(request, 'google');
+    }
+    if (existing && existing.subject !== subject) {
+      if (!canLink(existing)) return failed(request, 'google');
+      const location = new URL('/login', request.url);
+      location.searchParams.set('return_to', linkPage);
+      location.searchParams.set('reauth', '1');
+      return new Response(null, { status: 303, headers: [
+        ['Location', location.pathname + location.search],
+        ['Cache-Control', 'no-store'],
+        ['Set-Cookie', clearGoogleFlowCookie()],
+        ['Set-Cookie', googleLinkCookie(configuration, existing, subject, flow.returnTo)],
+      ] });
+    }
+    let userId = existing?.id;
     if (!userId) {
       userId = crypto.randomUUID();
       const now = Date.now();
@@ -70,7 +87,7 @@ export async function GET(request: Request): Promise<Response> {
           )
           .bind(
             userId,
-            `google:${identity.subject}`,
+            subject,
             identity.email,
             identity.displayName,
             now,
@@ -88,6 +105,12 @@ export async function GET(request: Request): Promise<Response> {
       userId,
       Date.now(),
       { mailbox: true },
+      undefined,
+      undefined,
+      database.prepare(`SELECT CASE WHEN EXISTS(
+        SELECT 1 FROM users WHERE id=? AND status='active' AND HEX(auth_subject)=HEX(?)
+          AND HEX(lower(email))=HEX(?)
+      ) THEN 1 ELSE json_extract('invalid', '$') END`).bind(userId, subject, identity.email),
     );
     const headers = new Headers({
       Location: await securitySignInDestination(
@@ -98,6 +121,7 @@ export async function GET(request: Request): Promise<Response> {
       'Cache-Control': 'no-store',
     });
     headers.append('Set-Cookie', hostedSessionCookie(session));
+    headers.append('Set-Cookie', clearGoogleLink);
     headers.append('Set-Cookie', clearGoogleFlowCookie());
     return new Response(null, { status: 303, headers });
   } catch {
