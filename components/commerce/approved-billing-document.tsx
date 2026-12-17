@@ -1,6 +1,6 @@
 import {companySlogan} from '@/lib/content/company-details';
 import {OrderOfferDetails} from './order-offer-details';
-import { buildCode39Barcode } from '@/lib/documents/machine-codes';
+import { buildCode39Barcode, buildInvoiceQr } from '@/lib/documents/machine-codes';
 /* oxlint-disable next/no-img-element -- Print documents use exact logo/private stamp URLs without an optimization proxy. */
 import { amountInWords, documentDate, documentTime, documentMoney, formatBillNumber, type ReceiptGroup } from '@/lib/documents/billing';
 import type { OrderDocumentSnapshot } from '@/lib/db/repositories/orders';
@@ -63,6 +63,10 @@ const styles=`
 .shop-bill .bill-table th{background:#161c24;color:#fff;font-size:11px}
 .shop-bill .bill-table strong{font-size:13px}
 .shop-bill .bill-summary{border-top:1px solid #161c24;padding-top:14px;margin:0 0 22px}
+.shop-bill .invoice-summary{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px}
+.shop-bill .invoice-amount{flex:1 1 140px}
+.shop-bill .invoice-qr{margin:0;max-width:100%;text-align:center;font-size:11px}
+.shop-bill .invoice-qr svg{display:block;max-width:100%;height:auto}
 .shop-bill .bill-total{font-size:17px;border-top:2px solid #161c24}
 .shop-bill .invoice-end{margin-top:auto;break-inside:avoid}
 .shop-bill .invoice-terms{display:grid;grid-template-columns:2fr 1fr;gap:20px;border-top:1px solid #bdc5cf;padding-top:16px;font-size:12px}
@@ -83,6 +87,12 @@ const styles=`
 @media print{
  .shop-bill{print-color-adjust:exact;-webkit-print-color-adjust:exact;font-size:9pt;min-height:268mm;break-after:auto}
  .shop-bill .bill-table td,.shop-bill .bill-table th{padding:5pt}
+ .shop-bill .invoice-top{padding-bottom:10px}
+ .shop-bill .invoice-parties,.shop-bill .bill-addresses{margin:10px 0}
+ .shop-bill .bill-summary{padding-top:8px;margin-bottom:10px}
+ .shop-bill .invoice-thanks{margin:10px auto}
+ .shop-bill .invoice-qr{width:36mm}
+ .shop-bill .invoice-qr svg{width:100%}
  .shop-bill .invoice-end,.shop-bill .invoice-parties,.shop-bill .invoice-facts{break-inside:avoid}
 }
 `;
@@ -112,6 +122,10 @@ export function ApprovedBillingDocument({snapshot,kind,documentNumber,group,stam
   const goods=items.reduce((sum,item)=>sum+item.lineTotalPaisa,0);
   const priceReduction=gross-goods;
   const total=receipt&&group?group.totalPaisa:snapshot.grandTotalPaisa;
+  const qr=invoice?buildInvoiceQr({
+    invoice:documentNumber, order:snapshot.orderNumber, date:documentDate(snapshot.issuedAt),
+    shop:invoice.name, items:items.reduce((units,item)=>units+item.quantity,0), total:documentMoney(total),
+  }):null;
   const promotions=receipt&&group?group.promotionPaisa:(snapshot.promoDiscountPaisa??0)+(snapshot.referralDiscountPaisa??0);
   const wallet=receipt&&group?group.walletPaisa:snapshot.walletCreditPaisa??0;
   const delivery=receipt&&group?group.deliveryPaisa:snapshot.deliveryChargePaisa;
@@ -122,7 +136,7 @@ export function ApprovedBillingDocument({snapshot,kind,documentNumber,group,stam
   return <article className={invoice?'bill-paper shop-bill':'bill-paper'} data-approved-billing={billing.version} data-document-reference={documentNumber}>
     <style>{styles}</style>
     {invoice&&barcode?<><header className="invoice-top">
-      {company?<div className="invoice-brand"><img className="object-contain" src="/brand/hastabazaar-mark-192.png" alt="" width={58} height={58}/>
+      {company?<div className="invoice-brand"><img data-media-mode="contain" className="object-contain" src="/brand/hastabazaar-mark-192.png" alt="" width={58} height={58}/>
         <div><p className="invoice-wordmark">Hasta<span>bazaar</span></p><small>{companySlogan}</small></div></div>
        :<div><p className="invoice-wordmark">{invoice.name}</p><small>Ordered through Hastabazaar</small></div>}
       <div className="invoice-code"><h1 className="invoice-serial">Invoice Number <strong>{documentNumber}</strong></h1>
@@ -186,7 +200,19 @@ export function ApprovedBillingDocument({snapshot,kind,documentNumber,group,stam
         <BillField label="Amount (NPR)" numeric>{documentMoney(receipt?(item.listPricePaisa??item.unitPricePaisa)*item.quantity:item.lineTotalPaisa)}</BillField>
       </tr>)}</tbody></table></div>
     {!receipt?<p className="bill-price-note">*Unit price is after item discounts. Amount = quantity x unit price.</p>:null}
-    <div className="bill-summary"><div><strong>{invoice?'AMOUNT IN WORDS':'In words:'}</strong><p>{amountInWords(total)}</p></div><dl>
+    <div className="bill-summary">
+      {qr?<div className="invoice-summary">
+        <figure className="invoice-qr">
+          {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The QR is an accessible inline vector image. */}
+          <svg data-invoice-qr={documentNumber} role="img" aria-label={'Invoice details for '+documentNumber}
+            viewBox={'0 0 '+qr.size+' '+qr.size} width={qr.size*3} height={qr.size*3} shapeRendering="crispEdges">
+            <rect width={qr.size} height={qr.size} fill="white"/><path d={qr.path} fill="black"/>
+          </svg>
+          <figcaption>Scan for invoice details</figcaption>
+        </figure>
+        <div className="invoice-amount"><strong>AMOUNT IN WORDS</strong><p>{amountInWords(total)}</p></div>
+      </div>:<div><strong>In words:</strong><p>{amountInWords(total)}</p></div>}
+      <dl>
       <div><dt>{invoice?'Items':receipt?'Subtotal':'Items at list prices'}</dt><dd>{documentMoney(gross)}</dd></div>
       {priceReduction>0?<div><dt>Item discounts</dt><dd>−{documentMoney(priceReduction)}</dd></div>:null}
       {promotions>0?<div><dt>Promo / referral savings</dt><dd>−{documentMoney(promotions)}</dd></div>:null}
@@ -205,7 +231,7 @@ export function ApprovedBillingDocument({snapshot,kind,documentNumber,group,stam
         <p>This invoice covers this shop’s items and its delivery charge.</p></div>
         <small className="invoice-signature">Authorized signature or stamp</small></div>
       <p className="invoice-thanks">Thank you for shopping with us!</p>
-      <footer><div className="invoice-brand"><img className="object-contain" src="/brand/hastabazaar-mark-192.png" alt="Hastabazaar" width={40} height={40}/>
+      <footer><div className="invoice-brand"><img data-media-mode="contain" className="object-contain" src="/brand/hastabazaar-mark-192.png" alt="Hastabazaar" width={40} height={40}/>
         <div><strong>{company?'Hastabazaar':'Ordered through Hastabazaar'}</strong><br/><small>billing@hastabazaar.com / www.hastabazaar.com</small></div></div>
         <div><strong>Invoice {invoice.position} of {invoice.count} for this order</strong><br/><small>This is not a tax invoice.</small></div>
       </footer></div>:null}

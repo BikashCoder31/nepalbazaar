@@ -9,6 +9,18 @@ import { getLiveManagedInvoiceDocument } from '../lib/db/repositories/live-manag
 import { getOrderReceipt } from '../lib/db/repositories/orders';
 import { withLiveInvoiceReferences } from '../lib/db/repositories/billing-documents';
 import { ncmRateFixture } from './helpers/ncm-rate-fixture';
+import { invoiceQrText } from '../lib/documents/machine-codes';
+
+void test('the shop name cannot add lines to the invoice QR or reverse the total', () => {
+  const text = invoiceQrText({
+    invoice:'HB-101',order:'SAMPLE-001',date:'18 December 2026',
+    shop:'Tea\r\nHouse\u2028Store\u202e',items:3,total:'1,250.50',
+  });
+  assert.deepEqual(text.split('\n'), [
+    'Hastabazaar','Invoice: HB-101','Order: SAMPLE-001','Date: 18 December 2026',
+    'Shop: Tea House Store','Items: 3','Total: NPR 1,250.50',
+  ]);
+});
 
 void test('two makers sharing the issuer and one registered seller print three invoices, once per shop', () => {
   const snapshot = billingPreviewSnapshot('mixed');
@@ -70,6 +82,7 @@ void test('two-shop checkout numbers both shops once, freezes PAN, address and p
     assert.ok(html.includes('Invoice '+(index+1)+' of 2 for this order'));
     assert.ok(html.includes('PAN No. '+['123456789','987654321'][index]));
     assert.ok(html.includes('data-invoice-barcode="'+String(row.invoice_number)+'"'));
+    assert.ok(html.includes('data-invoice-qr="'+String(row.invoice_number)+'"'));
     assert.doesNotMatch(html,/Changed|New location|222222222|pickupFingerprint|SIMULATED/);
     assert.ok(!html.includes(['987654321','123456789'][index]));
   }

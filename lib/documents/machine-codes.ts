@@ -43,6 +43,49 @@ export function buildCode39Barcode(input: string): Readonly<{
   return Object.freeze({ value, width: x + quiet - narrow, bars: Object.freeze(bars) });
 }
 
+// Readable offline. Keep each field on its own line even for shop names
+// containing line breaks or text direction overrides.
+export function invoiceQrText(details: {
+  invoice: string;
+  order: string;
+  date: string;
+  shop: string;
+  items: number;
+  total: string;
+}): string {
+  const line = (value: string) =>
+    value.replace(/[\p{Cc}\p{Bidi_Control}\s]+/gu, ' ').trim();
+  return [
+    'Hastabazaar',
+    'Invoice: ' + line(details.invoice),
+    'Order: ' + line(details.order),
+    'Date: ' + line(details.date),
+    'Shop: ' + line(details.shop),
+    'Items: ' + details.items,
+    'Total: NPR ' + line(details.total),
+  ].join('\n');
+}
+
+// Draw contiguous runs as vector paths so the printed code stays sharp.
+// Leave four clear modules on every side of the symbol.
+export function buildInvoiceQr(details: Parameters<typeof invoiceQrText>[0]) {
+  const { modules } = QRCode.create(invoiceQrText(details), { errorCorrectionLevel: 'M' });
+  const runs: string[] = [];
+  for (let y = 0; y < modules.size; y++) {
+    let x = 0;
+    while (x < modules.size) {
+      if (!modules.get(y, x)) {
+        x++;
+        continue;
+      }
+      const start = x;
+      while (x < modules.size && modules.get(y, x)) x++;
+      runs.push('M' + (start + 4) + ' ' + (y + 4) + 'h' + (x - start) + 'v1H' + (start + 4) + 'z');
+    }
+  }
+  return { size: modules.size + 8, path: runs.join('') };
+}
+
 export async function renderQrSvg(payload: string): Promise<string> {
   if (!payload || payload.length > 512 || Array.from(payload).some((character) => character.charCodeAt(0) < 32)) {
     throw new RangeError('QR payload is invalid.');
