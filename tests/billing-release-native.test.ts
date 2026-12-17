@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { sqlStatements } from '../scripts/testing/verify-current-native.mjs';
+import { installNativeShopInvoices } from './helpers/native-shop-invoices';
 import mysql, { type Pool } from 'mysql2/promise';
 import { stagingNativeFixture } from './helpers/staging-native-fixture';
 import { historicalCommissionDatabase } from './helpers/commission-database';
@@ -21,16 +19,9 @@ void test('native MariaDB product revision, checkout and delivery preserve captu
   // The release runner creates an empty, owned schema for this test file.
   // Copy only this test's explicit synthetic baseline, never retained local data.
   assert.equal(Number((await db.prepare('SELECT COUNT(*) AS n FROM users').first<{n:number}>())!.n),0);
-  // The native runner starts each file on the pre-owner schema. Apply the
-  // reviewed invoice migration only inside this attested empty test database.
-  const manifest = JSON.parse(await readFile('deployment/babal/release-manifest.json','utf8'));
-  const migration = manifest.ownerAppliedMigrations.find((entry:{path:string}) => entry.path==='deployment/babal/mariadb-shop-invoices.sql');
-  assert.ok(migration?.requiresWriterPause);
-  const source = await readFile('deployment/babal/mariadb-shop-invoices.sql');
-  assert.equal(createHash('sha256').update(source).digest('hex'),migration.sha256);
   const connection = await mysql.createConnection(await stagingNativeFixture());
   try {
-    for(const sql of sqlStatements(new TextDecoder().decode(source))) await connection.query(sql);
+    await installNativeShopInvoices(connection);
   } finally { await connection.end(); }
   const fixture=await historicalCommissionDatabase(true);
   try {

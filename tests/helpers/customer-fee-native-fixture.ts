@@ -1,3 +1,4 @@
+import { installNativeShopInvoices } from './native-shop-invoices';
 import assert from 'node:assert/strict';
 import mysql, { type Pool, type PoolConnection, type RowDataPacket } from 'mysql2/promise';
 import { stagingNativeFixture } from './staging-native-fixture';
@@ -95,6 +96,7 @@ export async function customerFeeNativeFixture(managed = false, selectedMedia?: 
     assert.equal(pools.length, 1, 'Selected fixture must own the instrumented runtime pool');
   }
   assert.equal((await db.prepare('SELECT COUNT(*) n FROM users').first<{ n: number }>())?.n, 0, 'Runner must supply its empty owned fixture');
+  await installNativeShopInvoices(monitor);
   const fixtureAt = Date.now();
   const input = await seedNativeCustomerFeeSources(db, fixtureAt, managed, selectedMedia?.bucket);
   return {
