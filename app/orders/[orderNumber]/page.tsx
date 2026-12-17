@@ -440,7 +440,7 @@ export default async function OrderReceiptPage({
                 <ul className="space-y-1">
                   {receipt.documents.map(document => {
                     const invoice = document.kind === 'simulated_invoice' || document.kind === 'commercial_invoice';
-                    const label = document.kind === 'payment_receipt' ? 'Payment receipt' : document.kind === 'commercial_invoice' ? 'Company commercial invoice'
+                    const label = document.kind === 'payment_receipt' ? 'Payment receipt' : document.kind === 'commercial_invoice' ? 'Invoice Number'
                       : document.kind === 'simulated_invoice' ? 'Simulated issuer invoice' : 'Order receipt';
                     return <li key={document.id}><Link className={textLink} href={`${base}/${invoice ? 'managed-invoices' : 'documents'}/${encodeURIComponent(document.id)}`}>
                       <FileText className="size-4 shrink-0" aria-hidden="true" /><span className="wrap-anywhere">{label} · {document.documentNumber}</span>

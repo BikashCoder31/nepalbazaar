@@ -46,6 +46,8 @@ export async function runManagedLiveCommand(db:D1Database,actorId:string,sellerI
  }
  const scope=await getManagedClearanceScope(db,sellerId,ctx.now);
  if(scope.companyScopeDigest!==input.companyScopeDigest)throw new ManagedLiveError('The company identity changed. Refresh the actual issuer review.');
+ if(input.seriesPrefix!=='HB'||Number(input.openingNumber)!==1)
+  throw new ManagedLiveError('Invoice numbers start at HB-01 and continue across shops and years.');
  return recordManagedLiveFinancialScope(db,ctx,{companyEntityReference:scope.companyEntityReference,companyScopeDigest:scope.companyScopeDigest,issuerModel:'company_commercial_invoice_v1',issuer:{legalName:companyDetails.legalName,taxMode:String(input.taxMode),taxRegistrationNumber:companyDetails.pan,address:companyDetails.registeredOffice,phone:scope.currentOffer.snapshot.companyAccount.contactPhone},seriesPrefix:String(input.seriesPrefix),seriesVersion:String(input.seriesVersion),openingNumber:Number(input.openingNumber),evidenceReference:String(input.evidenceReference),reason:String(input.reason)});
 }
 class LiveReadAuthorityError extends ManagedLiveError{constructor(message:string){super(message,403);}}

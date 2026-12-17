@@ -59,18 +59,18 @@ export default async function OrderDocumentPage({
     const root=`/orders/${encodeURIComponent(orderNumber)}/documents/${encodeURIComponent(id)}`;
     return <main id="main-content" tabIndex={-1} className="min-h-screen bg-slate-100 px-3 py-7 print:bg-white print:p-0">
       <div className="mx-auto mb-6 max-w-4xl space-y-3 print:hidden"><Link className="underline" href={`/orders/${encodeURIComponent(orderNumber)}`}>Back to order</Link>
-        <p>{groups.some(value=>value.canonicalInvoiceId)?'This operational document retains the recorded order values and references the original company commercial invoice.':'This local operational document retains the recorded order values. Official bill activation remains subject to legal and accounting clearance.'}</p>
-        {groups.filter(value=>value.canonicalInvoiceId).map(value=><p key={value.key}><Link className="underline" href={`/orders/${encodeURIComponent(orderNumber)}/managed-invoices/${encodeURIComponent(value.canonicalInvoiceId!)}`}>Original commercial invoice {value.billNumber}</Link></p>)}
+        <p>{groups.some(value=>value.canonicalInvoiceId)?'See each shop’s original invoice below.':'This local operational document retains the recorded order values. Official bill activation remains subject to legal and accounting clearance.'}</p>
+        {groups.filter(value=>value.canonicalInvoiceId).map(value=><p key={value.key}><Link className="underline" href={`/orders/${encodeURIComponent(orderNumber)}/managed-invoices/${encodeURIComponent(value.canonicalInvoiceId!)}`}>Invoice Number {value.billNumber} · {value.shop?.name??value.issuer.legalName}</Link></p>)}
         {snapshot.billing.receiptReviewReason?<output className="block">{snapshot.billing.receiptReviewReason}</output>:null}
         {document.status!=='issued'?<output className="block">Document status: {document.status}</output>:null}
-        {document.kind==='payment_receipt'?<nav className="flex flex-wrap gap-4" aria-label="Seller receipts">{groups.map(value=><Link key={value.key} className="underline" href={`${root}?receipt=${encodeURIComponent(value.key)}`}>{value.issuer.legalName}</Link>)}</nav>:null}
+        {document.kind==='payment_receipt'?<nav className="flex flex-wrap gap-4" aria-label="Seller receipts">{groups.map(value=><Link key={value.key} className="underline" href={`${root}?receipt=${encodeURIComponent(value.key)}`}>{value.shop?.name??value.issuer.legalName}</Link>)}</nav>:null}
         <PrintDocumentButton/></div>
       {document.kind==='order_statement'?<ApprovedBillingDocument snapshot={snapshot} kind="order_statement" documentNumber={document.documentNumber}
         notice={document.status!=='issued'?`Document status: ${document.status}`:undefined}/>:
         !groups.length?<ApprovedBillingDocument snapshot={snapshot} kind="payment_receipt" documentNumber={document.documentNumber}
           notice={`Operational payment receipt. Official seller bills pending review.${document.status!=='issued'?` Document status: ${document.status}.`:''}`}/>:
         (group?[group]:groups).map(value=><ApprovedBillingDocument key={value.key} snapshot={snapshot} kind="payment_receipt" documentNumber={document.documentNumber} group={value}
-          notice={document.status!=='issued'?`Document status: ${document.status}`:value.canonicalInvoiceId?'Payment receipt referencing the original company commercial invoice.':snapshot.billing?.receiptIssuance!=='simulation'?'Official bill pending legal and accounting clearance.':undefined}
+          notice={document.status!=='issued'?`Document status: ${document.status}`:value.canonicalInvoiceId?'Payment receipt for this shop’s invoice.':snapshot.billing?.receiptIssuance!=='simulation'?'Official bill pending legal and accounting clearance.':undefined}
           stampSource={document.status==='issued'&&snapshot.billing?.receiptIssuance==='simulation'&&mayApplyCompanyStamp(value)&&(env as unknown as {COMPANY_STAMP_PNG?: string}).COMPANY_STAMP_PNG?`/orders/${encodeURIComponent(orderNumber)}/documents/${encodeURIComponent(id)}/stamp?receipt=${encodeURIComponent(value.key)}`:undefined}/>)}
     </main>;
   }

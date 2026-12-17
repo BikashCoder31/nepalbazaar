@@ -1,3 +1,4 @@
+import {shopInvoiceKey, type ReceiptGroup} from '../documents/billing';
 import {usesLocalInvoiceNumbers} from '../staging/local-invoice-database';
 import {SIMULATED_RECORD_LABEL} from '../staging/environment';
 import type {ManagedClearanceScope} from './live-clearance';
@@ -40,7 +41,9 @@ async function scopeStatements(db:D1Database,ctx:CommandContext,input:ScopeInput
  const issuer=Object.fromEntries(Object.entries(input.issuer).map(([key,value])=>[key,text(value,'declared issuer '+key)])) as unknown as ManagedLiveIssuer;
  if(Object.keys(issuer).sort().join(',')!=='address,legalName,phone,taxMode,taxRegistrationNumber')throw new ManagedLiveFinancialError('Record the exact declared commercial issuer fields.');
  if(issuer.taxMode!=='PAN'||!/^\d{9}$/.test(issuer.taxRegistrationNumber))throw new ManagedLiveFinancialError('The implemented commercial invoice format requires explicitly cleared PAN-format issuer facts. Other tax formats need their own implemented format.');
- const prefix=text(input.seriesPrefix,'actual invoice series prefix',3,60);
+ const prefix=text(input.seriesPrefix,'actual invoice series prefix',2,60);
+ if(prefix==='HB' ? input.openingNumber!==1 : prefix.length<3)
+  throw new ManagedLiveFinancialError('The shared HB series starts at 1. It continues across shops and years.');
  if(!/^[A-Z0-9][A-Z0-9-]*$/.test(prefix)||prefix.startsWith('SIM'))throw new ManagedLiveFinancialError('Choose the independently approved actual invoice series.');
  if(!Number.isSafeInteger(input.openingNumber)||input.openingNumber<1)throw new ManagedLiveFinancialError('Record the approved actual opening number.');
  text(input.companyEntityReference,'company entity');digest(input.companyScopeDigest);text(input.seriesVersion,'series version');text(input.evidenceReference,'external model and numbering evidence',10,1000);text(input.reason,'independent financial review reason',10,1000);
@@ -113,44 +116,69 @@ export async function readManagedLiveFinancialReadiness(db:D1Database,input:{sel
  return {ready:Boolean(scope),blockers,financialScopeId:scope?.id??null,issuerModel:scope?.issuerModel??null,issuerScopeDigest:scope?.issuerScopeDigest??null,scope,guards};
 }
 
-export type LiveManagedInvoiceGroupInput={financialScopeId:string;issuerReference:string;snapshot:Record<string,unknown>};
+export type LiveManagedInvoiceGroupInput={financialScopeId:string|null;issuerReference:string;snapshot:ReceiptGroup&Record<string,unknown>};
 /** Appended after exact original live snapshot inserts in the order's guarded transaction. */
 export async function prepareLiveManagedInvoiceStatements(db:D1Database,input:{orderId:string;requestId:string;now:number;groups:LiveManagedInvoiceGroupInput[];pricedOrderItemIds?:ReadonlySet<string>}){
- const statements:D1PreparedStatement[]=[];
+ const shops=new Set<string>();
+ const ids=new Set<string>();
+ let delivery=0,fees=0;
+ for(const {snapshot:g} of input.groups){
+  if(!g.shop||g.key!==shopInvoiceKey(g.shop.id)||shops.has(g.shop.id)||!g.items.length)
+   throw new ManagedLiveFinancialError('Check the shops on the order.');
+  shops.add(g.shop.id);
+  for(const item of g.items){
+   if(!item.orderItemId||ids.has(item.orderItemId)||item.sellerId!==g.shop.id||item.issuer?.reference!==g.issuer.reference)
+    throw new ManagedLiveFinancialError('Check the shop for each invoice item.');
+   ids.add(item.orderItemId);
+  }
+  delivery+=g.deliveryPaisa;
+  fees+=g.serviceFeePaisa;
+ }
+ const statements=paymentGuard(db,`EXISTS(SELECT 1 FROM orders WHERE id=? AND delivery_charge_paisa=? AND buyer_platform_fee_paisa=?
+    AND (SELECT COUNT(*) FROM order_items WHERE order_id=?)=?)`,[input.orderId,delivery,fees,input.orderId,ids.size]);
  for(const group of input.groups){
-  const scope=await db.prepare(`SELECT ${scopeColumns} FROM managed_live_financial_scopes f WHERE f.id=? AND f.company_entity_reference=?`).bind(group.financialScopeId,group.issuerReference).first<Scope>();
-  if(!scope)throw new ManagedLiveFinancialError('The actual original company invoice issuer needs review.');
-  assertScopeEnvironment(db,scope.id);
+  const sellerId=group.snapshot.shop!.id;
+  const scope=group.financialScopeId===null?null:await db.prepare(`SELECT ${scopeColumns} FROM managed_live_financial_scopes f WHERE f.id=? AND f.company_entity_reference=?`).bind(group.financialScopeId,group.issuerReference).first<Scope>();
+  if(group.issuerReference!==group.snapshot.issuer.reference || (group.snapshot.issuer.kind==='company'
+    ? !scope : group.financialScopeId!==null||group.issuerReference!=='registered:'+sellerId))
+   throw new ManagedLiveFinancialError('The original invoice issuer needs review.');
+  if(scope)assertScopeEnvironment(db,scope.id);
   const money=Object.fromEntries(['goodsPaisa','deliveryPaisa','serviceFeePaisa','promotionPaisa','walletPaisa','totalPaisa'].map(key=>{const value=group.snapshot[key];if(!Number.isSafeInteger(value)||Number(value)<0)throw new ManagedLiveFinancialError('Preserve the exact original receipt group amounts.');return [key,Number(value)];}));
-  const lines=group.snapshot.items as {orderItemId:string;lineTotalPaisa:number;unitPricePaisa:number;quantity:number;billingPromotionPaisa?:number;billingWalletPaisa?:number}[];
+  const lines=group.snapshot.items;
   if(!Array.isArray(lines)||!lines.length||new Set(lines.map(i=>i.orderItemId)).size!==lines.length||lines.some(i=>typeof i.orderItemId!=='string'||!Number.isSafeInteger(i.lineTotalPaisa)||i.lineTotalPaisa<0)||lines.reduce((n,i)=>n+i.lineTotalPaisa,0)!==money.goodsPaisa||lines.reduce((n,i)=>n+(i.billingPromotionPaisa??0),0)!==money.promotionPaisa||lines.reduce((n,i)=>n+(i.billingWalletPaisa??0),0)!==money.walletPaisa)throw new ManagedLiveFinancialError('Preserve every original invoice line and its captured promotion/wallet allocation.');
   const commercialValuePaisa=money.goodsPaisa+money.deliveryPaisa+money.serviceFeePaisa-money.promotionPaisa;
   if(!Number.isSafeInteger(commercialValuePaisa)||commercialValuePaisa-money.walletPaisa!==money.totalPaisa)throw new ManagedLiveFinancialError('The original commercial invoice total needs reconciliation.');
-  const id=crypto.randomUUID(),numberId=crypto.randomUUID(),requestId='live-invoice:'+await digestFormRequest({requestId:input.requestId,issuer:group.issuerReference});
-  const clearedIssuer=JSON.parse(scope.issuerSnapshotJson) as ManagedLiveIssuer;
-  const snapshot=JSON.stringify({...group.snapshot,commercialValuePaisa,financialScopeId:scope.id,issuerModel:scope.issuerModel,issuerScopeDigest:scope.issuerScopeDigest,issuer:{...clearedIssuer,reference:scope.companyEntityReference,kind:'company',pan:clearedIssuer.taxRegistrationNumber},taxDocument:false,recordKind:'live',orderId:input.orderId});
+  const id=crypto.randomUUID(),requestId='live-invoice:'+await digestFormRequest({requestId:input.requestId,shop:group.snapshot.key});
   if('simulationLabel' in group.snapshot)throw new ManagedLiveFinancialError('The actual invoice must originate from the live order group.');
-  statements.push(...paymentGuard(db,`(SELECT COUNT(*) FROM managed_commercial_snapshots s JOIN order_items i ON i.id=s.order_item_id WHERE i.order_id=? AND s.record_kind='live' AND s.live_financial_scope_id=? AND s.invoice_issuer_reference=?)=?`,[input.orderId,scope.id,group.issuerReference,lines.length]),
-   ...lines.flatMap(line => {
-    const bindings = [line.orderItemId, input.orderId, line.lineTotalPaisa, line.unitPricePaisa, line.quantity, scope.id, group.issuerReference];
-    if (!input.pricedOrderItemIds?.has(line.orderItemId)) {
-     return paymentGuard(db, `EXISTS(SELECT 1 FROM managed_commercial_snapshots s JOIN order_items i ON i.id=s.order_item_id WHERE i.id=? AND i.order_id=? AND i.line_total_paisa=? AND i.unit_price_paisa=? AND i.quantity=? AND s.record_kind='live' AND s.live_financial_scope_id=? AND s.invoice_issuer_reference=?)`, bindings);
-    }
-    return paymentGuard(db, `EXISTS(
-      SELECT 1 FROM managed_commercial_snapshots s
-      JOIN order_items i ON i.id=s.order_item_id
-      JOIN order_item_pricing_snapshots p ON p.order_item_id=i.id AND p.order_id=i.order_id
-      WHERE i.id=? AND i.order_id=?
-        AND json_extract(p.snapshot_json,'$.customerSubtotalPaisa')=?
-        AND json_extract(p.snapshot_json,'$.customerUnitPaisa')=?
-        AND i.quantity=? AND json_extract(p.snapshot_json,'$.quantity')=i.quantity
-        AND s.record_kind='live' AND s.live_financial_scope_id=? AND s.invoice_issuer_reference=?
-    )`, bindings);
-   }),
-   ...paymentGuard(db,'EXISTS(SELECT 1 FROM orders WHERE id=? AND delivery_charge_paisa=? AND buyer_platform_fee_paisa=?)',[input.orderId,money.deliveryPaisa,money.serviceFeePaisa]),
-   db.prepare(`UPDATE managed_live_invoice_series SET next_number=next_number+1,revision=revision+1 WHERE financial_scope_id=?`).bind(scope.id),...paymentGuard(db,'changes()=1'),
-   db.prepare(`INSERT INTO managed_invoice_groups(id,order_id,issuer_reference,invoice_number,snapshot_json,barcode_payload,qr_payload,simulation_label,status,request_id,issued_at,record_kind) SELECT ?,?,?,?||'-'||CAST(next_number-1 AS TEXT),?,?||'-'||CAST(next_number-1 AS TEXT),'hastabazaar:commercial-invoice:'||?,NULL,'issued',?,?,'live' FROM managed_live_invoice_series WHERE financial_scope_id=?`).bind(id,input.orderId,group.issuerReference,scope.seriesPrefix,snapshot,scope.seriesPrefix,id,requestId,input.now,scope.id),
-   db.prepare(`INSERT INTO managed_live_invoice_numbers(id,financial_scope_id,invoice_group_id,sequence,invoice_number,request_id,created_at) SELECT ?,?,g.id,n.next_number-1,g.invoice_number,?,? FROM managed_invoice_groups g JOIN managed_live_invoice_series n ON n.financial_scope_id=? WHERE g.id=?`).bind(numberId,scope.id,requestId,input.now,scope.id,id));
+  const cleared=scope?JSON.parse(scope.issuerSnapshotJson) as ManagedLiveIssuer:null;
+  const identity=scope&&cleared?{financialScopeId:scope.id,issuerModel:scope.issuerModel,issuerScopeDigest:scope.issuerScopeDigest,
+    issuer:{...cleared,reference:scope.companyEntityReference,kind:'company',pan:cleared.taxRegistrationNumber}}
+   :{issuerModel:'registered_shop_v1',issuer:group.snapshot.issuer};
+  const snapshot=JSON.stringify({...group.snapshot,commercialValuePaisa,...identity,taxDocument:false,recordKind:'live',orderId:input.orderId});
+
+  for(const line of lines){
+   const priced=input.pricedOrderItemIds?.has(line.orderItemId!);
+   const priceCheck=priced?
+    "EXISTS(SELECT 1 FROM order_item_pricing_snapshots p WHERE p.order_item_id=i.id AND p.order_id=i.order_id AND json_extract(p.snapshot_json,'$.customerSubtotalPaisa')=? AND json_extract(p.snapshot_json,'$.customerUnitPaisa')=? AND json_extract(p.snapshot_json,'$.quantity')=i.quantity)"
+    :'i.line_total_paisa=? AND i.unit_price_paisa=?';
+   const source=scope?
+    "EXISTS(SELECT 1 FROM managed_commercial_snapshots s WHERE s.order_item_id=i.id AND s.seller_id=i.seller_id AND s.record_kind='live' AND s.live_financial_scope_id=? AND s.invoice_issuer_reference=?)"
+    :'NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots s WHERE s.order_item_id=i.id)';
+   statements.push(...paymentGuard(db,`EXISTS(SELECT 1 FROM order_items i WHERE i.id=? AND i.order_id=? AND i.seller_id=? AND i.quantity=? AND ${priceCheck} AND ${source})`,
+    [line.orderItemId,input.orderId,sellerId,line.quantity,line.lineTotalPaisa,line.unitPricePaisa,...(scope?[scope.id,group.issuerReference]:[])]));
+  }
+  // The scope ledger also counts credits. The customer number is reserved only
+  // for an original invoice. Both reservations roll back with checkout.
+  if(scope)statements.push(db.prepare('UPDATE managed_live_invoice_series SET next_number=next_number+1,revision=revision+1 WHERE financial_scope_id=?').bind(scope.id),...paymentGuard(db,'changes()=1'));
+  const local=usesLocalInvoiceNumbers(db);
+  const prefix=local?(scope?.seriesPrefix??'HB-TEST'):'HB';
+  const native='dialect' in db && db.dialect==='mariadb';
+  const number=native?"CONCAT(?, '-', IF(last_number < 10,'0',''),last_number)":"? || '-' || printf('%02d',last_number)";
+  statements.push(db.prepare('UPDATE shop_invoice_counter SET last_number=last_number+1 WHERE id=1'),...paymentGuard(db,'changes()=1'),
+   db.prepare(`INSERT INTO managed_invoice_groups(id,order_id,issuer_reference,invoice_number,snapshot_json,barcode_payload,qr_payload,simulation_label,status,request_id,issued_at,record_kind)
+     SELECT ?,?,?,${number},?,${number},?,NULL,'issued',?,?,'live' FROM shop_invoice_counter WHERE id=1`)
+   .bind(id,input.orderId,group.snapshot.key,prefix,snapshot,prefix,'hastabazaar:commercial-invoice:'+id,requestId,input.now));
+  if(scope)statements.push(db.prepare(`INSERT INTO managed_live_invoice_numbers(id,financial_scope_id,invoice_group_id,sequence,invoice_number,request_id,created_at) SELECT ?,?,g.id,n.next_number-1,g.invoice_number,?,? FROM managed_invoice_groups g JOIN managed_live_invoice_series n ON n.financial_scope_id=? WHERE g.id=?`).bind(crypto.randomUUID(),scope.id,requestId,input.now,scope.id,id));
  }
  return statements;
 }
@@ -166,6 +194,7 @@ export async function issueLiveManagedInvoiceAdjustment(db:D1Database,ctx:Comman
  const invoice=await db.prepare("SELECT g.id,g.order_id AS orderId,g.invoice_number AS invoiceNumber,g.snapshot_json AS snapshotJson,o.customer_id AS customerId FROM managed_invoice_groups g JOIN orders o ON o.id=g.order_id WHERE g.id=? AND g.record_kind='live'").bind(input.invoiceGroupId).first<{id:string;orderId:string;invoiceNumber:string;snapshotJson:string;customerId:string}>();
  if(!invoice||invoice.customerId===ctx.actorId)throw new ManagedLiveFinancialError('An independent operator must open the exact original actual invoice.');
  const originalScope=(JSON.parse(invoice.snapshotJson) as {financialScopeId:string}).financialScopeId;
+ if(!originalScope)throw new ManagedLiveFinancialError('Only the issuing company can correct this invoice.');
  assertScopeEnvironment(db,originalScope);
  const independence=`NOT EXISTS(SELECT 1 FROM managed_invoice_groups original_invoice WHERE original_invoice.id=? AND ${liveInvoicePartySql('original_invoice','?','?')})`,independentValues=[invoice.id,originalScope,...Array.from({length:4},()=>ctx.actorId)];
  if(!await db.prepare('SELECT 1 WHERE '+independence).bind(...independentValues).first())throw new ManagedLiveFinancialError('An eligible operator without a current or retained invoice seller interest is required.',403);
@@ -190,7 +219,7 @@ export async function issueLiveManagedInvoiceAdjustment(db:D1Database,ctx:Comman
  await db.batch([...authority.statements,...paymentGuard(db,independence,independentValues),...paymentGuard(db,sourcePredicate,sourceBindings),
   ...paymentGuard(db,"EXISTS(SELECT 1 FROM managed_invoice_groups WHERE id=? AND snapshot_json=? AND record_kind='live') AND COALESCE((SELECT SUM(amount_paisa) FROM managed_invoice_adjustments WHERE invoice_group_id=? AND record_kind='live' AND kind='credit_note'),0)=?",[invoice.id,invoice.snapshotJson,invoice.id,Number(previous?.amount??0)]),
   db.prepare('UPDATE managed_live_invoice_series SET next_number=next_number+1,revision=revision+1 WHERE financial_scope_id=?').bind(original.financialScopeId),...paymentGuard(db,'changes()=1'),
-  db.prepare(`INSERT INTO managed_invoice_adjustments(id,invoice_group_id,adjustment_number,kind,amount_paisa,reason_code,note,snapshot_json,simulation_label,request_id,created_by,issued_at,record_kind) SELECT ?,?,f.series_prefix||'-'||CAST(n.next_number-1 AS TEXT),'credit_note',?,?,?,?,NULL,?,?,?,'live' FROM managed_live_invoice_series n JOIN managed_live_financial_scopes f ON f.id=n.financial_scope_id WHERE f.id=?`).bind(id,invoice.id,amountPaisa,input.sourceKind,input.reason,snapshot,ctx.requestId,ctx.actorId,ctx.now,original.financialScopeId),
+  db.prepare(`INSERT INTO managed_invoice_adjustments(id,invoice_group_id,adjustment_number,kind,amount_paisa,reason_code,note,snapshot_json,simulation_label,request_id,created_by,issued_at,record_kind) SELECT ?,?,?||'-'||CAST(n.next_number-1 AS TEXT),'credit_note',?,?,?,?,NULL,?,?,?,'live' FROM managed_live_invoice_series n JOIN managed_live_financial_scopes f ON f.id=n.financial_scope_id WHERE f.id=?`).bind(id,invoice.id,'CN-'+invoice.invoiceNumber,amountPaisa,input.sourceKind,input.reason,snapshot,ctx.requestId,ctx.actorId,ctx.now,original.financialScopeId),
   db.prepare('INSERT INTO managed_live_invoice_adjustment_sources(adjustment_id,invoice_group_id,source_kind,source_id) VALUES(?,?,?,?)').bind(id,invoice.id,input.sourceKind,input.sourceId),
   db.prepare(`INSERT INTO managed_live_invoice_numbers(id,financial_scope_id,adjustment_id,sequence,invoice_number,request_id,created_at) SELECT ?,?,a.id,n.next_number-1,a.adjustment_number,?,? FROM managed_invoice_adjustments a JOIN managed_live_invoice_series n ON n.financial_scope_id=? WHERE a.id=?`).bind(crypto.randomUUID(),original.financialScopeId,ctx.requestId,ctx.now,original.financialScopeId,id),
   db.prepare("INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,reason,next_json,request_id,created_at) VALUES(?,?,'managed.live.invoice.adjustment','managed_invoice_adjustment',?,?,?,?,?)").bind(crypto.randomUUID(),ctx.actorId,id,input.reason,snapshot,ctx.requestId,ctx.now),...await financialNoticeStatements(db,ctx,{kind:'finance.invoice_adjustment',sourceId:id,status:'issued',nativeEventId:id}),receipt.insert(result)]);

@@ -953,7 +953,7 @@ export default async function AdminOrderPage({
                           </span>
                           <span className="block text-xs text-amber-800">
                             {invoice.recordKind === 'live'
-                              ? 'Actual commercial invoice'
+                              ? 'Invoice'
                               : invoice.simulationLabel}
                           </span>
                         </li>
@@ -978,7 +978,7 @@ export default async function AdminOrderPage({
                     {staff.role === 'super_admin' &&
                     can(staff, 'refund.approve.standard')
                       ? invoiceGroups
-                          .filter((invoice) => invoice.recordKind === 'live')
+                          .filter((invoice) => invoice.recordKind === 'live' && !invoice.registeredShop)
                           .map((invoice) => (
                             <LiveInvoiceAdjustmentForm
                               key={invoice.id}

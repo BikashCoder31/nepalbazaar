@@ -64,6 +64,7 @@ const ownerAppliedMigrations = [
   'mariadb-single-super-admin-conflict-decisions.sql',
   'mariadb-manual-bank-transfer-cutoff.sql',
   'mariadb-managed-order-bank-deferral.sql',
+  'mariadb-shop-invoices.sql',
 ];
 
 // Omitting a maintained companion must fail even if the checked-in manifest
@@ -183,17 +184,18 @@ void test('historical release generation covers its maintained non-reset SQL inv
           manual_payment_windows: ['strict_cutoff_at'],
         },
         {},
+        { shop_invoice_counter: ['id', 'last_number'] },
       ];
       for (const [index, entry] of entries.entries()) {
         assert.equal(entry.usage, 'owner-applied');
-        assert.equal(entry.requiresWriterPause, [0, 9, 10, 11, 12].includes(index));
+        assert.equal(entry.requiresWriterPause, [0, 9, 10, 11, 12, 13].includes(index));
         const slug = ownerAppliedMigrations[index].slice('mariadb-'.length).replaceAll('-', '_');
-        assert.equal(entry.d1.path, 'drizzle/0' + (index === 12 ? 177 : 164 + index) + '_' + slug);
+        assert.equal(entry.d1.path, 'drizzle/0' + (index >= 12 ? 165 + index : 164 + index) + '_' + slug);
         for (const { path, sha256 } of [entry, entry.d1]) {
           const bytes = await readFile(join(root, path));
           assert.equal(sha256, createHash('sha256').update(bytes).digest('hex'), path);
         }
-        assert.equal(Object.keys(entry.requiredChecks).length, [2, 1, 0, 2, 1, 1, 4, 6, 15, 2, 0, 2, 0][index]);
+        assert.equal(Object.keys(entry.requiredChecks).length, [2, 1, 0, 2, 1, 1, 4, 6, 15, 2, 0, 2, 0, 2][index]);
         assert.deepEqual(Object.keys(entry.requiredExactTriggerDefinitions), Object.keys(entry.requiredTriggerShapes));
         if (index === 0) {
           assert.deepEqual(entry.requiredChecks, {
@@ -234,6 +236,15 @@ void test('historical release generation covers its maintained non-reset SQL inv
             ...Object.fromEntries(['approved', 'processing', 'uncertain', 'paid', 'failed', 'void'].map(state => [
               'managed_live_packet_' + state + '_parties', { timing: 'BEFORE', event: 'UPDATE', table: 'payout_transfer_packets' },
             ])),
+          });
+          continue;
+        }
+        if (index === 13) {
+          assert.deepEqual(entry.requiredTriggerShapes, {
+            managed_live_financial_scope_actor: { timing: 'BEFORE', event: 'INSERT', table: 'managed_live_financial_scopes' },
+            shop_invoice_next: { timing: 'BEFORE', event: 'UPDATE', table: 'shop_invoice_counter' },
+            shop_invoice_retain: { timing: 'BEFORE', event: 'DELETE', table: 'shop_invoice_counter' },
+            managed_live_invoice_original_source: { timing: 'BEFORE', event: 'INSERT', table: 'managed_invoice_groups' },
           });
           continue;
         }

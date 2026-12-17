@@ -17,6 +17,7 @@ const ownerCompanions = [
   '0174_single_super_admin_conflict_decisions',
   '0175_manual_bank_transfer_cutoff',
   '0177_managed_order_bank_deferral',
+  '0178_shop_invoices',
 ];
 
 // SQL assets stay caller-owned so each test can select or mutate its fixture.

@@ -28,7 +28,7 @@ import { digestFormRequest } from '../forms/submission';
 import type { FormAnswerSnapshot } from '../forms/types';
 import { APPROVED_BILLING_VERSION, mergeRecordedReceiptItems, withReceiptGroups } from '../documents/billing';
 import type { OrderDocumentSnapshot } from '../db/repositories/orders';
-import { receiptNumberStatements } from '../db/repositories/billing-documents';
+import { receiptNumberStatements, withLiveInvoiceReferences } from '../db/repositories/billing-documents';
 import { buildEarningsAccrualStatements } from '../db/repositories/payouts';
 import { accrueManagedEntitlements } from '../db/repositories/managed-settlements';
 import { issueManagedInvoiceGroups } from '../db/repositories/managed-documents';
@@ -958,7 +958,7 @@ export async function cancelSelectedParcels(
         seller_name_snapshot AS sellerName,sku_snapshot AS sku,unit_price_paisa AS unitPricePaisa,
         quantity,line_total_paisa AS lineTotalPaisa FROM order_items WHERE order_id=? ORDER BY id`)
         .bind(p.order.id).all<OrderDocumentSnapshot['items'][number]>()).results.filter(item => remainingIds.has(item.orderItemId!));
-      const snapshot = withReceiptGroups({ ...original, documentTitle: 'Cash on delivery payment receipt',
+      const snapshot = await withLiveInvoiceReferences(db,p.order.id,withReceiptGroups({ ...original, documentTitle: 'Cash on delivery payment receipt',
         paymentStatus: 'paid', issuedAt: o.now,
         items: original.billing?.version === APPROVED_BILLING_VERSION ? mergeRecordedReceiptItems(original.items, rows) : rows,
         itemSubtotalPaisa: p.next.subtotal, deliveryChargePaisa: p.next.delivery,
@@ -966,7 +966,7 @@ export async function cancelSelectedParcels(
         walletCreditPaisa: p.next.wallet, referralDiscountPaisa: p.next.discount - p.next.promoDiscount,
         promoDiscountPaisa: p.next.promoDiscount, currentPromoDiscountPaisa: p.next.promoDiscount,
         originalPromoDiscountPaisa: p.order.promo,
-      });
+      }));
       const receiptRequestId = o.requestId + ':payment-receipt';
       statements.push(
         db.prepare(`INSERT OR IGNORE INTO order_documents(id,order_id,kind,document_number,snapshot_json,status,request_id,issued_at)

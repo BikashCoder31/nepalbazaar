@@ -43,6 +43,7 @@ const ownerCompanions = [
   '0174_single_super_admin_conflict_decisions',
   '0175_manual_bank_transfer_cutoff',
   '0177_managed_order_bank_deferral',
+  '0178_shop_invoices',
 ];
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 function ownerNamedChecks(sql) {
@@ -119,7 +120,7 @@ const ownerAppliedMigrations = await Promise.all(ownerCompanions.map(async compa
     path, sha256: sha256(source), usage: 'owner-applied',
     d1: { path: d1Path, sha256: sha256(d1Source) },
     requiresWriterPause: ['0164_customer_cod_confirmation', '0173_fonepay_checkout',
-      '0174_single_super_admin_conflict_decisions', '0175_manual_bank_transfer_cutoff', '0177_managed_order_bank_deferral'].includes(companion),
+      '0174_single_super_admin_conflict_decisions', '0175_manual_bank_transfer_cutoff', '0177_managed_order_bank_deferral', '0178_shop_invoices'].includes(companion),
     requiredTables, requiredChecks: ownerNamedChecks(sql), requiredTriggerShapes, requiredExactTriggerDefinitions,
     ...(companion === '0175_manual_bank_transfer_cutoff' ? {
       requiredViews: {

@@ -8,7 +8,7 @@ export async function withLiveInvoiceReferences(database:D1Database,orderId:stri
   const rows=(await database.prepare("SELECT id,issuer_reference issuerReference,invoice_number invoiceNumber FROM managed_invoice_groups WHERE order_id=? AND record_kind='live'").bind(orderId).all<{id:string;issuerReference:string;invoiceNumber:string}>()).results;
   if(!rows.length)return snapshot;
   return {...snapshot,billing:{...snapshot.billing,receiptGroups:snapshot.billing.receiptGroups.map(group=>{
-    const original=rows.find(row=>row.issuerReference===group.issuer.reference);
+    const original=rows.find(row=>row.issuerReference===group.key);
     return original?{...group,billNumber:original.invoiceNumber,canonicalInvoiceId:original.id}:group;
   })}};
 }

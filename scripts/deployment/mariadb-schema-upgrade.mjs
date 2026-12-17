@@ -44,7 +44,7 @@ export function migrationSteps(manifest, phase) {
   requireThat(phase === 'owner', 'Use core, owner or pricing for --phase');
   const ownerCount = manifest.ownerAppliedMigrations.length;
   const fonepay = manifest.ownerAppliedMigrations[9];
-  requireThat(ownerCount === 9 || ((ownerCount >= 10 && ownerCount <= 13) &&
+  requireThat(ownerCount === 9 || ((ownerCount >= 10 && ownerCount <= 14) &&
     fonepay.path === 'deployment/babal/mariadb-fonepay-checkout.sql' &&
     fonepay.d1?.path === 'drizzle/0173_fonepay_checkout.sql' && fonepay.requiresWriterPause === true),
   'Unexpected owner manifest length or Fonepay migration');
@@ -60,15 +60,21 @@ export function migrationSteps(manifest, phase) {
       cutoff.d1?.path === 'drizzle/0175_manual_bank_transfer_cutoff.sql' && cutoff.requiresWriterPause === true,
     'Unexpected owner migration 0175 or writer-pause requirement');
   }
-  if (ownerCount === 13) {
+  if (ownerCount >= 13) {
     const deferral = manifest.ownerAppliedMigrations[12];
     requireThat(deferral.path === 'deployment/babal/mariadb-managed-order-bank-deferral.sql' &&
       deferral.d1?.path === 'drizzle/0177_managed_order_bank_deferral.sql' && deferral.requiresWriterPause === true,
     'Unexpected owner migration 0177 or writer-pause requirement');
   }
+  if (ownerCount === 14) {
+    const invoices = manifest.ownerAppliedMigrations[13];
+    requireThat(invoices.path === 'deployment/babal/mariadb-shop-invoices.sql' &&
+      invoices.d1?.path === 'drizzle/0178_shop_invoices.sql' && invoices.requiresWriterPause === true,
+    'Unexpected owner migration 0178 or writer-pause requirement');
+  }
   return manifest.ownerAppliedMigrations.map((entry, index) => {
     // 0176 only adjusts D1 expression depth and has no MariaDB companion.
-    const id = String(index === 12 ? 177 : 164 + index).padStart(4, '0');
+    const id = String(index >= 12 ? 165 + index : 164 + index).padStart(4, '0');
     requireThat(entry.d1.path.startsWith('drizzle/' + id + '_') &&
       entry.usage === 'owner-applied', 'Unexpected owner migration order or usage');
     return { ...entry, id };

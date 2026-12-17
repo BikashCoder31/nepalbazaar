@@ -1633,6 +1633,54 @@
         "managed_live_activation_participation": "BEGIN IF (NOT EXISTS(SELECT 1 FROM seller_profiles s JOIN seller_participation_profiles p ON p.seller_id=s.id JOIN managed_maker_application_details accepted ON accepted.id=JSON_UNQUOTE(JSON_EXTRACT(NEW.source_json,'$.acceptedManagedDetailId')) JOIN seller_protected_revisions revision ON revision.seller_id=s.id WHERE s.id=NEW.seller_id AND s.user_id=NEW.owner_id AND p.participation_route='managed_maker' AND p.application_stage='active' AND p.commercial_model=NEW.model AND (p.payout_beneficiary_reference=s.payout_account_reference\n    OR (p.payout_beneficiary_reference IS NULL AND JSON_UNQUOTE(json_extract(NEW.source_json,'$.sources.payeeSource'))='seller_identity'\n       AND JSON_TYPE(json_extract(NEW.source_json,'$.sources.bankReference'))='NULL'\n       AND JSON_TYPE(json_extract(NEW.source_json,'$.sources.beneficiaryVersionId'))='NULL')) AND p.legal_seller_reference=JSON_UNQUOTE(JSON_EXTRACT(accepted.agreement_snapshot_json,'$.companyAccount.entityReference')) AND p.invoice_issuer_reference=p.legal_seller_reference AND accepted.seller_id=s.id AND accepted.agreement_accepted_by=s.user_id AND accepted.agreement_version=p.managed_agreement_version AND accepted.agreement_accepted_at=p.managed_agreement_accepted_at AND accepted.agreement_accepted_at<=NEW.created_at AND revision.identity_revision=json_extract(NEW.source_json,'$.sources.identityRevision') AND revision.bank_revision=json_extract(NEW.source_json,'$.sources.bankRevision'))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_current_source_required'; END IF; END",
         "order_items_require_available_inventory": "BEGIN\n  DECLARE product_seller VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL;\n  DECLARE legacy_stock BIGINT DEFAULT NULL;\n  DECLARE mapped_inventory TINYINT DEFAULT 0;\n\n  SELECT p.seller_id, p.inventory_quantity INTO product_seller, legacy_stock\n    FROM products p\n    WHERE p.id=NEW.product_id AND p.status='published'\n    FOR UPDATE;\n  IF product_seller IS NULL OR NOT EXISTS (\n    SELECT 1\n    FROM seller_profiles s\n    JOIN users u ON u.id=s.user_id\n    LEFT JOIN seller_participation_profiles participation ON participation.seller_id=s.id\n    WHERE s.id=product_seller\n      AND u.status='active'\n      AND (\n        (s.status='approved' AND (participation.participation_route IS NULL OR participation.participation_route='registered_seller'))\n        OR (\n          participation.participation_route='managed_maker'\n          AND participation.application_stage='active'\n          AND participation.commercial_model IS NOT NULL\n          AND participation.legal_seller_reference IS NOT NULL\n          AND participation.invoice_issuer_reference IS NOT NULL\n          AND (participation.payout_beneficiary_reference IS NOT NULL OR (\n          participation.commercial_model='managed_sale_linked_percentage_v1' AND EXISTS (\n            SELECT 1 FROM managed_live_activation_decisions a\n            JOIN managed_live_clearances c ON c.id=a.clearance_id AND c.seller_id=a.seller_id AND c.owner_id=a.owner_id\n            WHERE a.seller_id=s.id AND a.owner_id=s.user_id AND a.model=participation.commercial_model\n              AND c.state='active' AND c.material_scope_digest=a.material_scope_digest\n              AND NOT EXISTS(SELECT 1 FROM managed_live_activation_decisions newer WHERE newer.seller_id=s.id AND newer.revision>a.revision)\n          )))\n          AND participation.managed_agreement_version IS NOT NULL\n          AND participation.managed_agreement_accepted_at IS NOT NULL\n        )\n      )\n    FOR UPDATE\n  ) OR EXISTS (\n    SELECT 1 FROM product_deletions d WHERE d.product_id=NEW.product_id FOR UPDATE\n  ) OR EXISTS (\n    SELECT 1 FROM seller_restrictions restriction\n    WHERE restriction.seller_id=product_seller AND (\n      restriction.mode='disabled'\n      OR (restriction.mode='suspended' AND restriction.suspended_until>UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000)\n    )\n    FOR UPDATE\n  ) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='product_unavailable';\n  END IF;\n\n  SELECT h.inventory_mapped INTO mapped_inventory\n    FROM product_offer_heads h WHERE h.product_id=NEW.product_id FOR UPDATE;\n  IF mapped_inventory=1 THEN\n    IF NOT EXISTS (\n      SELECT 1\n      FROM offer_stock_reservations r\n      JOIN product_offer_identities i ON i.id=r.offer_id\n      JOIN orders o ON o.id=NEW.order_id\n      WHERE r.id=NEW.offer_reservation_id AND i.product_id=NEW.product_id\n        AND r.state='reserved' AND r.quantity=NEW.quantity AND r.customer_id <=> o.customer_id\n        AND JSON_UNQUOTE(JSON_EXTRACT(r.snapshot_json,'$.sellingPaisa'))=NEW.unit_price_paisa\n        AND BINARY JSON_UNQUOTE(JSON_EXTRACT(r.snapshot_json,'$.sku'))=BINARY NEW.sku_snapshot\n      FOR UPDATE\n    ) THEN\n      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='exact_offer_reservation_required';\n    END IF;\n  ELSEIF NEW.offer_reservation_id IS NOT NULL OR NOT COALESCE(legacy_stock>=NEW.quantity,0) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='product_unavailable';\n  END IF;\nEND"
       }
+    },
+    {
+      "path": "deployment/babal/mariadb-shop-invoices.sql",
+      "sha256": "18117dec548bfbc27c1be3c0ccae77132cea163d6e3fbbd37dfbc07bff7544df",
+      "usage": "owner-applied",
+      "d1": {
+        "path": "drizzle/0178_shop_invoices.sql",
+        "sha256": "8b01b0b4c267dd12fbc145d96069df760589c04dfa6271d8ad3f47d892bc07a3"
+      },
+      "requiresWriterPause": true,
+      "requiredTables": {
+        "shop_invoice_counter": [
+          "id",
+          "last_number"
+        ]
+      },
+      "requiredChecks": {
+        "shop_invoice_counter.shop_invoice_singleton": "id=1",
+        "shop_invoice_counter.shop_invoice_range": "last_number>=0 AND last_number<=9007199254740991"
+      },
+      "requiredTriggerShapes": {
+        "shop_invoice_next": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "shop_invoice_counter"
+        },
+        "shop_invoice_retain": {
+          "timing": "BEFORE",
+          "event": "DELETE",
+          "table": "shop_invoice_counter"
+        },
+        "managed_live_invoice_original_source": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "managed_invoice_groups"
+        },
+        "managed_live_financial_scope_actor": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "managed_live_financial_scopes"
+        }
+      },
+      "requiredExactTriggerDefinitions": {
+        "shop_invoice_next": "BEGIN IF (NEW.id<>OLD.id OR NEW.last_number<>OLD.last_number+1) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='shop_invoice_sequence_required'; END IF; END",
+        "shop_invoice_retain": "BEGIN IF (1=1) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='shop_invoice_counter_retained'; END IF; END",
+        "managed_live_invoice_original_source": "BEGIN IF (NEW.record_kind='live' AND NOT (\n EXISTS(SELECT 1 FROM managed_commercial_snapshots s JOIN order_items i ON i.id=s.order_item_id\n   JOIN managed_live_financial_scopes f ON f.id=s.live_financial_scope_id\n   WHERE i.order_id=NEW.order_id AND s.record_kind='live'\n   AND ((JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.shop')) IS NULL AND s.invoice_issuer_reference=NEW.issuer_reference)\n    OR (NEW.issuer_reference=CONCAT('shop:',i.seller_id) AND i.seller_id=s.seller_id\n     AND i.seller_id=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.shop.id'))\n     AND s.invoice_issuer_reference=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.reference'))\n     AND JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.kind'))='company'))\n   AND f.id=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.financialScopeId'))\n   AND f.issuer_model=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuerModel'))\n   AND f.issuer_scope_digest=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuerScopeDigest')))\n OR EXISTS(SELECT 1 FROM order_items i JOIN seller_profiles p ON p.id=i.seller_id\n   WHERE i.order_id=NEW.order_id AND NEW.issuer_reference=CONCAT('shop:',i.seller_id)\n   AND i.seller_id=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.shop.id'))\n   AND JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.kind'))='registered'\n   AND JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.reference'))=CONCAT('registered:',i.seller_id)\n   AND JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuerModel'))='registered_shop_v1'\n   AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.financialScopeId')) IS NULL\n   AND p.status='approved' AND p.tax_mode IN ('PAN','VAT','BOTH') AND p.tax_mode=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.taxMode'))\n   AND JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.taxDocument'))='false'\n   AND length(p.tax_registration_number)=9 AND p.tax_registration_number=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.pan'))\n   AND p.legal_name=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.legalName'))\n   AND NOT EXISTS(SELECT 1 FROM seller_participation_profiles sp WHERE sp.seller_id=p.id AND sp.participation_route='managed_maker')\n   AND NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots ms WHERE ms.order_item_id=i.id))\n)) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_invoice_original_source_required'; END IF; END",
+        "managed_live_financial_scope_actor": "BEGIN IF (NOT EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id WHERE u.id=NEW.reviewed_by AND u.status='active' AND r.role='super_admin') OR length(NEW.company_scope_digest)<>64 OR length(NEW.issuer_scope_digest)<>64 OR substr(NEW.series_prefix,1,3)='SIM' OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(NEW.issuer_snapshot_json,'$.taxMode')),'')<>'PAN' OR (length(NEW.series_prefix)<3 AND NOT (HEX(NEW.series_prefix)=HEX('HB') AND NEW.opening_number=1)) OR length(NEW.series_prefix)>60) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_financial_scope_review_required'; END IF; END"
+      }
     }
   ],
   "requiredTables": {

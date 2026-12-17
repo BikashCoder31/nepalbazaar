@@ -74,7 +74,7 @@ import {prepareLiveManagedInvoiceStatements} from '@/lib/managed-commerce/live-b
 import { acceptedManagedTermsGuards, getAcceptedManagedTerms, type AcceptedManagedTerms } from '@/lib/managed-commerce/accepted-terms';
 import type { PublicSellingIdentity } from '../../products/selling-identity';
 import type { BillingContext, BillingLineIdentity } from '../../documents/billing';
-import { APPROVED_BILLING_VERSION,buildReceiptGroups } from '../../documents/billing';
+import { APPROVED_BILLING_VERSION,buildReceiptGroups,shopDeliveryAmounts,supportsShopInvoice } from '../../documents/billing';
 import { sellerSkuSql } from '../../products/stock-codes';
 import { companyDetails } from '../../content/company-details';
 import { allocateCancellationItems } from '../../cancellation/accounting';
@@ -658,7 +658,10 @@ async function createCodOrderAttempt(
       waivedPaisa:serviceFee.waivedPaisa,netPaisa:serviceFee.chargedPaisa,
       campaign:serviceFee.campaign,policyVersionId:serviceFee.versionId},
     billing:{version:APPROVED_BILLING_VERSION,receiptIssuance:'pending_clearance',company:invoiceCompany,
-      customer:{email:input.customerEmail,phone:input.customerPhone},deliveryAddress:{...input.address}},
+      customer:{email:input.customerEmail,phone:input.customerPhone},deliveryAddress:{...input.address},
+      shopInvoices:deliveryAttribution
+        ? {delivery:deliveryAttribution.sellerCharges.map(({sellerId,amountPaisa})=>({sellerId,amountPaisa}))}
+        : {delivery:shopDeliveryAmounts(sellerIds,delivery.baseChargePaisa),baseChargePaisa:delivery.baseChargePaisa}},
     walletCreditPaisa: credit.walletPaisa,
     referralDiscountPaisa: credit.discountPaisa,
     promoDiscountPaisa,
@@ -674,6 +677,7 @@ async function createCodOrderAttempt(
       orderItemId:orderItemIds.get(item.id)!,productId:item.productId,sellerId:item.sellerId,
       billingPromotionPaisa:billingAllocations.get(orderItemIds.get(item.id)!)!.discount,
       billingWalletPaisa:billingAllocations.get(orderItemIds.get(item.id)!)!.wallet,
+      shopName:item.tradingName,shopAddress:item.sellerAddress,
       sellerSku:item.sellerSku??null,
       listPricePaisa:item.compareAtPricePaisa&&item.compareAtPricePaisa>=item.pricePaisa?item.compareAtPricePaisa:item.pricePaisa,
       variant:item.offerSnapshot ? item.offerSnapshot.selection.map(option=>`${option.name}: ${option.value}`).join(' / ')||null : [item.size,item.colour].filter(Boolean).join(' / ')||null,
@@ -1140,10 +1144,15 @@ async function createCodOrderAttempt(
     }));
   }
 
-  if(liveManaged.size){
-    const groups=buildReceiptGroups(statementSnapshot).filter(group=>liveIssuerScopes.has(group.issuer.reference));
-    if(groups.length!==liveIssuerScopes.size)throw new CheckoutConflictError('The current order cannot produce its exact reviewed company invoice.');
-    statements.push(...await prepareLiveManagedInvoiceStatements(database,{orderId:id,requestId:input.idempotencyKey,now:placedAt,pricedOrderItemIds,groups:groups.map(group=>({financialScopeId:liveIssuerScopes.get(group.issuer.reference)!,issuerReference:group.issuer.reference,snapshot:{...group,orderNumber:number,issuedAt:placedAt,currency:'NPR',customer:statementSnapshot.billing!.customer,deliveryAddress:statementSnapshot.billing!.deliveryAddress}}))}));
+  // Leave unsupported registered tax formats on their existing review path.
+  // A managed sale always needs the exact reviewed invoice for every maker.
+  const canIssue=statementSnapshot.items.every(({issuer})=>supportsShopInvoice(issuer));
+  if(liveManaged.size||canIssue){
+    const groups=buildReceiptGroups(statementSnapshot,'shop_invoice');
+    if(groups.length!==sellerIds.length || groups.some(group=>group.issuer.kind==='company' &&
+      liveManaged.get(group.shop!.id)?.financialScopeId!==liveIssuerScopes.get(group.issuer.reference)))
+      throw new CheckoutConflictError('Check the invoice details for each shop.');
+    statements.push(...await prepareLiveManagedInvoiceStatements(database,{orderId:id,requestId:input.idempotencyKey,now:placedAt,pricedOrderItemIds,groups:groups.map(group=>({financialScopeId:liveManaged.get(group.shop!.id)?.financialScopeId??null,issuerReference:group.issuer.reference,snapshot:{...group,orderNumber:number,issuedAt:placedAt,currency:'NPR',customer:statementSnapshot.billing!.customer,deliveryAddress:statementSnapshot.billing!.deliveryAddress}}))}));
   }
 
   if(promo && customerId) statements.push(...await preparePromoConsumption(database,{userId:customerId,orderId:id,requestId:input.idempotencyKey,quote:promo,discountCapPaisa,now,payloadDigest:intentDigest,response:{...checkoutResult}}));
@@ -1518,7 +1527,12 @@ export async function getOrderReceipt(
     ...(promoCampaignId && promoRevision && promoCode && promoLabel ? {promo:{campaignId:promoCampaignId,revision:promoRevision,code:promoCode,label:promoLabel}} : {}),
     address: JSON.parse(addressJson) as CheckoutInput['address'],
     items: await withOrderOfferSnapshots(database,receiptItems,item=>item.id),
-    documents: documentResult.results,
+    documents: documentResult.results.sort((left, right) => {
+      if (left.issuedAt !== right.issuedAt) return left.issuedAt - right.issuedAt;
+      if (left.kind === 'commercial_invoice' && right.kind === 'commercial_invoice')
+        return left.documentNumber.localeCompare(right.documentNumber, 'en', { numeric: true });
+      return Number(left.kind === 'commercial_invoice') - Number(right.kind === 'commercial_invoice');
+    }),
     shopDeliveryFees: savedShopFees(order.deliveryRateSnapshotJson, itemResult.results, order.deliveryChargePaisa),
     deliveryPricing:
       pricing.kind === 'current' &&

@@ -11,6 +11,7 @@ async function originalInvoice(db:D1Database,actorId:string,invoiceId:string){
    FROM managed_invoice_groups g JOIN orders o ON o.id=g.order_id WHERE g.id=? AND g.record_kind='live'`).bind(invoiceId).first<{id:string;invoiceNumber:string;orderId:string;snapshotJson:string;customerId:string;status:string}>();
  if(!row)throw new ManagedLiveFinancialError('Open the original actual invoice.',404);
  const financialScopeId=(JSON.parse(row.snapshotJson) as {financialScopeId:string}).financialScopeId;
+ if(!financialScopeId)throw new ReadAuthorityError('Only the issuing company can correct this invoice.');
  const independent=`EXISTS(SELECT 1 FROM orders WHERE id=? AND customer_id<>?) AND NOT EXISTS(
    SELECT 1 FROM managed_commercial_snapshots s JOIN order_items i ON i.id=s.order_item_id
    JOIN seller_profiles seller ON seller.id=s.seller_id JOIN managed_live_activation_decisions original_owner ON original_owner.id=s.live_activation_decision_id

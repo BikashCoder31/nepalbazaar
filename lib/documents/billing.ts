@@ -23,6 +23,11 @@ export interface BillingContext {
   /** Captured only when the customer actually supplied a billing address. */
   billingAddress?: NepalAddress;
   receiptGroups?: ReceiptGroup[];
+  /** Captured at placement. Older receipts keep their original issuer grouping. */
+  shopInvoices?: {
+    delivery: readonly {sellerId:string;amountPaisa:number}[];
+    baseChargePaisa?: number;
+  };
   receiptReviewReason?: string;
 }
 export interface BillingLineIdentity {
@@ -31,6 +36,8 @@ export interface BillingLineIdentity {
   orderItemId?: string;
   productId?: string;
   sellerId?: string;
+  shopName?: string;
+  shopAddress?: string;
   sellerSku?: string | null;
   listPricePaisa?: number;
   variant?: string | null;
@@ -41,6 +48,7 @@ export interface BillingLineIdentity {
 }
 export interface ReceiptGroup {
   key: string;
+  shop?: {id:string;name:string;address:string;position:number;count:number};
   issuer: BillingIssuer;
   billNumber: string | null;
   /** Reference to the one retained actual invoice; never a request for another number. */
@@ -101,31 +109,75 @@ function normalizeReceiptMoney(snapshot:OrderDocumentSnapshot):OrderDocumentSnap
   return normalized;
 }
 
+export function shopInvoiceKey(sellerId:string) {
+  if(!sellerId || sellerId.length>186) throw new Error('Review the shop on this invoice.');
+  return 'shop:'+sellerId;
+}
+
+/** Use each accepted courier quote. Only the legacy rate card has a full first
+ * parcel and half-price additional parcels. Round the aggregate once. */
+export function shopDeliveryAmounts(ids:readonly string[],base:number){
+  return ids.map((sellerId,index)=>({sellerId,amountPaisa:index===0?base:
+    Math.ceil(base*index/2)-Math.ceil(base*(index-1)/2)}));
+}
+
+// Shop invoices are commercial order records. The separate payment receipt
+// and tax document checks still apply, including their PAN-only restriction.
+export function supportsShopInvoice(issuer: BillingIssuer | undefined): boolean {
+  return !!issuer && /^\d{9}$/.test(issuer.pan) &&
+    (issuer.taxMode === 'PAN' || (issuer.kind === 'registered' && ['VAT', 'BOTH'].includes(issuer.taxMode)));
+}
+
 /** Derive display groups only from captured order evidence, never current seller profiles. */
-export function buildReceiptGroups(snapshot: OrderDocumentSnapshot): ReceiptGroup[] {
+export function buildReceiptGroups(snapshot: OrderDocumentSnapshot, purpose: 'receipt' | 'shop_invoice' = 'receipt'): ReceiptGroup[] {
   if (snapshot.billing?.version !== APPROVED_BILLING_VERSION) return [];
   snapshot=normalizeReceiptMoney(snapshot);
+  const split=snapshot.billing!.shopInvoices;
   const groups=new Map<string,ReceiptGroup>();
   const ids=new Set<string>();
   for (const item of snapshot.items) {
     const issuer=item.issuer;
     if (!issuer || !issuer.reference || !issuer.legalName || !issuer.address || !/^\d{9}$/.test(issuer.pan))
       throw new Error('Recorded receipt issuer needs identity review.');
-    if (issuer.taxMode !== 'PAN') throw new Error('This seller needs its own approved bill format; the current receipt format is PAN only.');
+    if (issuer.taxMode !== 'PAN' && !(split && purpose === 'shop_invoice' && supportsShopInvoice(issuer))) throw new Error('This seller needs its own approved bill format; the current receipt format is PAN only.');
     if (!item.orderItemId || ids.has(item.orderItemId)) throw new Error('Recorded receipt line identity needs review.');
     ids.add(item.orderItemId);
-    let group=groups.get(issuer.reference);
+    const key=split?shopInvoiceKey(item.sellerId??''):issuer.reference;
+    let group=groups.get(key);
     if (!group) {
-      group={key:issuer.reference,issuer:{...issuer},billNumber:null,items:[],goodsPaisa:0,
+      group={key,issuer:{...issuer},billNumber:null,items:[],goodsPaisa:0,
         deliveryPaisa:0,serviceFeePaisa:0,promotionPaisa:0,walletPaisa:0,totalPaisa:0};
-      groups.set(issuer.reference,group);
+      if(split) {
+        if(!item.shopName?.trim() || !item.shopAddress?.trim()) throw new Error('Check the shop name and address.');
+        group.shop={id:item.sellerId!,name:item.shopName,address:item.shopAddress,position:0,count:0};
+      }
+      groups.set(key,group);
     } else if (JSON.stringify(group.issuer)!==JSON.stringify(issuer)) throw new Error('Conflicting recorded issuer identity needs review.');
+    if(group.shop && (group.shop.name!==item.shopName||group.shop.address!==item.shopAddress))
+      throw new Error('The saved shop details do not match.');
     group.items=[...group.items,{...item}]; group.goodsPaisa=receiptSum([group.goodsPaisa,item.lineTotalPaisa]);
   }
-  const result=[...groups.values()].sort((a,b)=>a.key.localeCompare(b.key,'en'));
+  const result=[...groups.values()];
+  if(split){
+    const positions=new Map(split.delivery.map(({sellerId},i)=>[sellerId,i]));
+    if(!result.length||positions.size!==split.delivery.length||result.some(g=>!positions.has(g.shop!.id)))
+      throw new Error('Check which shop ships each item.');
+    result.sort((a,b)=>positions.get(a.shop!.id)!-positions.get(b.shop!.id)!);
+    const rates=split.baseChargePaisa===undefined?split.delivery:
+      shopDeliveryAmounts(result.map(g=>g.shop!.id),receiptMoney(split.baseChargePaisa));
+    for(const group of result){
+      const shop=group.shop!;
+      // A reprinted invoice retains its original position after a cancellation.
+      shop.position=positions.get(shop.id)!+1;
+      shop.count=positions.size;
+      group.deliveryPaisa=receiptMoney(rates.find(r=>r.sellerId===shop.id)?.amountPaisa);
+    }
+    if(receiptSum(result.map(g=>g.deliveryPaisa))!==snapshot.deliveryChargePaisa)
+      throw new Error('The delivery prices do not match this order.');
+  }else result.sort((a,b)=>a.key.localeCompare(b.key,'en'));
   // Keep the full collected amount evidenced even when all goods belong to
   // independent sellers. This is a separate company charge receipt, not their goods bill.
-  if (!result.some(group=>group.issuer.kind==='company') &&
+  if (!split && !result.some(group=>group.issuer.kind==='company') &&
       (snapshot.deliveryChargePaisa>0||snapshot.buyerPlatformFeePaisa>0||(snapshot.customerServiceFee?.waivedPaisa??0)>0)) {
     const issuer=snapshot.billing!.company;
     result.push({key:issuer.reference,issuer:{...issuer},scope:'order_charges',billNumber:null,items:[],goodsPaisa:0,
@@ -146,10 +198,14 @@ export function buildReceiptGroups(snapshot: OrderDocumentSnapshot): ReceiptGrou
   const promotions=allocation('billingPromotionPaisa',promotionTotal);
   const wallets=allocation('billingWalletPaisa',walletTotal);
   const companyGroups=result.filter(group=>group.issuer.kind==='company');
-  if (companyGroups.length>1) throw new Error('Different company issuers need charge allocation review.');
+  if (!split && companyGroups.length>1) throw new Error('Different company issuers need charge allocation review.');
   for (const group of result) {
     // Independent sellers' goods receipts never duplicate platform delivery/service charges.
-    if (group===companyGroups[0]) {group.deliveryPaisa=snapshot.deliveryChargePaisa;group.serviceFeePaisa=snapshot.buyerPlatformFeePaisa;
+    // The single order fee is recorded once on the first company shop,
+    // or on the first parcel when only registered shops are present.
+    if (group===(companyGroups[0]??result[0])) {
+      if(!split)group.deliveryPaisa=snapshot.deliveryChargePaisa;
+      group.serviceFeePaisa=snapshot.buyerPlatformFeePaisa;
       if(snapshot.customerServiceFee)group.customerServiceFee=snapshot.customerServiceFee;}
     group.promotionPaisa=promotions[group.key]??0;group.walletPaisa=wallets[group.key]??0;
     group.totalPaisa=receiptSum([group.goodsPaisa,group.deliveryPaisa,group.serviceFeePaisa,-group.promotionPaisa,-group.walletPaisa]);

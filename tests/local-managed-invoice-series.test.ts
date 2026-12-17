@@ -106,7 +106,7 @@ void test('local series opens atomically with document review, advances on actua
    const order=await createCodOrder(db,cart,receipt,orderInput,Date.now(),buyerId);
    assert.equal((await createCodOrder(db,cart,receipt,orderInput,Date.now(),buyerId)).orderNumber,order.orderNumber);
    const inv=f.sqlite.prepare('SELECT invoice_group_id id,invoice_number number FROM managed_live_invoice_numbers WHERE sequence=?').get(index);
-   assert.equal(inv?.number,plan.seriesPrefix+'-'+index);
+   assert.equal(inv?.number,plan.seriesPrefix+'-'+String(index).padStart(2,'0'));
    const document=await getLiveManagedInvoiceDocument(db,{orderNumber:order.orderNumber,invoiceId:String(inv?.id),receiptTokenHash:null,customerId:buyerId});
    assert.ok(document);
    assert.match(renderToStaticMarkup(createElement(LiveManagedInvoiceDocumentView,{document})),/LOCAL TEST INVOICE/);

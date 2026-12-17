@@ -171,9 +171,12 @@ export async function listManagedInvoiceAdjustments(database:D1Database,invoiceG
 }
 
 export async function listManagedInvoiceGroupsForOrder(database:D1Database,orderId:string){
-  const rows=await database.prepare(`SELECT g.id,g.invoice_number AS invoiceNumber,g.issuer_reference AS issuerReference,
+  const rows=await database.prepare(`SELECT g.id,g.invoice_number AS invoiceNumber,g.issuer_reference AS issuerReference,g.snapshot_json AS sourceJson,
     g.status,g.record_kind AS recordKind,g.simulation_label AS simulationLabel,g.issued_at AS issuedAt,
     (SELECT COUNT(*) FROM managed_invoice_adjustments a WHERE a.invoice_group_id=g.id) AS adjustmentCount
-    FROM managed_invoice_groups g WHERE g.order_id=? ORDER BY g.issued_at,g.id`).bind(orderId).all<{id:string;invoiceNumber:string;issuerReference:string;status:string;recordKind:'live'|'simulation';simulationLabel:string|null;issuedAt:number;adjustmentCount:number}>();
-  return rows.results;
+    FROM managed_invoice_groups g WHERE g.order_id=? ORDER BY g.issued_at,g.id`).bind(orderId).all<{id:string;invoiceNumber:string;issuerReference:string;status:string;recordKind:'live'|'simulation';simulationLabel:string|null;issuedAt:number;adjustmentCount:number;sourceJson:string}>();
+  return rows.results.map(({sourceJson,...row})=>{
+    const original=JSON.parse(sourceJson);
+    return {...row,issuerReference:original.shop?.name??row.issuerReference,registeredShop:original.issuerModel==='registered_shop_v1'};
+  });
 }

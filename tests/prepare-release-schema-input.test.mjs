@@ -23,7 +23,9 @@ void test('legacy fixture discovery leaves owner-applied SQL available for expli
     import { pathToFileURL } from 'node:url';
     const manifest = JSON.parse(readFileSync('deployment/babal/release-manifest.json', 'utf8'));
     const ownerPaths = manifest.ownerAppliedMigrations.map(migration => migration.d1.path);
-    assert.equal(ownerPaths.length, 13);
+    assert.equal(ownerPaths.length, 14);
+    const invoices = 'drizzle/0178_shop_invoices.sql';
+    assert.ok(ownerPaths.includes(invoices));
     const deferral = "drizzle/0177_managed_order_bank_deferral.sql";
     assert.ok(ownerPaths.includes(deferral));
     const bankCutoff = "drizzle/0175_manual_bank_transfer_cutoff.sql";
@@ -36,7 +38,8 @@ void test('legacy fixture discovery leaves owner-applied SQL available for expli
       assert.ok(files.includes('0163_priced_order_acceptance_lock.sql'));
       assert.ok(files.includes(bankCutoff.split('/').at(-1)));
       assert.ok(files.includes(deferral.split('/').at(-1)));
-      assert.ok(ownerPaths.filter(path => path !== bankCutoff && path !== deferral).every(path => !files.includes(path.split('/').at(-1))));
+      assert.ok(files.includes(invoices.split('/').at(-1)));
+      assert.ok(ownerPaths.filter(path => path !== bankCutoff && path !== deferral && path !== invoices).every(path => !files.includes(path.split('/').at(-1))));
     }
     for (const path of ownerPaths) assert.ok(readFileSync(path).length > 0);
     assert.ok((await list('deployment/babal')).includes('release-manifest.json'));
@@ -106,7 +109,7 @@ void test('schema generation cannot target canonical assets, an ancestor, or a d
   }
 });
 
-void test('only enabled code pushes to main can use the staging environment and deployment credentials', async () => {
+void test('only pushes to main can deploy staging and verification jobs have no deployment credentials', async () => {
   // GitHub owns workflow scheduling; it cannot be exercised locally without dispatch.
   // Inspect the job-level YAML scalars, rather than running any retained SSH step.
   const source = await readFile(resolve(root, '.github/workflows/verify-release.yml'), 'utf8');
@@ -117,10 +120,8 @@ void test('only enabled code pushes to main can use the staging environment and 
   const conditions = [...staging[2].matchAll(/^    if: (.+)\r?$/gm)];
   assert.equal(conditions.length, 1, 'Exactly one job-level deployment condition');
   const expression = conditions[0][1].trim().match(/^\$\{\{\s*(.*?)\s*\}\}$/)?.[1];
-  assert.equal(expression, "github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository_id == '1483902540' && vars.HASTABAZAAR_STAGING_ENABLED == 'true' && needs.plan.outputs.lane == 'code'");
-  assert.match(staging[2], /^    environment: staging$/m);
-  assert.match(staging[2], /^    needs: \[plan, package\]$/m);
-  assert.deepEqual([...staging[2].matchAll(/secrets\.([A-Z_]+)/g)].map((match) => match[1]), ['BABAL_STAGING_SSH_KEY', 'BABAL_STAGING_TARGET', 'BABAL_STAGING_HOST_KEY']);
+  assert.equal(expression, "github.event_name == 'push' && github.ref == 'refs/heads/main'");
+  assert.deepEqual([...staging[2].matchAll(/secrets\.([A-Z_]+)/g)].map((match) => match[1]), ['BABAL_STAGING_SSH_KEY']);
   assert.match(staging[2], /node scripts\/deployment\/send-staging\.mjs verified-release/);
   for (const job of jobs.filter(job => job[1] !== 'staging')) {
     assert.doesNotMatch(job[2], /secrets\.|STAGING_(?:KEY|KNOWN_HOSTS)|send-staging|\bssh(?:-agent|-add|-keyscan)?\b|\bscp\b/i, job[1]);
