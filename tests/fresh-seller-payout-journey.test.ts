@@ -795,7 +795,7 @@ async function buyCups(
     orderId,
     customerId: buyer,
   });
-  assert.equal(invoice.invoiceNumber, prefix + '-1');
+  assert.equal(invoice.invoiceNumber, prefix + '-01');
   assert.equal(invoice.snapshot.items[0].orderItemId, receipt.items[0].id);
   const stock = await getOfferStock(db, selected);
   assert.equal(stock?.available, 5 - quantity);
