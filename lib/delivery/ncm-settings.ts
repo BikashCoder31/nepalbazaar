@@ -68,6 +68,12 @@ export function suggestNcmBranch(branches: NcmBranch[], address: {district: stri
   const areaNames = [address.municipality, address.locality ?? ''].map(normalize).filter(Boolean);
   const area = sameDistrict.filter(branch => branch.areas.some(name => areaNames.includes(normalize(name))));
   if (area.length === 1) return area[0].name;
+  if (area.length > 1) return null;
+  // A city branch may list only its neighbourhoods as covered areas.
+  // Never guess between branches or match a city in another district.
+  const cityNames = areaNames.map(name => name.replace(/ (?:sub[- ]?metropolitan city|metropolitan city|municipality)$/, ''));
+  const named = sameDistrict.filter(branch => cityNames.includes(normalize(branch.name)));
+  if (named.length === 1) return named[0].name;
   return sameDistrict.length === 1 ? sameDistrict[0].name : null;
 }
 

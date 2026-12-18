@@ -65,13 +65,15 @@ void test('one scoped payment releases one prepaid parcel only for a reviewed NC
   await connectTestCourier(db,sellerId);
   const fingerprint=await ncmConnectionFingerprint({origin,token:courier.NCM_API_TOKEN});
   sqlite.prepare(`UPDATE ncm_partner_settings SET connection_fingerprint=?,assigned_branches_json='["BIRGUNJ"]',
-    branches_json='[{"name":"BIRGUNJ","district":"Parsa","areas":["Birgunj"]},{"name":"KATHMANDU","district":"Kathmandu","areas":["Kathmandu"]}]'`).run(fingerprint);
+    branches_json='[{"name":"BIRGUNJ","district":"Parsa","areas":["Covered street"]},{"name":"SECOND","district":"Parsa","areas":["Other street"]}]'`).run(fingerprint);
   sqlite.exec("UPDATE ncm_pickup_branches SET branch='BIRGUNJ'");
+  const address = {...f.body.address,province:'Madhesh',district:'Parsa',municipality:'Birgunj Metropolitan City',locality:'Birgunj'};
   let bookings=0,tickets=0;
   t.mock.method(globalThis,'fetch',async(url:URL,init:RequestInit)=>{
     assert.equal(url.origin,origin);
     if(url.pathname==='/api/v1/shipping-rate'){
       assert.equal(url.searchParams.get('creation'),'BIRGUNJ');
+      assert.equal(url.searchParams.get('destination'),'BIRGUNJ');
       return Response.json({charge:(f.body.reviewedQuote.deliveryPaisa/100).toFixed(2)});
     }
     if(url.pathname==='/api/v2/vendor/assigned-branches') return Response.json(['BIRGUNJ']);
@@ -82,7 +84,7 @@ void test('one scoped payment releases one prepaid parcel only for a reviewed NC
       bookings++;
       assert.equal(body.cod_charge,'0');
       assert.equal(body.fbranch,'BIRGUNJ');
-      assert.equal(body.branch,'KATHMANDU');
+      assert.equal(body.branch,'BIRGUNJ');
       assert.equal(body.weight,0.25);
       return Response.json({orderid:747});
     }
@@ -111,8 +113,8 @@ void test('one scoped payment releases one prepaid parcel only for a reviewed NC
   const count=()=>Number(sqlite.prepare('SELECT COUNT(*) n FROM orders').get()?.n);
   const before=count();
   const place=async(paymentMethod='fonepay')=>{
-    const req=f.request({...f.body,paymentMethod,reviewedQuote:{...f.body.reviewedQuote,ncmQuotes:[
-      {sellerId,originBranch:'BIRGUNJ',destinationBranch:'KATHMANDU',amountPaisa:f.body.reviewedQuote.deliveryPaisa},
+    const req=f.request({...f.body,address,paymentMethod,reviewedQuote:{...f.body.reviewedQuote,ncmQuotes:[
+      {sellerId,originBranch:'BIRGUNJ',destinationBranch:'BIRGUNJ',amountPaisa:f.body.reviewedQuote.deliveryPaisa},
     ]}});
     const request=new Request(site+'/api/checkout',{method:'POST',headers:req.headers,body:await req.text()});
     request.headers.set('origin',site);
@@ -123,7 +125,7 @@ void test('one scoped payment releases one prepaid parcel only for a reviewed NC
   Object.assign(env,courier);
   const {POST:preview}=await import('../app/api/checkout/ncm-quote/route');
   const previewFee=()=>{
-    const request=new Request(site+'/api/checkout/ncm-quote',{method:'POST',headers:f.request().headers,body:JSON.stringify(f.body.address)});
+    const request=new Request(site+'/api/checkout/ncm-quote',{method:'POST',headers:f.request().headers,body:JSON.stringify(address)});
     request.headers.set('origin',site);
     return preview(request);
   };

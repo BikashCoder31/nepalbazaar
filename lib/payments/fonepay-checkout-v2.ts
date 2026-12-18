@@ -152,14 +152,20 @@ export function createFonepayCheckoutClient(credentials: Credentials, transport:
       return { status: 'success', traceId: String(fonepayTraceId) };
     },
 
-    async listBanks(): Promise<{ name: string; code: string; intentScheme: string }[]> {
+    async listBanks(): Promise<{ name: string; code: string; intentScheme?: string }[]> {
       const { bankDetails } = await request('/banks/list', { authorization: await bearer(), paymentMode: 'INTENT' });
       if (!Array.isArray(bankDetails)) throw new FonepayCheckoutError('invalid_evidence');
       return bankDetails.map(item => {
         const { bankName, bankCode, intentScheme } = responseObject(item);
         if (typeof bankName !== 'string' || !bankName.trim() || typeof bankCode !== 'string' ||
-            !/^[A-Za-z0-9]{1,20}$/.test(bankCode) || intentScheme !== `${bankCode}://payment`) {
+            !/^[A-Za-z0-9]{1,20}$/.test(bankCode) || typeof intentScheme !== 'string' ||
+            !/^[a-zA-Z0-9]{1,64}:\/\/payment\/?$/.test(intentScheme)) {
           throw new FonepayCheckoutError('invalid_evidence');
+        }
+        // The live directory can use a different app identifier. Keep the
+        // bank for QR checkout without forwarding an unverified app link.
+        if (intentScheme !== `${bankCode}://payment` && intentScheme !== `${bankCode}://payment/`) {
+          return { name: bankName, code: bankCode };
         }
         return { name: bankName, code: bankCode, intentScheme };
       });

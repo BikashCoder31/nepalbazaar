@@ -101,6 +101,18 @@ void test('signs the exact v2 JSON body, uses the confirmed endpoints and reuses
   assert.deepEqual(requests, ['/login', '/generate-intent-qr', '/banks/list', '/thirdPartyDynamicQrGetStatus', '/thirdPartyDynamicQrGetStatus']);
 });
 
+void test('the bank directory accepts payment paths with trailing slashes and omits unrelated app links', async () => {
+  const directory = (intentScheme: string) => fixture(() => Response.json({
+    bankDetails: [{ bankName: 'Fictional bank', bankCode: 'FBANK', intentScheme }],
+  })).client.listBanks();
+  const bank = { name: 'Fictional bank', code: 'FBANK' };
+  assert.deepEqual(await directory('FBANK://payment/'), [{...bank, intentScheme:'FBANK://payment/'}]);
+  assert.deepEqual(await directory('BankApp://payment/'), [bank]);
+  for (const malformed of ['https://other.example/', 'FBANK://payment?extra', 'FBANK://payment/anything', '']) {
+    await assert.rejects(directory(malformed), {code:'invalid_evidence'});
+  }
+});
+
 void test('only reports success for exact reference, terminal, NPR amounts, and a transaction trace', async () => {
   for (const incorrect of [
     { totalTransactionAmount: '12.44' }, { requestedAmount: '12.46' }, { totalTransactionAmount: '12.450' },

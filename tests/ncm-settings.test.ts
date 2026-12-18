@@ -17,6 +17,23 @@ void test('branch suggestion requires a unique covered area or district match', 
   assert.equal(suggestNcmBranch(branches, {district: 'Chitwan', municipality: 'Tinkune'}), null);
 });
 
+void test('a unique city branch works when only neighbourhoods appear in the area list', () => {
+  const branches = [
+    { name: 'BIRGUNJ', district: 'Parsa', areas: ['Covered street'] },
+    { name: 'SECOND', district: 'Parsa', areas: ['Second street'] },
+    { name: 'BIRGUNJ', district: 'Other', areas: [] },
+  ];
+  const address = {district: 'Parsa', municipality: ' Birgunj Metropolitan City ', locality: 'Birgunj'};
+  assert.equal(suggestNcmBranch(branches, address), 'BIRGUNJ');
+  assert.equal(suggestNcmBranch(branches, {...address, locality: 'Ward 11'}), 'BIRGUNJ');
+  assert.equal(suggestNcmBranch(branches, {...address, locality: 'Second street'}), 'SECOND');
+  assert.equal(suggestNcmBranch(branches, {...address, locality: 'Second'}), null);
+  assert.equal(suggestNcmBranch(branches, {...address, district: 'Elsewhere'}), null);
+  assert.equal(suggestNcmBranch(branches, {district: 'Parsa', municipality: 'Birgun'}), null);
+  assert.equal(suggestNcmBranch([...branches, {...branches[0], areas: []}], address), null);
+  assert.equal(suggestNcmBranch(branches.map(b => ({...b, areas: ['Birgunj']})), address), null);
+});
+
 void test('staff connect, cache branches once a day, confirm an address revision and audit settings', async () => {
   const fixture = securityDatabase();
   installNcmFixtureTables(fixture.sqlite);
