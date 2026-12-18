@@ -44,8 +44,8 @@ void test('legacy fixture discovery leaves owner-applied SQL available for expli
       assert.ok(files.includes(deferral.split('/').at(-1)));
       assert.ok(files.includes(invoices.split('/').at(-1)));
       assert.ok(files.includes(company.split('/').at(-1)));
-      assert.ok(files.includes(replacement.split('/').at(-1)));
-      assert.ok(ownerPaths.filter(path => ![replacement, company, bankCutoff, deferral, invoices].includes(path)).every(path => !files.includes(path.split('/').at(-1))));
+      assert.ok(!files.includes(replacement.split('/').at(-1)));
+      assert.ok(ownerPaths.filter(path => ![company, bankCutoff, deferral, invoices].includes(path)).every(path => !files.includes(path.split('/').at(-1))));
     }
     for (const path of ownerPaths) assert.ok(readFileSync(path).length > 0);
     assert.ok((await list('deployment/babal')).includes('release-manifest.json'));

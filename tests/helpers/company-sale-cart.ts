@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import type { TestContext } from 'node:test';
 import './public-checkout-runtime';
 import { publishedLiveMakerFixture } from './live-maker-offer-fixture';
@@ -60,6 +61,10 @@ export async function prepareCompanyCart(t:TestContext) {
   const {db,sqlite,sellerId,ownerId,productId,offerId} = f;
   assert.ok(sqlite.prepare('PRAGMA database_list').all().every(row => row.file===''));
   installOrderAutomationTables(sqlite);
+  // The replacement triggers read the Fonepay tables. Legacy form fixtures omit them.
+  if (!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='company_sale_replacements'").get()) {
+    sqlite.exec(readFileSync(new URL('../../drizzle/0180_company_sale_replacement.sql', import.meta.url), 'utf8'));
+  }
   Object.assign(db, {[VARIANT_PRICING_CAPABILITY]:true});
   await seedCheckoutBuyer(db,buyerId,customerEmail,customerPhone);
   await seedCheckoutBuyer(db,'other','other@local.hastabazaar.test','9811111112');
