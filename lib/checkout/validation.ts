@@ -50,6 +50,43 @@ function phone(value: unknown): string {
   return text(value).replace(/[\s()-]/g, '');
 }
 
+// Use the same rules when leaving a checkout step and when validating the order.
+export function checkoutFieldError(field: string, raw: unknown): string | undefined {
+  const value = text(raw);
+  switch (field) {
+    case 'recipientName':
+      if (value.length < 2 || value.length > 100) return 'Recipient name must be 2–100 characters.';
+      break;
+    case 'recipientPhone':
+      if (!PHONE_PATTERN.test(phone(value))) return 'Enter a valid recipient phone number.';
+      break;
+    case 'recipientEmail':
+      if (value && (!EMAIL_PATTERN.test(value) || value.length > 254)) return 'Enter a valid optional recipient email address.';
+      break;
+    case 'municipality':
+      if (value.length < 2 || value.length > 100) return 'Municipality must be 2–100 characters.';
+      break;
+    case 'locality':
+      if (value.length < 2 || value.length > 160) return 'Locality must be 2–160 characters.';
+      break;
+    case 'ward':
+      if (!validWard(value)) return 'Ward must be a number from 1–99.';
+      break;
+    case 'landmark':
+      if (value.length > 160) return 'Landmark must be 160 characters or fewer.';
+      break;
+    case 'postalCode':
+      if (value.length > 12) return 'Postal code must be 12 characters or fewer.';
+      break;
+    case 'saveAddressLabel':
+      if (!value || value.length > 80) return 'Add a short label before saving this address for future orders.';
+      break;
+    case 'referralCode':
+      if (value && !/^[A-Z0-9]{16}$/.test(value.toUpperCase())) return 'Enter a valid 16-character referral code.';
+      break;
+  }
+}
+
 export function parseCheckoutInput(body: unknown): CheckoutValidationResult {
   if (!body || typeof body !== 'object')
     return { errors: ['Checkout details are required.'] };
@@ -111,8 +148,11 @@ export function parseCheckoutInput(body: unknown): CheckoutValidationResult {
     if (value.referralCode) errors.push('A promo and referral code cannot be combined.');
   }
   try { value.address.location = parseLocation(rawAddress.location); } catch { errors.push('Select a valid delivery map pin or remove it.'); }
-  if (value.referralCode && !/^[A-Z0-9]{16}$/.test(value.referralCode))
-    errors.push('Enter a valid 16-character referral code.');
+  function validateField(field: string, raw: unknown) {
+    const error = checkoutFieldError(field, raw);
+    if (error) errors.push(error);
+  }
+  validateField('referralCode', value.referralCode);
   if (
     !EMAIL_PATTERN.test(value.customerEmail) ||
     value.customerEmail.length > 254
@@ -120,46 +160,23 @@ export function parseCheckoutInput(body: unknown): CheckoutValidationResult {
     errors.push('Enter a valid email address.');
   if (!PHONE_PATTERN.test(value.customerPhone))
     errors.push('Enter a valid Nepal contact number.');
-  if (
-    value.recipientEmail &&
-    (!EMAIL_PATTERN.test(value.recipientEmail) || value.recipientEmail.length > 254)
-  )
-    errors.push('Enter a valid optional recipient email address.');
+  validateField('recipientEmail', value.recipientEmail);
   if (value.selectedAddressId && !/^[a-zA-Z0-9_-]{1,100}$/.test(value.selectedAddressId))
     errors.push('Select a valid saved address.');
   if (value.saveAddressForFuture && value.selectedAddressId)
     errors.push('A one-order edit cannot overwrite a saved address. Save it as a new address instead.');
-  if (
-    value.saveAddressForFuture &&
-    (!value.saveAddressLabel || value.saveAddressLabel.length > 80)
-  )
-    errors.push('Add a short label before saving this address for future orders.');
-  if (
-    value.address.recipientName.length < 2 ||
-    value.address.recipientName.length > 100
-  )
-    errors.push('Recipient name must be 2–100 characters.');
-  if (!PHONE_PATTERN.test(value.address.phone))
-    errors.push('Enter a valid recipient phone number.');
+  if (value.saveAddressForFuture) validateField('saveAddressLabel', value.saveAddressLabel);
+  validateField('recipientName', value.address.recipientName);
+  validateField('recipientPhone', value.address.phone);
   if (!normalizeProvince(value.address.province))
     errors.push('Select a valid Nepal province.');
   if (!districtBelongsToProvince(value.address.district,value.address.province))
     errors.push('Choose a district in your selected province. For Nawalparasi or Rukum, choose East or West.');
-  for (const [label, field, maximum] of [
-    ['District', value.address.district, 80],
-    ['Municipality', value.address.municipality, 100],
-    ['Locality', value.address.locality, 160],
-  ] as const) {
-    if (field.length < 2 || field.length > maximum)
-      errors.push(`${label} must be 2–${maximum} characters.`);
-  }
-  if (!validWard(value.address.ward))
-    errors.push('Ward must be a number from 1–99.');
+  if (value.address.district.length < 2 || value.address.district.length > 80)
+    errors.push('District must be 2–80 characters.');
+  for (const field of ['municipality', 'locality', 'ward', 'landmark', 'postalCode'] as const)
+    validateField(field, value.address[field]);
   if (value.address.ward && validWard(value.address.ward)) value.address.ward=String(Number(value.address.ward));
-  if (value.address.landmark && value.address.landmark.length > 160)
-    errors.push('Landmark must be 160 characters or fewer.');
-  if (value.address.postalCode && value.address.postalCode.length > 12)
-    errors.push('Postal code must be 12 characters or fewer.');
   if (!value.termsAccepted)
     errors.push('Accept the Terms & Conditions to place the order.');
   if (

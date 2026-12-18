@@ -104,6 +104,7 @@ export default async function OrderReceiptPage({
     .bind(orderNumber)
     .first<{ id: string; customerId: string | null; fonepay: number }>();
   const isFonepay = Boolean(receiptOrder?.fonepay);
+  const isBankTransfer = receipt.paymentMode === 'prepaid' && !isFonepay;
   const codReview = receiptOrder
     ? await getFirstCodReview(database, receiptOrder.id, receipt.paymentMode === 'cod' && await customerCodSchemaAvailable(database))
     : null;
@@ -154,7 +155,7 @@ export default async function OrderReceiptPage({
     parcelsPromise,
     customer && ownedOrder ? readCustomerDelayQuestions(database, { id: customer.userId, authSubject: customer.authSubject }, { orderId: ownedOrder.id, includeAnswered: true }) : [],
     readCustomerAftercareContext(database, access),
-    receipt.paymentMode === 'prepaid' && ownedOrder ? database.prepare(`SELECT o.status,o.payment_mode AS paymentMode,w.paid_at AS paymentVerified,w.released_at AS paymentReleased,
+    isBankTransfer && ownedOrder ? database.prepare(`SELECT o.status,o.payment_mode AS paymentMode,w.paid_at AS paymentVerified,w.released_at AS paymentReleased,
         w.issued_at AS paymentIssued,w.deadline_at AS paymentDeadline,w.cutoff_at AS paymentCutoff,w.closed_at AS paymentClosed,
         c.current_state AS claimStatus,${checkoutCommitClock(database)} AS now,
         CASE WHEN b.payable_paisa>b.received_paisa THEN b.payable_paisa-b.received_paisa ELSE NULL END AS remainingPaisa,
@@ -233,6 +234,7 @@ export default async function OrderReceiptPage({
       notFound();
     }
   }
+  const bankHref = bank && ownedOrder ? `/account/payments/${encodeURIComponent(ownedOrder.id)}` : undefined;
   const { bankAction: bankDue, bankReview } = bank ? customerOrderPaymentAction(bank) : { bankAction: false, bankReview: false };
   const state = customerParcelState({ status: receipt.status, codPending, bankDue, bankReview,
     companyHandled: parcels.some(p => p.companyHandled) && parcels.every(p => p.status === 'cancelled' || p.companyHandled),
@@ -267,13 +269,13 @@ export default async function OrderReceiptPage({
               {codPending ? <p className="mt-3 font-medium">{codReview?.holdSource === 'customer_flag' ? COD_CONFIRMATION_NOTICE :
                 'We received your order. Staff will confirm it with you before your makers begin packing. You can still cancel eligible items.'}</p> : null}
               {receipt.status === 'cancelled' ? <p className="mt-2 text-sm">This order was cancelled and no payment is due.</p> : null}
-              {receipt.paymentMode === 'prepaid' && receipt.paymentStatus === 'unpaid' && receipt.status === 'placed'
+              {isBankTransfer && receipt.paymentStatus === 'unpaid' && receipt.status === 'placed'
                 ? <p className="mt-3 rounded-xl bg-[#F1E4C5] px-3 py-2.5 text-sm leading-relaxed text-[#344766]">{bank?.paymentCutoff === MANUAL_PAYMENT_REVIEW_WITHOUT_DEADLINE
                     ? 'Your order stays open while Hastabazaar verifies your transfer.'
                     : bank && bank.paymentDeadline != null && bank.paymentDeadline - bank.paymentIssued === MANUAL_BANK_TRANSFER_WINDOW_MS
                       ? ONE_HOUR_BANK_TRANSFER_NOTICE : BANK_TRANSFER_CONFIRMATION_NOTICE}</p>
                 : null}
-              {bankDue && ownedOrder ? <Link href={`/account/payments/${encodeURIComponent(ownedOrder.id)}`} className={`${solidLink} mt-3`}>{bank?.claimStatus === 'needs_information' ? 'Update payment' : 'How to pay'}</Link> : null}
+              {bankDue && bankHref ? <Link href={bankHref} className={`${solidLink} mt-3`}>{bank?.claimStatus === 'needs_information' ? 'Update payment' : 'How to pay'}</Link> : null}
               {canOpenFonepay ? <Link href={`/account/fonepay/${encodeURIComponent(orderNumber)}`} className={`${solidLink} mt-3`}>View Fonepay payment</Link> : null}
             </header>
             {customer ? questions.map(question => {
@@ -433,7 +435,7 @@ export default async function OrderReceiptPage({
           </div>
           <aside className="min-w-0 space-y-4">
             <DeliveryAddress receipt={receipt} />
-            <Payment receipt={receipt} paymentLabel={paymentLabel} bankHref={receipt.paymentMode === 'prepaid' && ownedOrder ? `/account/payments/${encodeURIComponent(ownedOrder.id)}` : undefined} />
+            <Payment receipt={receipt} paymentLabel={paymentLabel} bankHref={bankHref} />
             <section className={panel}>
               <h2 className="text-lg font-bold">Documents</h2>
               {receipt.documents.length ? (

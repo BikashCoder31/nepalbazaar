@@ -50,7 +50,8 @@ export function PaymentWatcher({ action }: { action: string }) {
       if (checks >= 30) setPaused(true);
       else timer = setTimeout(check, 10_000);
     }
-    timer = setTimeout(check, 6_000);
+    // Let the buyer open their banking app. Status checks never request a QR.
+    timer = setTimeout(check, 20_000);
     return () => {
       stopped = true;
       clearTimeout(timer);
@@ -61,7 +62,7 @@ export function PaymentWatcher({ action }: { action: string }) {
     <output>
       {paused
         ? 'Use Check payment status to see the latest update. Please do not pay twice.'
-        : 'We’ll check your payment automatically. Pay only once.'}
+        : 'Keep this page open. We’ll check your payment in the background. Pay only once.'}
     </output>
   );
 }
@@ -74,21 +75,31 @@ export function PaymentWindow({
   remainingMs: number | null;
   children: React.ReactNode;
 }) {
-  const [ended, setEnded] = useState(false);
+  const [seconds, setSeconds] = useState(() => remainingMs === null ? null : Math.max(0, Math.ceil(remainingMs / 1000)));
   const router = useRouter();
   useEffect(() => {
     if (remainingMs === null) return;
-    const timer = setTimeout(() => {
-      setEnded(true);
-      router.refresh();
-    }, remainingMs);
+    const end = Date.now() + remainingMs;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const left = Math.max(0, end - Date.now());
+      setSeconds(Math.ceil(left / 1000));
+      if (left === 0) router.refresh();
+      else timer = setTimeout(tick, Math.min(left, 1000));
+    };
+    timer = setTimeout(tick, 0);
     return () => clearTimeout(timer);
   }, [remainingMs, router]);
-  return ended ? (
+  return remainingMs !== null && seconds === 0 ? (
     <output>
       Time to pay has ended. Check your order before doing anything else.
     </output>
   ) : (
-    children
+    <>
+      {remainingMs !== null && seconds !== null ? <p role="timer" className="font-semibold tabular-nums">
+        Time left to pay {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+      </p> : null}
+      {children}
+    </>
   );
 }

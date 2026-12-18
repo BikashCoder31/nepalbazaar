@@ -10,6 +10,7 @@ import { requireDatabase } from '@/lib/db/d1';
 import { formatPaisaExact } from '@/lib/marketplace/money-display';
 import { checkoutFonepay } from '@/lib/payments/fonepay-service';
 import { readFonepayIntent } from '@/lib/payments/fonepay-checkout-orders';
+import { canRecoverCompanyQr } from '@/lib/payments/fonepay-company-recovery';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Fonepay payment' };
@@ -36,6 +37,7 @@ export default async function FonepayPaymentPage({ params, searchParams }: {
   const paused = config.paused || Boolean(config.stagingUntil &&
     (intent.checkedAt >= config.stagingUntil || intent.amountPaisa > config.maxAmountPaisa));
   const payUntil = config.stagingUntil ?? intent.deadline;
+  const canRecover = pending && !failed && !expired && !paused && await canRecoverCompanyQr(db, config, intent);
   const qr = !expired && !config.simulated && !paused && pending && intent.qrPayload && intent.qrBlockedAt === null && notice !== 'verify'
     ? await QRCode.toDataURL(intent.qrPayload, { errorCorrectionLevel: 'M', width: 280, margin: 4 }) : null;
 
@@ -59,9 +61,11 @@ export default async function FonepayPaymentPage({ params, searchParams }: {
       {paid && intent.orderStatus!=='cancelled' ? <p>{config.stagingUntil ? 'Fonepay confirmed your payment. The test order will stay on hold.' : intent.orderStatus === 'placed' ? 'Payment received. We’ll check the order before packing.' : 'Payment received. View your order to follow delivery.'}</p> : null}
       {pending && !config.simulated && intent.qrRequestedAt !== null && intent.qrBlockedAt === null ?
         <PaymentWatcher action={`/api/account/fonepay/${encoded}`} /> : null}
-      {pending && notice === 'pending' ? <output>Fonepay still reports this payment as pending.</output> : null}
-      {pending && !failed && (notice === 'verify' || intent.qrBlockedAt !== null) ? <output>Payment could not be confirmed. Check your banking app for a debit and recheck the status for this order.</output> : null}
-      {pending && notice === 'unavailable' ? <output>Fonepay is temporarily unavailable.</output> : null}
+      {pending && !failed && (notice === 'pending' || notice === 'verify' || intent.qrBlockedAt !== null) ?
+        <output>Fonepay has not confirmed this payment yet. If your bank took money or shows a pending payment, do not pay again. Use Check payment status.</output> : null}
+      {pending && !failed && intent.qrBlockedAt !== null && !canRecover ?
+        <p>We can’t show this QR safely. Keep this order and contact support with your order number. Please don’t place it again.</p> : null}
+      {pending && notice === 'unavailable' ? <output>Fonepay is temporarily unavailable. Check your payment status again in a moment.</output> : null}
       {qr ? <>
         <p>Scan with your banking app. Confirm the merchant is <strong>{intent.qrDisplayName}</strong> and the amount is {formatPaisaExact(intent.amountPaisa)} before paying.</p>
         <Image
@@ -78,12 +82,21 @@ export default async function FonepayPaymentPage({ params, searchParams }: {
         {pending && paused ? <p>New payments are paused. If you already paid, check the payment below.</p> : null}
         {pending && !expired && !paused && config.simulated && intent.qrBlockedAt===null ? <button name="action" value="simulate" className="min-h-11 rounded-lg bg-[#14213d] px-4 text-white">Complete test payment</button> : null}
         {pending && !expired && !config.simulated && !paused && intent.qrRequestedAt === null ? <button className="min-h-11 rounded-lg bg-[#14213d] px-4 text-white" name="action" value="qr">Generate payment QR</button> : null}
+        {canRecover ? <fieldset className="grid min-w-0 w-full gap-3">
+          <legend className="font-semibold">Get your QR back</legend>
+          <p>We can ask Fonepay once for the same payment reference. This keeps your order and does not take money.</p>
+          <label className="flex items-start gap-2 py-2">
+            <input type="checkbox" name="bankCheck" value="clear" required className="mt-1 size-5 shrink-0" />
+            I checked my bank. There is no charge or pending payment for this order.
+          </label>
+          <button name="action" value="recover" className="min-h-11 rounded-lg bg-[#14213d] px-4 text-white">Show the same QR</button>
+        </fieldset> : null}
         {pending && failed && config.publicCheckout && !paused && !config.simulated && !expired ? <button name="action" value="retry" className="min-h-11 rounded-lg bg-[#14213d] px-4 text-white">Try a new QR code</button> : null}
         {canClose ? <details className="w-full"><summary className="cursor-pointer py-3 underline">Cancel unpaid order</summary>
           <p>This will cancel all items and return any shopping credit you used.</p>
           <button name="action" value="cancel" className="mt-2 min-h-11 rounded-lg border px-4 text-[#9e1d2c]">Yes, cancel this order</button>
         </details> : null}
-        {intent.qrRequestedAt !== null && !failed ? <button className="min-h-11 rounded-lg border border-[#14213d] px-4" name="action" value="status">Check payment status</button> : null}
+        {intent.qrRequestedAt !== null && !failed ? <button formNoValidate className="min-h-11 rounded-lg border border-[#14213d] px-4" name="action" value="status">Check payment status</button> : null}
       </form> : null}
       </PaymentWindow>
       <Link href={`/orders/${encoded}`} className="text-sm underline">View order</Link>

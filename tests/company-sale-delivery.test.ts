@@ -13,7 +13,10 @@ import { getSellerOrderDetail, listCompanyPreparationGroups, transitionCompanyPr
 import { accrueExistingDeliveredEarnings, getSellerFinanceSummary } from '../lib/db/repositories/payouts';
 import { createNcmClient, ncmApiConfiguration } from '../lib/shipping/nepal-can-move';
 import { validateSellerFormSubmission } from '../lib/forms/submission';
-import { readFonepayIntent } from '../lib/payments/fonepay-checkout-orders';
+import { checkFonepayPayment, checkOutstandingFonepay, readFonepayIntent } from '../lib/payments/fonepay-checkout-orders';
+import { canRecoverCompanyQr, recoverCompanyQr } from '../lib/payments/fonepay-company-recovery';
+import { FonepayCheckoutError } from '../lib/payments/fonepay-checkout-v2';
+import { fictionalFonepayQr } from './helpers/fictional-fonepay-qr';
 import { bookReadyNcmParcels } from '../lib/delivery/automatic-ncm';
 import { bookWithNcm, getNcmBookingDraft } from '../lib/delivery/ncm-booking';
 import { applyConfirmedNcmProgress } from '../lib/delivery/ncm-progress';
@@ -46,7 +49,8 @@ void test('an unused company approval closes on expiry, revocation or a change o
   assert.equal(sqlite.prepare('SELECT last_number n FROM shop_invoice_counter').get()?.n,0);
 });
 
-void test('one company sale invoices once, releases to staff after verified payment and never earns a seller balance', async t => {
+for (const path of ['normal','recover','duplicate'] as const)
+void test('one company sale invoices once, releases to staff after verified payment and never earns a seller balance · '+path, async t => {
   const { f, buyer, financialScopeId, permitId, token, target, site, env, courier, checkInactive, add,
     ncm, line, pricingRuleVersion, formVersion, parcelVersion, prepVersion } = await prepareCompanyCart(t);
   const {db,sqlite,sellerId,ownerId,offerId}=f;
@@ -155,7 +159,63 @@ void test('one company sale invoices once, releases to staff after verified paym
   assert.deepEqual(await listCompanyPreparationGroups(db,orderId),[]);
   await assert.rejects(prep('start_packing'));
   assert.equal(ncm.bookings+ncm.tickets,0);
-  await payByTestQr(db,target,orderNumber);
+  if (path==='normal') await payByTestQr(db,target,orderNumber);
+  else {
+    // Reproduce a blocked original bill whose first QR is no longer stored.
+    sqlite.prepare('UPDATE fonepay_checkout_intents SET qr_requested_at=?,qr_blocked_at=? WHERE order_id=?')
+      .run(Date.now()-12000,Date.now()-500,orderId);
+    const current=()=>readFonepayIntent(db,target,orderNumber);
+    const blocked=await current();
+    assert.ok(blocked && await canRecoverCompanyQr(db,target,blocked));
+    for(const invalid of [{buyerId:'other'},{paused:true},{publicCheckout:true},{deliverySellerId:'other'},{maxAmountPaisa:21999}])
+      assert.equal(await canRecoverCompanyQr(db,{...target,...invalid},blocked),false);
+    const {POST:pay}=await import('../app/api/account/fonepay/[orderNumber]/route');
+    const unconfirmed=await pay(new Request(site+'/api/account/fonepay/'+orderNumber,{
+      method:'POST',headers:{origin:site},body:new URLSearchParams({action:'recover'}),
+    }),{params:Promise.resolve({orderNumber})});
+    assert.equal(unconfirmed.status,400);
+    let requests=0;
+    const qrString=fictionalFonepayQr(target.terminalId,'220.00',intent.referenceLabel);
+    const client={
+      async authenticate(){},
+      async getStatus(){return {status:'pending' as const,noRecord:true as const};},
+      async generateQr(bill:{amountPaisa:number;billId:string;referenceLabel:string}){
+        requests++;
+        assert.deepEqual(bill,{billId:orderNumber,referenceLabel:intent.referenceLabel,amountPaisa:22000});
+        if(path==='duplicate') throw new FonepayCheckoutError('duplicate_reference');
+        return {qrString,displayName:'Fictional merchant'};
+      },
+    };
+    for (const status of ['pending','failed'] as const)
+      assert.equal(await recoverCompanyQr(db,target,orderNumber,{...client,async getStatus(){return {status};}}),false);
+    assert.equal(requests,0);
+    const recover=()=>recoverCompanyQr(db,target,orderNumber,client);
+    const attempts=await Promise.allSettled([recover(),recover()]);
+    assert.equal(requests,1);
+    assert.equal(await recover(),false);
+    const restored=await current();
+    assert.equal(restored?.referenceLabel,intent.referenceLabel);
+    assert.equal(restored?.paymentStatus,'pending');
+    assert.equal(restored?.traceId,null);
+    assert.equal(ncm.bookings+ncm.tickets,0);
+    checkOwnership();
+    if(path==='duplicate'){
+      assert.ok(attempts.some(a=>a.status==='rejected' && a.reason.code==='duplicate_reference'));
+      assert.equal(restored?.qrBlockedAt,blocked.qrBlockedAt);
+      assert.equal(restored?.qrPayload,null);
+      assert.deepEqual(await listCompanyPreparationGroups(db,orderId),[]);
+      return;
+    }
+    assert.equal(attempts.filter(a=>a.status==='fulfilled' && a.value).length,1);
+    assert.equal(restored?.qrBlockedAt,null);
+    assert.equal(restored?.qrPayload,qrString);
+    assert.equal(await checkOutstandingFonepay(db,target,client),'pending');
+    assert.equal((await current())?.qrPayload,qrString);
+    const paid={...client,async getStatus(){return {status:'success' as const,traceId:'12345'};}};
+    assert.equal((await checkFonepayPayment(db,target,orderNumber,paid))?.status,'paid');
+    assert.equal((await current())?.orderStatus,'confirmed');
+    assert.equal(ncm.bookings+ncm.tickets,0);
+  }
   assert.equal(await getSellerOrderDetail(db,orderId,sellerId),null);
   await assert.rejects(transitionSellerFulfillment(db,{
     sellerId,orderId,actorId:ownerId,action:'start_packing',note:'Seller cannot pack company stock.',

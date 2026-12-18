@@ -50,6 +50,8 @@ function CurrentContactVerificationPanel({
   >({});
   const [codes, setCodes] = useState({ email: '', phone: '' });
   const [phoneDraft, setPhoneDraft] = useState('');
+  const mobile = useRef<HTMLInputElement>(null);
+  const [phoneError, setPhoneError] = useState(false);
   const [captures, setCaptures] = useState<Capture[]>([]);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -71,6 +73,7 @@ function CurrentContactVerificationPanel({
   function clearPrivateContacts(){
     ++generation.current;activeController.current?.abort();busyRef.current=false;
     setPhoneDraft('');
+    setPhoneError(false);
     setStatus(null);setPending({});setCodes({email:'',phone:''});setCaptures([]);setMessage('');setError('');setBusy(null);setAccessDenied(true);statusCallback.current?.(null);
   }
   function denyResponse(response:Response,version:number){
@@ -99,6 +102,7 @@ function CurrentContactVerificationPanel({
       setPending({});
       setCodes({ email: '', phone: '' });
       setPhoneDraft('');
+      setPhoneError(false);
       setCaptures([]);
       setStatus(initialStatus ?? null);
     }
@@ -177,7 +181,9 @@ function CurrentContactVerificationPanel({
     const requestedPhone = savingPhone ? normalizeNepalMobile(phoneDraft) : null;
     if (savingPhone && (!allowMissingPhone || !ownerKey || !status || status.phone)) return;
     if (savingPhone && !requestedPhone) {
-      setError('Enter a valid Nepal mobile number.');
+      setPhoneError(true);
+      mobile.current?.focus({ preventScroll: true });
+      mobile.current?.scrollIntoView({ block: 'center' });
       return;
     }
     const version = ++generation.current;
@@ -310,7 +316,7 @@ function CurrentContactVerificationPanel({
       <section className="rounded-2xl border bg-card p-5 sm:p-7" aria-label="Contact verification">
         <h2 className="font-heading text-2xl">Verify your contact details</h2>
         <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>
-        <Button type="button" className="mt-4" onClick={() => setStatusRetry(value => value + 1)}>Retry contact status</Button>
+        <Button type="button" data-contact-action="retry" className="mt-4" onClick={() => setStatusRetry(value => value + 1)}>Retry contact status</Button>
       </section>
     );
   if (!status)
@@ -322,6 +328,7 @@ function CurrentContactVerificationPanel({
           order. We remember verification while your contacts stay the same.
         </p>
         <Link
+          data-contact-action="sign-in"
           className="mt-4 inline-flex underline"
           href="/login?return_to=%2Fcheckout"
         >
@@ -348,13 +355,16 @@ function CurrentContactVerificationPanel({
         <div className="mb-5 space-y-2">
           <Label htmlFor="checkout-contact-mobile">Contact phone</Label>
           <div className="flex flex-wrap items-center gap-2">
-            <Input id="checkout-contact-mobile" type="tel" inputMode="tel" autoComplete="tel"
-              value={phoneDraft} onChange={event => setPhoneDraft(event.target.value)}
+            <Input id="checkout-contact-mobile" ref={mobile} type="tel" inputMode="tel" autoComplete="tel"
+              data-contact-action={!normalizeNepalMobile(phoneDraft) ? 'mobile' : undefined}
+              aria-invalid={phoneError} value={phoneDraft} onChange={event => { setPhoneDraft(event.target.value); setPhoneError(false); }}
               placeholder="98XXXXXXXX" maxLength={24} aria-describedby="checkout-contact-mobile-help" className="min-h-11 max-w-xs text-base" />
             <Button type="button" variant="outline" className="min-h-11" disabled={unavailable || busy !== null}
+              data-contact-action={normalizeNepalMobile(phoneDraft) ? 'mobile' : undefined}
               onClick={() => void act('phone', 'save-phone')}>Save contact phone</Button>
           </div>
-          <p id="checkout-contact-mobile-help" className="text-sm text-muted-foreground">Save a Nepal mobile number for delivery.</p>
+          {phoneError ? <p id="checkout-contact-mobile-help" role="alert" className="text-sm text-destructive">Enter a valid Nepal mobile number.</p>
+            : <p id="checkout-contact-mobile-help" className="text-sm text-muted-foreground">Save a Nepal mobile number for delivery.</p>}
         </div>
       ) : null}
       <h2 className="font-heading text-2xl">Verify your contact details</h2>
@@ -393,6 +403,7 @@ function CurrentContactVerificationPanel({
                 <>
                   <Button
                     type="button"
+                    data-contact-action={pending[channel] ? undefined : channel}
                     variant="outline"
                     disabled={
                       unavailable || busy !== null || (channel === 'phone' && !status.phone)
@@ -409,6 +420,7 @@ function CurrentContactVerificationPanel({
                       </Label>
                       <Input
                         id={`contact-${channel}-code`}
+                        data-contact-action={codes[channel].length !== 6 ? channel : undefined}
                         value={codes[channel]}
                         onChange={(event) =>
                           setCodes((previous) => ({
@@ -425,6 +437,7 @@ function CurrentContactVerificationPanel({
                       />
                       <Button
                         type="button"
+                        data-contact-action={codes[channel].length === 6 ? channel : undefined}
                         disabled={unavailable || busy !== null || codes[channel].length !== 6}
                         onClick={() => void act(channel, 'verify')}
                       >
@@ -458,7 +471,7 @@ function CurrentContactVerificationPanel({
           {error}
         </p>
       ) : null}
-      {unavailable ? <Button type="button" className="mt-3" disabled={loading} onClick={() => setStatusRetry(value => value + 1)}>Retry contact status</Button> : null}
+      {unavailable ? <Button type="button" data-contact-action="retry" className="mt-3" disabled={loading} onClick={() => setStatusRetry(value => value + 1)}>Retry contact status</Button> : null}
       {local ? (
         <details className="mt-4 rounded-xl border border-dashed p-3">
           <summary className="cursor-pointer text-sm font-semibold">

@@ -113,6 +113,16 @@ void test('the bank directory accepts payment paths with trailing slashes and om
   }
 });
 
+void test('a matching no-record timeout is inconclusive and never proof of a failed or successful payment', async () => {
+  const timeout = { ...success, paymentStatus: 'timeout', paymentMessage: 'Data not found.', fonepayTraceId: null };
+  const check = (change: Record<string,unknown>) => fixture(() => Response.json({ ...timeout, ...change })).client.getStatus(order);
+  assert.deepEqual(await check({}), { status:'pending', noRecord:true });
+  for (const change of [
+    { merchantCode:'OTHER' }, { prn:'OTHER' }, { requestedAmount:'12.44' }, { totalTransactionAmount:'0' },
+    { fonepayTraceId:765 }, { fonepayTraceId:undefined }, { paymentMessage:'Transaction failed' }, { paymentStatus:'expired' },
+  ]) await assert.rejects(check(change), {code:'invalid_evidence'});
+});
+
 void test('only reports success for exact reference, terminal, NPR amounts, and a transaction trace', async () => {
   for (const incorrect of [
     { totalTransactionAmount: '12.44' }, { requestedAmount: '12.46' }, { totalTransactionAmount: '12.450' },

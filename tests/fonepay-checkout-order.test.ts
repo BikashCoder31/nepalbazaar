@@ -99,6 +99,8 @@ void test('Fonepay checkout · '+scenario+' · preserves one order and releases 
       }
       assert.ok(url.endsWith('/thirdPartyDynamicQrGetStatus'));
       if (status==='unavailable') return new Response(null,{status:503});
+      if (status==='timeout') return Response.json({prn:original.referenceLabel,merchantCode:terminalId,fonepayTraceId:null,
+        requestedAmount:amount,totalTransactionAmount:amount,paymentStatus:status,paymentMessage:'Data not found'});
       return Response.json({ prn: original.referenceLabel, merchantCode: terminalId, fonepayTraceId: 12345,
         paymentStatus: status, requestedAmount: amount, totalTransactionAmount: paidAmount });
     };
@@ -122,6 +124,16 @@ void test('Fonepay checkout · '+scenario+' · preserves one order and releases 
       status='unavailable';
       assert.deepEqual(await poll(),{status:'unavailable'});
       assert.equal((await readFonepayIntent(f.db,target,body.orderNumber))?.qrBlockedAt,null);
+      const displayed = await readFonepayIntent(f.db,target,body.orderNumber);
+      assert.ok(displayed?.qrPayload);
+      status='timeout';
+      for(let i=0;i<2;i++) assert.deepEqual(await poll(),{status:'pending'});
+      const waiting = await readFonepayIntent(f.db,target,body.orderNumber);
+      assert.equal(waiting?.qrPayload,displayed.qrPayload);
+      assert.equal(waiting?.qrBlockedAt,null);
+      assert.equal(waiting?.orderPaymentStatus,'pending');
+      assert.equal(waiting?.traceId,null);
+      assert.equal(qrRequests,1);
       status='pending';
       assert.deepEqual(await poll(),{status:'pending'});
     }

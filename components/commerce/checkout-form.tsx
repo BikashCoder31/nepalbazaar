@@ -25,7 +25,7 @@ import { CheckoutStep, type CheckoutStepNumber } from './checkout-steps';
 import { checkoutParcelCash, formatParcelEstimate, groupCheckoutParcels } from '@/lib/checkout/parcel-display';
 import { formatPaisaExact } from '@/lib/marketplace/money-display';
 import { CustomerParcelCash } from '@/components/storefront/customer-parcel-cash';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ConfiguredFields } from '@/components/forms/configured-fields';
 import { usePublishedFormConfig } from '@/components/forms/form-config-client';
 import { configuredJsonPayload, readConfiguredSubmission, digestFormRequest } from '@/lib/forms/client-submission';
@@ -45,6 +45,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
+  checkoutFieldError,
   getDeliveryEstimate,
   parseCheckoutInput,
   NEPAL_PROVINCES,
@@ -71,6 +72,46 @@ const checkoutBaseKeys = [
 ];
 
 const checkoutBuiltInKeys = new Set(checkoutBaseKeys.map(canonicalKey));
+
+type FieldIssue = { id: string; message: string; label?: string; customId?: string };
+const CheckoutIssue = createContext<FieldIssue | null>(null);
+
+function focusCheckoutField(form: HTMLFormElement | null, id: string) {
+  if (!form) return;
+  // Base UI gives the terms id to its hidden input. Focus the visible control.
+  const field = form.querySelector<HTMLElement>(id === 'checkout-terms'
+    ? 'label[for="checkout-terms"] [role="checkbox"]' : '#' + CSS.escape(id));
+  if (!field) return;
+  const target = id === 'checkout-contact'
+    ? field.querySelector<HTMLElement>('[data-contact-action="retry"]:enabled') ??
+      field.querySelector<HTMLElement>('[data-contact-action]:not(:disabled)') ?? field
+    : field;
+  const details = target.closest('details');
+  if (details) details.open = true;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+}
+
+function firstCheckoutIssue(form: HTMLFormElement, step: CheckoutStepNumber, province: string): FieldIssue | null {
+  if (step === 2 && !normalizeProvince(province)) return { id: 'province', label: 'Province', message: 'Choose your province.' };
+  const fields = form.querySelectorAll(
+    `[data-checkout-fields="${step}"] :is(input,select,textarea)`,
+  );
+  for (const field of fields) {
+    if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement)) continue;
+    if (!field.id || field.disabled || (!field.getClientRects().length && field.id !== 'referral-code')) continue;
+    if (field.id === 'district' && !districtBelongsToProvince(field.value, province))
+      return { id: field.id, label: 'District', message: `Choose a district in ${province}.` };
+    const customId = field.closest<HTMLElement>('[data-configured-field]')?.dataset.configuredField;
+    const domainError = checkoutFieldError(field.id === 'referral-code' ? 'referralCode' : field.id, field.value);
+    const message = domainError || field.validationMessage || (field.required && !field.value.trim() && 'Fill in this field.');
+    if (message) {
+      const label = field.labels?.[0]?.firstChild?.textContent?.trim();
+      return { id: field.id, label, message, customId };
+    }
+  }
+  return null;
+}
 
 function money(paisa: number): string {
   return formatPaisaExact(paisa).replace(/\.00$/, '');
@@ -204,16 +245,22 @@ function ScopedCheckoutForm({
   const [completedThrough, setCompletedThrough] = useState(0);
   const [addressSummary, setAddressSummary] = useState('');
   const [estimateFrom] = useState(() => Date.now());
-  const stepToFocus = useRef<CheckoutStepNumber | null>(null);
+  const [issue, setIssue] = useState<FieldIssue | null>(null);
+  const stepToFocus = useRef<{step: CheckoutStepNumber; id: string} | null>(null);
   useLayoutEffect(() => {
-    if (stepToFocus.current !== activeStep) return;
+    if (stepToFocus.current?.step !== activeStep) return;
+    focusCheckoutField(checkoutFormRef.current, stepToFocus.current.id);
     stepToFocus.current = null;
-    checkoutFormRef.current?.querySelector<HTMLElement>(`#checkout-step-${activeStep}-title`)?.focus();
   }, [activeStep]);
+  useLayoutEffect(() => {
+    if (issue) focusCheckoutField(checkoutFormRef.current, issue.id);
+  }, [issue]);
 
-  function showStep(step: CheckoutStepNumber) {
+  function showStep(step: CheckoutStepNumber, id = `checkout-step-${step}-title`) {
     if (submitting) return;
-    stepToFocus.current = step;
+    if (step === activeStep) return focusCheckoutField(checkoutFormRef.current, id);
+    setIssue(null);
+    stepToFocus.current = { step, id };
     if (step === 2 && ncmQuotesEnabled) {
       setQuoteAddress(null);
       setAcceptedPolicyContext(null);
@@ -224,19 +271,10 @@ function ScopedCheckoutForm({
 
   function completeStep(step: 1 | 2 | 3) {
     const form = checkoutFormRef.current;
-    const fields = form?.querySelectorAll(
-      `[data-checkout-fields="${step}"] :is(input,select,textarea)`,
-    );
-    for (const field of fields ?? []) {
-      if ((field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement)
-        && field.getClientRects().length > 0 && !field.reportValidity()) return;
-    }
-    if (form && step === 2) {
-      if (!districtBelongsToProvince(district, province)) {
-        const field = form.querySelector<HTMLInputElement>('#district');
-        field?.focus();
-        return;
-      }
+    if (!form) return;
+    const problem = firstCheckoutIssue(form, step, province);
+    if (problem) return setIssue(problem);
+    if (step === 2) {
       const values = new FormData(form);
       const municipality = values.get('municipality');
       const locality = values.get('locality');
@@ -361,6 +399,9 @@ function ScopedCheckoutForm({
     )
       return;
     setError('');
+    const problem = firstCheckoutIssue(event.currentTarget, 4, province);
+    if (problem) return setIssue(problem);
+    setIssue(null);
     const data = new FormData(event.currentTarget);
     let configured;
     let requestId: string;
@@ -480,6 +521,16 @@ function ScopedCheckoutForm({
         throw new Error('The signed-in account or access changed. Reload checkout for the current account. The original attempt reference remains with its original account and cart.');
       }
       if(response.status===403&&result?.code==='contact_verification_required'){setCurrentContacts(null);setContactReload(value=>value+1);}
+      if (response.status === 400 && typeof result?.fieldId === 'string') {
+        const field = Array.from(checkoutFormRef.current?.querySelectorAll<HTMLElement>('[data-configured-field]') ?? [])
+          .find(wrapper => wrapper.dataset.configuredField === result.fieldId)?.querySelector('input,select,textarea');
+        if (field?.id) {
+          setIssue({ id: field.id, customId: result.fieldId, message: typeof result.error === 'string' ? result.error : 'Check this answer.' });
+          submittingRef.current = false;
+          setSubmitting(false);
+          return;
+        }
+      }
       if (response.status === 409 && result?.code === 'stale_version')
         published.handleSubmissionResponse(response, 'stale_version');
       if ((response.status === 409 && result?.code === 'quote_changed') ||
@@ -554,11 +605,30 @@ function ScopedCheckoutForm({
     : undefined;
   const card = 'rounded-2xl border border-[#e3d6c3] bg-[#fdfaf5]';
   const continueButton = 'min-h-11 rounded-lg bg-[#14213d] px-5 text-white hover:bg-[#24436c]';
+  const contactAction = !customerId ? 'Sign in to verify your details'
+    : !currentContacts ? 'Check your contact details'
+    : missingAccountPhone ? 'Save your contact phone'
+    : !currentContacts.emailVerified ? 'Verify your email' : 'Verify your phone';
+  const fixLink = 'inline-flex min-h-11 items-center text-left font-semibold text-[#a8232e] underline underline-offset-2';
+  const contactGuide = !contactsVerified ? (
+    <p className="text-sm text-[#344766]">
+      <button type="button" className={fixLink} onClick={() => showStep(1, 'checkout-contact')}>
+        {contactAction} before paying
+      </button>
+    </p>
+  ) : null;
+  const fieldGuide = issue ? (
+    <button type="button" className={fixLink} onClick={() => focusCheckoutField(checkoutFormRef.current, issue.id)}>
+      Go to {issue.label || 'the field that needs attention'}
+    </button>
+  ) : null;
 
   return (
+    <CheckoutIssue.Provider value={issue}>
     <form ref={checkoutFormRef} data-form-id="commerce.checkout" noValidate
       onSubmit={event => void submit(event, Date.now)}
-      className="customer-form min-w-0 text-[#14213d] max-md:[&_button[data-slot=button]]:min-h-11">
+      onInput={event => { if (issue?.id === (event.target as HTMLElement).id) setIssue(null); }}
+      className="customer-form min-w-0 text-[#14213d] max-md:[&_button[data-slot=button]]:min-h-11 [&_:focus]:scroll-mt-40 [&_[role=checkbox]:focus]:outline-2 [&_[role=checkbox]:focus]:outline-offset-2">
       <FormGuide formId="commerce.checkout" />
       {legacyAttempt && !legacyAcknowledged ? <p role="alert" className="mb-4 rounded-xl border bg-white p-4">A prior order attempt could not be matched safely to this account and cart. Check your orders before explicitly starting a new attempt.</p> : null}
       {retainedAttempt && !submitting ? (
@@ -617,7 +687,8 @@ function ScopedCheckoutForm({
                   </p>
                 </div>}
               </div>
-              <div hidden={contactsVerified} className="mt-3">
+              <div hidden={contactsVerified} id="checkout-contact" tabIndex={-1}
+                className="mt-3 [&_[data-contact-action]:focus]:outline-2 [&_[data-contact-action]:focus]:outline-offset-2 [&_[data-contact-action]:focus]:outline-[#a8232e]">
                 <ContactVerificationPanel key={`${customerId ?? 'guest'}:${customerEmail ?? ''}:${customerPhone ?? ''}:${contactReload}`}
                   ownerKey={customerId} initialStatus={contactStatus} allowMissingPhone contactPolicy={contactPolicy}
                   onStatusChange={status => {
@@ -627,6 +698,8 @@ function ScopedCheckoutForm({
                   }} />
               </div>
             </div>
+            {contactGuide}
+            {activeStep === 1 && fieldGuide}
             <Button type="button" className={continueButton} onClick={() => completeStep(1)}>Continue <ArrowRight className="size-4" aria-hidden="true" /></Button>
           </CheckoutStep>
           <CheckoutStep number={2} title="Where should it go?" active={activeStep === 2} complete={completedThrough >= 2}
@@ -674,9 +747,10 @@ function ScopedCheckoutForm({
                 name="province"
                 required
                 value={province || null}
-                onValueChange={(value) => setProvince(value ?? '')}
+                onValueChange={(value) => { setProvince(value ?? ''); setIssue(null); }}
               >
-                <SelectTrigger id="province" aria-required="true" className="h-11 w-full">
+                <SelectTrigger id="province" aria-required="true" aria-invalid={issue?.id === 'province'}
+                  aria-describedby={issue?.id === 'province' ? 'province-error' : undefined} className="h-11 w-full">
                   <SelectValue placeholder="Select a province" />
                 </SelectTrigger>
                 <SelectContent>
@@ -687,6 +761,7 @@ function ScopedCheckoutForm({
                   ))}
                 </SelectContent>
               </Select>
+              {issue?.id === 'province' ? <FieldError issue={issue} /> : null}
             </div>
             <div className="space-y-2">
               <Field
@@ -796,6 +871,7 @@ function ScopedCheckoutForm({
               </div>
             ) : null}
           </div>
+            {activeStep === 2 && fieldGuide}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <Button type="button" className={continueButton} onClick={() => completeStep(2)}>Continue <ArrowRight className="size-4" aria-hidden="true" /></Button>
               <a href={companyPublicContacts.whatsappUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#a8232e] underline underline-offset-2">Get address help on WhatsApp</a>
@@ -831,7 +907,10 @@ function ScopedCheckoutForm({
             {currentNcmQuote?.error ? (
               <div className="space-y-2 text-sm"><p role="alert">{currentNcmQuote.error}</p><Button type="button" variant="outline" className="min-h-11" onClick={() => setNcmQuoteAttempt(attempt => attempt + 1)}>Try again</Button></div>
             ) : null}
-            {!delivery && !ncmQuoteRequest && !recoveryOnly ? <p className="text-sm text-[#465573]">Choose your address to see delivery charges and estimates.</p> : null}
+            {!delivery && !recoveryOnly && (currentNcmQuote?.error || !ncmQuoteRequest) ? (
+              cart.hasUnavailableItems ? <Link href="/cart" className={fixLink}>Review unavailable items in your cart</Link>
+                : <button type="button" className={fixLink} onClick={() => showStep(2, 'municipality')}>Check your delivery address</button>
+            ) : null}
             {delivery ? <p className="text-xs leading-relaxed text-[#465573]">{ncmQuotesEnabled
               ? 'Nepal Can Move sets the fee for each route. We’ll check the prices again when you place your order. Arrival dates are estimates.'
               : DELIVERY_ESTIMATE_NOTICE}</p> : null}
@@ -885,7 +964,9 @@ function ScopedCheckoutForm({
                   <div className="space-y-2 rounded-xl border border-[#e3d6c3] bg-white p-3.5">
                     <Label htmlFor="referral-code">Referral code</Label>
                     <Input id="referral-code" className="h-11 uppercase" value={referralCode} maxLength={16}
+                      aria-invalid={issue?.id === 'referral-code'} aria-describedby={issue?.id === 'referral-code' ? 'referral-code-error' : undefined}
                       onChange={event => setReferralCode(event.target.value.toUpperCase())} placeholder="16-character code" autoComplete="off" />
+                    {issue?.id === 'referral-code' ? <FieldError issue={issue} /> : null}
                     <p className="text-xs leading-relaxed text-[#465573]">First order only.{' '}
                       {referralCampaign ? `${money(referralCampaign.friendDiscountPaisa)} off ${money(referralCampaign.minimumSubtotalPaisa)}+ in products. ` : ''}
                       Eligibility is checked when you order. Clear the code to order without the offer.
@@ -898,13 +979,14 @@ function ScopedCheckoutForm({
           field.status === 'active' && !checkoutBuiltInKeys.has(canonicalKey(field.key))) ? (
           <section className="rounded-xl border border-[#e3d6c3] bg-white p-4">
             <h2 className="text-lg font-semibold">Order details</h2>
-            <ConfiguredFields config={published.config} baseKeys={checkoutBaseKeys} />
+            <ConfiguredFields config={published.config} baseKeys={checkoutBaseKeys}
+              errors={issue?.customId ? { [issue.customId]: issue.message } : undefined} />
           </section>
         ) : published.config ? (
           <input type="hidden" name="formVersion" value={published.config.version} />
         ) : null}
         {published.status !== 'inactive' && !published.canSubmit ? (
-          <section className="space-y-3 rounded-2xl border bg-card p-5 sm:p-7" aria-label="Checkout preparation">
+          <section id="checkout-preparation" tabIndex={-1} className="space-y-3 rounded-2xl border bg-card p-5 sm:p-7" aria-label="Checkout preparation">
             <output className="block" aria-live="polite">
               {published.status === 'loading'
                 ? 'Preparing checkout…'
@@ -915,7 +997,7 @@ function ScopedCheckoutForm({
             <p className="text-sm text-muted-foreground">
               Your entered details stay in this page while checkout reloads. Review them before placing your order.
             </p>
-            <Button type="button" variant="outline" disabled={published.status === 'loading' || submitting}
+            <Button type="button" id="checkout-refresh" variant="outline" disabled={published.status === 'loading' || submitting}
               onClick={published.refresh}>
               {published.status === 'loading' ? 'Loading checkout…' : 'Retry loading checkout'}
             </Button>
@@ -981,9 +1063,7 @@ function ScopedCheckoutForm({
             before placing the order.
           </p>
         ) : null}
-        {!contactsVerified ? (
-          <Button type="button" variant="outline" className="min-h-11" onClick={() => showStep(1)}>Verify contact details</Button>
-        ) : null}
+        {activeStep === 4 && fieldGuide}
         {quoteChanged ? <Button type="button" variant="outline" className="mt-3 w-full" disabled={submitting} onClick={() => {
           if (submittingRef.current) return;
           clearCheckoutRetry(checkoutAttemptKey);
@@ -991,8 +1071,29 @@ function ScopedCheckoutForm({
         }}>Review updated checkout</Button> : null}
         {paymentCapabilities.deliveryTest && (!paymentCapabilities.fonepay || fonepayOutOfRange) ?
           <output className="mt-3 block text-sm">{fonepayOutOfRange ? 'The total is outside the test limit. Check the delivery address or ask the shop for help.' : 'Only the test buyer can order one test item. Check your account and bag.'}</output> : null}
+        {!recoveryOnly && !submitting ? (
+          <div id="checkout-next" className="grid justify-items-start text-sm text-[#344766] empty:hidden" aria-live="polite">
+            {contactGuide}
+            {!published.canSubmit && published.status !== 'inactive' ? (
+              <button type="button" className={fixLink}
+                onClick={() => showStep(4, published.status === 'loading' ? 'checkout-preparation' : 'checkout-refresh')}>
+                Check why checkout is waiting
+              </button>
+            ) : null}
+            {!accepted && policyContext ? <button type="button" className={fixLink}
+              onClick={() => showStep(4, 'checkout-terms')}>Review and accept the terms to continue</button> : null}
+            {!policyContext ? <p>Reload checkout to get the latest terms.</p> : null}
+            {cart.hasUnavailableItems || !paymentCapabilities[paymentMethod] || total === null
+              ? <Link className={fixLink} href="/cart">Review your cart before paying</Link>
+              : !quoteChanged && (!delivery || (paymentMethod === 'fonepay' && fonepayOutOfRange))
+                ? <button type="button" className={fixLink} onClick={() => showStep(2, 'municipality')}>Check your delivery address and fee</button>
+                : promoPending ? <p>Checking your discount…</p> : null}
+            {legacyAttempt && !legacyAcknowledged ? <Link className={fixLink} href="/account/orders">Check your earlier orders first</Link> : null}
+          </div>
+        ) : null}
         {!recoveryOnly?<Button
           aria-label={submitting ? 'Placing order…' : placeOrderLabel}
+          aria-describedby={submitting ? undefined : 'checkout-next'}
           type="submit"
           disabled={(legacyAttempt&&!legacyAcknowledged) || !paymentCapabilities[paymentMethod] || (paymentMethod==='fonepay' && fonepayOutOfRange) || submitting || promoPending || cart.items.length === 0 || cart.hasUnavailableItems || !published.canSubmit || !contactsVerified || !accepted || !delivery || total === null}
           className="mt-2 min-h-[3.5rem] w-full rounded-lg bg-[#a8232e] px-3 text-base text-white hover:bg-[#8d1b25]"
@@ -1077,6 +1178,7 @@ function ScopedCheckoutForm({
         </aside>
       </div>
     </form>
+    </CheckoutIssue.Provider>
   );
 }
 
@@ -1086,12 +1188,21 @@ function Field({
   required,
   ...props
 }: { id: string; label: string } & React.ComponentProps<typeof Input>) {
+  const issue = useContext(CheckoutIssue);
+  const error = issue?.id === id ? issue : null;
   return (
     <div className="space-y-2">
       <FieldLabel htmlFor={id} required={required}>{label}</FieldLabel>
-      <Input id={id} name={id} className="h-11 text-base" required={required} {...props} />
+      <Input id={id} name={id} className="h-11 text-base" required={required} {...props}
+        aria-invalid={error ? true : props['aria-invalid']}
+        aria-describedby={[props['aria-describedby'], error && id + '-error'].filter(Boolean).join(' ') || undefined} />
+      {error ? <FieldError issue={error} /> : null}
     </div>
   );
+}
+
+function FieldError({issue}: {issue: FieldIssue}) {
+  return <p id={issue.id + '-error'} role="alert" className="text-sm font-medium text-[#a8232e]">{issue.message}</p>;
 }
 
 function FieldLabel({ htmlFor, required, children }: { htmlFor: string; required?: boolean; children: React.ReactNode }) {

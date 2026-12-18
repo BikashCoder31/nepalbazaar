@@ -7,7 +7,7 @@ const terminalPattern = /^[A-Za-z0-9]{1,16}$/;
 type Credentials = { username: string; password: string; terminalId: string; privateKey: KeyObject };
 type Transport = (url: string, init: RequestInit) => Promise<Response>;
 type Order = { billId: string; referenceLabel: string; amountPaisa: number };
-type FonepayStatus = { status: 'pending' | 'failed' } | { status: 'success'; traceId: string };
+type FonepayStatus = { status: 'pending'; noRecord?: true } | { status: 'failed' } | { status: 'success'; traceId: string };
 type FonepayErrorCode = 'configuration' | 'invalid_order' | 'unavailable' | 'duplicate_reference' | 'invalid_evidence';
 
 export class FonepayCheckoutError extends Error {
@@ -141,6 +141,14 @@ export function createFonepayCheckoutClient(credentials: Credentials, transport:
       });
       if (response.prn !== order.referenceLabel || response.merchantCode !== terminalId) throw new FonepayCheckoutError('invalid_evidence');
       const { paymentStatus, fonepayTraceId } = response;
+      // Fonepay can echo the bill total before a scan. This is inconclusive:
+      // keep the existing reference, without allowing capture or a new one.
+      if (paymentStatus === 'timeout' && fonepayTraceId === null &&
+          nprPaisa(response.requestedAmount) === order.amountPaisa &&
+          nprPaisa(response.totalTransactionAmount) === order.amountPaisa &&
+          typeof response.paymentMessage === 'string' && /^data\s+not\s+found[.!]?$/i.test(response.paymentMessage.trim())) {
+        return { status: 'pending', noRecord: true };
+      }
       // Only an unambiguous failure can unlock a replacement QR or a stock release.
       if (paymentStatus === 'failed' && (nprPaisa(response.requestedAmount)!==order.amountPaisa ||
           fonepayTraceId!=null || (response.totalTransactionAmount!=null && nprPaisa(response.totalTransactionAmount)!==0)))

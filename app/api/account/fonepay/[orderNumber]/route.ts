@@ -8,6 +8,7 @@ import { checkoutFonepay, paymentClient } from '@/lib/payments/fonepay-service';
 import {closeUnpaidFonepay} from '@/lib/payments/manual-payment-lifecycle';
 import { retryFonepay, checkFonepayPayment, readFonepayIntent, requestFonepayQr } from '@/lib/payments/fonepay-checkout-orders';
 import { FonepayCheckoutError } from '@/lib/payments/fonepay-checkout-v2';
+import { recoverCompanyQr } from '@/lib/payments/fonepay-company-recovery';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,16 +37,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ ord
     new Response(null, {
     status: 303, headers: { location: notice ? `${location}?notice=${notice}` : location, 'cache-control': 'no-store' },
   });
-  let action;
+  let form;
   try {
-    action = new URLSearchParams(new TextDecoder().decode(await readBoundedBody(request, 256))).get('action');
+    form = new URLSearchParams(new TextDecoder().decode(await readBoundedBody(request, 256)));
   } catch { return new Response(null, { status: 400 }); }
+  const action = form.get('action');
+  const recover = action === 'recover' && Boolean(config.deliverySellerId) && form.get('bankCheck') === 'clear';
   const simulate = config.simulated === true && action === 'simulate';
-  if ((polling && action !== 'status') || (!simulate && action!=='cancel' && action!=='retry' && action !== 'qr' && action !== 'status') ||
+  if ((polling && action !== 'status') || (!recover && !simulate && action!=='cancel' && action!=='retry' && action !== 'qr' && action !== 'status') ||
     (action==='qr' && (config.paused || config.simulated))) return new Response(null, { status: 400 });
   try {
     if(action==='cancel') return await closeUnpaidFonepay(db,intent.orderId,config.terminalId,viewer.userId) ? back() : back('verify');
     const client = await paymentClient(db,config,simulate);
+    if (recover) return await recoverCompanyQr(db,config,orderNumber,client) ? back() : back('verify');
     if(action==='retry') return !config.simulated && await retryFonepay(db,config,orderNumber,client) ? back() : back('verify');
     if (simulate) await requestFonepayQr(db,config,orderNumber,client);
     if (action === 'qr') return await requestFonepayQr(db, config, orderNumber, client) ? back() : back('verify');
