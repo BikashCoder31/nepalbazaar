@@ -64,6 +64,7 @@ void test('company weight and automatic payment checks work on a phone and a wid
         });
         page.setDefaultTimeout(28000);
         let checks = 0;
+        let firstCheckAt = 0;
         const submitted: number[] = [];
         const errors: string[] = [];
         page.on('pageerror', (e) => errors.push(e.message));
@@ -83,6 +84,7 @@ void test('company weight and automatic payment checks work on a phone and a wid
               },
             });
           if (url.pathname === '/api/account/fonepay/fixture') {
+            if (!checks) firstCheckAt = Date.now();
             assert.equal(req.method(), 'POST');
             assert.equal(req.postData(), 'action=status');
             assert.equal(req.headers().accept, 'application/json');
@@ -101,6 +103,7 @@ void test('company weight and automatic payment checks work on a phone and a wid
         });
         await page.goto('http://localhost:3018/');
         await page.addStyleTag({content:css});
+        const startedAt = Date.now();
         await page.addScriptTag({ content: bundle.outputFiles[0].text });
         await page
           .getByRole('button', { name: 'Mark company items ready' })
@@ -126,7 +129,9 @@ void test('company weight and automatic payment checks work on a phone and a wid
         await confirm.click();
         await page.getByRole('alertdialog').waitFor({ state: 'hidden' });
         assert.deepEqual(submitted, [550]);
-        await page.waitForFunction(() => document.body.dataset.updates === '3');
+        // The watcher waits 20s before checking, then 10s between checks.
+        await page.waitForFunction(() => document.body.dataset.updates === '3', undefined, { timeout: 45_000 });
+        assert.ok(firstCheckAt - startedAt >= 19_900, 'give buyers time to scan before the first check');
         await page.getByText(/Time to pay has ended/).waitFor();
         assert.equal(await page.getByText('Original payment code').count(),0);
         assert.equal(checks, 2);

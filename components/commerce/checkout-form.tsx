@@ -92,7 +92,7 @@ function focusCheckoutField(form: HTMLFormElement | null, id: string) {
   target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
 }
 
-function firstCheckoutIssue(form: HTMLFormElement, step: CheckoutStepNumber, province: string): FieldIssue | null {
+function firstCheckoutIssue(form: HTMLFormElement, step: CheckoutStepNumber, province: string, skipReferral = false): FieldIssue | null {
   if (step === 2 && !normalizeProvince(province)) return { id: 'province', label: 'Province', message: 'Choose your province.' };
   const fields = form.querySelectorAll(
     `[data-checkout-fields="${step}"] :is(input,select,textarea)`,
@@ -100,6 +100,7 @@ function firstCheckoutIssue(form: HTMLFormElement, step: CheckoutStepNumber, pro
   for (const field of fields) {
     if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement)) continue;
     if (!field.id || field.disabled || (!field.getClientRects().length && field.id !== 'referral-code')) continue;
+    if (field.id === 'referral-code' && skipReferral) continue;
     if (field.id === 'district' && !districtBelongsToProvince(field.value, province))
       return { id: field.id, label: 'District', message: `Choose a district in ${province}.` };
     const customId = field.closest<HTMLElement>('[data-configured-field]')?.dataset.configuredField;
@@ -399,7 +400,8 @@ function ScopedCheckoutForm({
     )
       return;
     setError('');
-    const problem = firstCheckoutIssue(event.currentTarget, 4, province);
+    // A promo excludes the referral draft. Retries use the offer from the saved request.
+    const problem = firstCheckoutIssue(event.currentTarget, 4, province, Boolean(currentPromoQuote || retryPrior));
     if (problem) return setIssue(problem);
     setIssue(null);
     const data = new FormData(event.currentTarget);
@@ -419,6 +421,10 @@ function ScopedCheckoutForm({
       return;
     }
     const requestPromo = retryPrior ? retainedRetry?.promo : currentPromoQuote ? {code:currentPromoQuote.code,revision:currentPromoQuote.revision,quoteIntent:currentPromoQuote.quoteIntent} : undefined;
+    if (retryPrior && !requestPromo) {
+      const message = checkoutFieldError('referralCode', referralCode);
+      if (message) return setIssue({ id: 'referral-code', label: 'Referral code', message });
+    }
     const request = {
       paymentMethod:retryPrior?retainedRetry?.paymentMethod??'cod':paymentMethod,
       customerEmail: data.get('customerEmail'),
