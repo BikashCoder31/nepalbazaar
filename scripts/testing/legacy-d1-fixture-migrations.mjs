@@ -13,7 +13,10 @@ const ownerApplied = new Set(manifest.ownerAppliedMigrations.map(migration => {
   const match = /^drizzle\/(\d{4}_[a-z0-9_]+\.sql)$/.exec(migration.d1.path);
   if (!match) throw new Error('Invalid owner-applied D1 migration path');
   return match[1];
-}).filter(name => name !== '0175_manual_bank_transfer_cutoff.sql' && name !== '0177_managed_order_bank_deferral.sql' && name !== '0178_shop_invoices.sql' && name !== '0179_company_sale_permits.sql'));
+}).filter(name => ![
+  '0175_manual_bank_transfer_cutoff.sql', '0177_managed_order_bank_deferral.sql', '0178_shop_invoices.sql',
+  '0179_company_sale_permits.sql', '0180_company_sale_replacement.sql',
+].includes(name)));
 
 function fixtureEntries(directory, entries) {
   if (directory instanceof URL) directory = fileURLToPath(directory);

@@ -78,6 +78,37 @@ void test('accepts the documented Bearer prefix once across QR generation and pa
   assert.deepEqual(requests, ['/login', '/generate-intent-qr', '/thirdPartyDynamicQrGetStatus']);
 });
 
+void test('two NPR 220 bills have distinct QRs and cannot confirm one another', async () => {
+  const first = { amountPaisa: 22_000, billId: 'TEST-A', referenceLabel: 'TESTREF1' };
+  const next = { amountPaisa: 22_000, billId: 'TEST-B', referenceLabel: 'TESTREF2' };
+  const qrFor = (bill: typeof first) => fictionalFonepayQr(terminalId, '220.00', bill.referenceLabel);
+  let stale = false;
+  const client = createFonepayCheckoutClient({
+    username: 'fixture', password: 'fixture', terminalId, privateKey,
+  }, async (url, init) => {
+    if (url.endsWith('/login')) return Response.json({ accessToken: 'fixture', tokenType: 'Bearer', expiresIn: 60 });
+    assert.ok(typeof init.body === 'string');
+    const body = JSON.parse(init.body);
+    const bill = body.referenceLabel === first.referenceLabel ? first : next;
+    assert.equal(body.referenceLabel, bill.referenceLabel);
+    if (url.endsWith('/generate-intent-qr')) {
+      assert.equal(body.amount, 220);
+      assert.equal(body.billId, bill.billId);
+      return Response.json({ status: 'Success', prn: bill.referenceLabel,
+        qrString: qrFor(stale ? first : bill), qrDisplayName: 'Fictional merchant' });
+    }
+    assert.ok(url.endsWith('/thirdPartyDynamicQrGetStatus'));
+    return Response.json({ ...success, requestedAmount: '220.00', totalTransactionAmount: '220.00',
+      prn: first.referenceLabel });
+  });
+  const original = await client.generateQr(first);
+  const replacement = await client.generateQr(next);
+  assert.notEqual(original.qrString, replacement.qrString);
+  stale = true;
+  await assert.rejects(client.generateQr(next), { code: 'invalid_evidence' });
+  await assert.rejects(client.getStatus(next), { code: 'invalid_evidence' });
+});
+
 void test('rejects malformed login responses before sending an authenticated request', async () => {
   for (const value of [null, 123, '', 'Bearer ', 'Bearer  fictional-token', 'Bearer Bearer fictional-token',
     'Bearer fictional-token\n', 'Bearer fictional-token\r\nOther: header', 'Basic fictional-token',

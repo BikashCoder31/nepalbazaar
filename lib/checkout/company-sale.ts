@@ -110,18 +110,21 @@ export async function readCompanySale(db:D1Database, line:Selection, now:number)
   const target = companySaleTarget();
   if (!target || target.productId !== line.productId || target.sellerId !== line.sellerId ||
       target.buyerId !== line.buyerId) return null;
-  const sql = `SELECT permit.id,permit.financial_scope_id AS financialScopeId
+  const sql = `SELECT permit.id,permit.financial_scope_id AS financialScopeId,
+      approved.original_order_id AS originalOrderId
     FROM company_sale_permits permit JOIN products p ON p.id=permit.product_id
+    LEFT JOIN company_sale_replacements approved ON approved.permit_id=permit.id
     WHERE permit.seller_id=? AND permit.product_id=? AND permit.buyer_id=?
     AND permit.offer_id=? AND permit.offer_version_id=? AND permit.public_version_id=?
     AND ${currentCompanySaleSql('p',now)}`;
   const values = [line.sellerId,line.productId,line.buyerId,line.offerId,line.offerVersionId,line.publicVersionId];
-  const permit = await db.prepare(sql).bind(...values).first<{id:string;financialScopeId:string}>();
+  const permit = await db.prepare(sql).bind(...values).first<{id:string;financialScopeId:string;originalOrderId:string|null}>();
   if (!permit) return null;
   const {guards,entityReference} = await invoiceSource(db,line.sellerId,permit.financialScopeId,now);
   const clock = checkoutCommitClock(db);
   guards.push(...offerGuard(db,`EXISTS(${sql} AND permit.id=? AND permit.approved_at<=${clock}
-    AND permit.expires_at>${clock} AND ${verifiedIdentityAtCommitSql(db,'permit.seller_id')})`,[...values,permit.id]));
+    AND permit.expires_at>${clock} AND COALESCE(approved.original_order_id,'')=?
+    AND ${verifiedIdentityAtCommitSql(db,'permit.seller_id')})`,[...values,permit.id,permit.originalOrderId ?? '']));
   return { ...permit, guards, entityReference };
 }
 

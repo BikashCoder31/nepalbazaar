@@ -22,6 +22,8 @@ export function companySaleSourceSql(alias: string, now: number) {
   if (!/^[a-z_]+$/.test(alias) || !Number.isSafeInteger(now) || now <= 0)
     throw new Error('Invalid company sale lookup.');
   return `EXISTS(SELECT 1 FROM company_sale_permits cp
+    LEFT JOIN company_sale_replacements replacement ON replacement.permit_id=cp.id
+    JOIN shop_invoice_counter counter ON counter.id=1
     JOIN seller_profiles cs ON cs.id=cp.seller_id AND cs.user_id=cp.owner_id
     JOIN seller_participation_profiles route ON route.seller_id=cs.id
     JOIN users own ON own.id=cp.owner_id AND own.status='active'
@@ -40,14 +42,26 @@ export function companySaleSourceSql(alias: string, now: number) {
       AND cp.approved_at<=${now} AND cp.expires_at>${now}
       AND cp.owner_id<>cp.approved_by AND cp.buyer_id<>cp.approved_by AND cp.buyer_id<>cp.owner_id
       AND f.issuer_model='company_commercial_invoice_v1' AND f.series_prefix='HB' AND f.series_version='HB-V1' AND f.opening_number=1
-      AND EXISTS(SELECT 1 FROM shop_invoice_counter counter WHERE counter.id=1 AND counter.last_number=0)
+      AND ((counter.last_number=0 AND replacement.permit_id IS NULL
+          AND NOT EXISTS(SELECT 1 FROM company_sale_lines claimed WHERE claimed.permit_id=cp.id))
+        OR (counter.last_number=1 AND replacement.approved_by=cp.approved_by
+          AND replacement.approved_at<=${now}
+          AND EXISTS(SELECT 1 FROM company_sale_lines first_line
+            JOIN orders old_order ON old_order.id=first_line.order_id AND old_order.customer_id=cp.buyer_id
+            JOIN fonepay_checkout_intents original ON original.order_id=old_order.id
+            JOIN payments old_payment ON old_payment.id=original.payment_id AND old_payment.order_id=old_order.id
+            WHERE first_line.permit_id=cp.id AND first_line.attempt=1
+              AND old_order.id=replacement.original_order_id AND old_order.status='cancelled'
+              AND old_order.payment_status='cancelled' AND old_payment.status='cancelled'
+              AND old_payment.provider='fonepay' AND original.trace_id IS NULL AND original.captured_at IS NULL
+              AND original.qr_payload IS NULL AND original.qr_blocked_at IS NOT NULL)
+          AND NOT EXISTS(SELECT 1 FROM company_sale_lines used WHERE used.permit_id=cp.id AND used.attempt=2)))
       AND EXISTS(SELECT 1 FROM user_roles cr WHERE cr.user_id=cp.approved_by AND cr.role='super_admin')
       AND EXISTS(SELECT 1 FROM user_roles cr WHERE cr.user_id=cp.owner_id AND cr.role IN ('seller','customer'))
       AND EXISTS(SELECT 1 FROM user_roles cr WHERE cr.user_id=cp.buyer_id AND cr.role='customer')
       AND route.participation_route='managed_maker' AND route.application_stage='approved_for_activation'
       AND cs.status IN ('approved','under_review') AND pd.ordering_facts_ready=1
       AND pd.action IN ('approve_and_publish','publish_approved') AND pd.public_json IS NOT NULL
-      AND NOT EXISTS(SELECT 1 FROM company_sale_lines claimed WHERE claimed.permit_id=cp.id)
       AND NOT EXISTS(SELECT 1 FROM company_sale_revocations rev WHERE rev.permit_id=cp.id)
       AND NOT EXISTS(SELECT 1 FROM seller_restrictions r WHERE r.seller_id=cs.id
         AND (r.mode='disabled' OR (r.mode='suspended' AND r.suspended_until>${now})))

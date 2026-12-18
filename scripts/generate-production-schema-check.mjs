@@ -28,7 +28,7 @@ const whitespace = '[[:space:]]*';
 
 // Compare full clauses with the same token boundaries and literal case as the
 // runtime readiness check. MariaDB may reformat whitespace and quote identifiers.
-function definitionPattern(definition, generated = false) {
+function definitionPattern(definition, allowBinaryCast = false) {
   const source = definition.trim().replace(/;$/, '').trimEnd();
   const tokenPattern = /'(?:(?:'')|[^'\\])*'|`[a-z_][a-z0-9_]*`|[a-z_][a-z0-9_]*|\d+|<=>|<>|!=|<=|>=|[!=<>(),;.+*/%-]/giy;
   const tokens = [];
@@ -46,9 +46,9 @@ function definitionPattern(definition, generated = false) {
       tokens.push(escapePattern(token));
     }
   }
-  if (generated) {
-    // MariaDB prints unary BINARY as CAST in generated-column metadata.
-    const binaryColumn = tokens.findIndex((token) => token.startsWith('(?i:(?:`binary`'));
+  if (allowBinaryCast) {
+    // MariaDB may print unary BINARY as CAST in column and check metadata.
+    const binaryColumn = tokens.findIndex((token) => token.toLowerCase().startsWith('(?i:(?:`binary`'));
     if (binaryColumn >= 0) {
       const [binary, column] = tokens.slice(binaryColumn, binaryColumn + 2);
       tokens.splice(binaryColumn, 2, '(?:' + binary + whitespace + column +
@@ -78,6 +78,14 @@ function addTables(tables, migration) {
 // A digest also avoids exceeding MariaDB's regex size limit for the price guard.
 const companyGuards = manifest.ownerAppliedMigrations?.find(step =>
   step.d1.path === 'drizzle/0179_company_sale_permits.sql')?.requiredExactTriggerDefinitions ?? {};
+// The next owner migration widens the line key and replaces its insert guard.
+// The new definitions can satisfy the old checks, never the reverse.
+const replacement = manifest.ownerAppliedMigrations?.find(step =>
+  step.d1.path === 'drizzle/0180_company_sale_replacement.sql');
+const replacementGuard = replacement?.requiredExactTriggerDefinitions?.company_sale_line_source;
+const replacementKey = replacement?.requiredUniqueIndexes?.['company_sale_lines.PRIMARY']?.join(',');
+if (replacement && (!replacementGuard || replacementKey !== 'permit_id,attempt'))
+  throw new Error('Missing company sale replacement requirements');
 const actionDigest = definition => createHash('sha256').update(definition.replaceAll('\r\n', '\n')).digest('hex');
 
 function addTriggers(requirements, shapes, exact, migration) {
@@ -89,8 +97,10 @@ function addTriggers(requirements, shapes, exact, migration) {
       : undefined);
     const details = { migration, event, timing };
     if (definition) {
-      if (migration === '0179') {
-        add('trigger-exact', table, name, actionDigest(definition), details);
+      if (migration === '0179' || migration === '0180') {
+        const successor = migration === '0179' && name === 'company_sale_line_source' && replacementGuard
+          ? actionDigest(replacementGuard) : null;
+        add('trigger-exact', table, name, actionDigest(definition), { ...details, successor });
       } else {
         add('trigger-exact', table, name, definitionPattern(definition), {
           ...details, successor: companyGuards[name] ? actionDigest(companyGuards[name]) : null,
@@ -117,7 +127,8 @@ function addChecks(requirements, exact, migration) {
       if (migration && key === 'delivery_partners.delivery_partner_default') {
         definition = definition.replace(/^(default_slot IS NULL OR)\s*\(([^()]+)\)$/i, '$1 $2');
       }
-      let pattern = definitionPattern(definition);
+      const digestCheck = migration === '0180' && key === 'company_sale_replacements.company_replacement_digest';
+      let pattern = definitionPattern(definition, digestCheck);
       if (migration === '0173' && ['fonepay_checkout_intents.fonepay_qr_pair',
         'fonepay_checkout_intents.fonepay_capture_pair'].includes(key)) {
         // MariaDB may drop the first pair of parentheses around IS NULL.
@@ -135,7 +146,8 @@ function addChecks(requirements, exact, migration) {
 
 function addUniqueIndexes(indexes, migration) {
   for (const [key, columns] of Object.entries(indexes ?? {})) {
-    add('unique-index', ...objectKey(key), columns.join(','), { migration, columnCount: columns.length });
+    const successor = migration === '0179' && key === 'company_sale_lines.PRIMARY' ? replacementKey : null;
+    add('unique-index', ...objectKey(key), columns.join(','), { migration, columnCount: columns.length, successor });
   }
 }
 
@@ -278,14 +290,15 @@ matches AS (
       AND (e.event = '' OR o.event = e.event)
       AND (e.timing = '' OR o.timing = e.timing)
       AND IF(e.kind = 'trigger-exact',
-             IF(e.migration='0179',
+             IF(e.migration IN ('0179','0180'),
                 SHA2(REPLACE(o.objectValue,CONCAT(CHAR(13),CHAR(10)),CHAR(10)),256)=e.expected,
-                o.objectValue REGEXP e.expected OR (e.successor IS NOT NULL AND
-                  SHA2(REPLACE(o.objectValue,CONCAT(CHAR(13),CHAR(10)),CHAR(10)),256)=e.successor)),
+                o.objectValue REGEXP e.expected) OR (e.successor IS NOT NULL AND
+                  SHA2(REPLACE(o.objectValue,CONCAT(CHAR(13),CHAR(10)),CHAR(10)),256)=e.successor),
              LOCATE(e.expected, REPLACE(LOWER(o.objectValue), CHAR(96), '')) > 0)
     WHEN e.kind = 'check-exact' THEN o.objectValue REGEXP e.expected
     WHEN e.kind = 'check' THEN LOCATE(e.expected, REPLACE(LOWER(o.objectValue), CHAR(96), '')) > 0
-    WHEN e.kind = 'unique-index' THEN o.columnCount = e.columnCount AND BINARY o.objectValue = BINARY e.expected
+    WHEN e.kind = 'unique-index' THEN (o.columnCount = e.columnCount AND BINARY o.objectValue = BINARY e.expected)
+      OR (e.successor IS NOT NULL AND o.columnCount = 2 AND BINARY o.objectValue = BINARY e.successor)
     WHEN e.kind = 'foreign-key' THEN o.columnCount = e.columnCount
       AND BINARY o.objectValue = BINARY e.expected AND BINARY o.referencedTable = BINARY e.referencedTable
       AND BINARY o.referencedColumns = BINARY e.referencedColumns

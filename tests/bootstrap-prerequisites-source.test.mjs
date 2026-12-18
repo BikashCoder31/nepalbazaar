@@ -70,3 +70,15 @@ void test('the company sale migration pins each protected column check and rejec
   assert.throws(()=>build({maria,sqlite,later:[...before,{name:file.name,sql}]}),/Review later bootstrap override/);
  }
 });
+void test('both replacement checks may read only the reviewed company pricing snapshot',()=>{
+ const file=later.find(entry=>entry.name==='0180_company_sale_replacement.sql');
+ assert.ok(file);
+ const before=later.filter(entry=>entry!==file);
+ const statements=file.sql.split('--> statement-breakpoint');
+ const pricingReads=statements.filter(statement=>statement.includes('item.commission_rule_version'));
+ assert.equal(pricingReads.length,2);
+ for(const statement of pricingReads){
+  const sql=file.sql.replace(statement,statement.replace('company-owned-v1','other-rule'));
+  assert.throws(()=>build({maria,sqlite,later:[...before,{name:file.name,sql}]}),/Review later bootstrap override/);
+ }
+});

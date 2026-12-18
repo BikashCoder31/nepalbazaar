@@ -188,12 +188,14 @@ export async function prepareLiveManagedInvoiceStatements(db:D1Database,input:{o
   const prefix=local?(scope?.seriesPrefix??'HB-TEST'):'HB';
   const native='dialect' in db && db.dialect==='mariadb';
   const number=native?"CONCAT(?, '-', IF(last_number < 10,'0',''),last_number)":"? || '-' || printf('%02d',last_number)";
-  // The one company approval is valid only for the first invoice. Check the
-  // counter in the write itself in case another order won the writer lock.
+  // Bind the counter to the immutable order line. The reviewed replacement
+  // can only claim HB-02 and can never reset or reuse HB-01.
+  const increment = 'UPDATE shop_invoice_counter SET last_number=last_number+1 WHERE id=1';
   const claim = group.companySalePermitId
-    ? 'UPDATE shop_invoice_counter SET last_number=last_number+1 WHERE id=1 AND last_number=0'
-    : 'UPDATE shop_invoice_counter SET last_number=last_number+1 WHERE id=1';
-  statements.push(db.prepare(claim),...paymentGuard(db,'changes()=1'),
+    ? db.prepare(increment+' AND last_number=(SELECT attempt-1 FROM company_sale_lines WHERE permit_id=? AND order_id=?)')
+        .bind(group.companySalePermitId,input.orderId)
+    : db.prepare(increment);
+  statements.push(claim,...paymentGuard(db,'changes()=1'),
    db.prepare(`INSERT INTO managed_invoice_groups(id,order_id,issuer_reference,invoice_number,snapshot_json,barcode_payload,qr_payload,simulation_label,status,request_id,issued_at,record_kind)
      SELECT ?,?,?,${number},?,${number},?,NULL,'issued',?,?,'live' FROM shop_invoice_counter WHERE id=1`)
    .bind(id,input.orderId,group.snapshot.key,prefix,snapshot,prefix,'hastabazaar:commercial-invoice:'+id,requestId,input.now));

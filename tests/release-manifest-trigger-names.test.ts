@@ -19,7 +19,9 @@ void test('release manifest records actual guarded trigger names for native read
    const target=join(root,'deployment/babal',path);
    await mkdir(dirname(target),{recursive:true});await writeFile(target,'');
   }
-  await writeFile(join(root,'deployment/babal/mariadb-customer-service-fee-waivers.sql'),await readFile(new URL('../deployment/babal/mariadb-customer-service-fee-waivers.sql',import.meta.url)));
+  for(const file of ['mariadb-customer-service-fee-waivers.sql','mariadb-company-sale-replacement.sql']){
+   await writeFile(join(root,'deployment/babal',file),await readFile(new URL('../deployment/babal/'+file,import.meta.url)));
+  }
   await writeFile(join(root,'deployment/babal/mariadb-schema.sql'),
    'CREATE TABLE IF NOT EXISTS users (id BIGINT PRIMARY KEY) ENGINE=InnoDB;\n'+
    'CREATE TRIGGER IF NOT EXISTS fixture_plain BEFORE INSERT ON users FOR EACH ROW SET NEW.id=1;\n'+

@@ -66,6 +66,7 @@ const ownerAppliedMigrations = [
   'mariadb-managed-order-bank-deferral.sql',
   'mariadb-shop-invoices.sql',
   'mariadb-company-sale-permits.sql',
+  'mariadb-company-sale-replacement.sql',
 ];
 
 // Omitting a maintained companion must fail even if the checked-in manifest
@@ -192,17 +193,21 @@ void test('historical release generation covers its maintained non-reset SQL inv
           company_sale_revocations: ['permit_id', 'revoked_by', 'revoked_at', 'reason'],
           company_sale_lines: ['permit_id', 'order_id', 'order_item_id', 'created_at'],
         },
+        {
+          company_sale_replacements: ['permit_id', 'original_order_id', 'approved_by', 'approved_at', 'evidence_reference', 'evidence_digest', 'request_id'],
+          company_sale_lines: ['attempt'],
+        },
       ];
       for (const [index, entry] of entries.entries()) {
         assert.equal(entry.usage, 'owner-applied');
-        assert.equal(entry.requiresWriterPause, [0, 9, 10, 11, 12, 13, 14].includes(index));
+        assert.equal(entry.requiresWriterPause, [0, 9, 10, 11, 12, 13, 14, 15].includes(index));
         const slug = ownerAppliedMigrations[index].slice('mariadb-'.length).replaceAll('-', '_');
         assert.equal(entry.d1.path, 'drizzle/0' + (index >= 12 ? 165 + index : 164 + index) + '_' + slug);
         for (const { path, sha256 } of [entry, entry.d1]) {
           const bytes = await readFile(join(root, path));
           assert.equal(sha256, createHash('sha256').update(bytes).digest('hex'), path);
         }
-        assert.equal(Object.keys(entry.requiredChecks).length, [2, 1, 0, 2, 1, 1, 4, 6, 15, 2, 0, 2, 0, 2, 4][index]);
+        assert.equal(Object.keys(entry.requiredChecks).length, [2, 1, 0, 2, 1, 1, 4, 6, 15, 2, 0, 2, 0, 2, 4, 3][index]);
         assert.deepEqual(Object.keys(entry.requiredExactTriggerDefinitions), Object.keys(entry.requiredTriggerShapes));
         if (index === 0) {
           assert.deepEqual(entry.requiredChecks, {
@@ -243,6 +248,22 @@ void test('historical release generation covers its maintained non-reset SQL inv
             ...Object.fromEntries(['approved', 'processing', 'uncertain', 'paid', 'failed', 'void'].map(state => [
               'managed_live_packet_' + state + '_parties', { timing: 'BEFORE', event: 'UPDATE', table: 'payout_transfer_packets' },
             ])),
+          });
+          continue;
+        }
+        if (index === 15) {
+          assert.deepEqual(entry.requiredUniqueIndexes, {
+            'company_sale_lines.PRIMARY': ['permit_id', 'attempt'],
+            'company_sale_replacements.PRIMARY': ['permit_id'],
+            'company_sale_replacements.company_replacement_order': ['original_order_id'],
+            'company_sale_replacements.company_replacement_request': ['request_id'],
+          });
+          assert.equal(entry.requiredChecks['company_sale_lines.company_sale_attempt'], 'attempt IN (1,2)');
+          assert.deepEqual(entry.requiredTriggerShapes, {
+            company_sale_replacement_source: { timing: 'BEFORE', event: 'INSERT', table: 'company_sale_replacements' },
+            company_sale_replacement_update: { timing: 'BEFORE', event: 'UPDATE', table: 'company_sale_replacements' },
+            company_sale_replacement_delete: { timing: 'BEFORE', event: 'DELETE', table: 'company_sale_replacements' },
+            company_sale_line_source: { timing: 'BEFORE', event: 'INSERT', table: 'company_sale_lines' },
           });
           continue;
         }

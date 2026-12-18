@@ -95,6 +95,20 @@ void test('selection preserves 137 as a checkpoint, excludes 139, and keeps the 
   assert.throws(() => migrationSteps(manifest, 'owner'), /order/i);
 });
 
+void test('the replacement key upgrade follows the original permit and requires paused writers', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../deployment/babal/release-manifest.json', import.meta.url), 'utf8'));
+  const ownerAppliedMigrations = manifest.ownerAppliedMigrations.slice(0, 16);
+  assert.deepEqual(migrationSteps({ ...manifest, ownerAppliedMigrations }, 'owner')
+    .slice(-2).map((step: MigrationStep) => step.id), ['0179', '0180']);
+  assert.equal(migrationSteps({ ...manifest, ownerAppliedMigrations: ownerAppliedMigrations.slice(0, 15) },
+    'owner').at(-1)?.id, '0179');
+  for (const index of [14, 15]) {
+    const entries = [...ownerAppliedMigrations];
+    entries[index] = { ...entries[index], requiresWriterPause: false };
+    assert.throws(() => migrationSteps({ ...manifest, ownerAppliedMigrations: entries }, 'owner'), /0179|0180/);
+  }
+});
+
 void test('staging-only 0174 and 0175 commands refuse the production target before opening a connection', () => {
   const runner = fileURLToPath(new URL('../scripts/deployment/mariadb-schema-upgrade.mjs', import.meta.url));
   for (const step of ['0174', '0175']) {

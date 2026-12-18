@@ -32,6 +32,7 @@ export const CURRENT_SCHEMA_TABLE_GROUPS = {
     'company_payment_instructions',
     'company_sale_lines',
     'company_sale_permits',
+    'company_sale_replacements',
     'company_sale_revocations',
     'company_receipt_conflicts',
     'company_receipt_controls',

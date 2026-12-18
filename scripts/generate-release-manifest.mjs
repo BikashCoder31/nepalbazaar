@@ -45,6 +45,7 @@ const ownerCompanions = [
   '0177_managed_order_bank_deferral',
   '0178_shop_invoices',
   '0179_company_sale_permits',
+  '0180_company_sale_replacement',
 ];
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 function ownerNamedChecks(sql) {
@@ -99,11 +100,17 @@ const ownerAppliedMigrations = await Promise.all(ownerCompanions.map(async compa
   const requiredTables = Object.fromEntries(tables.map(
     table => [table.name, table.columns.map(column => column.name)],
   ));
+  const uniqueIndexes = ownerUniqueIndexes(tables);
   for (const [, table, changes] of sql.matchAll(/ALTER TABLE\s+`?(\w+)`?\s+([\s\S]*?);/gi)) {
     for (const [, column] of changes.matchAll(/\bADD COLUMN(?: IF NOT EXISTS)?\s+`?(\w+)`?/gi)) {
       (requiredTables[table] ??= []).push(column);
     }
+    const primary = /\bADD PRIMARY KEY\s*\(([^)]+)\)/i.exec(changes);
+    if (primary) uniqueIndexes[table + '.PRIMARY'] = primary[1].split(',').map(column => column.trim().replaceAll('`', ''));
   }
+  if (companion === '0180_company_sale_replacement' &&
+      uniqueIndexes['company_sale_lines.PRIMARY']?.join(',') !== 'permit_id,attempt')
+    throw new Error('Missing reviewed company sale attempt key');
   const requiredTriggerShapes = {};
   const requiredExactTriggerDefinitions = {};
   for (const trigger of extractTriggerEvents(sql)) {
@@ -121,14 +128,14 @@ const ownerAppliedMigrations = await Promise.all(ownerCompanions.map(async compa
     path, sha256: sha256(source), usage: 'owner-applied',
     d1: { path: d1Path, sha256: sha256(d1Source) },
     requiresWriterPause: ['0164_customer_cod_confirmation', '0173_fonepay_checkout',
-      '0174_single_super_admin_conflict_decisions', '0175_manual_bank_transfer_cutoff', '0177_managed_order_bank_deferral', '0178_shop_invoices', '0179_company_sale_permits'].includes(companion),
+      '0174_single_super_admin_conflict_decisions', '0175_manual_bank_transfer_cutoff', '0177_managed_order_bank_deferral', '0178_shop_invoices', '0179_company_sale_permits', '0180_company_sale_replacement'].includes(companion),
     requiredTables, requiredChecks: ownerNamedChecks(sql), requiredTriggerShapes, requiredExactTriggerDefinitions,
     ...(companion === '0175_manual_bank_transfer_cutoff' ? {
       requiredViews: {
         manual_payment_cutoffs: String.raw`coalesce\(w\.strict_cutoff_at,w\.deadline_at\) as deadline_at.*case when w\.strict_cutoff_at is not null then case when .*w\.closed_at is null.*e\.occurred_at < w\.strict_cutoff_at.*then 9007199254740991 else w\.strict_cutoff_at end`,
       },
     } : {}),
-    ...(['0172_ncm_api', '0173_fonepay_checkout', '0175_manual_bank_transfer_cutoff', '0179_company_sale_permits'].includes(companion) ? { requiredUniqueIndexes: ownerUniqueIndexes(tables) } : {}),
+    ...(['0172_ncm_api', '0173_fonepay_checkout', '0175_manual_bank_transfer_cutoff', '0179_company_sale_permits', '0180_company_sale_replacement'].includes(companion) ? { requiredUniqueIndexes: uniqueIndexes } : {}),
   };
 }));
 if (options['refresh-owner-inventory']) {

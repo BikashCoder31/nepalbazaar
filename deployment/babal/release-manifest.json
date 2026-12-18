@@ -1881,6 +1881,78 @@
           "order_item_id"
         ]
       }
+    },
+    {
+      "path": "deployment/babal/mariadb-company-sale-replacement.sql",
+      "sha256": "733418f03ac467ae535657773c8c5549c94b31f67601823c25b43a3eb010d0e3",
+      "usage": "owner-applied",
+      "d1": {
+        "path": "drizzle/0180_company_sale_replacement.sql",
+        "sha256": "027b39baa87d74b91ba07937b14805891e74b4e0f5d5ed0bd76f606ddb84bd3d"
+      },
+      "requiresWriterPause": true,
+      "requiredTables": {
+        "company_sale_replacements": [
+          "permit_id",
+          "original_order_id",
+          "approved_by",
+          "approved_at",
+          "evidence_reference",
+          "evidence_digest",
+          "request_id"
+        ],
+        "company_sale_lines": [
+          "attempt"
+        ]
+      },
+      "requiredChecks": {
+        "company_sale_replacements.company_replacement_reference": "CHAR_LENGTH(trim(evidence_reference)) BETWEEN 10 AND 191\n    AND CHAR_LENGTH(trim(request_id)) BETWEEN 1 AND 191",
+        "company_sale_replacements.company_replacement_digest": "octet_length(evidence_digest)=64 AND BINARY evidence_digest REGEXP '^[a-f0-9]{64}$'",
+        "company_sale_lines.company_sale_attempt": "attempt IN (1,2)"
+      },
+      "requiredTriggerShapes": {
+        "company_sale_replacement_source": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "company_sale_replacements"
+        },
+        "company_sale_replacement_update": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "company_sale_replacements"
+        },
+        "company_sale_replacement_delete": {
+          "timing": "BEFORE",
+          "event": "DELETE",
+          "table": "company_sale_replacements"
+        },
+        "company_sale_line_source": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "company_sale_lines"
+        }
+      },
+      "requiredExactTriggerDefinitions": {
+        "company_sale_replacement_source": "BEGIN\n  IF EXISTS (SELECT 1 FROM company_sale_replacements r\n    WHERE r.permit_id=NEW.permit_id OR r.original_order_id=NEW.original_order_id OR r.request_id=NEW.request_id)\n  OR NOT EXISTS (\n    SELECT 1 FROM company_sale_permits permit\n    JOIN company_sale_lines first_line ON first_line.permit_id=permit.id AND first_line.attempt=1\n    JOIN orders cancelled_order ON cancelled_order.id=first_line.order_id AND cancelled_order.customer_id=permit.buyer_id\n    JOIN order_items item ON item.id=first_line.order_item_id AND item.order_id=cancelled_order.id\n    JOIN offer_stock_reservations released ON released.id=item.offer_reservation_id\n    JOIN payments payment ON payment.order_id=cancelled_order.id\n    JOIN fonepay_checkout_intents intent ON intent.order_id=cancelled_order.id AND intent.payment_id=payment.id\n    JOIN managed_invoice_groups invoice ON invoice.order_id=cancelled_order.id AND invoice.record_kind='live'\n    JOIN managed_live_invoice_numbers original ON original.invoice_group_id=invoice.id\n      AND original.financial_scope_id=permit.financial_scope_id AND original.invoice_number=invoice.invoice_number\n    JOIN users approver ON approver.id=permit.approved_by AND approver.status='active'\n    JOIN user_roles authority ON authority.user_id=approver.id AND authority.role='super_admin'\n    JOIN seller_profiles shop ON shop.id=permit.seller_id AND shop.user_id=permit.owner_id\n    WHERE permit.id=NEW.permit_id AND cancelled_order.id=NEW.original_order_id AND approver.id=NEW.approved_by\n      AND approver.id<>permit.owner_id AND approver.id<>permit.buyer_id\n      AND NOT EXISTS (SELECT 1 FROM managed_maker_application_details d WHERE d.seller_id=shop.id AND d.agreement_accepted_by=approver.id)\n      AND NOT EXISTS (SELECT 1 FROM managed_live_clearances c WHERE c.seller_id=shop.id AND c.owner_id=approver.id)\n      AND NOT EXISTS (SELECT 1 FROM managed_live_activation_decisions d WHERE d.seller_id=shop.id AND d.owner_id=approver.id)\n      AND permit.approved_at<=first_line.created_at AND first_line.created_at<=NEW.approved_at\n      AND NEW.approved_at<permit.expires_at AND CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS SIGNED) BETWEEN permit.approved_at AND permit.expires_at-1\n      AND NOT EXISTS (SELECT 1 FROM company_sale_revocations v WHERE v.permit_id=permit.id)\n      AND invoice.invoice_number='HB-01' AND original.sequence=1\n      AND EXISTS (SELECT 1 FROM shop_invoice_counter counter WHERE counter.id=1 AND counter.last_number=1)\n      AND cancelled_order.status='cancelled' AND cancelled_order.payment_status='cancelled' AND cancelled_order.cancelled_at IS NOT NULL\n      AND cancelled_order.current_total_paisa=0 AND cancelled_order.grand_total_paisa=22000 AND cancelled_order.currency='NPR' AND cancelled_order.payment_mode='prepaid'\n      AND item.fulfillment_status='cancelled' AND item.commission_rule_version='company-owned-v1'\n      AND item.seller_id=permit.seller_id AND item.product_id=permit.product_id AND item.quantity=1\n      AND released.state='released' AND released.quantity=1 AND released.customer_id=permit.buyer_id\n      AND released.offer_id=permit.offer_id AND released.version_id=permit.offer_version_id\n      AND payment.status='cancelled' AND payment.provider='fonepay' AND payment.method='bank'\n      AND payment.amount_paisa=22000 AND payment.currency='NPR'\n      AND intent.trace_id IS NULL AND intent.captured_at IS NULL AND intent.qr_payload IS NULL\n      AND intent.qr_blocked_at IS NOT NULL\n      AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id=cancelled_order.id AND p.id<>payment.id)\n      AND NOT EXISTS (SELECT 1 FROM order_items i WHERE i.order_id=cancelled_order.id AND i.id<>item.id)\n      AND EXISTS (SELECT 1 FROM order_fulfillment_holds h WHERE h.order_item_id=item.id\n        AND h.source_type='fonepay_delivery_test' AND h.source_id=cancelled_order.id AND h.ended_at IS NOT NULL)\n      AND NOT EXISTS (SELECT 1 FROM order_fulfillment_holds h WHERE h.order_item_id=item.id AND h.ended_at IS NULL)\n      AND NOT EXISTS (SELECT 1 FROM shipping_jobs j JOIN ncm_bookings b ON b.job_id=j.id WHERE j.order_id=cancelled_order.id)\n      AND EXISTS (SELECT 1 FROM offer_stock stock WHERE stock.offer_id=permit.offer_id AND stock.available=1\n        AND stock.reserved=0 AND stock.paused=0 AND stock.needs_reconfirmation=0)\n    FOR UPDATE\n  ) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_evidence_required';\n  END IF;\nEND",
+        "company_sale_replacement_update": "BEGIN\n  IF 1=1 THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_record_retained';\n  END IF;\nEND",
+        "company_sale_replacement_delete": "BEGIN\n  IF 1=1 THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_record_retained';\n  END IF;\nEND",
+        "company_sale_line_source": "BEGIN\n  IF EXISTS (SELECT 1 FROM company_sale_lines l\n    WHERE l.order_item_id=NEW.order_item_id OR (l.permit_id=NEW.permit_id AND l.attempt=NEW.attempt) OR l.order_id=NEW.order_id)\n  OR (NEW.attempt=2 AND NOT EXISTS (\n    SELECT 1 FROM company_sale_permits permit\n    JOIN company_sale_replacements review ON review.permit_id=permit.id\n    JOIN company_sale_lines first_line ON first_line.permit_id=permit.id AND first_line.attempt=1\n    JOIN orders cancelled_order ON cancelled_order.id=first_line.order_id AND cancelled_order.customer_id=permit.buyer_id\n    JOIN order_items item ON item.id=first_line.order_item_id AND item.order_id=cancelled_order.id\n    JOIN offer_stock_reservations released ON released.id=item.offer_reservation_id\n    JOIN payments payment ON payment.order_id=cancelled_order.id\n    JOIN fonepay_checkout_intents intent ON intent.order_id=cancelled_order.id AND intent.payment_id=payment.id\n    JOIN managed_invoice_groups invoice ON invoice.order_id=cancelled_order.id AND invoice.record_kind='live'\n    JOIN managed_live_invoice_numbers original ON original.invoice_group_id=invoice.id\n      AND original.financial_scope_id=permit.financial_scope_id AND original.invoice_number=invoice.invoice_number\n    JOIN users approver ON approver.id=permit.approved_by AND approver.status='active'\n    JOIN user_roles authority ON authority.user_id=approver.id AND authority.role='super_admin'\n    JOIN seller_profiles shop ON shop.id=permit.seller_id AND shop.user_id=permit.owner_id\n    WHERE permit.id=NEW.permit_id AND cancelled_order.id=review.original_order_id AND approver.id=review.approved_by\n      AND approver.id<>permit.owner_id AND approver.id<>permit.buyer_id\n      AND NOT EXISTS (SELECT 1 FROM managed_maker_application_details d WHERE d.seller_id=shop.id AND d.agreement_accepted_by=approver.id)\n      AND NOT EXISTS (SELECT 1 FROM managed_live_clearances c WHERE c.seller_id=shop.id AND c.owner_id=approver.id)\n      AND NOT EXISTS (SELECT 1 FROM managed_live_activation_decisions d WHERE d.seller_id=shop.id AND d.owner_id=approver.id)\n      AND permit.approved_at<=first_line.created_at AND first_line.created_at<=review.approved_at\n      AND review.approved_at<permit.expires_at AND CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS SIGNED) BETWEEN permit.approved_at AND permit.expires_at-1\n      AND NOT EXISTS (SELECT 1 FROM company_sale_revocations v WHERE v.permit_id=permit.id)\n      AND invoice.invoice_number='HB-01' AND original.sequence=1\n      AND EXISTS (SELECT 1 FROM shop_invoice_counter counter WHERE counter.id=1 AND counter.last_number=1)\n      AND cancelled_order.status='cancelled' AND cancelled_order.payment_status='cancelled' AND cancelled_order.cancelled_at IS NOT NULL\n      AND cancelled_order.current_total_paisa=0 AND cancelled_order.grand_total_paisa=22000 AND cancelled_order.currency='NPR' AND cancelled_order.payment_mode='prepaid'\n      AND item.fulfillment_status='cancelled' AND item.commission_rule_version='company-owned-v1'\n      AND item.seller_id=permit.seller_id AND item.product_id=permit.product_id AND item.quantity=1\n      AND released.state='released' AND released.quantity=1 AND released.customer_id=permit.buyer_id\n      AND released.offer_id=permit.offer_id AND released.version_id=permit.offer_version_id\n      AND payment.status='cancelled' AND payment.provider='fonepay' AND payment.method='bank'\n      AND payment.amount_paisa=22000 AND payment.currency='NPR'\n      AND intent.trace_id IS NULL AND intent.captured_at IS NULL AND intent.qr_payload IS NULL\n      AND intent.qr_blocked_at IS NOT NULL\n      AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id=cancelled_order.id AND p.id<>payment.id)\n      AND NOT EXISTS (SELECT 1 FROM order_items i WHERE i.order_id=cancelled_order.id AND i.id<>item.id)\n      AND EXISTS (SELECT 1 FROM order_fulfillment_holds h WHERE h.order_item_id=item.id\n        AND h.source_type='fonepay_delivery_test' AND h.source_id=cancelled_order.id AND h.ended_at IS NOT NULL)\n      AND NOT EXISTS (SELECT 1 FROM order_fulfillment_holds h WHERE h.order_item_id=item.id AND h.ended_at IS NULL)\n      AND NOT EXISTS (SELECT 1 FROM shipping_jobs j JOIN ncm_bookings b ON b.job_id=j.id WHERE j.order_id=cancelled_order.id)\n      AND review.approved_at<=NEW.created_at AND review.original_order_id<>NEW.order_id\n  ))\n  OR NOT EXISTS (\n    SELECT 1 FROM company_sale_permits a JOIN orders o ON o.id=NEW.order_id AND o.customer_id=a.buyer_id\n    WHERE a.id=NEW.permit_id AND a.approved_at<=NEW.created_at AND NEW.created_at<a.expires_at\n      AND NOT EXISTS (SELECT 1 FROM company_sale_revocations r WHERE r.permit_id=a.id)\n      AND NOT EXISTS (SELECT 1 FROM order_items i WHERE i.order_id=o.id OR i.id=NEW.order_item_id)\n      AND o.created_at=NEW.created_at AND o.delivery_for='self' AND o.status='pending_payment'\n      AND o.payment_mode='prepaid' AND o.payment_status='pending' AND o.currency='NPR'\n      AND o.item_subtotal_paisa=10000 AND o.delivery_charge_paisa=12000 AND o.grand_total_paisa=22000\n      AND o.buyer_platform_fee_paisa=0 AND o.seller_discount_paisa=0 AND o.tax_total_paisa=0\n      AND o.wallet_credit_paisa=0 AND o.referral_discount_paisa=0 AND o.promo_discount_paisa=0\n      AND JSON_VALUE(o.delivery_rate_snapshot_json,'$.ncm.deliveryType')='Door2Door'\n      AND JSON_LENGTH(JSON_EXTRACT(o.delivery_rate_snapshot_json,'$.ncm.shipments'))=1\n      AND JSON_VALUE(o.delivery_rate_snapshot_json,'$.ncm.shipments[0].sellerId')=a.seller_id\n      AND JSON_VALUE(o.delivery_rate_snapshot_json,'$.ncm.shipments[0].amountPaisa')=12000\n      AND JSON_VALUE(o.delivery_rate_snapshot_json,'$.ncm.shipments[0].originBranch')='BIRGUNJ'\n      AND JSON_VALUE(o.delivery_rate_snapshot_json,'$.ncm.shipments[0].destinationBranch')='BIRGUNJ'\n      AND EXISTS (\n    SELECT 1 FROM users admin\n    JOIN user_roles authority ON authority.user_id=admin.id AND authority.role='super_admin'\n    JOIN users buyer ON buyer.id=a.buyer_id AND buyer.status='active'\n    JOIN user_roles customer ON customer.user_id=buyer.id AND customer.role='customer'\n    JOIN account_email_verifications email ON email.user_id=buyer.id AND email.email=LOWER(buyer.email)\n    JOIN seller_profiles s ON s.id=a.seller_id AND s.user_id=a.owner_id\n    JOIN users owner_account ON owner_account.id=s.user_id AND owner_account.status='active'\n    JOIN seller_participation_profiles sp ON sp.seller_id=s.id\n    JOIN products p ON p.id=a.product_id AND p.seller_id=s.id\n    JOIN product_offer_current offer ON offer.product_id=p.id AND offer.offer_id=a.offer_id AND offer.version_id=a.offer_version_id\n    JOIN product_publication_heads publication ON publication.product_id=p.id AND publication.current_version_id=a.public_version_id\n    JOIN managed_live_financial_scopes scope ON scope.id=a.financial_scope_id\n    JOIN managed_live_invoice_series series ON series.financial_scope_id=scope.id\n    WHERE admin.id=a.approved_by AND admin.status='active' AND email.verified_at IS NOT NULL\n      AND s.status IN ('under_review','approved') AND sp.participation_route='managed_maker'\n      AND sp.application_stage='approved_for_activation' AND p.status='published' AND p.return_eligible=1\n      AND scope.series_prefix='HB' AND scope.series_version='HB-V1' AND scope.opening_number=1\n      AND scope.reviewed_at<=a.approved_at\n      AND NOT EXISTS (SELECT 1 FROM product_deletions d WHERE d.product_id=p.id)\n      AND NOT EXISTS (SELECT 1 FROM seller_restrictions restriction WHERE restriction.seller_id=s.id\n        AND (restriction.mode='disabled' OR (restriction.mode='suspended' AND restriction.suspended_until>NEW.created_at)))\n  )\n    FOR UPDATE\n  ) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_evidence_required';\n  END IF;\nEND"
+      },
+      "requiredUniqueIndexes": {
+        "company_sale_replacements.PRIMARY": [
+          "permit_id"
+        ],
+        "company_sale_replacements.company_replacement_order": [
+          "original_order_id"
+        ],
+        "company_sale_replacements.company_replacement_request": [
+          "request_id"
+        ],
+        "company_sale_lines.PRIMARY": [
+          "permit_id",
+          "attempt"
+        ]
+      }
     }
   ],
   "requiredTables": {

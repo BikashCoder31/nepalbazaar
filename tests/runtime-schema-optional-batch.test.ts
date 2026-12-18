@@ -226,3 +226,27 @@ void test('company sale migration is optional as a whole and requires all new gu
     assert.deepEqual(inspectCurrentRuntimeSchema(sqlite, {}).missing, ['trigger:company_sale_item_locked']);
   } finally { sqlite.close(); }
 });
+
+void test('the preview accepts either complete company line key and rejects mixed guard versions or an incomplete copy', () => {
+  const sqlite = historicalSchema();
+  const migration = (name:string) => readFileSync(new URL('../drizzle/' + name + '.sql', import.meta.url), 'utf8');
+  try {
+    for (const name of ['0177_managed_order_bank_deferral', '0178_shop_invoices', '0179_company_sale_permits'])
+      sqlite.exec(migration(name));
+    const inspect = () => inspectCurrentRuntimeSchema(sqlite, {});
+    assert.equal(inspect().ready, true);
+    const oldGuard = sqlite.prepare("SELECT sql FROM sqlite_master WHERE name='company_sale_line_source'").get()?.sql;
+    assert.equal(typeof oldGuard, 'string');
+    sqlite.exec(migration('0180_company_sale_replacement'));
+    const complete = inspect();
+    assert.equal(complete.ready, true, JSON.stringify(complete));
+    sqlite.exec('CREATE TABLE company_sale_lines_0180(id TEXT)');
+    assert.deepEqual(inspect().changed, ['table:company_sale_lines_0180']);
+    sqlite.exec('DROP TABLE company_sale_lines_0180');
+    sqlite.exec('DROP TRIGGER company_sale_line_source');
+    sqlite.exec(String(oldGuard));
+    assert.deepEqual(inspect().changed, ['trigger:company_sale_line_source']);
+    sqlite.exec('DROP TRIGGER company_sale_replacement_update');
+    assert.deepEqual(inspect().missing, ['trigger:company_sale_replacement_update']);
+  } finally { sqlite.close(); }
+});

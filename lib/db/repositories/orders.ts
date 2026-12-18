@@ -347,10 +347,26 @@ async function createCodOrderAttempt(
   }
 
   if(!allowNewOrders || fonepay && (!target || target.paused || target.buyerId !== customerId || ncmCheckout?.kind === 'demo'))throw new CheckoutUnavailableError('This payment method is temporarily unavailable. Your cart has been kept; no new order or payment was created.');
-  const priorFonepayOrder = `SELECT 1 FROM fonepay_checkout_intents f JOIN orders o ON o.id=f.order_id
+  let priorFonepayOrder = `SELECT o.id FROM fonepay_checkout_intents f JOIN orders o ON o.id=f.order_id
     WHERE o.customer_id=? AND f.terminal_id=?${target?.stagingUntil || target?.deliverySellerId ? '' : " AND o.status<>'cancelled'"}`;
-  if (fonepay && !target!.publicCheckout && await database.prepare(priorFonepayOrder).bind(customerId, target!.terminalId).first()) {
-    throw new CheckoutConflictError('Check the existing Fonepay pilot order in My orders.');
+  const priorBindings = [customerId, target?.terminalId ?? ''];
+  let originalCompanyOrder: string | null = null;
+  if (fonepay && !target!.publicCheckout) {
+    const prior = await database.prepare(priorFonepayOrder).bind(...priorBindings).first<{id:string}>();
+    if (prior) {
+      // Only the seller's reviewed, cancelled bill can be excluded. The same
+      // approval, customer, offer and time are checked again inside checkout.
+      const approved = target!.deliverySellerId && await database.prepare(`
+        SELECT 1 FROM company_sale_replacements r JOIN company_sale_permits a ON a.id=r.permit_id
+        WHERE r.original_order_id=? AND a.seller_id=? AND a.product_id=? AND a.buyer_id=?`)
+        .bind(prior.id,target!.deliverySellerId,target!.productId,customerId).first();
+      if (!approved) throw new CheckoutConflictError('Check the existing Fonepay pilot order in My orders.');
+      originalCompanyOrder = prior.id;
+      priorFonepayOrder += ' AND o.id<>?';
+      priorBindings.push(prior.id);
+      if (await database.prepare(priorFonepayOrder).bind(...priorBindings).first())
+        throw new CheckoutConflictError('Check the existing Fonepay pilot order in My orders.');
+    }
   }
   if ((form || ncmCheckout) && !input.reviewedQuote) throw new ReviewedCheckoutChangedError();
   const contactProof = await requireCheckoutContactProof(database,
@@ -521,6 +537,8 @@ async function createCodOrderAttempt(
         sellerId:single.sellerId, productId:single.productId, buyerId:customerId,
         offerId:single.offerId, offerVersionId:single.offerVersionId, publicVersionId:single.publicVersionId,
       }, now) : null;
+  if ((companySale?.originalOrderId ?? null) !== originalCompanyOrder)
+    throw new CheckoutConflictError('Check your last order in My orders before trying again.');
   if (companyOrder && (!companySale || !single.variantPricing || !input.reviewedQuote ||
       single.variantPricing.sellerBasePaisa !== COMPANY_SALE_PRICE.sellerBasePaisa ||
       single.pricePaisa !== COMPANY_SALE_PRICE.customerUnitPaisa || !single.variantPricing.returnEligible ||
@@ -656,7 +674,8 @@ async function createCodOrderAttempt(
     id, number, totalPaisa: grandTotalPaisa, accountVersionId: bankInstructions!.snapshot.accountVersionId,
   }) : [];
   const termsSnapshot = { ...(replacement ? {replacesOrderId: replacement.originalOrderId} : {}), ...checkoutTermsSnapshot(companySale ? 0 : sellerCommissionBps, Boolean(ncmDelivery)),
-    ...(companySale ? {companySale:{source:COMPANY_OWNED_RULE,permitId:companySale.id,issuer:companySale.entityReference}} : {}),
+    ...(companySale ? {companySale:{source:COMPANY_OWNED_RULE,permitId:companySale.id,issuer:companySale.entityReference,
+      ...(originalCompanyOrder ? {originalOrderId:originalCompanyOrder} : {})}} : {}),
      ...(bank?{payment:'Manual bank transfer to the original verified company account; fulfillment waits for actual verified allocation.'}:{}), ...(fonepay?{payment:target!.autoRelease ? 'Fonepay checkout. Packing can start after we verify payment and clear all holds.' : 'Fonepay order awaiting dispatch review.'}:{}), serviceFee, sellerCommissionTerms, deliveryRate: ncmDelivery ? deliverySnapshot : delivery, reviewedQuote: input.reviewedQuote ?? null,
     sellerCommissionConsent: Object.fromEntries(Object.entries(sellerCommissionAcceptances).map(([sellerId,proof])=>[sellerId,{kind:proof.kind,id:proof.id}])),
     marketplaceFees: [] as (FeeBreakdown & { orderItemId: string })[],
@@ -909,10 +928,11 @@ async function createCodOrderAttempt(
       JOIN account_email_verifications v ON v.user_id=u.id AND v.email=LOWER(u.email) AND v.verified_at IS NOT NULL
       WHERE u.id=? AND u.status='active') AND NOT EXISTS(SELECT 1 FROM order_items i
       JOIN order_fulfillment_holds h ON h.order_item_id=i.id AND h.source_id=i.order_id
-      WHERE i.seller_id=? AND h.source_type='fonepay_delivery_test')`, [customerId,target!.deliverySellerId!]) : []),
+      WHERE i.seller_id=? AND h.source_type='fonepay_delivery_test'
+        AND (i.order_id<>? OR h.ended_at IS NULL))`, [customerId,target!.deliverySellerId!,originalCompanyOrder ?? '']) : []),
     ...((promo || fonepay) && customerId ? promoCustomerGuards(database,customerId,input.customerAuthSubject!) : []),
     ...(fonepay && target?.stagingUntil ? checkedCheckoutGuard(database, `${checkoutCommitClock(database)} < ?`, [target.stagingUntil]) : []),
-    ...(fonepay && !target!.publicCheckout ? checkedCheckoutGuard(database, `NOT EXISTS(${priorFonepayOrder})`, [customerId, target!.terminalId]) : []),
+    ...(fonepay && !target!.publicCheckout ? checkedCheckoutGuard(database, `NOT EXISTS(${priorFonepayOrder})`, priorBindings) : []),
     ...snapshotGuards);
 
   if (customerId && shouldInsertAddress) {
@@ -1036,8 +1056,8 @@ async function createCodOrderAttempt(
     });
     const managed = !companySale && item.participationRoute === 'managed_maker';
     if (companySale) statements.push(database.prepare(
-      'INSERT INTO company_sale_lines(permit_id,order_id,order_item_id,created_at) VALUES(?,?,?,?)',
-    ).bind(companySale.id,id,orderItemId,now));
+      'INSERT INTO company_sale_lines(permit_id,order_id,order_item_id,created_at,attempt) VALUES(?,?,?,?,?)',
+    ).bind(companySale.id,id,orderItemId,now,originalCompanyOrder ? 2 : 1));
     const fee = managed || companySale ? null : calculateMarketplaceFee(commissionBasePaisa, commission.basisPoints, null);
     statements.push(
       database

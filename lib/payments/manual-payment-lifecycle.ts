@@ -1,3 +1,4 @@
+import { cancellationNotifications } from '../cancellation/notifications';
 import {prepareOrderResponseRelease} from '../orders/response-workflow';
 import {preparePaymentException} from './payment-exceptions';
 import {checkoutCommitClock} from '../checkout/commit-policy-guards';
@@ -106,6 +107,24 @@ async function unpaidClosure(db:D1Database,orderId:string,provider:'manual_bank'
  db.prepare(`UPDATE payments SET status='cancelled',updated_at=${clock} WHERE order_id=? AND provider=? AND status='pending'`).bind(orderId,provider),
  db.prepare(`UPDATE shipments SET status='cancelled',updated_at=${clock} WHERE order_id=?`).bind(orderId),
  db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,reason,request_id,created_at${causeAvailable ? ',next_json' : ''}) VALUES(?,?,${provider==='manual_bank'?"'manual.payment.expired'":"'payment.fonepay_closed'"},'order',?,?,?,${clock}${causeAvailable ? ',?' : ''})`).bind(eventId,actorId,orderId,reason,eventId,...(causeAvailable ? ['{"cause":"payment"}'] : []))];
+ return statements;
+}
+
+// Private transaction builder for the reviewed company replacement command.
+// Keep the first reference and its original block time for reconciliation.
+export async function prepareCompanyFonepayClosure(db:D1Database, orderId:string, actorId:string,
+  reason:string, now:number, checks:D1PreparedStatement[]) {
+ const clock=checkoutCommitClock(db);
+ const eventId='fp-close:'+orderId;
+ const closing=[
+  db.prepare(`UPDATE order_fulfillment_holds SET ended_at=${clock},ended_by=?,revision=revision+1,release_reason=?
+    WHERE source_id=? AND source_type='fonepay_delivery_test' AND ended_at IS NULL`).bind(actorId,reason,orderId),
+  ...guard(db,'changes()=1'),
+ ];
+ const statements=await unpaidClosure(db,orderId,'fonepay',eventId,reason,actorId,now,checks,closing);
+ statements.push(db.prepare(`INSERT INTO order_status_events(id,order_id,from_status,to_status,note,actor_id,created_at)
+   VALUES(?,?,'pending_payment','cancelled',?,?,${clock})`).bind(eventId,orderId,reason,actorId),
+   ...await cancellationNotifications(db,orderId,eventId,false,now,undefined,true));
  return statements;
 }
 

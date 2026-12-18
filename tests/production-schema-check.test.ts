@@ -25,7 +25,27 @@ void test('production schema check is current and has only one metadata query', 
     const expected: [migration: string, kind: string, table: string, name: string, definition: string][] =
       JSON.parse(Buffer.from(inventory, 'hex').toString('utf8'));
     assert.deepEqual([...new Set(expected.map(([migration]) => migration).filter(Boolean))],
-      ['0164', '0165', '0166', '0167', '0168', '0169', '0170', '0171', '0172', '0173', '0174', '0175', '0177', '0178', '0179']);
+      ['0164', '0165', '0166', '0167', '0168', '0169', '0170', '0171', '0172', '0173', '0174', '0175', '0177', '0178', '0179', '0180']);
+    assert.equal(expected.filter(([migration, kind]) => migration === '0180' && kind === 'trigger-exact').length, 4);
+    const digest = expected.find(([migration, kind, table, name]) => migration === '0180' && kind === 'check-exact'
+      && table === 'company_sale_replacements' && name === 'company_replacement_digest');
+    assert.ok(digest);
+    const digestPattern = new RegExp(digest[4].replaceAll('(?-i)', '').replaceAll('(?i:', '(?:')
+      .replaceAll('\\A', '^').replaceAll('\\z', '$').replaceAll('[[:space:]]', '\\s'), 'i');
+    const clause = (expression: string) => `octet_length(evidence_digest)=64 AND ${expression} REGEXP '^[a-f0-9]{64}$'`;
+    assert.match(clause('BINARY evidence_digest'), digestPattern);
+    assert.match(clause('CAST(`evidence_digest` AS CHAR CHARSET binary)'), digestPattern);
+    assert.doesNotMatch(clause('evidence_digest'), digestPattern);
+    assert.doesNotMatch(clause('CAST(evidence_digest AS CHAR CHARSET utf8mb4)'), digestPattern);
+    for (const [kind, name] of [['trigger-exact', 'company_sale_line_source'], ['unique-index', 'PRIMARY']]) {
+      const find = (id: string) => expected.find(([migration, type, table, key]) =>
+        migration === id && type === kind && table === 'company_sale_lines' && key === name);
+      const original = find('0179'), updated = find('0180');
+      assert.ok(original && updated);
+      assert.notEqual(original[4], updated[4]);
+      assert.equal(original.at(10), updated[4]);
+      assert.equal(updated.at(10), null, 'legacy definitions cannot satisfy replacement checks');
+    }
     assert.equal(expected.filter(([migration, kind]) => migration === '0179' && kind === 'trigger-exact').length, 21);
     assert.equal(expected.filter(([migration, kind]) => migration === '0178' && kind === 'trigger-exact').length, 4);
     assert.equal(expected.filter(([migration, kind]) => migration === '0177' && kind === 'trigger-exact').length, 3);

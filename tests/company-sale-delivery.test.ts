@@ -13,8 +13,9 @@ import { getSellerOrderDetail, listCompanyPreparationGroups, transitionCompanyPr
 import { accrueExistingDeliveredEarnings, getSellerFinanceSummary } from '../lib/db/repositories/payouts';
 import { createNcmClient, ncmApiConfiguration } from '../lib/shipping/nepal-can-move';
 import { validateSellerFormSubmission } from '../lib/forms/submission';
-import { checkFonepayPayment, checkOutstandingFonepay, readFonepayIntent } from '../lib/payments/fonepay-checkout-orders';
+import { checkFonepayPayment, checkOutstandingFonepay, readFonepayIntent, requestFonepayQr } from '../lib/payments/fonepay-checkout-orders';
 import { canRecoverCompanyQr, recoverCompanyQr } from '../lib/payments/fonepay-company-recovery';
+import { approveCompanySaleReplacement } from '../lib/payments/fonepay-company-replacement';
 import { FonepayCheckoutError } from '../lib/payments/fonepay-checkout-v2';
 import { fictionalFonepayQr } from './helpers/fictional-fonepay-qr';
 import { bookReadyNcmParcels } from '../lib/delivery/automatic-ncm';
@@ -49,10 +50,10 @@ void test('an unused company approval closes on expiry, revocation or a change o
   assert.equal(sqlite.prepare('SELECT last_number n FROM shop_invoice_counter').get()?.n,0);
 });
 
-for (const path of ['normal','recover','duplicate'] as const)
+for (const path of ['normal','awaiting-scan','recover','duplicate','replacement'] as const)
 void test('one company sale invoices once, releases to staff after verified payment and never earns a seller balance · '+path, async t => {
   const { f, buyer, financialScopeId, permitId, token, target, site, env, courier, checkInactive, add,
-    ncm, line, pricingRuleVersion, formVersion, parcelVersion, prepVersion } = await prepareCompanyCart(t);
+    ncm, line, cartHash, pricingRuleVersion, formVersion, parcelVersion, prepVersion } = await prepareCompanyCart(t);
   const {db,sqlite,sellerId,ownerId,offerId}=f;
   const rates = await getDeliveryRates(db);
   const {snapshot:serviceFee} = await quoteCustomerServiceFee(db,Date.now());
@@ -64,12 +65,12 @@ void test('one company sale invoices once, releases to staff after verified paym
       'X-Hastabazaar-Actor':globalThis.publicCheckoutActor?.userId??''},
     body:JSON.stringify(body),
   });
-  const place = (paymentMethod='fonepay',destination=address) => POST(request('/api/checkout',{
-    customerEmail,customerPhone,locale:'en-NP',termsAccepted:true,idempotencyKey,paymentMethod,address:destination,
+  const place = (paymentMethod='fonepay',destination=address,selected=line,key=idempotencyKey) => POST(request('/api/checkout',{
+    customerEmail,customerPhone,locale:'en-NP',termsAccepted:true,idempotencyKey:key,paymentMethod,address:destination,
     deliveryRateVersion:rates.version,formVersion,customAnswers:[],
     reviewedQuote:{
-      lines:[{id:line.id,sellerId,pricePaisa:line.pricePaisa,quantity:1,offerId,
-        offerVersionId:line.offerVersionId,publicVersionId:line.publicVersionId,revision:line.revision,pricingRuleVersion}],
+      lines:[{id:selected.id,sellerId,pricePaisa:selected.pricePaisa,quantity:1,offerId,
+        offerVersionId:selected.offerVersionId,publicVersionId:selected.publicVersionId,revision:selected.revision,pricingRuleVersion}],
       deliveryPaisa:ncm.fee,walletPaisa:0,referralPaisa:0,promoPaisa:0,payablePaisa:10_000+ncm.fee,serviceFee,
       policyContext,referralCampaign:null,
       ncmQuotes:[{sellerId,originBranch:'BIRGUNJ',destinationBranch:ncm.destination,amountPaisa:ncm.fee}],
@@ -159,6 +160,41 @@ void test('one company sale invoices once, releases to staff after verified paym
   assert.deepEqual(await listCompanyPreparationGroups(db,orderId),[]);
   await assert.rejects(prep('start_packing'));
   assert.equal(ncm.bookings+ncm.tickets,0);
+  if (path==='awaiting-scan') {
+    const qrString = fictionalFonepayQr(target.terminalId,'220.00',intent.referenceLabel);
+    let generated = 0;
+    let checks = 0;
+    const client = {
+      async authenticate() {},
+      async generateQr(bill:{billId:string;amountPaisa:number;referenceLabel:string}) {
+        generated++;
+        assert.equal(bill.amountPaisa,22_000);
+        assert.equal(bill.billId,orderNumber);
+        assert.equal(bill.referenceLabel,intent.referenceLabel);
+        return { qrString, displayName:'Fictional merchant' };
+      },
+      async getStatus() {
+        checks++;
+        return { status:'pending' as const, noRecord:true as const };
+      },
+    };
+    const show = () => requestFonepayQr(db,target,orderNumber,client);
+    assert.equal((await show())?.qrString,qrString);
+    // Exercise a full watcher cycle with the no-record result seen before a scan.
+    for (let poll=0; poll<30; poll++) {
+      assert.equal((await checkFonepayPayment(db,target,orderNumber,client))?.status,'pending');
+      assert.equal((await readFonepayIntent(db,target,orderNumber))?.qrPayload,qrString);
+    }
+    assert.equal(checks,30);
+    assert.equal((await show())?.qrString,qrString);
+    assert.equal(generated,1);
+    assert.equal(invoiceCounter(),1);
+    assert.equal(ncm.bookings+ncm.tickets,0);
+    assert.deepEqual(await listCompanyPreparationGroups(db,orderId),[]);
+    await assert.rejects(add(buyerId));
+    checkOwnership();
+    return;
+  }
   if (path==='normal') await payByTestQr(db,target,orderNumber);
   else {
     // Reproduce a blocked original bill whose first QR is no longer stored.
@@ -182,7 +218,7 @@ void test('one company sale invoices once, releases to staff after verified paym
       async generateQr(bill:{amountPaisa:number;billId:string;referenceLabel:string}){
         requests++;
         assert.deepEqual(bill,{billId:orderNumber,referenceLabel:intent.referenceLabel,amountPaisa:22000});
-        if(path==='duplicate') throw new FonepayCheckoutError('duplicate_reference');
+        if(path==='duplicate' || path==='replacement') throw new FonepayCheckoutError('duplicate_reference');
         return {qrString,displayName:'Fictional merchant'};
       },
     };
@@ -199,6 +235,72 @@ void test('one company sale invoices once, releases to staff after verified paym
     assert.equal(restored?.traceId,null);
     assert.equal(ncm.bookings+ncm.tickets,0);
     checkOwnership();
+    if(path==='replacement'){
+      const review = {
+        permitId, sellerId, originalOrderId:orderId, referenceLabel:intent.referenceLabel,
+        evidenceReference:'FICTIONAL-CLOSED-UNPAID-RECORD',evidenceDigest:'a'.repeat(64),providerClosedUnpaid:true,
+      };
+      const ctx=f.ctx('review-first-payment');
+      const approve=()=>approveCompanySaleReplacement(db,ctx,review,client);
+      const stock=()=>sqlite.prepare('SELECT available,reserved FROM offer_stock WHERE offer_id=?').get(offerId);
+      await assert.rejects(approveCompanySaleReplacement(db,ctx,{...review,providerClosedUnpaid:false},client));
+      await assert.rejects(approveCompanySaleReplacement(db,{...ctx,actorId:ownerId},review,client));
+      await assert.rejects(approveCompanySaleReplacement(db,ctx,{...review,referenceLabel:'OTHER'},client));
+      await assert.rejects(approveCompanySaleReplacement(db,ctx,review,{async getStatus(){return {status:'pending'};}}));
+      await assert.rejects(approveCompanySaleReplacement(db,ctx,review,{async getStatus(){return {status:'success',traceId:'100'};}}));
+      assert.equal((await current())?.orderStatus,'pending_payment');
+      assert.equal(stock()?.reserved,1);
+      await assert.rejects(add(buyerId));
+      assert.equal(await approve(),permitId);
+      assert.equal(await approve(),permitId);
+      await assert.rejects(approveCompanySaleReplacement(db,f.ctx('repeat-review'),review,client));
+      assert.equal((await current())?.orderStatus,'cancelled');
+      assert.equal((await current())?.paymentStatus,'cancelled');
+      assert.equal((await current())?.referenceLabel,intent.referenceLabel);
+      assert.equal(stock()?.available,1);
+      assert.equal(stock()?.reserved,0);
+      checkOwnership();
+      assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM company_sale_replacements').get()?.n,1);
+      assert.throws(()=>sqlite.exec('DELETE FROM company_sale_replacements'));
+      await assert.rejects(add('other'));
+      await assert.rejects(add(buyerId,2));
+      await add(buyerId);
+      const cart=await getCart(db,cartHash,buyerId);
+      assert.equal(cart.hasUnavailableItems,false);
+      assert.equal(cart.items.length,1);
+      const key=crypto.randomUUID();
+      const replace=()=>place('fonepay',address,cart.items[0],key);
+      ncm.fee=12_100;
+      assert.equal((await replace()).status,409);
+      assert.equal(invoiceCounter(),1);
+      ncm.fee=12_000;
+      const replacement=await replace();
+      assert.equal(replacement.status,201,await replacement.clone().text());
+      const receipt2=await replacement.json() as {orderNumber:string};
+      assert.deepEqual(await (await replace()).json(),receipt2);
+      assert.notEqual(receipt2.orderNumber,orderNumber);
+      const second=await readFonepayIntent(db,target,receipt2.orderNumber);
+      assert.ok(second);
+      assert.equal(second.amountPaisa,22_000);
+      assert.notEqual(second.referenceLabel,intent.referenceLabel);
+      assert.equal(second.qrRequestedAt,null);
+      assert.equal(stock()?.available,0);
+      assert.equal(stock()?.reserved,1);
+      assert.equal(invoiceCounter(),2);
+      const invoices=sqlite.prepare('SELECT invoice_number,order_id FROM managed_invoice_groups ORDER BY invoice_number').all();
+      assert.deepEqual(invoices.map(r=>[r.invoice_number,r.order_id]),[['HB-01',orderId],['HB-02',second.orderId]]);
+      await assert.rejects(add(buyerId));
+      assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM company_sale_lines').get()?.n,2);
+      assert.equal(ncm.bookings+ncm.tickets,0);
+      await payByTestQr(db,target,receipt2.orderNumber);
+      assert.equal((await current())?.orderStatus,'cancelled');
+      assert.equal((await readFonepayIntent(db,target,receipt2.orderNumber))?.orderStatus,'confirmed');
+      assert.equal((await listCompanyPreparationGroups(db,second.orderId)).length,1);
+      assert.deepEqual(await listCompanyPreparationGroups(db,orderId),[]);
+      assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM seller_ledger_entries').get()?.n,0);
+      assert.equal(ncm.bookings+ncm.tickets,0);
+      return;
+    }
     if(path==='duplicate'){
       assert.ok(attempts.some(a=>a.status==='rejected' && a.reason.code==='duplicate_reference'));
       assert.equal(restored?.qrBlockedAt,blocked.qrBlockedAt);
