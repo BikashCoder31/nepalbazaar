@@ -6,11 +6,16 @@ import {getProductPublicationReview,reviewProductPublication} from '../../lib/pr
 import {confirmOfferStock} from '../../lib/products/offer-inventory';
 
 /** Genuine fictional intake/publication; publication and stock do not activate ordering. */
-export async function publishedLiveMakerFixture(deferBank=false,{confirmStock=true,variants=false,confirmAtSubmission=false}={}){
+export async function publishedLiveMakerFixture(deferBank=false,{confirmStock=true,variants=false,confirmAtSubmission=false,initialOffer=null as {price:string;stockIntent:string}|null}={}){
  const f=await liveMakerFixture(deferBank);try{
   f.sqlite.exec("INSERT INTO categories(id,slug,name_en,is_active,sort_order,created_at,updated_at) VALUES('cups','live-fixture-cups','Fictional Cups',1,0,1,1)");
   await publishCategoryContract(f.db,f.ctx('live-category'),{categoryId:'cups',contract:publicationCategory.contract,reason:'Review the applicable facts for these fictional new cups.'});
   const source=publicationSnapshot();source.answers.preparationDays='2';source.offers.offers[0].browseOnly=false;
+  if(initialOffer){
+   source.answers.price=initialOffer.price;
+   source.answers.inventoryQuantity=initialOffer.stockIntent;
+   Object.assign(source.offers.offers[0],initialOffer);
+  }
   if(variants){
    const colours=['green','black','white','yellow','blue'];
    const [base]=source.offers.offers;

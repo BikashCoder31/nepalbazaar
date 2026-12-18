@@ -23,7 +23,9 @@ void test('legacy fixture discovery leaves owner-applied SQL available for expli
     import { pathToFileURL } from 'node:url';
     const manifest = JSON.parse(readFileSync('deployment/babal/release-manifest.json', 'utf8'));
     const ownerPaths = manifest.ownerAppliedMigrations.map(migration => migration.d1.path);
-    assert.equal(ownerPaths.length, 14);
+    assert.equal(ownerPaths.length, 15);
+    const company = 'drizzle/0179_company_sale_permits.sql';
+    assert.ok(ownerPaths.includes(company));
     const invoices = 'drizzle/0178_shop_invoices.sql';
     assert.ok(ownerPaths.includes(invoices));
     const deferral = "drizzle/0177_managed_order_bank_deferral.sql";
@@ -39,7 +41,8 @@ void test('legacy fixture discovery leaves owner-applied SQL available for expli
       assert.ok(files.includes(bankCutoff.split('/').at(-1)));
       assert.ok(files.includes(deferral.split('/').at(-1)));
       assert.ok(files.includes(invoices.split('/').at(-1)));
-      assert.ok(ownerPaths.filter(path => path !== bankCutoff && path !== deferral && path !== invoices).every(path => !files.includes(path.split('/').at(-1))));
+      assert.ok(files.includes(company.split('/').at(-1)));
+      assert.ok(ownerPaths.filter(path => path !== company && path !== bankCutoff && path !== deferral && path !== invoices).every(path => !files.includes(path.split('/').at(-1))));
     }
     for (const path of ownerPaths) assert.ok(readFileSync(path).length > 0);
     assert.ok((await list('deployment/babal')).includes('release-manifest.json'));

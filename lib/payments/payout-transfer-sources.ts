@@ -1,3 +1,4 @@
+import { independentLedgerSql } from './company-owned';
 import {ledgerFonepayReadySql} from './fonepay-settlement-sql';
 import {readFixedPayoutSource} from './payout-transfer-fixed';
 import {paymentGuard} from './manual-receipts';
@@ -34,7 +35,7 @@ async function readNativePayoutSource(db:D1Database,model:PayoutModel,id:string,
  if(p.ownerId===actorId&&!await canReviewOwnPayout(db,actorId))throw new PayoutTransferError('Only Super Admin can review their own seller payout.',403);
  if(p.status==='failed'&&!await db.prepare("SELECT 1 FROM payout_transfer_packets WHERE registered_payout_id=? AND state='failed'").bind(id).first())throw new PayoutTransferError('Reconcile the unknown historical bank outcome before preparing another instruction.');
  const settled=`NOT EXISTS(SELECT 1 FROM payout_entries pe JOIN seller_ledger_entries e ON e.id=pe.ledger_entry_id
- WHERE pe.payout_id=? AND pe.released_at IS NULL AND NOT ${ledgerFonepayReadySql('e')})`;
+ WHERE pe.payout_id=? AND pe.released_at IS NULL AND NOT (${ledgerFonepayReadySql('e')} AND ${independentLedgerSql('e')}))`;
  if(!await db.prepare('SELECT 1 WHERE '+settled).bind(id).first())throw new PayoutTransferError('Check the matching Fonepay bank credit before paying the seller.');
  const entries=await db.prepare(`SELECT e.id,e.amount_paisa AS amount,e.type,e.available_at AS availableAt FROM payout_entries pe JOIN seller_ledger_entries e ON e.id=pe.ledger_entry_id
   WHERE pe.payout_id=? AND pe.released_at IS NULL ORDER BY e.id`).bind(id).all<{id:string;amount:number;type:string;availableAt:number}>();

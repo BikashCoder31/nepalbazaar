@@ -146,6 +146,7 @@ export default async function AdminReturnCasePage({
             refundStatus={item.refundStatus}
             role={staff.role}
             canApproveStandard={can(staff, 'refund.approve.standard')}
+            companyOwned={Boolean(item.companyOwned)}
             quantity={item.quantity}
             deliveryEntitlement={item.deliveryEntitlement}
             pricingEntitlement={item.pricingEntitlement}

@@ -1,3 +1,4 @@
+import { independentOrderItemSql } from '../../payments/company-owned';
 import {
   historicalFeeBreakdown,
   FeeWaiverError,
@@ -22,8 +23,7 @@ export async function readOrderMarketplaceFees(
       f.waived_paisa AS waivedPaisa,f.net_paisa AS netPaisa,f.campaign_id AS campaignId,f.campaign_revision AS campaignRevision
       FROM order_items i LEFT JOIN order_item_marketplace_fees f ON f.order_item_id=i.id
       WHERE i.id IN (${batch.map(() => '?').join(',')})
-        AND NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots m WHERE m.order_item_id=i.id)
-        AND COALESCE(i.commission_rule_version,'') NOT LIKE 'managed-%'`)
+        AND ${independentOrderItemSql('i')}`)
       .bind(...batch)
       .all<
         FeeBreakdown & {

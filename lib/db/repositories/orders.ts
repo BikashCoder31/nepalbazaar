@@ -20,7 +20,10 @@ import {calculateServiceDueAt} from '../../workflows/service-clock';
 import {checkoutCommitClock, checkoutCurrentPolicyGuards} from '../../checkout/commit-policy-guards';
 import {withOrderOfferSnapshots} from '../../products/offer-order-contract';
 import { priceApprovedVariant, readPricingPolicy, variantPricingPublishedOfferSql, VARIANT_PRICING_RULE_VERSION, type ApprovedVariantPricing } from '../../products/variant-pricing';
-import { buildVariantOrderPricingSnapshot } from '../../checkout/variant-order-pricing';
+import { buyerProductEligibility } from '../../products/buyer-eligibility';
+import { companyOwnedItemSql, COMPANY_OWNED_RULE, COMPANY_SALE_PRICE } from '../../payments/company-owned';
+import { matchesCompanyDelivery, readCompanySale } from '../../checkout/company-sale';
+import { buildVariantOrderPricingSnapshot, companySaleCommission } from '../../checkout/variant-order-pricing';
 import { prepareOrderItemPricingSnapshot, readOriginalBuyerLinePricing } from './order-item-pricing-snapshots';
 import {prepareOfferReservation} from '../../products/offer-inventory';
 import type {OrderOfferSnapshot} from '../../products/offer-order-contract';
@@ -356,7 +359,7 @@ async function createCodOrderAttempt(
   await processManualPaymentWindows(database,20);
   const cartId = await getCartId(database, tokenHash);
   if (!cartId) throw new CheckoutConflictError('Your cart is empty.');
-  const cart = await getCart(database, tokenHash);
+  const cart = await getCart(database, tokenHash, customerId);
   if (cart.items.length === 0)
     throw new CheckoutConflictError('Your cart is empty.');
   if (fonepay && !target!.publicCheckout && (cart.items.length !== 1 || cart.items[0].productId !== target!.productId || cart.items[0].quantity !== 1 ||
@@ -394,7 +397,7 @@ async function createCodOrderAttempt(
         (seller_profiles.locality || ', ' || seller_profiles.municipality || ', ' || seller_profiles.district || ', ' || seller_profiles.province || ', Nepal') AS sellerAddress,
         products.price_paisa AS pricePaisa, cart_items.quantity,
         ${pricingEnabled ? `CASE WHEN ${variantPricingPublishedOfferSql('products.id', 'cart_items.version_id')} THEN 1 ELSE 0 END` : '0'} AS variantPricingEligible,
-        products.inventory_quantity AS inventoryQuantity, CASE WHEN ${publicProductEligibility()} THEN 'published' ELSE 'archived' END AS status,
+        products.inventory_quantity AS inventoryQuantity, CASE WHEN ${buyerProductEligibility('products',now,customerId)} THEN 'published' ELSE 'archived' END AS status,
         products.return_eligible AS returnEligible, products.made_to_order AS madeToOrder,
         products.preparation_days AS preparationDays, cart_items.created_at AS cartCreatedAt
        FROM (SELECT id,cart_id,product_id,quantity,created_at,NULL AS offer_id,NULL AS version_id,NULL AS public_version_id,NULL AS revision,NULL AS snapshot_json FROM cart_items
@@ -416,7 +419,7 @@ async function createCodOrderAttempt(
     const line=cart.items.find(row=>row.id===item.id);
     if(!customerId||!line?.selectedOffer||!line.pricePaisa||!item.offerVersionId)throw new CheckoutConflictError('Review the exact selected option before checkout.');
     try {
-      item.reservation=await prepareOfferReservation(database,{actorId:customerId,requestId:`checkout-reserve-${input.idempotencyKey}-${item.id}`,expectedRevision:null,now},{offerId:item.offerId!,versionId:item.offerVersionId,quantity:item.quantity,reservationId:crypto.randomUUID()});
+      item.reservation=await prepareOfferReservation(database,{actorId:customerId,requestId:`checkout-reserve-${input.idempotencyKey}-${item.id}`,expectedRevision:null,now},{offerId:item.offerId!,versionId:item.offerVersionId,quantity:item.quantity,reservationId:crypto.randomUUID()},testScope === 'eligible' ? customerId : null);
     } catch {throw new CheckoutConflictError('The selected option or stock changed. Keep your details and review the cart.');}
     const snapshot=item.reservation.result.snapshot;
     if (Number(item.variantPricingEligible) === 1 && item.publicVersionId && snapshot.publicVersionId === item.publicVersionId) {
@@ -508,7 +511,23 @@ async function createCodOrderAttempt(
     }
     sellerCommissionAcceptances[sellerId] = acceptanceId;
   }
-  const hasManagedItems = items.some((item) => item.participationRoute === 'managed_maker');
+  // A restricted cart can only contain a single unit. Ownership comes from
+  // the separately reviewed source, never from a payment flag or a shop name.
+  const single = items[0];
+  const companyOrder = testScope === 'eligible' && single.participationRoute === 'managed_maker'
+    && single.applicationStage === 'approved_for_activation';
+  const companySale = companyOrder && customerId && single.offerId && single.offerVersionId && single.publicVersionId
+    ? await readCompanySale(database, {
+        sellerId:single.sellerId, productId:single.productId, buyerId:customerId,
+        offerId:single.offerId, offerVersionId:single.offerVersionId, publicVersionId:single.publicVersionId,
+      }, now) : null;
+  if (companyOrder && (!companySale || !single.variantPricing || !input.reviewedQuote ||
+      single.variantPricing.sellerBasePaisa !== COMPANY_SALE_PRICE.sellerBasePaisa ||
+      single.pricePaisa !== COMPANY_SALE_PRICE.customerUnitPaisa || !single.variantPricing.returnEligible ||
+      target?.maxAmountPaisa !== COMPANY_SALE_PRICE.maximumPaisa))
+    throw new CheckoutUnavailableError('This company item needs a fresh review before you can buy it.');
+  const makers = companySale ? [] : items.filter(item => item.participationRoute === 'managed_maker');
+  const hasManagedItems = makers.length > 0;
   const [managedProgram, managedModel, managedRetention, managedHold] = hasManagedItems
     ? await Promise.all([
         getEffectiveBusinessSetting(database, 'managed_maker_program_mode', now),
@@ -528,13 +547,13 @@ async function createCodOrderAttempt(
     ))
   )) throw new CheckoutConflictError('A Managed Maker item is not active under the current commercial program.');
   const acceptedManaged = new Map<string, AcceptedManagedTerms>();
-  for (const sellerId of new Set(items.filter(item => item.commercialModel === 'managed_sale_linked_percentage_v1').map(item => item.sellerId))) {
+  for (const sellerId of new Set(makers.filter(item => item.commercialModel === 'managed_sale_linked_percentage_v1').map(item => item.sellerId))) {
     const accepted = await getAcceptedManagedTerms(database, sellerId, now);
     if (!accepted) throw new CheckoutConflictError('A maker must accept the current company-store terms before a new order.');
     acceptedManaged.set(sellerId, accepted);
   }
   const liveManaged=new Map<string,ManagedLiveOrderProof>();
-  for(const sellerId of new Set(items.filter(item=>item.participationRoute==='managed_maker').map(item=>item.sellerId))){
+  for(const sellerId of new Set(makers.map(item=>item.sellerId))){
     const item=items.find(item=>item.sellerId===sellerId)!;
     const live=item.commercialModel==='managed_sale_linked_percentage_v1'?await readManagedLiveEligibility(database,sellerId,now):null;
     if(live?.enabled&&live.proof)liveManaged.set(sellerId,live.proof);
@@ -596,6 +615,10 @@ async function createCodOrderAttempt(
   try{grandTotalPaisa=calculateBenefitTotals({merchandisePaisa:itemSubtotalPaisa,promoPaisa:promoDiscountPaisa,referralPaisa:credit.discountPaisa,creditPaisa:credit.walletPaisa,deliveryPaisa:delivery.chargePaisa,customerFeePaisa:buyerFeePaisa}).payablePaisa;}
   catch{throw new CheckoutConflictError('Review your cart total before placing the order. Confirm the eligible benefits.');}
   if (fonepay && (grandTotalPaisa < 100 || grandTotalPaisa > target!.maxAmountPaisa)) throw new CheckoutConflictError('This total is outside the Fonepay limit. Choose another payment method.');
+  if (companySale && (delivery.chargePaisa !== COMPANY_SALE_PRICE.deliveryPaisa || buyerFeePaisa !== 0 ||
+      credit.discountPaisa !== 0 || credit.walletPaisa !== 0 || promoDiscountPaisa !== 0 ||
+      !matchesCompanyDelivery(courier?.quotes[0], single.sellerId, input.address, grandTotalPaisa)))
+    throw new CheckoutConflictError('This order needs Birgunj delivery for NPR 120. Check the address and price.');
   const referralCampaign = input.referralCode ? credit.campaignSnapshot : null;
   if (input.reviewedQuote) assertReviewedCheckoutQuote(input.reviewedQuote, {
     lines: reviewedLines,
@@ -632,7 +655,9 @@ async function createCodOrderAttempt(
   const replacementStatements = replacement ? await replacement.prepare({
     id, number, totalPaisa: grandTotalPaisa, accountVersionId: bankInstructions!.snapshot.accountVersionId,
   }) : [];
-  const termsSnapshot = { ...(replacement ? {replacesOrderId: replacement.originalOrderId} : {}), ...checkoutTermsSnapshot(sellerCommissionBps, Boolean(ncmDelivery)), ...(bank?{payment:'Manual bank transfer to the original verified company account; fulfillment waits for actual verified allocation.'}:{}), ...(fonepay?{payment:target!.autoRelease ? 'Fonepay checkout. Packing can start after we verify payment and clear all holds.' : 'Fonepay order awaiting dispatch review.'}:{}), serviceFee, sellerCommissionTerms, deliveryRate: ncmDelivery ? deliverySnapshot : delivery, reviewedQuote: input.reviewedQuote ?? null,
+  const termsSnapshot = { ...(replacement ? {replacesOrderId: replacement.originalOrderId} : {}), ...checkoutTermsSnapshot(companySale ? 0 : sellerCommissionBps, Boolean(ncmDelivery)),
+    ...(companySale ? {companySale:{source:COMPANY_OWNED_RULE,permitId:companySale.id,issuer:companySale.entityReference}} : {}),
+     ...(bank?{payment:'Manual bank transfer to the original verified company account; fulfillment waits for actual verified allocation.'}:{}), ...(fonepay?{payment:target!.autoRelease ? 'Fonepay checkout. Packing can start after we verify payment and clear all holds.' : 'Fonepay order awaiting dispatch review.'}:{}), serviceFee, sellerCommissionTerms, deliveryRate: ncmDelivery ? deliverySnapshot : delivery, reviewedQuote: input.reviewedQuote ?? null,
     sellerCommissionConsent: Object.fromEntries(Object.entries(sellerCommissionAcceptances).map(([sellerId,proof])=>[sellerId,{kind:proof.kind,id:proof.id}])),
     marketplaceFees: [] as (FeeBreakdown & { orderItemId: string })[],
     customerFeeWaiver: customerFeeQuote,
@@ -690,7 +715,7 @@ async function createCodOrderAttempt(
       listPricePaisa:item.compareAtPricePaisa&&item.compareAtPricePaisa>=item.pricePaisa?item.compareAtPricePaisa:item.pricePaisa,
       variant:item.offerSnapshot ? item.offerSnapshot.selection.map(option=>`${option.name}: ${option.value}`).join(' / ')||null : [item.size,item.colour].filter(Boolean).join(' / ')||null,
       ...(item.offerSnapshot ? {offerSnapshot:item.offerSnapshot} : {}),
-      issuer:acceptedManaged.has(item.sellerId)?{
+      issuer:companySale ? invoiceCompany : acceptedManaged.has(item.sellerId)?{
         ...invoiceCompany,reference:acceptedManaged.get(item.sellerId)!.snapshot.companyAccount.entityReference,
         legalName:acceptedManaged.get(item.sellerId)!.snapshot.company.legalName,
         pan:acceptedManaged.get(item.sellerId)!.snapshot.company.pan,
@@ -699,8 +724,8 @@ async function createCodOrderAttempt(
         legalName:item.legalBusinessName??'',pan:item.sellerPan,address:item.sellerAddress,taxMode:item.sellerTaxMode}:undefined,
       productName: publicProductName(item.nameEn),
       sellerName: acceptedManaged.get(item.sellerId)?.snapshot.companyAccount.storeName ?? item.tradingName,
-      makerName: item.participationRoute === 'managed_maker' ? item.publicMakerName : null,
-      legalSellerName: acceptedManaged.get(item.sellerId)?.snapshot.company.legalName ?? (item.participationRoute!=='managed_maker' ? item.legalBusinessName : null),
+      makerName: !companySale && item.participationRoute === 'managed_maker' ? item.publicMakerName : null,
+      legalSellerName: companySale ? invoiceCompany.legalName : acceptedManaged.get(item.sellerId)?.snapshot.company.legalName ?? (item.participationRoute!=='managed_maker' ? item.legalBusinessName : null),
       sku: item.sku,
       unitPricePaisa: item.pricePaisa,
       quantity: item.quantity,
@@ -825,6 +850,10 @@ async function createCodOrderAttempt(
     database.prepare('UPDATE seller_participation_profiles SET updated_at=updated_at WHERE seller_id=?').bind(sellerId),
   );
   for(const sellerId of new Set(items.map(item=>item.sellerId))) {
+    if (companySale) {
+      snapshotGuards.push(...companySale.guards);
+      continue;
+    }
     try { snapshotGuards.push(...await sellerOrderReadinessGuards(database,sellerId,placedAt)); }
     catch {throw new CheckoutConflictError('A seller is not currently ready for new orders. Review the cart before trying again.');}
   }
@@ -1005,8 +1034,11 @@ async function createCodOrderAttempt(
       sellerFundedDiscountPaisa: sellerDiscountPaisa,
       platformFundedDiscountPaisa: platformDiscountPaisa,
     });
-    const managed = item.participationRoute === 'managed_maker';
-    const fee = managed ? null : calculateMarketplaceFee(commissionBasePaisa, commission.basisPoints, null);
+    const managed = !companySale && item.participationRoute === 'managed_maker';
+    if (companySale) statements.push(database.prepare(
+      'INSERT INTO company_sale_lines(permit_id,order_id,order_item_id,created_at) VALUES(?,?,?,?)',
+    ).bind(companySale.id,id,orderItemId,now));
+    const fee = managed || companySale ? null : calculateMarketplaceFee(commissionBasePaisa, commission.basisPoints, null);
     statements.push(
       database
         .prepare(
@@ -1032,9 +1064,9 @@ async function createCodOrderAttempt(
           sellerDiscountPaisa,
           platformDiscountPaisa,
           commissionBasePaisa,
-          managed ? `managed-${item.commercialModel ?? 'unconfigured'}` : commission.version,
-          managed ? item.managedAgreementVersion : item.sellerAgreementVersion,
-          managed ? 0 : fee!.standardBps,
+          companySale ? COMPANY_OWNED_RULE : managed ? `managed-${item.commercialModel ?? 'unconfigured'}` : commission.version,
+          companySale ? COMPANY_OWNED_RULE : managed ? item.managedAgreementVersion : item.sellerAgreementVersion,
+          fee?.standardBps ?? 0,
           fee?.netPaisa ?? 0,
           item.variantPricing ? commissionBasePaisa : sellerGrossPaisa,
           item.returnEligible,
@@ -1133,7 +1165,7 @@ async function createCodOrderAttempt(
           platformReferralPaisa: promo ? 0 : platformDiscountPaisa,
           promoCampaignId: promo?.campaignId ?? null, promoVersion: promo?.revision ?? null,
         },
-        commission: managed ? {
+        commission: companySale ? companySaleCommission(companySale.id) : managed ? {
           kind: 'managed_sale_linked', ruleVersion: `managed-${item.commercialModel!}`,
           settingVersionId: accepted!.settingVersionIds.retention, agreementVersion: accepted!.agreementVersion,
           acceptanceId: accepted!.detailId, bps: accepted!.retentionBps,
@@ -1160,12 +1192,16 @@ async function createCodOrderAttempt(
   // Leave unsupported registered tax formats on their existing review path.
   // A managed sale always needs the exact reviewed invoice for every maker.
   const canIssue=statementSnapshot.items.every(({issuer})=>supportsShopInvoice(issuer));
-  if(liveManaged.size||canIssue){
+  if(companySale||liveManaged.size||canIssue){
     const groups=buildReceiptGroups(statementSnapshot,'shop_invoice');
     if(groups.length!==sellerIds.length || groups.some(group=>group.issuer.kind==='company' &&
-      liveManaged.get(group.shop!.id)?.financialScopeId!==liveIssuerScopes.get(group.issuer.reference)))
+      (companySale ? group.issuer.reference !== companySale.entityReference || group.shop!.id !== single.sellerId
+        : liveManaged.get(group.shop!.id)?.financialScopeId!==liveIssuerScopes.get(group.issuer.reference))))
       throw new CheckoutConflictError('Check the invoice details for each shop.');
-    statements.push(...await prepareLiveManagedInvoiceStatements(database,{orderId:id,requestId:input.idempotencyKey,now:placedAt,pricedOrderItemIds,groups:groups.map(group=>({financialScopeId:liveManaged.get(group.shop!.id)?.financialScopeId??null,issuerReference:group.issuer.reference,snapshot:{...group,orderNumber:number,issuedAt:placedAt,currency:'NPR',customer:statementSnapshot.billing!.customer,deliveryAddress:statementSnapshot.billing!.deliveryAddress}}))}));
+    statements.push(...await prepareLiveManagedInvoiceStatements(database,{orderId:id,requestId:input.idempotencyKey,now:placedAt,pricedOrderItemIds,groups:groups.map(group=>({
+      financialScopeId:companySale?.financialScopeId ?? liveManaged.get(group.shop!.id)?.financialScopeId ?? null,
+      ...(companySale ? {companySalePermitId:companySale.id} : {}),
+      issuerReference:group.issuer.reference,snapshot:{...group,orderNumber:number,issuedAt:placedAt,currency:'NPR',customer:statementSnapshot.billing!.customer,deliveryAddress:statementSnapshot.billing!.deliveryAddress}}))}));
   }
 
   if(promo && customerId) statements.push(...await preparePromoConsumption(database,{userId:customerId,orderId:id,requestId:input.idempotencyKey,quote:promo,discountCapPaisa,now,payloadDigest:intentDigest,response:{...checkoutResult}}));
@@ -1667,7 +1703,7 @@ export async function listOrdersForSeller(
         SUM(order_items.line_total_paisa) AS sellerSubtotalPaisa,
         SUM(order_items.commission_paisa) AS sellerCommissionPaisa
        FROM orders INNER JOIN order_items ON order_items.order_id = orders.id
-       WHERE order_items.seller_id = ?
+       WHERE order_items.seller_id = ? AND NOT ${companyOwnedItemSql('order_items')}
        GROUP BY orders.id ORDER BY orders.created_at DESC LIMIT ?`,
     )
     .bind(sellerId, limit)

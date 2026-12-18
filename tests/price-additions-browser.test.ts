@@ -30,6 +30,8 @@ void test('Super Admin saves product price changes on a phone and switches them 
   t.after(() => f.dispose());
   assert.ok(f.sqlite.prepare('PRAGMA database_list').all().every(row => row.file === ''));
 
+  // Exercise the original pricing guard before the adjustable upgrade.
+  f.sqlite.exec(await readFile('drizzle/0176_d1_pricing_snapshot_expression_depth.sql', 'utf8'));
   globalThis.pricingFixtureDb = Object.assign(f.db, {[VARIANT_PRICING_CAPABILITY]: true});
   const api = await import('../app/api/admin/business-settings/route');
   const key = 'price_addition_policy';

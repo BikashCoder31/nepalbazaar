@@ -196,3 +196,33 @@ void test('the preview accepts the old and complete new approval guards and reje
     assert.deepEqual(inspectCurrentRuntimeSchema(sqlite).changed, ['trigger:' + name]);
   } finally { sqlite.close(); }
 });
+
+void test('company sale migration is optional as a whole and requires all new guards once started', () => {
+  const sqlite = historicalSchema();
+  const migration = (name:string) => readFileSync(new URL('../drizzle/' + name + '.sql', import.meta.url), 'utf8');
+  try {
+    sqlite.exec(migration('0177_managed_order_bank_deferral'));
+    sqlite.exec(migration('0178_shop_invoices'));
+    const adjustable = readFileSync(new URL('../deployment/babal/price-additions/d1.sql', import.meta.url), 'utf8');
+    sqlite.exec(adjustable);
+    assert.equal(inspectCurrentRuntimeSchema(sqlite, {}).ready, true);
+    // Simulate a previously issued invoice without creating a live order.
+    sqlite.exec('UPDATE shop_invoice_counter SET last_number=1 WHERE id=1');
+    const [first, ...rest] = migration('0179_company_sale_permits').split('--> statement-breakpoint');
+    sqlite.exec(first);
+    assert.equal(inspectCurrentRuntimeSchema(sqlite, {}).ready, false);
+    sqlite.exec(rest.join('\n'));
+    const result = inspectCurrentRuntimeSchema(sqlite, {});
+    assert.equal(result.ready, true, JSON.stringify(result));
+    assert.equal(sqlite.prepare('SELECT last_number FROM shop_invoice_counter').get()?.last_number, 1);
+    for (const table of ['company_sale_permits', 'company_sale_revocations', 'company_sale_lines']) {
+      assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM ' + table).get()?.n, 0);
+    }
+    assert.throws(() => sqlite.exec("INSERT INTO company_sale_lines VALUES ('missing','order','item',1)"),
+      /company_sale_evidence_required/);
+    sqlite.exec(adjustable);
+    assert.deepEqual(inspectCurrentRuntimeSchema(sqlite, {}).changed, ['trigger:order_item_pricing_snapshot_insert']);
+    sqlite.exec('DROP TRIGGER company_sale_item_locked');
+    assert.deepEqual(inspectCurrentRuntimeSchema(sqlite, {}).missing, ['trigger:company_sale_item_locked']);
+  } finally { sqlite.close(); }
+});

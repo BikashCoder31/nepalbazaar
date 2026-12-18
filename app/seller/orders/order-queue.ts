@@ -1,3 +1,4 @@
+import { companyOwnedItemSql } from '@/lib/payments/company-owned';
 import { isSaleShare, readOrderShares, shareAfterRefunds } from '@/lib/seller/order-shares';
 import type { ItemFulfillmentStatus } from '@/lib/db/repositories/fulfillment';
 import { listOrdersForSeller } from '@/lib/db/repositories/orders';
@@ -45,10 +46,10 @@ export async function readSellerOrderQueue(db: D1Database, sellerId: string) {
           WHERE h.order_item_id=i.id AND h.prevents_preparation=1 AND h.ended_at IS NULL) AS held
       FROM order_items i
       INNER JOIN (
-        SELECT o.id FROM orders o WHERE EXISTS(SELECT 1 FROM order_items recent WHERE recent.order_id=o.id AND recent.seller_id=?)
+        SELECT o.id FROM orders o WHERE EXISTS(SELECT 1 FROM order_items recent WHERE recent.order_id=o.id AND recent.seller_id=? AND NOT ${companyOwnedItemSql('recent')})
         ORDER BY o.created_at DESC LIMIT 100
       ) recent_orders ON recent_orders.id=i.order_id
-      WHERE i.seller_id=?
+      WHERE i.seller_id=? AND NOT ${companyOwnedItemSql('i')}
       ORDER BY i.id
     `).bind(companyDetails.entityReference, sellerId, sellerId).all<QueueItem>(),
     db.prepare(`
@@ -56,7 +57,7 @@ export async function readSellerOrderQueue(db: D1Database, sellerId: string) {
         EXISTS(SELECT 1 FROM shipping_jobs j JOIN shipping_parcels p ON p.shipping_job_id=j.id WHERE j.order_id=o.id) AS hasParcels,
         EXISTS(SELECT 1 FROM manual_payment_windows w
         WHERE w.order_id=o.id AND w.paid_at IS NOT NULL AND w.released_at IS NOT NULL AND w.closed_at IS NULL) AS released
-      FROM orders o WHERE EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.seller_id=?)
+      FROM orders o WHERE EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.seller_id=? AND NOT ${companyOwnedItemSql('i')})
       ORDER BY o.created_at DESC LIMIT 100
     `).bind(sellerId).all<{id: string; paymentMode: string; addressJson: string; released: number; hasParcels: number}>(),
     db.prepare(`SELECT 1 FROM seller_restrictions WHERE seller_id=? AND obligation_mode<>'allow_existing'

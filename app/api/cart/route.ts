@@ -1,5 +1,6 @@
 import {addOfferCartLine,type UpdateOfferCartChoice} from '@/lib/cart/offer-cart';
 import { env } from 'cloudflare:workers';
+import { companySaleTarget } from '@/lib/checkout/company-sale-sql';
 
 import { recordRequestTrafficEvent } from '@/lib/analytics/request';
 import {
@@ -73,9 +74,24 @@ function parseQuantity(value: unknown): number {
   return typeof value === 'number' ? value : Number.NaN;
 }
 
+// The cart token is anonymous and can outlive a sign-out. Recheck the current
+// account on every request while the single-buyer sale is enabled.
+async function buyerIdForCart() {
+  const target = companySaleTarget();
+  if (!target) return null;
+  const { requireExistingCustomerApi, CustomerAuthorizationError } = await import('@/lib/auth/customer');
+  try {
+    const customer = await requireExistingCustomerApi();
+    return customer.userId === target.buyerId ? customer.userId : null;
+  } catch (error) {
+    if (error instanceof CustomerAuthorizationError) return null;
+    throw error;
+  }
+}
+
 export async function GET(request: Request): Promise<Response> {
   const identity = await cartIdentity(request);
-  return json(await getCart(database(), identity.hash), 200, identity.cookie);
+  return json(await getCart(database(), identity.hash, await buyerIdForCart()), 200, identity.cookie);
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -99,9 +115,10 @@ export async function POST(request: Request): Promise<Response> {
     const offered=Object.hasOwn(body,'offerId');
     if(!offered&&Object.keys(body).some(key=>!['productId','quantity'].includes(key)))return json({error:'An exact offer is required for these cart fields.'},400,identity.cookie);
     if(offered&&(typeof body.offerId!=='string'||typeof body.versionId!=='string'||(typeof body.publicVersionId!=='string'&&body.publicVersionId!==null)||typeof body.pricePaisa!=='number'||typeof body.quantity!=='number'||typeof body.requestId!=='string'))return json({error:'Review the exact option and its current price.'},400,identity.cookie);
+    const buyerId=offered ? await buyerIdForCart() : null;
     const now=Date.now();
-    if(offered)await addOfferCartLine(db,identity.hash,{productId,offerId:body.offerId as string,versionId:body.versionId as string,publicVersionId:body.publicVersionId as string|null,pricePaisa:body.pricePaisa as number,quantity:body.quantity as number,requestId:body.requestId as string},now);
-    const cart=offered?await getCart(db,identity.hash):await addCartItem(db,identity.hash,productId,parseQuantity(body.quantity),now);
+    if(offered)await addOfferCartLine(db,identity.hash,{productId,offerId:body.offerId as string,versionId:body.versionId as string,publicVersionId:body.publicVersionId as string|null,pricePaisa:body.pricePaisa as number,quantity:body.quantity as number,requestId:body.requestId as string},now,buyerId);
+    const cart=offered?await getCart(db,identity.hash,buyerId):await addCartItem(db,identity.hash,productId,parseQuantity(body.quantity),now);
     const response = json(cart, 200, identity.cookie);
     try {
       const analytics = await recordRequestTrafficEvent(db, request, {
@@ -151,6 +168,7 @@ export async function PATCH(request: Request): Promise<Response> {
       parseQuantity(body.quantity),
       Date.now(),
       Object.hasOwn(body,'revision')||Object.hasOwn(body,'requestId')?{revision:body.revision as number,requestId:body.requestId as string,refresh:body.refresh as UpdateOfferCartChoice['refresh']}:undefined,
+      await buyerIdForCart(),
     );
     return json(cart, 200, identity.cookie);
   } catch (error) {
@@ -181,7 +199,7 @@ export async function DELETE(request: Request): Promise<Response> {
         identity.cookie,
       );
     return json(
-      await removeCartItem(database(), identity.hash, itemId),
+      await removeCartItem(database(), identity.hash, itemId, await buyerIdForCart()),
       200,
       identity.cookie,
     );

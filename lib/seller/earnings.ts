@@ -1,3 +1,4 @@
+import { independentLedgerSql, independentOrderItemSql } from '../payments/company-owned';
 import { getSellerCommissionTerms,getCommissionCheckoutAcceptance } from '../db/repositories/commission-rates';
 import {
   getSellerFinanceSummary,
@@ -55,8 +56,7 @@ export async function getSellerEarnings(
         OR EXISTS(SELECT 1 FROM managed_live_activation_decisions WHERE seller_id=s.id) AS hasLiveManagedSource,
       EXISTS(SELECT 1 FROM managed_commercial_snapshots original WHERE original.seller_id=s.id AND original.record_kind='simulation') AS hasSimulationHistory,
       EXISTS(SELECT 1 FROM seller_ledger_entries l WHERE l.seller_id=s.id
-        AND NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots m WHERE m.order_item_id=l.order_item_id)
-        AND NOT EXISTS(SELECT 1 FROM order_items i WHERE i.id=l.order_item_id AND i.commission_rule_version LIKE 'managed-%'))
+        AND ${independentLedgerSql('l')})
         OR EXISTS(SELECT 1 FROM payouts WHERE seller_id=s.id)
         OR EXISTS(SELECT 1 FROM payout_requests WHERE seller_id=s.id) AS hasRegisteredRecords
       FROM seller_profiles s LEFT JOIN seller_participation_profiles p ON p.seller_id=s.id WHERE s.id=?`)
@@ -73,8 +73,7 @@ export async function getSellerEarnings(
       COALESCE(SUM(COALESCE(f.waived_paisa,0)),0) AS originalWaivedPaisa,
       COALESCE(SUM(COALESCE(f.net_paisa,i.commission_paisa)),0) AS originalNetPaisa
       FROM order_items i LEFT JOIN order_item_marketplace_fees f ON f.order_item_id=i.id
-      WHERE i.seller_id=? AND NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots m WHERE m.order_item_id=i.id)
-        AND COALESCE(i.commission_rule_version,'') NOT LIKE 'managed-%'`)
+      WHERE i.seller_id=? AND ${independentOrderItemSql('i')}`)
       .bind(sellerId).first<SellerEarnings['marketplaceFees']>(),
   ]);
   const hasManaged =

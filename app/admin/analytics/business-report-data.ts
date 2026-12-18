@@ -1,6 +1,7 @@
 import type { StaffUser } from '@/lib/auth/staff';
 import { getStorefrontFunnel } from '@/lib/db/repositories/analytics';
 import { getCommissionReport } from '@/lib/db/repositories/commission-reporting';
+import { companyOwnedItemSql } from '@/lib/payments/company-owned';
 import { can } from '@/lib/marketplace/permissions';
 import { responseScopeContains } from '@/lib/orders/response-sql';
 import { cancellationCauseSchemaAvailable } from '@/lib/cancellation/attribution';
@@ -104,7 +105,7 @@ export async function readBusinessReport(db: D1Database, range: BusinessReportRa
     getStorefrontFunnel(db, now, start),
     db.prepare(`SELECT s.id,s.trading_name AS name,SUM(i.line_total_paisa) AS amountPaisa
       FROM order_items i JOIN orders o ON o.id=i.order_id JOIN seller_profiles s ON s.id=i.seller_id
-      WHERE i.fulfillment_status='delivered' AND ${placedAt} BETWEEN ? AND ?
+      WHERE i.fulfillment_status='delivered' AND NOT ${companyOwnedItemSql('i')} AND ${placedAt} BETWEEN ? AND ?
       GROUP BY s.id,s.trading_name ORDER BY amountPaisa DESC,s.trading_name,s.id LIMIT 5
     `).bind(start, now).all<SellerValue>(),
     canViewSellerWork ? db.prepare(`

@@ -42,6 +42,7 @@ export interface CartView {
 export async function getCart(
   database: D1Database,
   tokenHash: string,
+  buyerId?: string | null,
 ): Promise<CartView> {
   const cart = await findCart(database, tokenHash);
   if (!cart)
@@ -74,7 +75,7 @@ export async function getCart(
     )
     .bind(cart.id)
     .all<CartItemRow&{createdAt:number}>();
-  const items=[...result.results,...await listOfferCartLines(database,cart.id,catalogue.now)].sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id)).map(({createdAt:_,...item})=>({...item,nameEn:publicProductName(item.nameEn),...(item.requiresOfferSelection?{unavailableReason:'Choose a current product option before checkout.'}:{})}));
+  const items=[...result.results,...await listOfferCartLines(database,cart.id,catalogue.now,buyerId)].sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id)).map(({createdAt:_,...item})=>({...item,nameEn:publicProductName(item.nameEn),...(item.requiresOfferSelection?{unavailableReason:'Choose a current product option before checkout.'}:{})}));
   return {
     items,
     itemSubtotalPaisa: items.reduce(
@@ -177,6 +178,7 @@ export async function updateCartItem(
   quantity: number,
   now: number,
   offerUpdate?:Omit<UpdateOfferCartChoice,'itemId'|'quantity'>,
+  buyerId?:string|null,
 ): Promise<CartView> {
   const cart = await findCart(database, tokenHash);
   if (!cart) throw new CartConflictError('Cart not found.');
@@ -190,10 +192,10 @@ export async function updateCartItem(
     );
   }
   if (quantity === 0) {
-    return removeCartItem(database, tokenHash, itemId);
+    return removeCartItem(database, tokenHash, itemId, buyerId);
   }
   const selected=await database.prepare('SELECT 1 FROM cart_offer_lines WHERE id=? AND cart_id=?').bind(itemId,cart.id).first();
-  if(selected){if(!offerUpdate)throw new CartConflictError('Review the current saved option before changing its quantity.');await updateOfferCartLine(database,tokenHash,{...offerUpdate,itemId,quantity},now);return getCart(database,tokenHash);}
+  if(selected){if(!offerUpdate)throw new CartConflictError('Review the current saved option before changing its quantity.');await updateOfferCartLine(database,tokenHash,{...offerUpdate,itemId,quantity},now,buyerId);return getCart(database,tokenHash,buyerId);}
   const item = await database
     .prepare(
       `SELECT products.inventory_quantity AS inventoryQuantity, products.status,products.seller_id AS sellerId,products.id AS productId
@@ -226,13 +228,14 @@ export async function updateCartItem(
       .bind(quantity, now, itemId, cart.id),
     guard[1],
   ]);
-  return getCart(database, tokenHash);
+  return getCart(database, tokenHash, buyerId);
 }
 
 export async function removeCartItem(
   database: D1Database,
   tokenHash: string,
   itemId: string,
+  buyerId?: string | null,
 ): Promise<CartView> {
   const cart = await findCart(database, tokenHash);
   if (cart)
@@ -242,7 +245,7 @@ export async function removeCartItem(
         .prepare(`DELETE FROM cart_items WHERE id = ? AND cart_id = ?`)
         .bind(itemId, cart.id),
     ]);
-  return getCart(database, tokenHash);
+  return getCart(database, tokenHash, buyerId);
 }
 
 export async function getCartId(

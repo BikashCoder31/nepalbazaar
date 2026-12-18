@@ -1,3 +1,4 @@
+import { companyOwnedItemSql } from '../payments/company-owned';
 import { operationalNotificationRequestId } from './event-catalog';
 import { deliveryFailureReasonLabel, readDeliveryFailureReason } from '../shipping/delivery-failure';
 import { orderEmailMaxAgeMs } from '../email/order-update-policy';
@@ -39,6 +40,8 @@ function sourceSql(template: CourierTemplate) {
     JOIN shipping_parcels p ON p.shipping_job_id=j.id AND p.operation_request_id=e.id
     JOIN orders o ON o.id=j.order_id JOIN seller_profiles s ON s.id=j.seller_id
     WHERE o.id=? AND o.status<>'cancelled' AND j.direction='outbound' AND p.method='courier' AND p.rider_user_id IS NULL
+      ${copy[template].audience === 'seller' ? `AND NOT EXISTS(
+        SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.seller_id=j.seller_id AND ${companyOwnedItemSql('i')})` : ''}
       AND ${missed
         ? "e.action='fail' AND j.status='delivery_failed'"
         : "e.action='assign' AND j.status IN ('pickup_requested','label_pending','label_ready','pickup_scheduled')"}

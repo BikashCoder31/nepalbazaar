@@ -1,3 +1,4 @@
+import {companyOwnedItemSql} from '../payments/company-owned';
 import {shopInvoiceKey, type ReceiptGroup} from '../documents/billing';
 import {usesLocalInvoiceNumbers} from '../staging/local-invoice-database';
 import {SIMULATED_RECORD_LABEL} from '../staging/environment';
@@ -116,7 +117,7 @@ export async function readManagedLiveFinancialReadiness(db:D1Database,input:{sel
  return {ready:Boolean(scope),blockers,financialScopeId:scope?.id??null,issuerModel:scope?.issuerModel??null,issuerScopeDigest:scope?.issuerScopeDigest??null,scope,guards};
 }
 
-export type LiveManagedInvoiceGroupInput={financialScopeId:string|null;issuerReference:string;snapshot:ReceiptGroup&Record<string,unknown>};
+export type LiveManagedInvoiceGroupInput={companySalePermitId?:string;financialScopeId:string|null;issuerReference:string;snapshot:ReceiptGroup&Record<string,unknown>};
 /** Appended after exact original live snapshot inserts in the order's guarded transaction. */
 export async function prepareLiveManagedInvoiceStatements(db:D1Database,input:{orderId:string;requestId:string;now:number;groups:LiveManagedInvoiceGroupInput[];pricedOrderItemIds?:ReadonlySet<string>}){
  const shops=new Set<string>();
@@ -161,11 +162,24 @@ export async function prepareLiveManagedInvoiceStatements(db:D1Database,input:{o
    const priceCheck=priced?
     "EXISTS(SELECT 1 FROM order_item_pricing_snapshots p WHERE p.order_item_id=i.id AND p.order_id=i.order_id AND json_extract(p.snapshot_json,'$.customerSubtotalPaisa')=? AND json_extract(p.snapshot_json,'$.customerUnitPaisa')=? AND json_extract(p.snapshot_json,'$.quantity')=i.quantity)"
     :'i.line_total_paisa=? AND i.unit_price_paisa=?';
-   const source=scope?
+   // A company-owned sale has its own immutable source. Never infer ownership from
+   // an issuer or from the absence of maker terms.
+   const permit=group.companySalePermitId;
+   if(permit!==undefined&&(!permit||!scope||input.groups.length!==1||lines.length!==1||!priced||line.quantity!==1))
+    throw new ManagedLiveFinancialError('Check the approval for this company item.');
+   const source=permit?
+    `${companyOwnedItemSql('i')} AND EXISTS(
+      SELECT 1 FROM company_sale_lines c JOIN company_sale_permits p ON p.id=c.permit_id
+      JOIN managed_live_financial_scopes f ON f.id=p.financial_scope_id
+      JOIN orders o ON o.id=c.order_id AND o.customer_id=p.buyer_id
+      WHERE c.order_item_id=i.id AND c.order_id=i.order_id AND p.product_id=i.product_id AND p.seller_id=i.seller_id
+        AND p.id=? AND f.id=? AND f.company_entity_reference=?)
+      AND NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots s WHERE s.order_item_id=i.id)`
+    :scope?
     "EXISTS(SELECT 1 FROM managed_commercial_snapshots s WHERE s.order_item_id=i.id AND s.seller_id=i.seller_id AND s.record_kind='live' AND s.live_financial_scope_id=? AND s.invoice_issuer_reference=?)"
-    :'NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots s WHERE s.order_item_id=i.id)';
+    :`NOT ${companyOwnedItemSql('i')} AND NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots s WHERE s.order_item_id=i.id)`;
    statements.push(...paymentGuard(db,`EXISTS(SELECT 1 FROM order_items i WHERE i.id=? AND i.order_id=? AND i.seller_id=? AND i.quantity=? AND ${priceCheck} AND ${source})`,
-    [line.orderItemId,input.orderId,sellerId,line.quantity,line.lineTotalPaisa,line.unitPricePaisa,...(scope?[scope.id,group.issuerReference]:[])]));
+    [line.orderItemId,input.orderId,sellerId,line.quantity,line.lineTotalPaisa,line.unitPricePaisa,...(permit?[permit]:[]),...(scope?[scope.id,group.issuerReference]:[])]));
   }
   // The scope ledger also counts credits. The customer number is reserved only
   // for an original invoice. Both reservations roll back with checkout.
@@ -174,7 +188,12 @@ export async function prepareLiveManagedInvoiceStatements(db:D1Database,input:{o
   const prefix=local?(scope?.seriesPrefix??'HB-TEST'):'HB';
   const native='dialect' in db && db.dialect==='mariadb';
   const number=native?"CONCAT(?, '-', IF(last_number < 10,'0',''),last_number)":"? || '-' || printf('%02d',last_number)";
-  statements.push(db.prepare('UPDATE shop_invoice_counter SET last_number=last_number+1 WHERE id=1'),...paymentGuard(db,'changes()=1'),
+  // The one company approval is valid only for the first invoice. Check the
+  // counter in the write itself in case another order won the writer lock.
+  const claim = group.companySalePermitId
+    ? 'UPDATE shop_invoice_counter SET last_number=last_number+1 WHERE id=1 AND last_number=0'
+    : 'UPDATE shop_invoice_counter SET last_number=last_number+1 WHERE id=1';
+  statements.push(db.prepare(claim),...paymentGuard(db,'changes()=1'),
    db.prepare(`INSERT INTO managed_invoice_groups(id,order_id,issuer_reference,invoice_number,snapshot_json,barcode_payload,qr_payload,simulation_label,status,request_id,issued_at,record_kind)
      SELECT ?,?,?,${number},?,${number},?,NULL,'issued',?,?,'live' FROM shop_invoice_counter WHERE id=1`)
    .bind(id,input.orderId,group.snapshot.key,prefix,snapshot,prefix,'hastabazaar:commercial-invoice:'+id,requestId,input.now));

@@ -1,3 +1,4 @@
+import { companyOwnedItemSql } from '../payments/company-owned';
 import {responseScopeContains} from '../orders/response-sql';
 import { hasStaffPermissionBySubject } from '../db/repositories/staff-permissions';
 export async function cancellationNotifications(
@@ -44,7 +45,7 @@ export async function cancellationNotifications(
   const sellers = (
     await db
       .prepare(
-        'SELECT DISTINCT s.user_id AS id FROM order_items i JOIN seller_profiles s ON s.id=i.seller_id WHERE i.order_id=?',
+        `SELECT DISTINCT s.user_id AS id FROM order_items i JOIN seller_profiles s ON s.id=i.seller_id WHERE i.order_id=? AND NOT ${companyOwnedItemSql('i')}`,
       )
       .bind(orderId)
       .all<{ id: string }>()
@@ -55,7 +56,7 @@ export async function cancellationNotifications(
       audience: 'seller',
       permission: null,
       predicate:
-        `EXISTS(SELECT 1 FROM order_items i JOIN seller_profiles s ON s.id=i.seller_id JOIN ${sourceTable} c ON c.order_id=i.order_id WHERE i.order_id=? AND s.user_id=? AND c.id=? AND ${responseScopeContains(db,'c.seller_ids_json','i.seller_id')})`,
+        `EXISTS(SELECT 1 FROM order_items i JOIN seller_profiles s ON s.id=i.seller_id JOIN ${sourceTable} c ON c.order_id=i.order_id WHERE i.order_id=? AND NOT ${companyOwnedItemSql('i')} AND s.user_id=? AND c.id=? AND ${responseScopeContains(db,'c.seller_ids_json','i.seller_id')})`,
       values: [orderId, s.id,sourceId],
     });
   if (review) {
@@ -142,6 +143,6 @@ export async function currentCancellationNotice(db:D1Database,notice:{requestId:
  const row=await db.prepare(`SELECT c.order_id AS orderId,c.seller_ids_json AS sellers,${table==='order_cancellation_reviews'?'c.status':"'cancelled'"} AS state,o.customer_id AS customerId,o.customer_email AS email FROM ${table} c JOIN orders o ON o.id=c.order_id WHERE c.id=?`).bind(saved.sourceId).first<{orderId:string;sellers:string;state:string;customerId:string|null;email:string}>();
  if(!row||row.state!==saved.sourceState)return false;
  if(notice.audience==='customer')return notice.userId?row.customerId===notice.userId:!row.customerId&&row.email===saved.guestEmail;
- if(notice.audience==='seller')return !!await db.prepare(`SELECT 1 FROM order_items i JOIN seller_profiles s ON s.id=i.seller_id WHERE i.order_id=? AND s.user_id=? AND ${responseScopeContains(db,'?','i.seller_id')}`).bind(row.orderId,notice.userId,row.sellers).first();
+ if(notice.audience==='seller')return !!await db.prepare(`SELECT 1 FROM order_items i JOIN seller_profiles s ON s.id=i.seller_id WHERE i.order_id=? AND NOT ${companyOwnedItemSql('i')} AND s.user_id=? AND ${responseScopeContains(db,'?','i.seller_id')}`).bind(row.orderId,notice.userId,row.sellers).first();
  return notice.audience==='staff'&&row.state==='pending';
 }

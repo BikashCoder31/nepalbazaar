@@ -1,3 +1,4 @@
+import { independentLedgerSql, independentOrderItemSql } from '../../payments/company-owned';
 import {ledgerFonepayReadySql} from '../../payments/fonepay-settlement-sql';
 import { formAnswerSourceSql, formAnswerSnapshotMatches } from '../../forms/answer-proof';
 import {payoutRequestReadySql,sellerPayoutRequestReadiness} from '../../payments/payout-request-readiness';
@@ -20,9 +21,7 @@ import {protectedPayoutReplacementStatements} from '../../sellers/protected-payo
 const payoutPolicy = phaseOneMarketplacePolicy.value.payouts;
 const dayMs = 86_400_000;
 export function standardLedgerEligibility(alias: 'seller_ledger_entries' | 'e'): string {
-  return `${ledgerFonepayReadySql(alias)} AND NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots m WHERE m.order_item_id=${alias}.order_item_id)
-    AND NOT EXISTS(SELECT 1 FROM order_items mi WHERE mi.id=${alias}.order_item_id
-      AND mi.commission_rule_version LIKE 'managed-%')`;
+  return `${ledgerFonepayReadySql(alias)} AND ${independentLedgerSql(alias)}`;
 }
 
 export type PayoutStatus =
@@ -88,8 +87,7 @@ export function buildEarningsAccrualStatements(
         AND NOT EXISTS(SELECT 1 FROM shipping_parcels p JOIN shipping_jobs j ON j.id=p.shipping_job_id
           WHERE j.order_id=orders.id AND p.collected_paisa<>p.cod_due_paisa)))
       AND order_items.fulfillment_status = 'delivered'
-      AND NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots m WHERE m.order_item_id=order_items.id)
-      AND COALESCE(order_items.commission_rule_version,'') NOT LIKE 'managed-%'
+      AND ${independentOrderItemSql('order_items')}
       AND NOT EXISTS(SELECT 1 FROM shipping_parcels p JOIN shipping_jobs j ON j.id=p.shipping_job_id WHERE j.order_id=orders.id AND ((j.status NOT IN ('delivered','cancelled')) OR p.remitted_paisa<>p.cod_due_paisa))
       ${orderFilter}`;
 
@@ -179,8 +177,7 @@ export function buildEarningsAccrualStatements(
       JOIN order_items ON order_items.id=return_requests.order_item_id
       JOIN orders ON orders.id=order_items.order_id
       WHERE refunds.status='paid' AND refunds.commission_reversal_paisa>0
-        AND NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots m WHERE m.order_item_id=order_items.id)
-        AND COALESCE(order_items.commission_rule_version,'') NOT LIKE 'managed-%'
+        AND ${independentOrderItemSql('order_items')}
         AND EXISTS(SELECT 1 FROM seller_ledger_entries original WHERE original.order_item_id=order_items.id AND original.type='commission')
         AND NOT EXISTS(SELECT 1 FROM seller_ledger_entries reversal WHERE reversal.refund_id=refunds.id AND reversal.type='commission_reversal')
         ${orderFilter}`).bind(options.now,options.now,...orderBindings),

@@ -8,6 +8,7 @@ export type ProgressFacts = {
   dispatchedAt?: number | null;
   paidAt?: number | null;
   late?: string | null;
+  companyOwned?: boolean;
 };
 
 export function OrderProgress({
@@ -68,7 +69,7 @@ export function OrderProgress({
     pastPickup || Boolean(deliveredAt),
     withCourier || Boolean(deliveredAt),
     Boolean(deliveredAt) || order.status === 'delivered',
-    Boolean(facts.paidAt),
+    ...(facts.companyOwned ? [] : [Boolean(facts.paidAt)]),
   ];
   const steps = [
     ['Placed', formatOrderTime(order.placedAt)],
@@ -87,14 +88,15 @@ export function OrderProgress({
     ],
     ['With courier', courierAt ? formatOrderTime(courierAt) : null],
     ['Delivered', deliveredAt ? formatOrderTime(deliveredAt) : null],
-    [facts.paidAt ? 'Seller paid' : 'Seller payout', facts.paidAt ? formatOrderTime(facts.paidAt) : deliveredAt ? 'Awaiting confirmation' : null],
+    ...(facts.companyOwned ? [] : [[facts.paidAt ? 'Seller paid' : 'Seller payout',
+      facts.paidAt ? formatOrderTime(facts.paidAt) : deliveredAt ? 'Awaiting confirmation' : null]]),
   ];
   const firstIncomplete = complete.indexOf(false);
 
   return (
     <ol
       aria-label="Order progress"
-      className="grid gap-0 rounded-[14px] border border-[#E4DACA] bg-card p-5 lg:grid-cols-7"
+      className={`grid gap-0 rounded-[14px] border border-[#E4DACA] bg-card p-5 ${facts.companyOwned ? 'lg:grid-cols-6' : 'lg:grid-cols-7'}`}
     >
       {steps.map(([label, detail], index) => {
         const current = !cancelled && firstIncomplete === index;

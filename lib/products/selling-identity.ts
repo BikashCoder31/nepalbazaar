@@ -1,6 +1,7 @@
 import {currentManagedSaleEvidence} from './managed-sale-evidence';
 import {publicProfileFieldSql} from '../sellers/public-profile-sql';
 export interface PublicSellingIdentity {
+  companyOwned?: boolean;
   makerName: string;
   storeName: string | null;
   legalSellerName: string | null;

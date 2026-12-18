@@ -1,3 +1,6 @@
+import { companyDetails } from '../content/company-details';
+import { companySaleReady } from '../orders/company-parcel';
+import { COMPANY_SALE_PRICE, companyOwnedItemSql } from '../payments/company-owned';
 import { readDispatchParcels } from '@/app/admin/orders/dispatch/read-dispatch';
 import { readCourierBookingDetails } from '@/app/admin/orders/dispatch/read-courier-details';
 import type { CourierParcelSelection } from '@/app/admin/orders/dispatch/courier-details';
@@ -100,6 +103,7 @@ async function reviewParcel(db: D1Database, context: Context, selection: Courier
     readCourierBookingDetails(db, [selection], {allowPrepared:true}),
     db.prepare(`SELECT o.shipping_address_json AS addressJson,o.delivery_rate_snapshot_json AS deliveryJson,
        o.payment_status AS paymentStatus,
+       EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=o.id AND ${companyOwnedItemSql('i')}) AS companyOwned,
        a.id AS pickupId,a.updated_at AS pickupUpdatedAt,m.branch AS pickupBranch,
        a.seller_id AS sellerId,a.locality,a.ward,a.municipality,a.district,a.province,s.support_phone AS supportPhone,
        (SELECT COUNT(DISTINCT i.seller_id) FROM order_items i WHERE i.order_id=o.id AND i.fulfillment_status<>'cancelled') AS parcelCount
@@ -107,7 +111,7 @@ async function reviewParcel(db: D1Database, context: Context, selection: Courier
       JOIN seller_profiles s ON s.id=a.seller_id
       LEFT JOIN ncm_pickup_branches m ON m.pickup_address_id=a.id AND m.partner_id=? AND m.address_updated_at=a.updated_at
       WHERE o.id=?`).bind(selection.sellerId, context.partner.id, selection.orderId)
-      .first<PickupLocation & {addressJson:string; deliveryJson:string | null; paymentStatus:string; parcelCount:number}>(),
+      .first<PickupLocation & {addressJson:string; deliveryJson:string | null; paymentStatus:string; companyOwned:number; parcelCount:number}>(),
   ]);
   const { settings } = context;
   if (!options?.pickupBranch || !settings.assignedBranches.includes(options.pickupBranch))
@@ -139,6 +143,8 @@ async function reviewParcel(db: D1Database, context: Context, selection: Courier
     district: details.district, municipality: valueText(address.municipality), locality: valueText(address.locality),
   });
   const snapshot = options.deliveryJson ? jsonRecord(options.deliveryJson) : {};
+  if (options.companyOwned && (!('ncm' in snapshot) || !details.prepaid || !door || details.codDuePaisa !== 0))
+    throw new NcmBookingError('Check the prepaid company parcel and its pickup address.');
   if ('ncm' in snapshot) {
     const saved = snapshot.ncm as { partnerId?: string; deliveryType?: string; shipments?: Array<{
       sellerId: string; originBranch: string; destinationBranch: string; pickupFingerprint: string;
@@ -169,17 +175,23 @@ async function reviewParcel(db: D1Database, context: Context, selection: Courier
   return {draft, payload, reviewKey, fingerprint, location:options, pickupId: options.pickupId, pickupUpdatedAt: Number(options.pickupUpdatedAt), addressJson: options.addressJson};
 }
 
+async function checkBookingRate(db:D1Database, context:Context, parcel:Awaited<ReturnType<typeof reviewParcel>>) {
+  const {pickupBranch,destinationBranch,deliveryType}=parcel.draft;
+  if (!destinationBranch) return null;
+  if (!await reserveNcmUsage(db, 'view', 1, Date.now()) || !await settingsStillActive(db, context))
+    throw new NcmBookingError('NCM rate checks are unavailable. Check the delivery fee before booking.');
+  const charge=await context.client.shippingRate(pickupBranch,destinationBranch,deliveryType);
+  if (parcel.location.companyOwned && charge!==COMPANY_SALE_PRICE.deliveryPaisa)
+    throw new NcmBookingError('The delivery fee has changed. Check the price with Nepal Can Move before booking.');
+  return charge;
+}
+
 export async function getNcmBookingDraft(db: D1Database, runtime: unknown, selection: CourierParcelSelection, partnerId: string, branch?: string) {
   const context = await getContext(db, runtime, partnerId);
   const prior = await ncmBookingForParcel(db, selection.orderId, selection.sellerId);
   if (prior && prior.state !== 'rejected') throw existingBookingError(prior, Date.now());
   const draft = await reviewParcel(db, context, selection, branch, prior?.vendorReference);
-  let chargePaisa: number | null = null;
-  if (draft.draft.destinationBranch) {
-    if (!await reserveNcmUsage(db, 'view', 1, Date.now()) || !await settingsStillActive(db, context))
-      throw new NcmBookingError('NCM rate checks are unavailable. You can still book by hand.');
-    chargePaisa = await context.client.shippingRate(draft.draft.pickupBranch, draft.draft.destinationBranch, draft.draft.deliveryType);
-  }
+  const chargePaisa=await checkBookingRate(db,context,draft);
   return {...draft.draft, chargePaisa, reviewKey: draft.reviewKey};
 }
 
@@ -255,6 +267,10 @@ export async function bookWithNcm(db: D1Database, runtime: unknown, actorId: str
   const reviewed = await reviewParcel(db, context, selection, input.destinationBranch, prior?.vendorReference);
   if (!reviewed.payload || reviewed.reviewKey !== input.reviewKey)
     throw new NcmBookingError('The parcel or booking details changed. Check the details again.');
+  if (reviewed.location.companyOwned) {
+    if (input.automatic) throw new NcmBookingError('A staff member must check and book this company parcel.');
+    await checkBookingRate(db,context,reviewed);
+  }
   if (input.automatic && (!reviewed.fingerprint || !await plannedPickupMatches(db,selection.orderId,
     reviewed.location,context,reviewed.fingerprint)))
     throw new NcmBookingError('Check the shop address and pickup branch in Delivery partners before booking.');
@@ -288,6 +304,9 @@ export async function bookWithNcm(db: D1Database, runtime: unknown, actorId: str
         selection.orderId, selection.sellerId, selection.orderId, selection.sellerId, selection.orderId, selection.sellerId,
         reviewed.pickupId, reviewed.pickupUpdatedAt, partnerId, reviewed.draft.pickupBranch,
         partnerId, context.settings.fingerprint, context.settings.revision),
+      ...(reviewed.location.companyOwned ? ncmTransactionGuard(db,`EXISTS(SELECT 1 FROM order_items i
+        WHERE i.order_id=? AND i.seller_id=? AND i.fulfillment_status='ready_for_pickup' AND ${companySaleReady})`,
+        selection.orderId,selection.sellerId,companyDetails.entityReference) : []),
       ...(input.automatic ? ncmTransactionGuard(db, `EXISTS(SELECT 1 FROM orders o JOIN seller_parcel_weights w
         ON w.order_id=o.id WHERE o.id=? AND w.seller_id=? AND w.weight_grams=?
         AND ((o.payment_mode='cod' AND o.payment_status='pending') OR (o.payment_mode='prepaid' AND o.payment_status='paid'

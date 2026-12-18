@@ -33,7 +33,7 @@ function preparationLabel({ madeToOrder, preparationDays }: PublicProductRow) {
 
 export function StorefrontProductDetail({ product, deliveryRates, courierRates, purchaseActions, hasReviews, rating, preview }: StorefrontProductDetailProps) {
   const sellerName = product.makerName ?? product.tradingName;
-  const sellerLabel = product.participationRoute === 'managed_maker' ? 'Supplied by' : 'Sold by';
+  const sellerLabel = !product.companyOwned && product.participationRoute === 'managed_maker' ? 'Supplied by' : 'Sold by';
   const sellerHref = `/makers/${encodeURIComponent(product.sellerId)}`;
   const showsDelivery = preview ? preview.preparationRecorded : product.purchasable;
   const draftPreview = Boolean(preview?.seller);
@@ -124,11 +124,16 @@ function ProductPurchaseFacts({ product, deliveryRates, courierRates, showsDeliv
     <>
       {showsDelivery ? <p className="mt-4 flex items-start gap-2 text-sm text-[#1f664b]"><Check className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{preparationLabel(product)}</p> : null}
       <section aria-label="Delivery and returns" className={`${box} mt-4 divide-y divide-[#e2d6c2] text-sm`}>
-        {(!preview||draftPreview) && showsDelivery && marketplace.shipping.codEnabled ? <div className="flex gap-3 p-4">
+        {product.companyOwned && showsDelivery ? <div className="flex gap-3 p-4">
+          <Truck className="mt-0.5 size-4 shrink-0 text-[#a8232e]" aria-hidden="true" />
+          <div><h2 className="font-semibold">One order for Birgunj</h2>
+            <p className="mt-0.5 text-[#46536f]">Keep only this item in your cart. Check the delivery fee at checkout and pay with Fonepay.</p>
+          </div>
+        </div> : (!preview||draftPreview) && showsDelivery && marketplace.shipping.codEnabled ? <div className="flex gap-3 p-4">
           <Banknote className="mt-0.5 size-4 shrink-0 text-[#a8232e]" aria-hidden="true" />
           <div><h2 className="font-semibold">Cash on delivery</h2><p className="mt-0.5 text-[#46536f]">Pay the courier when your parcel arrives. Your receipt is in My orders.</p></div>
         </div> : null}
-        {deliveryRates ? <details>
+        {deliveryRates && !product.companyOwned ? <details>
           <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 px-4 py-3 focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
             <Truck className="size-4 shrink-0 text-[#a8232e]" aria-hidden="true" />
             <span className="min-w-0 flex-1">

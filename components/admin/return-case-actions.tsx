@@ -28,6 +28,7 @@ type Props = {
   deliveryEntitlement?:{kind:string;amountPaisa:number|null};
   pricingEntitlement?: ReturnCaseDetail['pricingEntitlement'];
   canApproveStandard?: boolean;
+  companyOwned?: boolean;
   variationCheck?: { sellerResponded: boolean };
 };
 
@@ -302,12 +303,13 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
                   className="min-h-11 min-w-0 w-full rounded-lg border bg-background px-3 text-sm"
                 >
                   <option value="" disabled>Choose the responsible party</option>
-                  <option value="seller">Seller</option>
+                  {!props.companyOwned && <option value="seller">Seller</option>}
                   <option value="carrier">Carrier</option>
                   <option value="platform">Hastabazaar</option>
                   <option value="buyer">Customer</option>
                 </select>
               </Field>
+              {props.companyOwned && <p className="text-sm text-muted-foreground">Hastabazaar owns this item. No seller will be charged.</p>}
               {pricedRefund?.kind === 'ready' ? (
                 <>
                   <dl aria-label="Saved refund amounts" className="space-y-2 rounded-lg border p-3 text-sm">
@@ -326,7 +328,9 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
                     <label className="flex items-start gap-2 text-sm">
                       <input name="correctSellerFulfillment" type="checkbox" className="mt-0.5 size-4" checked={correctSellerFulfillment} required
                         onChange={(event) => setCorrectSellerFulfillment(event.target.checked)} />
-                      I verified that the seller fulfilled this order correctly.
+                      {props.companyOwned
+                        ? 'I checked the order and confirmed that no outside seller owes money for this return.'
+                        : 'I verified that the seller fulfilled this order correctly.'}
                     </label>
                   ) : null}
                 </>

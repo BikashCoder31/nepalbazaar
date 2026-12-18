@@ -1,3 +1,4 @@
+import { companyOwnedItemSql } from '../payments/company-owned';
 import { isRiderPortalEnabled } from '../riders/availability';
 import { sellerNotificationEmail } from '../sellers/registration-email';
 import { payoutFixDocumentNames, type ApplicationDocumentProblem } from '../sellers/payout-fixes';
@@ -509,7 +510,7 @@ export async function deliverBusinessEmails(
               (ret
                 ? 'JOIN order_items i ON i.id=c.order_item_id JOIN orders o ON o.id=i.order_id LEFT JOIN seller_profiles s ON s.id=i.seller_id'
                 : 'JOIN orders o ON o.id=c.order_id LEFT JOIN seller_profiles s ON s.id=c.seller_id') +
-              ' WHERE c.id=?',
+              ' AND ' + sellerCanSeeCase + ' WHERE c.id=?',
           )
           .bind(row.relatedId)
           .first<{
@@ -1349,6 +1350,10 @@ export interface CaseBusinessEvent {
   now: number;
 }
 /** Source marker gates every recipient row inside the caller's mutation transaction. */
+// A shop used to list a company-owned item has no claim on the customer's case.
+const sellerCanSeeCase = `NOT EXISTS(SELECT 1 FROM order_items owned
+  WHERE owned.order_id=o.id AND owned.seller_id=s.id AND ${companyOwnedItemSql('owned')})`;
+
 export async function caseBusinessNotificationStatements(
   db: D1Database,
   e: CaseBusinessEvent,
@@ -1368,7 +1373,7 @@ export async function caseBusinessNotificationStatements(
   const body =
     'An update was recorded for your case. Open the authorized record to review its status and any requested next action.';
   const result: D1PreparedStatement[] = [];
-  const participants = await db.prepare(`SELECT o.customer_id customerId,s.user_id sellerId FROM ${table} c ${join} LEFT JOIN seller_profiles s ON s.id=${seller} WHERE c.id=?`)
+  const participants = await db.prepare(`SELECT o.customer_id customerId,s.user_id sellerId FROM ${table} c ${join} LEFT JOIN seller_profiles s ON s.id=${seller} AND ${sellerCanSeeCase} WHERE c.id=?`)
     .bind(e.sourceId).first<{customerId:string|null;sellerId:string|null}>();
   const notifiedOwners = new Set<string>();
   const digest = async (key: string) =>
@@ -1458,7 +1463,7 @@ export async function caseBusinessNotificationStatements(
   if (e.action !== 'seller_response' && e.action !== 'customer_response' && (!participants?.sellerId || !notifiedOwners.has(participants.sellerId))) {
     if (participants?.sellerId) notifiedOwners.add(participants.sellerId);
     await add(
-      `SELECT s.user_id FROM ${table} c ${join} JOIN seller_profiles s ON s.id=${seller} WHERE c.id=?`,
+      `SELECT s.user_id FROM ${table} c ${join} JOIN seller_profiles s ON s.id=${seller} AND ${sellerCanSeeCase} WHERE c.id=?`,
       [e.sourceId],
       'seller',
       null,

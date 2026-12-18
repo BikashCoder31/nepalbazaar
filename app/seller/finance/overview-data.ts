@@ -1,3 +1,4 @@
+import { independentOrderItemSql } from '@/lib/payments/company-owned';
 import { getEffectiveBusinessSetting } from '@/lib/db/repositories/business-settings';
 import { payoutRunCalendar } from '@/lib/payments/payout-run-calendar';
 import { sellerBankState } from '@/lib/sellers/bank-details';
@@ -19,8 +20,7 @@ export async function readEarningsOverview(db: D1Database, sellerId: string, own
       FROM order_items i JOIN orders o ON o.id=i.order_id
       WHERE i.seller_id=? AND o.status IN ('pending_payment','confirmed','packing','ready_for_pickup','dispatched')
        AND i.fulfillment_status IN ('pending_payment','confirmed','packing','ready_for_pickup','dispatched')
-       AND COALESCE(i.commission_rule_version,'') NOT LIKE 'managed-%'
-       AND NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots m WHERE m.order_item_id=i.id)`)
+       AND ${independentOrderItemSql('i')}`)
       .bind(sellerId).first<{ orders: number; amountPaisa: number }>(),
     db.prepare(`SELECT COUNT(*) AS payouts, COALESCE(SUM(amount_paisa), 0) AS amountPaisa FROM payouts
       WHERE seller_id=? AND status='paid' AND paid_at>=? AND paid_at<?`)

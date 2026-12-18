@@ -529,8 +529,26 @@ function caseFixture() {
   f.sqlite.exec(
     "CREATE TABLE orders(id TEXT PRIMARY KEY,customer_id TEXT,customer_email TEXT,order_number TEXT);CREATE TABLE order_items(id TEXT PRIMARY KEY,order_id TEXT,seller_id TEXT,fulfillment_status TEXT,fulfillment_request_id TEXT);CREATE TABLE complaints(id TEXT PRIMARY KEY,order_id TEXT,seller_id TEXT,assigned_to TEXT,escalated_to TEXT,status TEXT,operation_request_id TEXT);CREATE TABLE return_requests(id TEXT PRIMARY KEY,order_item_id TEXT,reviewed_by TEXT,status TEXT,operation_request_id TEXT);CREATE TABLE refunds(return_request_id TEXT,status TEXT,approved_by TEXT);INSERT INTO orders VALUES ('order-1',NULL,'guest@example.test','HB-123');INSERT INTO order_items VALUES ('item-1','order-1','seller-1','ready_for_pickup','ready-1');INSERT INTO complaints VALUES ('case-1','order-1','seller-1',NULL,NULL,'open','case-created');INSERT INTO return_requests VALUES ('return-1','item-1','admin','pending_high_value_approval','return-approved');INSERT INTO refunds VALUES ('return-1','pending_high_value_approval','admin')",
   );
+  f.sqlite.exec("ALTER TABLE order_items ADD COLUMN commission_rule_version TEXT");
   return f;
 }
+void test('company-owned sale cases keep the buyer and staff notices without involving the shop account', async () => {
+  const { sqlite, db } = caseFixture();
+  try {
+    sqlite.exec("UPDATE order_items SET commission_rule_version='company-owned-v1' WHERE id='item-1'");
+    for (const event of [
+      { sourceType:'complaint', sourceId:'case-1', eventId:'case-created' },
+      { sourceType:'return_request', sourceId:'return-1', eventId:'return-approved' },
+    ] as const) {
+      await db.batch(await caseBusinessNotificationStatements(db, { ...event, action:'created', now:100 }));
+      const rows = sqlite.prepare('SELECT DISTINCT audience_role role FROM notification_messages WHERE related_id=? ORDER BY role')
+        .all(event.sourceId).map(row => row.role);
+      assert.deepEqual(rows,['customer','staff']);
+    }
+  } finally {
+    sqlite.close();
+  }
+});
 void test('case events are idempotent, guest email only, assigned staff scoped, and missing mutation markers suppress rows', async () => {
   const { sqlite, db } = caseFixture();
   try {

@@ -51,6 +51,7 @@ interface CartItem {
   tradingName: string;
   makerName?: string | null;
   participationRoute?: string;
+  companyOwned?: boolean;
   storeName?: string | null;
   legalSellerName?: string | null;
   pricePaisa: number|null;
@@ -311,7 +312,7 @@ export function CartView({ serviceFee, customerId, savedProducts = [], walletBal
                                 <span className="block text-xs">{item.selectedOffer.unitsPerOffer} {item.selectedOffer.baseUnit}{item.selectedOffer.unitsPerOffer === 1 ? '' : 's'} per sales unit · SKU {item.selectedOffer.sku}</span>
                               </p>
                             ) : null}
-                            <SellerDisclosure managed={item.participationRoute === 'managed_maker'} supplierName={item.makerName ?? item.tradingName} legalSellerName={item.legalSellerName} />
+                            <SellerDisclosure companyOwned={item.companyOwned} managed={item.participationRoute === 'managed_maker'} supplierName={item.makerName ?? item.tradingName} legalSellerName={item.legalSellerName} />
                           </div>
                           <p className="shrink-0 font-bold text-[#14213d]">{money(item.pricePaisa === null ? null : item.pricePaisa * item.quantity)}</p>
                         </div>

@@ -724,6 +724,9 @@ void test('owner changes price additions, rejects stale checkout and keeps the p
   const { draftOfferPrices } = await import('../lib/products/guided-offers');
   const f = await publicCheckoutFixture();
   try {
+    // Exercise the original pricing guard before the adjustable upgrade.
+    assert.ok(f.sqlite.prepare('PRAGMA database_list').all().every(row => row.file === ''));
+    f.sqlite.exec(await readFile('drizzle/0176_d1_pricing_snapshot_expression_depth.sql', 'utf8'));
     const policy = { enabled: true, thresholdPaisa: 80000, lowAdditionPaisa: 1500, highAdditionPaisa: 5500, nonReturnableBps: 725 };
     const save = (enabled: boolean, expectedVersion: number, actorId = 'reviewer', value = policy) =>
       saveBusinessSettingChange(f.db, {

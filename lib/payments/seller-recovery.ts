@@ -1,3 +1,4 @@
+import { companyOwnedItemSql, independentLedgerSql } from './company-owned';
 import {actualManualReceiptUseSql} from './receipt-use-accounting';
 import {customerRefundReversalPendingSql,CUSTOMER_REFUND_REVERSAL_BLOCKER,customerRefundCorrectionDisposition} from './customer-refund-reversal';
 import {recoveryRepaymentCashGuard} from './recovery-repayment-attribution';
@@ -164,7 +165,7 @@ async function readOriginalSellerRecoverySource(db:D1Database,source:{kind:'refu
     COALESCE((SELECT SUM(cost.amount_paisa) FROM refund_cost_allocations cost WHERE cost.refund_id=r.id AND cost.component='merchandise' AND cost.party='seller' AND cost.seller_id=i.seller_id),0) AS sellerMerchandise,
     COALESCE((SELECT SUM(cost.amount_paisa) FROM refund_cost_allocations cost WHERE cost.refund_id=r.id AND cost.component='original_delivery' AND cost.party='seller' AND cost.seller_id=i.seller_id),0) AS sellerDelivery
     FROM refunds r JOIN return_requests c ON c.id=r.return_request_id JOIN order_items i ON i.id=c.order_item_id
-    JOIN seller_profiles s ON s.id=i.seller_id JOIN orders o ON o.id=r.order_id LEFT JOIN managed_commercial_snapshots m ON m.order_item_id=i.id WHERE r.id=?`)
+    JOIN seller_profiles s ON s.id=i.seller_id JOIN orders o ON o.id=r.order_id LEFT JOIN managed_commercial_snapshots m ON m.order_item_id=i.id WHERE r.id=? AND NOT ${companyOwnedItemSql('i')}`)
     .bind(source.id).first<{id:string;status:string;orderId:string;orderItemId:string;sellerId:string;ownerId:string;customerId:string|null;originalCustomerId:string|null;commercialModel:string|null;sellerCost:number;allocationCount:number;sellerMerchandise:number;sellerDelivery:number}>();
   if(!row)throw new SellerRecoveryError('The original authorized refund source was not found.',404);
   if(row.commercialModel&&row.commercialModel!=='managed_sale_linked_percentage_v1')throw new SellerRecoveryError('Fixed-supplier recovery must use its approved original supply adjustment, not the retail refund.');
@@ -1055,8 +1056,7 @@ export function registeredRecoveryEarningsSql(){return `SELECT COALESCE(SUM(e.am
   (debt.approved_cap_paisa>0 AND debt.confirmed_paisa>0 OR debt.exposure_paisa=debt.confirmed_paisa AND
    debt.confirmed_paisa-debt.absorbed_paisa-debt.historical_recovered_paisa+debt.restored_paisa-COALESCE((SELECT SUM(${actualRecoveryAllocationSql('a')}) FROM seller_recovery_allocations a WHERE a.case_id=debt.id),0)=0
    AND NOT EXISTS(SELECT 1 FROM seller_recovery_allocations a JOIN company_money_receipts r ON r.id=a.receipt_id WHERE a.case_id=debt.id AND (NOT ${verifiedRecoveryReceiptSql('r')}))))
- AND NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots m WHERE m.order_item_id=e.order_item_id)
- AND NOT EXISTS(SELECT 1 FROM order_items mi WHERE mi.id=e.order_item_id AND mi.commission_rule_version LIKE 'managed-%')
+ AND ${independentLedgerSql('e')}
  AND NOT EXISTS(SELECT 1 FROM payout_entries pe WHERE pe.ledger_entry_id=e.id AND pe.released_at IS NULL)`;}
 
 /** Native relief + linked withholding allocates the existing debit, with zero second charge. */

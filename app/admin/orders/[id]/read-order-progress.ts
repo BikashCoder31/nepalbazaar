@@ -1,3 +1,4 @@
+import { companyOwnedItemSql } from '@/lib/payments/company-owned';
 import type { FulfillmentOrderDetail } from '@/lib/db/repositories/fulfillment';
 
 export async function readOrderProgress(
@@ -26,13 +27,14 @@ export async function readOrderProgress(
     FROM order_items i
     LEFT JOIN managed_commercial_snapshots snapshot ON snapshot.order_item_id=i.id
     LEFT JOIN managed_entitlements entitlement ON entitlement.snapshot_id=snapshot.id
-    WHERE i.order_id=? AND i.fulfillment_status='delivered'`)
+    WHERE i.order_id=? AND i.fulfillment_status='delivered' AND NOT ${companyOwnedItemSql('i')}`)
           .bind(order.id)
           .all<{ id: string; paidAt: number | null }>()
       : null;
   const [timing, payouts] = await Promise.all([
     db
       .prepare(`SELECT
+      EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=? AND ${companyOwnedItemSql('i')}) AS companyOwned,
       (SELECT MIN(CASE WHEN c.first_action_at IS NULL THEN c.first_due_at ELSE c.next_update_at END)
        FROM order_response_cases c JOIN order_response_portions response_portion ON response_portion.id=c.portion_id
        WHERE response_portion.order_id=? AND c.state<>'resolved') AS dueAt,
@@ -41,8 +43,9 @@ export async function readOrderProgress(
       (SELECT MAX(e.created_at) FROM parcel_operation_events e
        JOIN shipping_jobs j ON j.id=e.shipping_job_id
        WHERE j.order_id=? AND j.direction='outbound' AND e.action='dispatch'${publicParcel}) AS dispatchedAt`)
-      .bind(order.id, order.id, order.id)
+      .bind(order.id, order.id, order.id, order.id)
       .first<{
+        companyOwned: number;
         dueAt: number | null;
         pickupAt: number | null;
         dispatchedAt: number | null;
@@ -56,6 +59,7 @@ export async function readOrderProgress(
       ? paidDates.reduce((latest, time) => Math.max(latest, time), 0)
       : null;
   return {
+    ...(timing?.companyOwned ? { companyOwned: true } : {}),
     dueAt: timing?.dueAt ?? null,
     pickupAt: timing?.pickupAt ?? null,
     dispatchedAt: timing?.dispatchedAt ?? null,

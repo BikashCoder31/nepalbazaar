@@ -1,3 +1,4 @@
+import { independentLedgerSql as independent, independentOrderItemSql } from '../payments/company-owned';
 import { managedSettlementReadySql } from '../managed-commerce/settlement-readiness';
 import { currentPlatformServiceFeeSql } from '../db/repositories/platform-service-fee';
 import { managedRefundFactsColumns } from '../managed-commerce/refund-readiness';
@@ -71,10 +72,7 @@ function unionBranch(sql: string, mariaDb: boolean, row: boolean): string {
 }
 const total = (table: string, expression: string, where = '1=1') =>
   `SELECT COALESCE(SUM(${expression}),0) FROM ${table} WHERE ${where}`;
-const independent = (alias: string) =>
-  `NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots m WHERE m.order_item_id=${alias}.order_item_id) AND NOT EXISTS(SELECT 1 FROM order_items mi WHERE mi.id=${alias}.order_item_id AND mi.commission_rule_version LIKE 'managed-%')`;
-const independentItem =
-  "NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots m WHERE m.order_item_id=i.id) AND COALESCE(i.commission_rule_version,'') NOT LIKE 'managed-%'";
+const independentItem = independentOrderItemSql('i');
 const net = `COALESCE((SELECT SUM(x.amount_paisa) FROM managed_settlement_entries x WHERE x.entitlement_id=e.id),0)
  -COALESCE((SELECT SUM(a.amount_paisa) FROM managed_payout_allocations a WHERE a.entitlement_id=e.id AND a.disposition='paid'),0)
  -COALESCE((SELECT SUM(x.amount_paisa) FROM managed_payout_entries pe JOIN managed_payouts p ON p.id=pe.payout_id JOIN managed_settlement_entries x ON x.id=pe.settlement_entry_id WHERE x.entitlement_id=e.id AND p.status='paid' AND NOT EXISTS(SELECT 1 FROM managed_payout_allocations a WHERE a.payout_id=p.id AND a.entitlement_id=e.id)),0)`;

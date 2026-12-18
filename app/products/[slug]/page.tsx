@@ -22,6 +22,7 @@ import { SiteHeader } from '@/components/layout/site-header';
 import { cache } from 'react';
 import { requireDatabase } from '@/lib/db/d1';
 import { PublicCatalogueRequest } from '@/lib/products/public-catalogue-query';
+import { productForBuyer } from '@/lib/products/public-offers';
 import { getPublishedProductBySlug, getUnavailablePublishedProductBySlug, listPublishedProducts } from '@/lib/db/repositories/products';
 import { getCustomerReadContext } from '@/lib/auth/customer';
 import {
@@ -93,6 +94,9 @@ export default async function ProductPage({
     );
   }
   const [{ customer, authenticated }, deliveryRates] = await Promise.all([getCustomerReadContext(), getDeliveryRates(database)]);
+  // Keep the cached public row and search metadata unchanged. Only the
+  // signed-in buyer sees a purchase button for the reviewed company item.
+  const purchase = await productForBuyer(database,product,customer?.userId);
   const [reviews, saved, reviewable, myReview, rating, relatedListings] = await Promise.all([
     listPublishedReviews(database, product.id),
     customer ? isWishlisted(database, customer.userId, product.id) : false,
@@ -118,16 +122,16 @@ export default async function ProductPage({
           <span className="wrap-break-word">{product.categoryName}</span>
         </nav>
         <StorefrontProductDetail
-          product={product}
+          product={purchase}
           deliveryRates={deliveryRates}
           courierRates={Boolean(ncmRateCheckout(env))}
           hasReviews={reviews.length > 0}
           rating={rating.average === null ? null : { value: Number(Number(rating.average).toFixed(1)), count: rating.count }}
           purchaseActions={
             <>
-              <OfferAddToCart productId={product.id} available={product.inventoryQuantity} purchasable={product.purchasable} productPage />
+              <OfferAddToCart productId={product.id} available={purchase.inventoryQuantity} purchasable={purchase.purchasable} productPage />
               <div className="mt-3">
-                {product.offerSet && !product.offerSet.orderable && related.some(item => item.purchasable) &&
+                {purchase.offerSet && !purchase.offerSet.orderable && related.some(item => item.purchasable) &&
                 <a className="flex min-h-11 items-center font-semibold underline" href="#more-from-shop">See other products from this shop</a>}
               <WishlistButton
                   productId={product.id}

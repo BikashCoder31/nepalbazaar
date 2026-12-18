@@ -1,4 +1,5 @@
 import { guestReceiptMatchSql } from '../../orders/receipt-access';
+import { companyOwnedItemSql, independentOrderItemSql } from '../../payments/company-owned';
 import { routeNewReviewTask } from '../../workflows/review-tasks';
 import {paymentGuard} from '../../payments/manual-receipts';
 import {readRefundCurrentProgress,readReturnRefundPaymentProgress,refundBankReturnSettlementSql,type CustomerRefundPaymentProgress,type RefundCurrentProgress} from '../../payments/refund-current-progress';
@@ -526,6 +527,7 @@ export interface EvidenceRow {
 }
 
 export interface ReturnCaseDetail extends ReturnCaseRow {
+  companyOwned?: number;
   deliveryEntitlement?:Awaited<ReturnType<typeof originalReturnDelivery>>;
   pricingEntitlement?: {kind:'ready';itemPaisa:number;deliveryPaisa:number;cashPaisa:number;usesVariantPricing?:boolean;canRetainVoluntaryDelivery?:boolean}
     | {kind:'needs_reconciliation'} | null;
@@ -798,7 +800,7 @@ export async function listReturnsForSeller(
   const result = await database
     .prepare(
       `${returnSelect}
-       WHERE order_items.seller_id = ?
+       WHERE order_items.seller_id = ? AND NOT ${companyOwnedItemSql('order_items')}
        ORDER BY return_requests.updated_at DESC LIMIT ?`,
     )
     .bind(sellerId, limit)
@@ -815,7 +817,7 @@ export async function getSellerReturnDetail(
   const row = await database
     .prepare(
       `${returnSelect}
-       WHERE return_requests.id = ? AND order_items.seller_id = ? LIMIT 1`,
+       WHERE return_requests.id = ? AND order_items.seller_id = ? AND NOT ${companyOwnedItemSql('order_items')} LIMIT 1`,
     )
     .bind(returnRequestId, sellerId)
     .first<ReturnCaseRow>();
@@ -872,7 +874,7 @@ export async function respondToReturnAsSeller(
   }
   const current = await database.prepare(`SELECT r.status FROM return_requests r
     JOIN order_items i ON i.id=r.order_item_id
-    WHERE r.id=? AND i.seller_id=? AND r.seller_response IS NULL LIMIT 1`)
+    WHERE r.id=? AND i.seller_id=? AND NOT ${companyOwnedItemSql('i')} AND r.seller_response IS NULL LIMIT 1`)
     .bind(options.returnRequestId, options.sellerId).first<{ status: string }>();
   if (!current || current.status !== 'requested')
     throw new ReturnConflictError('This case is not awaiting a seller response.');
@@ -888,6 +890,7 @@ export async function respondToReturnAsSeller(
                JOIN users u ON u.id=s.user_id
              WHERE order_items.id = return_requests.order_item_id
                AND order_items.seller_id = ? AND s.user_id=?
+               AND NOT ${companyOwnedItemSql('order_items')}
                AND s.status='approved' AND u.status='active'
            )`,
       )
@@ -990,6 +993,7 @@ export async function getOperationsReturnDetail(
     .prepare(
       `SELECT base.*, orders.customer_email AS customerEmail,
         orders.customer_phone AS customerPhone, order_items.seller_id AS sellerId,
+        ${companyOwnedItemSql('order_items')} AS companyOwned,
         order_items.quantity AS itemQuantity,
         order_items.line_total_paisa AS lineTotalPaisa,
         order_items.tax_paisa AS taxPaisa,
@@ -1121,6 +1125,7 @@ export async function reviewReturnAsAdmin(
             THEN COALESCE((SELECT SUM(r.delivery_amount_paisa) FROM refunds r WHERE r.order_id=orders.id AND r.status='paid'),0)
             ELSE 0 END AS deliveryChargePaisa,
         order_items.id AS orderItemId, order_items.seller_id AS sellerId,
+        ${companyOwnedItemSql('order_items')} AS companyOwned,
         order_items.quantity AS itemQuantity, order_items.line_total_paisa AS lineTotalPaisa,
         order_items.tax_paisa AS taxPaisa,
         COALESCE(order_items.commission_base_paisa,
@@ -1148,6 +1153,7 @@ export async function reviewReturnAsAdmin(
       lineTotalPaisa: number;
       taxPaisa: number;
       commissionBasePaisa: number;
+      companyOwned: number;
       paymentId: string | null;
     }>();
   if (
@@ -1196,6 +1202,8 @@ export async function reviewReturnAsAdmin(
       throw new ReturnConflictError(
         'Select the approved outcome and responsible party.',
       );
+    if (current.companyOwned && options.responsibility === 'seller')
+      throw new ReturnConflictError('Hastabazaar owns this item. Choose Hastabazaar, the carrier or the customer.');
     if (options.outcome === 'refund') {
       const deliveryEntitlement=await originalReturnDelivery(database,options.returnRequestId);
       if(deliveryEntitlement.kind!=='ready')throw new ReturnConflictError('Reconcile the original saved delivery allocation before approving this refund.');
@@ -1205,6 +1213,8 @@ export async function reviewReturnAsAdmin(
         pricedRefund=await quoteOriginalBuyerMerchandiseRefund(database,{orderId:current.orderId,
           orderItemId:current.orderItemId,quantity:current.quantity,unitOrdinals:deliveryUnits?.map(unit=>unit.unitOrdinal)});
       } catch { throw new ReturnConflictError('Reconcile the original saved merchandise and tender before approving this refund.'); }
+      if (current.companyOwned && !pricedRefund?.usesVariantPricing)
+        throw new ReturnConflictError('Check the saved customer price before refunding this item.');
       if (pricedRefund?.usesVariantPricing) {
         if (!decisionEvidenceReference || decisionEvidenceReference.length<8 || decisionEvidenceReference.length>191 || options.note.trim().length<8)
           throw new ReturnConflictError('Record the reviewed evidence reference and the reason for the refund decision.');
@@ -1213,7 +1223,9 @@ export async function reviewReturnAsAdmin(
         if (namedEvidence&&namedEvidence.caseId!==options.returnRequestId)
           throw new ReturnConflictError('The named evidence belongs to a different return case.');
         if ((options.responsibility==='platform'||options.responsibility==='carrier') && options.correctSellerFulfillment!==true)
-          throw new ReturnConflictError('Confirm from the reviewed evidence that the seller fulfilled correctly.');
+          throw new ReturnConflictError(current.companyOwned
+            ? 'Check the order and confirm that no outside seller owes money for this return.'
+            : 'Confirm from the reviewed evidence that the seller fulfilled correctly.');
         if (options.responsibility==='seller' && (options.correctSellerFulfillment===true||current.caseReason==='change_of_mind'))
           throw new ReturnConflictError('Record separately established seller fault before charging the seller.');
         const savedVoluntaryTerms=originalVoluntaryDeliveryTerms(current.policySnapshotJson);
@@ -1736,6 +1748,7 @@ export async function prepareReturnOperationStatements(
         return_requests.quantity, return_requests.responsibility,
         order_items.id AS orderItemId, order_items.product_id AS productId,
         order_items.seller_id AS sellerId, orders.id AS orderId,
+        ${companyOwnedItemSql('order_items')} AS companyOwned,
         products.inventory_quantity AS inventoryQuantity,
         refunds.id AS refundId, refunds.status AS refundStatus,
         refunds.amount_paisa AS refundAmountPaisa,
@@ -1770,6 +1783,7 @@ export async function prepareReturnOperationStatements(
       refundAmountPaisa: number | null;
       refundLiability: string | null;
       sellerRefundLiabilityPaisa:number;
+      companyOwned: number;
       commissionBaseRefundedPaisa: number | null;
       originalCommissionBasePaisa: number;
       originalCommissionPaisa: number;
@@ -1777,6 +1791,8 @@ export async function prepareReturnOperationStatements(
       entitlementId: string | null;
     }>();
   if (!current) throw new ReturnConflictError('Return request not found.');
+  if (current.companyOwned && (current.sellerRefundLiabilityPaisa || current.refundLiability === 'seller' || current.entitlementId))
+    throw new ReturnConflictError('Check the refund costs. No seller can be charged for a Hastabazaar item.');
   const handling=await database.prepare('SELECT revision,received_quantity AS receivedQuantity,inspected_quantity AS inspectedQuantity,waived_quantity AS waivedQuantity,restocked_quantity AS restockedQuantity FROM return_handling WHERE case_id=?').bind(options.returnRequestId).first<{revision:number;receivedQuantity:number;inspectedQuantity:number;waivedQuantity:number;restockedQuantity:number}>();
   const restock=handling?.restockedQuantity??0,physicalComplete=!!handling&&handling.inspectedQuantity+handling.waivedQuantity>=current.quantity;
   if(options.restockQuantity!==undefined&&options.restockQuantity!==0&&options.restockQuantity!==restock)throw new ReturnConflictError('Record actual receipt, inspection and stock disposition before claiming a restocked quantity.');
@@ -2023,6 +2039,7 @@ export async function prepareReturnOperationStatements(
   if (
     refundTo === 'paid' &&
     current.refundId &&
+    !current.companyOwned &&
     !current.commercialModel &&
     current.sellerRefundLiabilityPaisa
   ) {
@@ -2132,7 +2149,7 @@ export async function prepareReturnOperationStatements(
             WHERE refunds.id = ? AND refunds.status = 'paid'
               AND refunds.operation_request_id = ?
               AND refunds.commission_reversal_paisa > 0
-              AND NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots m WHERE m.order_item_id=order_items.id)
+              AND ${independentOrderItemSql('order_items')}
               AND EXISTS (
                 SELECT 1 FROM seller_ledger_entries original_commission
                 WHERE original_commission.order_item_id = order_items.id
@@ -2242,7 +2259,7 @@ export async function getReturnEvidenceAccess(
   receiptTokenHash: string | null;
   customerId: string | null;
   uploadedByType: string;
-  sellerId: string;
+  sellerId: string | null;
 } | null> {
   return (
     (await database
@@ -2252,7 +2269,8 @@ export async function getReturnEvidenceAccess(
           return_evidence.mime_type AS mimeType,
           orders.order_number AS orderNumber,
           orders.receipt_token_hash AS receiptTokenHash, orders.customer_id AS customerId,
-          return_evidence.uploaded_by_type AS uploadedByType, order_items.seller_id AS sellerId
+          return_evidence.uploaded_by_type AS uploadedByType,
+          CASE WHEN ${companyOwnedItemSql('order_items')} THEN NULL ELSE order_items.seller_id END AS sellerId
          FROM return_evidence
          INNER JOIN return_requests ON return_requests.id = return_evidence.return_request_id
          INNER JOIN order_items ON order_items.id = return_requests.order_item_id
@@ -2268,7 +2286,7 @@ export async function getReturnEvidenceAccess(
         receiptTokenHash: string | null;
         customerId: string | null;
         uploadedByType: string;
-        sellerId: string;
+        sellerId: string | null;
       }>()) ?? null
   );
 }

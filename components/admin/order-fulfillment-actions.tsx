@@ -34,15 +34,15 @@ const fulfillmentBaseKeys = ['action', 'note', 'trackingCode', 'requestId', 'for
 const unconfirmedCodLabel = 'Cancel order — customer did not confirm';
 
 const definitions = {
-  start_packing: {label:'Start company packing',title:'Start packing these company-store items?',description:'Records preparation of this maker’s company-store items. It does not dispatch the parcel or record payment.',icon:Send,variant:'default'},
+  start_packing: {label:'Start company packing',title:'Start packing these company-store items?',description:'This records when packing starts. The parcel stays here until it is ready.',icon:Send,variant:'default'},
   ready_for_pickup: {label:'Mark company items ready',title:'Mark these company-store items ready for pickup?',description:'Only confirm when the box is packed. If automatic pickup is on, we’ll ask Nepal Can Move to collect it.',icon:CircleCheckBig,variant:'default'},
   dispatch: { label: 'Mark dispatched', title: 'Dispatch this order?', description: 'The customer will see the consignment as dispatched.', icon: Send, variant: 'default' },
   deliver: { label: 'Confirm delivery', title: 'Confirm physical delivery?', description: 'Records the completed delivery. Actual customer collection and company remittance require their separate evidence and records.', icon: CircleCheckBig, variant: 'default' },
   cancel: { label: 'Cancel order', title: 'Cancel this complete order?', description: 'Eligible parcels close and reserved inventory is restored. Custom production already started requires a separate staff review. Readiness and revised amounts are checked before cancellation.', icon: Ban, variant: 'destructive' },
 } as const;
 
-export function AdminOrderFulfillmentActions({ orderId, status, initialTrackingCode, companySellerId, parcelWeightGrams, codNotConfirmedActorId, actorId, cancellationCause }: {
-  orderId: string; status: string; initialTrackingCode?: string | null; companySellerId?: string; parcelWeightGrams?: number | null; codNotConfirmedActorId?: string;
+export function AdminOrderFulfillmentActions({ orderId, status, initialTrackingCode, companySellerId, companyOwned, parcelWeightGrams, codNotConfirmedActorId, actorId, cancellationCause }: {
+  orderId: string; status: string; initialTrackingCode?: string | null; companySellerId?: string; companyOwned?: boolean; parcelWeightGrams?: number | null; codNotConfirmedActorId?: string;
   actorId?: string; cancellationCause?: CancellationCause | null;
 }) {
   const router = useRouter();
@@ -132,7 +132,10 @@ export function AdminOrderFulfillmentActions({ orderId, status, initialTrackingC
               <AlertDialogHeader>
                 <AlertDialogTitle>{codNotConfirmedActorId ? 'Cancel this cash-on-delivery order?' : definitions[selected].title}</AlertDialogTitle>
                 <AlertDialogDescription>{codNotConfirmedActorId
-                  ? 'Cancel the order and record why the customer did not confirm.' : definitions[selected].description}</AlertDialogDescription>
+                  ? 'Cancel the order and record why the customer did not confirm.'
+                  : companyOwned && selected === 'ready_for_pickup'
+                    ? 'Mark the box ready when it is packed. Then open Dispatch to book pickup.'
+                    : definitions[selected].description}</AlertDialogDescription>
               </AlertDialogHeader>
               <div className="space-y-4">
                 {weigh && (

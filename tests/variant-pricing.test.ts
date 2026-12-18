@@ -78,3 +78,44 @@ void test('the order snapshot keeps the applicable contracted terms and per-unit
   assert.equal(result.commission.amountPaisa, 3_990);
   assert.equal(result.commission.ruleVersion, 'contract-v2');
 });
+
+void test('a company sale saves the original price and the reviewed permit with zero commission', async () => {
+  const { buildVariantOrderPricingSnapshot, companySaleCommission } = await import('../lib/checkout/variant-order-pricing');
+  const { initialPriceAdditions } = await import('../lib/products/price-additions');
+  const result = buildVariantOrderPricingSnapshot({
+    ...variant, sellerBasePaisa: 6_000, returnEligible: true, quantity: 1, discounts: noDiscounts,
+    taxPaisa: 0, creditAppliedPaisa: 0, commission: companySaleCommission('permit-1'),
+  }, { ...initialPriceAdditions, version: 3 });
+  assert.equal(result.policyVersion, 3);
+  assert.equal(result.additionPaisa, 4_000);
+  assert.equal(result.customerTotalPaisa, 10_000);
+  assert.equal(result.cashPayablePaisa, 10_000);
+  assert.deepEqual(result.commission, {
+    kind: 'company_owned', ruleVersion: 'company-owned-v1', agreementVersion: 'company-owned-v1',
+    acceptanceId: 'permit-1', settingVersionId: null, bps: 0, amountPaisa: 0, basePaisa: 6_000,
+  });
+});
+
+void test('company terms cannot be reused for a different price, quantity, discount or seller commission', async () => {
+  const { buildVariantOrderPricingSnapshot: build, companySaleCommission } = await import('../lib/checkout/variant-order-pricing');
+  const { initialPriceAdditions } = await import('../lib/products/price-additions');
+  const approved = companySaleCommission('permit-1');
+  const line = {
+    ...variant, sellerBasePaisa: 6_000, returnEligible: true, quantity: 1, discounts: noDiscounts,
+    taxPaisa: 0, creditAppliedPaisa: 0, commission: approved,
+  };
+  assert.throws(() => companySaleCommission('  '), RangeError);
+  assert.throws(() => build(line, false), RangeError);
+  assert.throws(() => build(line, { ...initialPriceAdditions, lowAdditionPaisa: 4_100, version: 4 }), RangeError);
+  for (const change of [
+    { sellerBasePaisa: 6_100 }, { returnEligible: false }, { quantity: 2 }, { taxPaisa: 1 }, { creditAppliedPaisa: 1 },
+    { discounts: { ...noDiscounts, sellerFundedPaisa: 1 } }, { discounts: { ...noDiscounts, platformPromoPaisa: 1 } },
+    { discounts: { ...noDiscounts, platformReferralPaisa: 1 } },
+    { discounts: { ...noDiscounts, promoCampaignId: 'campaign', promoVersion: 1 } },
+  ]) assert.throws(() => build({ ...line, ...change }), RangeError);
+  for (const change of [
+    { kind: 'registered' as const }, { kind: 'managed_sale_linked' as const },
+    { bps: 1_200 }, { ruleVersion: 'other' }, { agreementVersion: 'other' },
+    { settingVersionId: 'setting' }, { acceptanceId: null },
+  ]) assert.throws(() => build({ ...line, commission: { ...approved, ...change } }), RangeError);
+});

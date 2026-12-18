@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -72,6 +73,13 @@ function addTables(tables, migration) {
   }
 }
 
+// 0179 replaces two earlier guards. While checking 0177/0178, recognize the
+// exact reviewed successor too. Only the new definitions can satisfy 0179.
+// A digest also avoids exceeding MariaDB's regex size limit for the price guard.
+const companyGuards = manifest.ownerAppliedMigrations?.find(step =>
+  step.d1.path === 'drizzle/0179_company_sale_permits.sql')?.requiredExactTriggerDefinitions ?? {};
+const actionDigest = definition => createHash('sha256').update(definition.replaceAll('\r\n', '\n')).digest('hex');
+
 function addTriggers(requirements, shapes, exact, migration) {
   for (const name of new Set([...Object.keys(requirements), ...Object.keys(shapes), ...Object.keys(exact)])) {
     const { table = '', event = '', timing = '' } = shapes[name] ?? {};
@@ -81,7 +89,13 @@ function addTriggers(requirements, shapes, exact, migration) {
       : undefined);
     const details = { migration, event, timing };
     if (definition) {
-      add('trigger-exact', table, name, definitionPattern(definition), details);
+      if (migration === '0179') {
+        add('trigger-exact', table, name, actionDigest(definition), details);
+      } else {
+        add('trigger-exact', table, name, definitionPattern(definition), {
+          ...details, successor: companyGuards[name] ? actionDigest(companyGuards[name]) : null,
+        });
+      }
     } else {
       for (const fragment of fragments.length ? fragments : ['']) {
         add('trigger', table, name, fragment, details);
@@ -159,7 +173,7 @@ for (const companion of manifest.ownerAppliedMigrations ?? []) {
 // A hex literal keeps the generated expectations independent of SQL quoting
 // mode and client encoding. The manifest remains the readable inventory.
 const fields = ['migration', 'kind', 'tableName', 'name', 'expected', 'event', 'timing',
-  'columnCount', 'referencedTable', 'referencedColumns'];
+  'columnCount', 'referencedTable', 'referencedColumns', 'successor'];
 const rows = requirements.map((row) => fields.map((field) => row[field]));
 const chunks = Buffer.from(JSON.stringify(rows), 'utf8').toString('hex').match(/.{1,4096}/g);
 const inventory = '      ' + chunks.map((chunk) => '0x' + chunk).join(',\n      ');
@@ -199,7 +213,8 @@ ${inventory}
       timing VARCHAR(8) PATH '$[6]',
       columnCount INTEGER PATH '$[7]',
       referencedTable VARCHAR(64) PATH '$[8]',
-      referencedColumns TEXT PATH '$[9]'
+      referencedColumns TEXT PATH '$[9]',
+      successor VARCHAR(64) PATH '$[10]'
     )
   ) AS requirements
 ),
@@ -262,7 +277,11 @@ matches AS (
       (e.tableName = '' OR BINARY o.triggerTable = BINARY e.tableName)
       AND (e.event = '' OR o.event = e.event)
       AND (e.timing = '' OR o.timing = e.timing)
-      AND IF(e.kind = 'trigger-exact', o.objectValue REGEXP e.expected,
+      AND IF(e.kind = 'trigger-exact',
+             IF(e.migration='0179',
+                SHA2(REPLACE(o.objectValue,CONCAT(CHAR(13),CHAR(10)),CHAR(10)),256)=e.expected,
+                o.objectValue REGEXP e.expected OR (e.successor IS NOT NULL AND
+                  SHA2(REPLACE(o.objectValue,CONCAT(CHAR(13),CHAR(10)),CHAR(10)),256)=e.successor)),
              LOCATE(e.expected, REPLACE(LOWER(o.objectValue), CHAR(96), '')) > 0)
     WHEN e.kind = 'check-exact' THEN o.objectValue REGEXP e.expected
     WHEN e.kind = 'check' THEN LOCATE(e.expected, REPLACE(LOWER(o.objectValue), CHAR(96), '')) > 0

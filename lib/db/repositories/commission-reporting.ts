@@ -1,3 +1,4 @@
+import { independentOrderItemSql } from '../../payments/company-owned';
 import { parseNepalDateTime } from '../../commission/rates';
 import type {
   CommissionFilters,
@@ -10,8 +11,7 @@ export async function getCommissionReport(
   db: D1Database,
   filters: CommissionFilters,
 ): Promise<CommissionReport> {
-  // Managed settlements deliberately do not post independent seller commissions.
-  const independentItem = "NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots m WHERE m.order_item_id=i.id) AND COALESCE(i.commission_rule_version,'') NOT LIKE 'managed-%'";
+  const independentItem = independentOrderItemSql('i');
   const where: string[] = [independentItem];
   const values: (string | number)[] = [];
   function day(value: string) {

@@ -153,7 +153,7 @@ function ScopedCheckoutForm({
   const checkoutFormRef = useRef<HTMLFormElement>(null);
   const submittingRef = useRef(false);
   const [referralCode, setReferralCode] = useState(
-    customerEmail ? initialReferralCode : '',
+    customerEmail && !paymentCapabilities.deliveryTest ? initialReferralCode : '',
   );
   const [province, setProvince] = useState<string>(
     normalizeProvince(initialAddress?.province ?? '') ?? '',
@@ -860,14 +860,14 @@ function ScopedCheckoutForm({
                     <span><strong>Fonepay</strong>
                       {paymentCapabilities.fonepayStaging ? <strong className="block text-sm text-[#A8232E]">This test uses real money. We won’t ship this order.</strong> : null}
                       {paymentCapabilities.deliveryTest ? <strong className="block text-sm text-[#A8232E]">This is a real payment. Staff will check the parcel before they request pickup.</strong> : null}
-                      <span className="block text-sm text-[#465573]">Pay with your banking app. We’ll check the payment for you.{paymentCapabilities.fonepayPilot ? ' For this test, leave out credit and discount codes.' : ''}{fonepayOutOfRange ? <span className="block font-semibold text-[#A8232E]">{paymentCapabilities.deliveryTest ? 'Check the delivery price.' : 'Choose another way to pay.'} Fonepay accepts totals from NPR 1 to {money(paymentCapabilities.fonepayLimit!)}.</span> : null}</span></span>
+                      <span className="block text-sm text-[#465573]">Pay with your banking app. We’ll check the payment for you.{paymentCapabilities.fonepayPilot && !paymentCapabilities.deliveryTest ? ' For this test, leave out credit and discount codes.' : ''}{fonepayOutOfRange ? <span className="block font-semibold text-[#A8232E]">{paymentCapabilities.deliveryTest ? 'Check the delivery price.' : 'Choose another way to pay.'} Fonepay accepts totals from NPR 1 to {money(paymentCapabilities.fonepayLimit!)}.</span> : null}</span></span>
                   </label>
                 ) : null}
                 {paymentCapabilities.cod && paymentMethod === 'cod' && codConfirmationRequired ? <p className="rounded-xl bg-[#f1e4c5] p-3.5 text-sm leading-relaxed">{COD_CONFIRMATION_NOTICE}</p> : null}
                 {!paymentCapabilities.cod && !paymentCapabilities.manual_bank && !paymentCapabilities.fonepay ? <p className="text-sm">{paymentCapabilities.deliveryTest ? 'This shop is testing delivery. Remove its items to order from other shops.' : 'New payment methods are unavailable for this cart. You can still check a retained prior attempt.'}</p> : null}
               </div>
             ) : null}
-            {customerEmail && !recoveryOnly ? (
+            {customerEmail && !recoveryOnly && !paymentCapabilities.deliveryTest ? (
               <>
                 <label htmlFor="checkout-use-credit" className="flex min-h-11 cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e3d6c3] bg-white p-3.5 text-sm">
                   <span className="flex min-w-0 items-center gap-3">
@@ -1039,7 +1039,7 @@ function ScopedCheckoutForm({
                             <div className="min-w-0 wrap-anywhere">
                               <span>{item.nameEn}{item.quantity > 1 ? ` × ${item.quantity}` : ''}</span>
                               {item.selectedOffer ? <span className="block text-xs text-muted-foreground">{item.selectedOffer.selection.map(option => `${option.name}: ${option.value}`).join(' / ')} · {item.selectedOffer.unitsPerOffer} {item.selectedOffer.baseUnit} per offer · {item.selectedOffer.sku}</span> : null}
-                              <SellerDisclosure managed={item.participationRoute === 'managed_maker'} supplierName={item.makerName ?? item.tradingName} legalSellerName={item.legalSellerName} />
+                              <SellerDisclosure companyOwned={item.companyOwned} managed={item.participationRoute === 'managed_maker'} supplierName={item.makerName ?? item.tradingName} legalSellerName={item.legalSellerName} />
                             </div>
                             <strong className="text-right">{item.pricePaisa === null ? 'Review price' : money(item.pricePaisa * item.quantity)}</strong>
                           </li>

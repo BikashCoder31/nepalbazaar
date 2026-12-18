@@ -1,3 +1,5 @@
+import { companySaleReady } from '../../orders/company-parcel';
+import { companyOwnedItemSql } from '../../payments/company-owned';
 import { guestReceiptMatchSql } from '../../orders/receipt-access';
 import { prepareHandoverStock } from '../../products/order-stock-settlement';
 import type {AtomicActionProof} from '../../orders/action-recovery';
@@ -156,7 +158,7 @@ async function loadItems(
   orderId: string,
   sellerId?: string,
 ): Promise<readonly FulfillmentItem[]> {
-  const sellerFilter = sellerId ? 'AND order_items.seller_id = ?' : '';
+  const sellerFilter = sellerId ? `AND order_items.seller_id = ? AND NOT ${companyOwnedItemSql('order_items')}` : '';
   const result = await database
     .prepare(
       `SELECT order_items.id, order_items.product_id AS productId,
@@ -259,7 +261,7 @@ export async function getSellerOrderDetail(
     database,
     `orders.id = ? AND EXISTS (
       SELECT 1 FROM order_items WHERE order_items.order_id = orders.id
-        AND order_items.seller_id = ?
+        AND order_items.seller_id = ? AND NOT ${companyOwnedItemSql('order_items')}
     )`,
     [orderId, sellerId],
   );
@@ -324,8 +326,20 @@ export async function transitionSellerFulfillment(database: D1Database, options:
   return transitionPreparation(database, options);
 }
 
-/** Historical commercial snapshots, not the maker's current route, determine company responsibility. */
-export async function listCompanyPreparationGroups(database: D1Database, orderId: string) {
+type CompanyPreparationGroup = {
+  sellerId:string; status:string; makerName:string; itemCount:number; companyOwned?:boolean;
+};
+
+/** The recorded order source determines who prepares the parcel. */
+export async function listCompanyPreparationGroups(database: D1Database, orderId: string):Promise<CompanyPreparationGroup[]> {
+  // Historical installations may predate the optional Fonepay tables.
+  if (await database.prepare(`SELECT 1 FROM order_items i WHERE i.order_id=? AND ${companyOwnedItemSql('i')}`).bind(orderId).first()) {
+    const owned = await database.prepare(`SELECT i.seller_id AS sellerId, i.fulfillment_status AS status,
+      1 AS itemCount,i.seller_name_snapshot AS makerName FROM order_items i WHERE i.order_id=?
+      AND i.fulfillment_status IN ('confirmed','packing') AND ${companySaleReady}`)
+      .bind(orderId,companyDetails.entityReference).all<CompanyPreparationGroup>();
+    return owned.results.map(group=>({...group, companyOwned:true}));
+  }
   const rows = await database.prepare(`SELECT i.seller_id AS sellerId,i.fulfillment_status AS status,COUNT(*) AS itemCount,
     MIN(COALESCE(m.maker_name_snapshot,i.seller_name_snapshot)) AS makerName
     FROM order_items i LEFT JOIN managed_commercial_snapshots m ON m.order_item_id=i.id AND m.seller_id=i.seller_id
@@ -334,7 +348,7 @@ export async function listCompanyPreparationGroups(database: D1Database, orderId
       AND MIN(i.fulfillment_status) IN ('confirmed','packing')
       AND MIN(m.legal_seller_reference)=? AND MAX(m.legal_seller_reference)=?
       AND MIN(m.invoice_issuer_reference)=? AND MAX(m.invoice_issuer_reference)=?`)
-    .bind(orderId,...Array(4).fill(companyDetails.entityReference)).all<{sellerId:string;status:string;makerName:string;itemCount:number}>();
+    .bind(orderId,...Array(4).fill(companyDetails.entityReference)).all<CompanyPreparationGroup>();
   return rows.results;
 }
 
@@ -362,25 +376,28 @@ export async function transitionCompanyPreparation(database: D1Database, options
       throw new FulfillmentConflictError('Request reference already used for different company preparation content.');
     return;
   }
-  if(!(await listCompanyPreparationGroups(database,options.orderId)).some(group=>group.sellerId===options.sellerId))
-    throw new FulfillmentConflictError('Only matching company-store items can be prepared here.');
+  const group=(await listCompanyPreparationGroups(database,options.orderId)).find(row=>row.sellerId===options.sellerId);
+  if(!group)throw new FulfillmentConflictError('Only matching company-store items can be prepared here.');
+  const source=group.companyOwned ? companySaleReady : `NOT ${companyOwnedItemSql('i')} AND EXISTS(
+        SELECT 1 FROM managed_commercial_snapshots m WHERE m.order_item_id=i.id AND m.seller_id=i.seller_id
+          AND m.participation_route='managed_maker' AND m.legal_seller_reference=? AND m.invoice_issuer_reference=?)`;
   const guardId=crypto.randomUUID();
   const guards=[...authority.statements,
     database.prepare(`INSERT INTO operation_transaction_guards(id,valid) SELECT ?,CASE WHEN
       EXISTS(SELECT 1 FROM orders WHERE id=? AND operation_request_id=?)
       AND EXISTS(SELECT 1 FROM order_items WHERE order_id=? AND seller_id=?)
-      AND NOT EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=? AND i.seller_id=? AND NOT EXISTS(
-        SELECT 1 FROM managed_commercial_snapshots m WHERE m.order_item_id=i.id AND m.seller_id=i.seller_id
-          AND m.participation_route='managed_maker' AND m.legal_seller_reference=? AND m.invoice_issuer_reference=?))
+      AND NOT EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=? AND i.seller_id=? AND NOT (${source}))
       AND NOT EXISTS(SELECT 1 FROM first_cod_reviews WHERE order_id=? AND status<>'confirmed')
       AND NOT EXISTS(SELECT 1 FROM seller_restrictions WHERE seller_id=? AND obligation_mode<>'allow_existing'
         AND (mode='disabled' OR (mode='suspended' AND suspended_until>?))) THEN 1 ELSE 0 END`)
       .bind(guardId,options.orderId,options.requestId,options.orderId,options.sellerId,options.orderId,options.sellerId,
-        companyDetails.entityReference,companyDetails.entityReference,options.orderId,options.sellerId,options.now),
+        companyDetails.entityReference,...(group.companyOwned?[]:[companyDetails.entityReference]),options.orderId,options.sellerId,options.now),
     database.prepare('DELETE FROM operation_transaction_guards WHERE id=?').bind(guardId),
     buildFormAnswerInsert(database,{formId:'staff.order-fulfillment',requestId:options.requestId,versionId:options.form.versionId,
       subjectType:'order',subjectId:options.orderId,actorId:options.actorId,answers:options.form.answers,now:options.now})];
-  try { await transitionPreparation(database,options,{guards,action,catalogDigest}); }
+  // A staff member must check the single company parcel before booking it.
+  const preparation = group.companyOwned ? {...options,automaticPickup:false} : options;
+  try { await transitionPreparation(database,preparation,{guards,action,catalogDigest}); }
   catch(error) {
     if(error instanceof Error && /constraint|guard|invalid_form|awaits staff confirmation/i.test(error.message))
       throw new FulfillmentConflictError('Company items, form or staff authority changed. Refresh the order before retrying.');
@@ -394,8 +411,9 @@ async function transitionPreparation(
   company?: { guards: readonly D1PreparedStatement[]; action: string; catalogDigest: string },
 ): Promise<void> {
   const definition=sellerActions[options.action];if(!definition||!/^[a-zA-Z0-9:_-]{1,150}$/.test(options.requestId)||options.note.length>500||options.itemIds&&(!options.itemIds.length||options.itemIds.length>100||new Set(options.itemIds).size!==options.itemIds.length||options.itemIds.some(id=>typeof id!=='string'||id.length>160)))throw new FulfillmentConflictError('Review the exact items and request reference.');
-  const authoritySql="EXISTS(SELECT 1 FROM seller_profiles s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.id=? AND u.status='active')";
-  if(!company&&!await database.prepare('SELECT 1 WHERE '+authoritySql).bind(options.sellerId,options.actorId).first())throw new FulfillmentConflictError('Only the active owner of this seller portion can prepare these items.');
+  const authoritySql=`EXISTS(SELECT 1 FROM seller_profiles s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.id=? AND u.status='active'
+    AND NOT EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=? AND i.seller_id=s.id AND ${companyOwnedItemSql('i')}))`;
+  if(!company&&!await database.prepare('SELECT 1 WHERE '+authoritySql).bind(options.sellerId,options.actorId,options.orderId).first())throw new FulfillmentConflictError('Only the active owner of this seller portion can prepare these items.');
   const receiptContext={actorId:options.actorId,requestId:options.requestId,expectedRevision:null,now:options.now};
   const receiptSource={action:'order.preparation.command',subjectType:'order',subjectId:options.orderId};
   const receiptPayload={sellerId:options.sellerId,action:options.action,note:options.note.trim(),itemIds:options.itemIds?[...options.itemIds].sort():null,
@@ -560,11 +578,11 @@ async function transitionPreparation(
       : []),
     database.prepare(`INSERT INTO operation_transaction_guards(id,valid) SELECT ?,CASE WHEN EXISTS(SELECT 1 FROM orders WHERE id=? AND operation_request_id=?) AND (SELECT COUNT(*) FROM order_items WHERE order_id=? AND seller_id=? AND id IN (${marks}) AND fulfillment_status=? AND fulfillment_request_id=?)=? THEN 1 ELSE 0 END`).bind(authorityGuard,options.orderId,options.requestId,options.orderId,options.sellerId,...selected,transition.to,options.requestId,selected.length),
     database.prepare('DELETE FROM operation_transaction_guards WHERE id=?').bind(authorityGuard),
-    ...(!company?[database.prepare(`INSERT INTO operation_transaction_guards(id,valid) SELECT ?,CASE WHEN ${authoritySql} AND NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots WHERE order_item_id IN (${marks}) AND legal_seller_reference=?) THEN 1 ELSE 0 END`).bind(authorityGuard,options.sellerId,options.actorId,...selected,companyDetails.entityReference),database.prepare('DELETE FROM operation_transaction_guards WHERE id=?').bind(authorityGuard)]:[]),
+    ...(!company?[database.prepare(`INSERT INTO operation_transaction_guards(id,valid) SELECT ?,CASE WHEN ${authoritySql} AND NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots WHERE order_item_id IN (${marks}) AND legal_seller_reference=?) THEN 1 ELSE 0 END`).bind(authorityGuard,options.sellerId,options.actorId,options.orderId,...selected,companyDetails.entityReference),database.prepare('DELETE FROM operation_transaction_guards WHERE id=?').bind(authorityGuard)]:[]),
     ...(receipt&&!receipt.replayed?[receipt.insert({ok:true})]:[]),
     ...(company?.guards ?? []),...(options.originalProof?.statements??[]),
   ]);}catch(error){
-    if(!company&&await database.prepare('SELECT 1 WHERE '+authoritySql).bind(options.sellerId,options.actorId).first()){
+    if(!company&&await database.prepare('SELECT 1 WHERE '+authoritySql).bind(options.sellerId,options.actorId,options.orderId).first()){
       const recovered=await commandReceipt(database,receiptContext,receiptSource,receiptPayload);if(recovered.replayed&&!options.originalProof)return;
     }
     throw error;

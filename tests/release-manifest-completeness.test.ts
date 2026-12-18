@@ -65,6 +65,7 @@ const ownerAppliedMigrations = [
   'mariadb-manual-bank-transfer-cutoff.sql',
   'mariadb-managed-order-bank-deferral.sql',
   'mariadb-shop-invoices.sql',
+  'mariadb-company-sale-permits.sql',
 ];
 
 // Omitting a maintained companion must fail even if the checked-in manifest
@@ -185,17 +186,23 @@ void test('historical release generation covers its maintained non-reset SQL inv
         },
         {},
         { shop_invoice_counter: ['id', 'last_number'] },
+        {
+          company_sale_permits: ['id', 'seller_id', 'owner_id', 'product_id', 'offer_id', 'offer_version_id', 'public_version_id',
+            'buyer_id', 'financial_scope_id', 'approved_by', 'approved_at', 'expires_at', 'evidence_reference', 'evidence_digest', 'request_id'],
+          company_sale_revocations: ['permit_id', 'revoked_by', 'revoked_at', 'reason'],
+          company_sale_lines: ['permit_id', 'order_id', 'order_item_id', 'created_at'],
+        },
       ];
       for (const [index, entry] of entries.entries()) {
         assert.equal(entry.usage, 'owner-applied');
-        assert.equal(entry.requiresWriterPause, [0, 9, 10, 11, 12, 13].includes(index));
+        assert.equal(entry.requiresWriterPause, [0, 9, 10, 11, 12, 13, 14].includes(index));
         const slug = ownerAppliedMigrations[index].slice('mariadb-'.length).replaceAll('-', '_');
         assert.equal(entry.d1.path, 'drizzle/0' + (index >= 12 ? 165 + index : 164 + index) + '_' + slug);
         for (const { path, sha256 } of [entry, entry.d1]) {
           const bytes = await readFile(join(root, path));
           assert.equal(sha256, createHash('sha256').update(bytes).digest('hex'), path);
         }
-        assert.equal(Object.keys(entry.requiredChecks).length, [2, 1, 0, 2, 1, 1, 4, 6, 15, 2, 0, 2, 0, 2][index]);
+        assert.equal(Object.keys(entry.requiredChecks).length, [2, 1, 0, 2, 1, 1, 4, 6, 15, 2, 0, 2, 0, 2, 4][index]);
         assert.deepEqual(Object.keys(entry.requiredExactTriggerDefinitions), Object.keys(entry.requiredTriggerShapes));
         if (index === 0) {
           assert.deepEqual(entry.requiredChecks, {
@@ -237,6 +244,23 @@ void test('historical release generation covers its maintained non-reset SQL inv
               'managed_live_packet_' + state + '_parties', { timing: 'BEFORE', event: 'UPDATE', table: 'payout_transfer_packets' },
             ])),
           });
+          continue;
+        }
+        if (index === 14) {
+          assert.deepEqual(entry.requiredUniqueIndexes, {
+            'company_sale_permits.PRIMARY': ['id'],
+            'company_sale_permits.company_sale_product': ['product_id'],
+            'company_sale_permits.company_sale_request': ['request_id'],
+            'company_sale_revocations.PRIMARY': ['permit_id'],
+            'company_sale_lines.PRIMARY': ['permit_id'],
+            'company_sale_lines.company_sale_order': ['order_id'],
+            'company_sale_lines.company_sale_item': ['order_item_id'],
+          });
+          assert.equal(Object.keys(entry.requiredTriggerShapes).length, 21);
+          for (const name of ['company_sale_permit_source', 'company_sale_line_source', 'company_sale_exact_item',
+            'order_items_require_available_inventory', 'managed_live_invoice_original_source', 'order_item_pricing_snapshot_insert']) {
+            assert.equal(entry.requiredTriggerShapes[name].event, 'INSERT');
+          }
           continue;
         }
         if (index === 13) {

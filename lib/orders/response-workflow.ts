@@ -1,8 +1,9 @@
+import {companyOwnedItemSql} from '../payments/company-owned';
 import {checkoutCommitClock} from '../checkout/commit-policy-guards';
 import {companyDetails} from '../content/company-details';
 import {evaluateResponseClock,type PreparationHold} from './response-clock';
 
-const companyMode="CASE WHEN m.id IS NOT NULL AND m.legal_seller_reference=? AND m.invoice_issuer_reference=? THEN 'company' ELSE 'seller' END";
+const companyMode=`CASE WHEN ${companyOwnedItemSql('i')} OR (m.id IS NOT NULL AND m.legal_seller_reference=? AND m.invoice_issuer_reference=?) THEN 'company' ELSE 'seller' END`;
 const companyValues=[companyDetails.entityReference,companyDetails.entityReference];
 const standardRelease="o.status IN('confirmed','packing','ready_for_pickup','dispatched') AND NOT EXISTS(SELECT 1 FROM first_cod_reviews c WHERE c.order_id=o.id AND c.status<>'confirmed') AND (o.payment_mode='cod' OR EXISTS(SELECT 1 FROM manual_payment_windows w WHERE w.order_id=o.id AND w.paid_at IS NOT NULL AND w.released_at IS NOT NULL AND w.closed_at IS NULL))";
 /** Compose at the actual checkout/COD/payment release boundary; a later scan never invents a historical release. */

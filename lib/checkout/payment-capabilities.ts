@@ -21,7 +21,7 @@ const unavailable=(state:CheckoutPaymentCapabilities['state']):CheckoutPaymentCa
  */
 export async function readCheckoutPaymentCapabilities(db:D1Database,input:{cartHash:string|null;now?:number;customerId?:string;fonepay?:FonepayTarget|null}):Promise<CheckoutPaymentCapabilities>{
  if(!input.cartHash)return unavailable('empty');
- let cart;try{cart=await getCart(db,input.cartHash);}catch{return unavailable('unknown');}
+ let cart;try{cart=await getCart(db,input.cartHash,input.customerId);}catch{return unavailable('unknown');}
  if(!cart.items.length)return unavailable('empty');
  if(cart.hasUnavailableItems)return unavailable('cart_unavailable');
  const test = deliveryTestCart(cart.items,input.customerId,input.fonepay);

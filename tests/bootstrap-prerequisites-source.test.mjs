@@ -58,3 +58,15 @@ void test('rejects drift for every selected column and refund index, without tre
  const b=build({maria:maria.replace("'900'","'1234'"),sqlite:sqlite.replace("'900'","'1234'"),later});
  assert.equal(a,b,'policy data must never influence the schema-only companion');
 });
+
+void test('the company sale migration pins each protected column check and rejects added statements',()=>{
+ const file=later.find(entry=>entry.name==='0179_company_sale_permits.sql');
+ assert.ok(file);
+ const before=later.filter(entry=>entry!==file);
+ for(const sql of [
+  file.sql.replace('NEW.commission_paisa=0','NEW.commission_paisa>=0'),
+  file.sql+"\n--> statement-breakpoint\nALTER TABLE order_items DROP COLUMN commission_rule_version;",
+ ]){
+  assert.throws(()=>build({maria,sqlite,later:[...before,{name:file.name,sql}]}),/Review later bootstrap override/);
+ }
+});

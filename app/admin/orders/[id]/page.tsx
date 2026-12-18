@@ -368,14 +368,23 @@ export default async function AdminOrderPage({
     )
       return {
         title: 'Super Admin · prepare the company-store items',
-        detail: 'Record packing progress for each maker.',
+        detail: progress.companyOwned
+          ? 'Pack this item. Then check the address and book the pickup in Dispatch.'
+          : 'Record packing progress for each maker.',
         label:
           companyPreparation.length === 1 &&
           companyPreparation[0].status === 'packing'
-            ? 'Mark packed for seller'
+            ? progress.companyOwned ? 'Mark ready for pickup' : 'Mark packed for seller'
             : 'Open company preparation',
         href: '#order-preparation',
-        callSeller: true,
+        callSeller: !progress.companyOwned,
+      };
+    if (activePrep && progress.companyOwned)
+      return {
+        title: 'Super Admin · check this company order',
+        detail: 'Check payment and any holds before packing.',
+        label: 'View payment',
+        href: '#money',
       };
     if (activePrep)
       return {
@@ -443,6 +452,13 @@ export default async function AdminOrderPage({
         href: '#courier',
       };
     }
+    if (order.status === 'delivered' && progress.companyOwned)
+      return {
+        title: 'Company item delivered',
+        detail: 'No seller payout is due. Match the Fonepay payment to the bank deposit.',
+        label: 'View money',
+        href: '#money',
+      };
     if (order.status === 'delivered')
       return {
         title: progress.paidAt
@@ -661,7 +677,9 @@ export default async function AdminOrderPage({
                       Company-store preparation
                     </h2>
                     <p className="text-sm text-muted-foreground">
-                      Prepare company-store items on behalf of each maker.
+                      {progress.companyOwned
+                        ? 'Hastabazaar owns this item. A staff member must book the pickup in Dispatch.'
+                        : 'Prepare company-store items on behalf of each maker.'}
                     </p>
                     {companyPreparation.map((group) => (
                       <div
@@ -676,6 +694,7 @@ export default async function AdminOrderPage({
                           orderId={id}
                           status={group.status}
                           companySellerId={group.sellerId}
+                          companyOwned={group.companyOwned}
                           actorId={staff.id}
                           parcelWeightGrams={weights.get(group.sellerId)}
                         />

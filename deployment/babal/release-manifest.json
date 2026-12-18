@@ -1681,6 +1681,206 @@
         "managed_live_invoice_original_source": "BEGIN IF (NEW.record_kind='live' AND NOT (\n EXISTS(SELECT 1 FROM managed_commercial_snapshots s JOIN order_items i ON i.id=s.order_item_id\n   JOIN managed_live_financial_scopes f ON f.id=s.live_financial_scope_id\n   WHERE i.order_id=NEW.order_id AND s.record_kind='live'\n   AND ((JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.shop')) IS NULL AND s.invoice_issuer_reference=NEW.issuer_reference)\n    OR (NEW.issuer_reference=CONCAT('shop:',i.seller_id) AND i.seller_id=s.seller_id\n     AND i.seller_id=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.shop.id'))\n     AND s.invoice_issuer_reference=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.reference'))\n     AND JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.kind'))='company'))\n   AND f.id=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.financialScopeId'))\n   AND f.issuer_model=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuerModel'))\n   AND f.issuer_scope_digest=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuerScopeDigest')))\n OR EXISTS(SELECT 1 FROM order_items i JOIN seller_profiles p ON p.id=i.seller_id\n   WHERE i.order_id=NEW.order_id AND NEW.issuer_reference=CONCAT('shop:',i.seller_id)\n   AND i.seller_id=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.shop.id'))\n   AND JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.kind'))='registered'\n   AND JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.reference'))=CONCAT('registered:',i.seller_id)\n   AND JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuerModel'))='registered_shop_v1'\n   AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.financialScopeId')) IS NULL\n   AND p.status='approved' AND p.tax_mode IN ('PAN','VAT','BOTH') AND p.tax_mode=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.taxMode'))\n   AND JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.taxDocument'))='false'\n   AND length(p.tax_registration_number)=9 AND p.tax_registration_number=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.pan'))\n   AND p.legal_name=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.legalName'))\n   AND NOT EXISTS(SELECT 1 FROM seller_participation_profiles sp WHERE sp.seller_id=p.id AND sp.participation_route='managed_maker')\n   AND NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots ms WHERE ms.order_item_id=i.id))\n)) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_invoice_original_source_required'; END IF; END",
         "managed_live_financial_scope_actor": "BEGIN IF (NOT EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id WHERE u.id=NEW.reviewed_by AND u.status='active' AND r.role='super_admin') OR length(NEW.company_scope_digest)<>64 OR length(NEW.issuer_scope_digest)<>64 OR substr(NEW.series_prefix,1,3)='SIM' OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(NEW.issuer_snapshot_json,'$.taxMode')),'')<>'PAN' OR (length(NEW.series_prefix)<3 AND NOT (HEX(NEW.series_prefix)=HEX('HB') AND NEW.opening_number=1)) OR length(NEW.series_prefix)>60) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_financial_scope_review_required'; END IF; END"
       }
+    },
+    {
+      "path": "deployment/babal/mariadb-company-sale-permits.sql",
+      "sha256": "049c95af7fb18f697894776042ab6b5baedc8d6f1971201b0eefa7d78fbd7280",
+      "usage": "owner-applied",
+      "d1": {
+        "path": "drizzle/0179_company_sale_permits.sql",
+        "sha256": "e954daff1742cfe337ff1ac0cfd92c6f91e3910cc61ee27d4849394be3d95d1d"
+      },
+      "requiresWriterPause": true,
+      "requiredTables": {
+        "company_sale_permits": [
+          "id",
+          "seller_id",
+          "owner_id",
+          "product_id",
+          "offer_id",
+          "offer_version_id",
+          "public_version_id",
+          "buyer_id",
+          "financial_scope_id",
+          "approved_by",
+          "approved_at",
+          "expires_at",
+          "evidence_reference",
+          "evidence_digest",
+          "request_id"
+        ],
+        "company_sale_revocations": [
+          "permit_id",
+          "revoked_by",
+          "revoked_at",
+          "reason"
+        ],
+        "company_sale_lines": [
+          "permit_id",
+          "order_id",
+          "order_item_id",
+          "created_at"
+        ]
+      },
+      "requiredChecks": {
+        "company_sale_permits.company_sale_window": "approved_at>0 AND expires_at>approved_at AND expires_at<=approved_at+86400000",
+        "company_sale_permits.company_sale_parties": "approved_by<>owner_id AND approved_by<>buyer_id AND buyer_id<>owner_id",
+        "company_sale_permits.company_sale_reference": "octet_length(trim(evidence_reference))>=10 AND octet_length(evidence_digest)=64",
+        "company_sale_revocations.company_sale_revoke_reason": "octet_length(trim(reason))>=10"
+      },
+      "requiredTriggerShapes": {
+        "company_sale_permit_source": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "company_sale_permits"
+        },
+        "company_sale_permit_update": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "company_sale_permits"
+        },
+        "company_sale_permit_delete": {
+          "timing": "BEFORE",
+          "event": "DELETE",
+          "table": "company_sale_permits"
+        },
+        "company_sale_revoke_source": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "company_sale_revocations"
+        },
+        "company_sale_revoke_update": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "company_sale_revocations"
+        },
+        "company_sale_revoke_delete": {
+          "timing": "BEFORE",
+          "event": "DELETE",
+          "table": "company_sale_revocations"
+        },
+        "company_sale_line_source": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "company_sale_lines"
+        },
+        "company_sale_line_update": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "company_sale_lines"
+        },
+        "company_sale_line_delete": {
+          "timing": "BEFORE",
+          "event": "DELETE",
+          "table": "company_sale_lines"
+        },
+        "company_sale_exact_item": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "order_items"
+        },
+        "company_sale_item_locked": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "order_items"
+        },
+        "company_sale_item_retain": {
+          "timing": "BEFORE",
+          "event": "DELETE",
+          "table": "order_items"
+        },
+        "company_sale_fonepay_only": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "payments"
+        },
+        "company_sale_no_maker": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "managed_commercial_snapshots"
+        },
+        "company_sale_no_ledger_insert": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "seller_ledger_entries"
+        },
+        "company_sale_no_seller_cost_insert": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "refund_cost_allocations"
+        },
+        "company_sale_no_ledger_update": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "seller_ledger_entries"
+        },
+        "company_sale_no_seller_cost_update": {
+          "timing": "BEFORE",
+          "event": "UPDATE",
+          "table": "refund_cost_allocations"
+        },
+        "order_items_require_available_inventory": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "order_items"
+        },
+        "managed_live_invoice_original_source": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "managed_invoice_groups"
+        },
+        "order_item_pricing_snapshot_insert": {
+          "timing": "BEFORE",
+          "event": "INSERT",
+          "table": "order_item_pricing_snapshots"
+        }
+      },
+      "requiredExactTriggerDefinitions": {
+        "company_sale_permit_source": "BEGIN\n  IF EXISTS (SELECT 1 FROM company_sale_permits a\n    WHERE a.id=NEW.id OR a.product_id=NEW.product_id OR a.request_id=NEW.request_id)\n  OR NOT EXISTS (\n    SELECT 1 FROM users admin\n    JOIN user_roles authority ON authority.user_id=admin.id AND authority.role='super_admin'\n    JOIN users buyer ON buyer.id=NEW.buyer_id AND buyer.status='active'\n    JOIN user_roles customer ON customer.user_id=buyer.id AND customer.role='customer'\n    JOIN account_email_verifications email ON email.user_id=buyer.id AND email.email=LOWER(buyer.email)\n    JOIN seller_profiles s ON s.id=NEW.seller_id AND s.user_id=NEW.owner_id\n    JOIN users owner_account ON owner_account.id=s.user_id AND owner_account.status='active'\n    JOIN seller_participation_profiles sp ON sp.seller_id=s.id\n    JOIN products p ON p.id=NEW.product_id AND p.seller_id=s.id\n    JOIN product_offer_current offer ON offer.product_id=p.id AND offer.offer_id=NEW.offer_id AND offer.version_id=NEW.offer_version_id\n    JOIN product_publication_heads publication ON publication.product_id=p.id AND publication.current_version_id=NEW.public_version_id\n    JOIN managed_live_financial_scopes scope ON scope.id=NEW.financial_scope_id\n    JOIN managed_live_invoice_series series ON series.financial_scope_id=scope.id\n    WHERE admin.id=NEW.approved_by AND admin.status='active' AND email.verified_at IS NOT NULL\n      AND s.status IN ('under_review','approved') AND sp.participation_route='managed_maker'\n      AND sp.application_stage='approved_for_activation' AND p.status='published' AND p.return_eligible=1\n      AND scope.series_prefix='HB' AND scope.series_version='HB-V1' AND scope.opening_number=1\n      AND scope.reviewed_at<=NEW.approved_at\n      AND NOT EXISTS (SELECT 1 FROM product_deletions d WHERE d.product_id=p.id)\n      AND NOT EXISTS (SELECT 1 FROM seller_restrictions restriction WHERE restriction.seller_id=s.id\n        AND (restriction.mode='disabled' OR (restriction.mode='suspended' AND restriction.suspended_until>NEW.approved_at)))\n  ) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_evidence_required';\n  END IF;\nEND",
+        "company_sale_permit_update": "BEGIN\n  IF 1=1 THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_record_retained';\n  END IF;\nEND",
+        "company_sale_permit_delete": "BEGIN\n  IF 1=1 THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_record_retained';\n  END IF;\nEND",
+        "company_sale_revoke_source": "BEGIN\n  IF EXISTS (SELECT 1 FROM company_sale_revocations r WHERE r.permit_id=NEW.permit_id)\n  OR NOT EXISTS (\n    SELECT 1 FROM company_sale_permits a\n    JOIN users u ON u.id=NEW.revoked_by AND u.status='active'\n    JOIN user_roles authority ON authority.user_id=u.id AND authority.role='super_admin'\n    WHERE a.id=NEW.permit_id AND NEW.revoked_at>=a.approved_at\n      AND NOT EXISTS (SELECT 1 FROM company_sale_lines l WHERE l.permit_id=a.id) FOR UPDATE\n  ) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_evidence_required';\n  END IF;\nEND",
+        "company_sale_revoke_update": "BEGIN\n  IF 1=1 THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_record_retained';\n  END IF;\nEND",
+        "company_sale_revoke_delete": "BEGIN\n  IF 1=1 THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_record_retained';\n  END IF;\nEND",
+        "company_sale_line_source": "BEGIN\n  IF EXISTS (SELECT 1 FROM company_sale_lines l\n    WHERE l.order_item_id=NEW.order_item_id OR l.permit_id=NEW.permit_id OR l.order_id=NEW.order_id)\n  OR NOT EXISTS (\n    SELECT 1 FROM company_sale_permits a JOIN orders o ON o.id=NEW.order_id AND o.customer_id=a.buyer_id\n    WHERE a.id=NEW.permit_id AND a.approved_at<=NEW.created_at AND NEW.created_at<a.expires_at\n      AND NOT EXISTS (SELECT 1 FROM company_sale_revocations r WHERE r.permit_id=a.id)\n      AND NOT EXISTS (SELECT 1 FROM order_items i WHERE i.order_id=o.id OR i.id=NEW.order_item_id)\n      AND o.created_at=NEW.created_at AND o.delivery_for='self' AND o.status='pending_payment'\n      AND o.payment_mode='prepaid' AND o.payment_status='pending' AND o.currency='NPR'\n      AND o.item_subtotal_paisa=10000 AND o.delivery_charge_paisa=12000 AND o.grand_total_paisa=22000\n      AND o.buyer_platform_fee_paisa=0 AND o.seller_discount_paisa=0 AND o.tax_total_paisa=0\n      AND o.wallet_credit_paisa=0 AND o.referral_discount_paisa=0 AND o.promo_discount_paisa=0\n      AND JSON_VALUE(o.delivery_rate_snapshot_json,'$.ncm.deliveryType')='Door2Door'\n      AND JSON_LENGTH(JSON_EXTRACT(o.delivery_rate_snapshot_json,'$.ncm.shipments'))=1\n      AND JSON_VALUE(o.delivery_rate_snapshot_json,'$.ncm.shipments[0].sellerId')=a.seller_id\n      AND JSON_VALUE(o.delivery_rate_snapshot_json,'$.ncm.shipments[0].amountPaisa')=12000\n      AND JSON_VALUE(o.delivery_rate_snapshot_json,'$.ncm.shipments[0].originBranch')='BIRGUNJ'\n      AND JSON_VALUE(o.delivery_rate_snapshot_json,'$.ncm.shipments[0].destinationBranch')='BIRGUNJ'\n      AND EXISTS (\n    SELECT 1 FROM users admin\n    JOIN user_roles authority ON authority.user_id=admin.id AND authority.role='super_admin'\n    JOIN users buyer ON buyer.id=a.buyer_id AND buyer.status='active'\n    JOIN user_roles customer ON customer.user_id=buyer.id AND customer.role='customer'\n    JOIN account_email_verifications email ON email.user_id=buyer.id AND email.email=LOWER(buyer.email)\n    JOIN seller_profiles s ON s.id=a.seller_id AND s.user_id=a.owner_id\n    JOIN users owner_account ON owner_account.id=s.user_id AND owner_account.status='active'\n    JOIN seller_participation_profiles sp ON sp.seller_id=s.id\n    JOIN products p ON p.id=a.product_id AND p.seller_id=s.id\n    JOIN product_offer_current offer ON offer.product_id=p.id AND offer.offer_id=a.offer_id AND offer.version_id=a.offer_version_id\n    JOIN product_publication_heads publication ON publication.product_id=p.id AND publication.current_version_id=a.public_version_id\n    JOIN managed_live_financial_scopes scope ON scope.id=a.financial_scope_id\n    JOIN managed_live_invoice_series series ON series.financial_scope_id=scope.id\n    WHERE admin.id=a.approved_by AND admin.status='active' AND email.verified_at IS NOT NULL\n      AND s.status IN ('under_review','approved') AND sp.participation_route='managed_maker'\n      AND sp.application_stage='approved_for_activation' AND p.status='published' AND p.return_eligible=1\n      AND scope.series_prefix='HB' AND scope.series_version='HB-V1' AND scope.opening_number=1\n      AND scope.reviewed_at<=a.approved_at\n      AND NOT EXISTS (SELECT 1 FROM product_deletions d WHERE d.product_id=p.id)\n      AND NOT EXISTS (SELECT 1 FROM seller_restrictions restriction WHERE restriction.seller_id=s.id\n        AND (restriction.mode='disabled' OR (restriction.mode='suspended' AND restriction.suspended_until>NEW.created_at)))\n  )\n    FOR UPDATE\n  ) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_evidence_required';\n  END IF;\nEND",
+        "company_sale_line_update": "BEGIN\n  IF 1=1 THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_record_retained';\n  END IF;\nEND",
+        "company_sale_line_delete": "BEGIN\n  IF 1=1 THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_record_retained';\n  END IF;\nEND",
+        "company_sale_exact_item": "BEGIN\n  IF (NEW.commission_rule_version='company-owned-v1' OR EXISTS (\n    SELECT 1 FROM company_sale_lines l WHERE l.order_id=NEW.order_id OR l.order_item_id=NEW.id))\n  AND NOT EXISTS (SELECT 1 FROM company_sale_lines l JOIN company_sale_permits a ON a.id=l.permit_id\n          JOIN offer_stock_reservations r ON r.id=NEW.offer_reservation_id AND r.offer_id=a.offer_id\n          WHERE l.order_item_id=NEW.id AND l.order_id=NEW.order_id AND l.created_at=NEW.created_at\n            AND a.product_id=NEW.product_id AND a.seller_id=NEW.seller_id AND r.version_id=a.offer_version_id\n            AND r.customer_id=a.buyer_id AND r.state='reserved' AND r.quantity=1\n            AND JSON_VALUE(r.snapshot_json,'$.publicVersionId')=a.public_version_id\n            AND NEW.commission_rule_version='company-owned-v1' AND NEW.seller_agreement_version='company-owned-v1'\n            AND NEW.commission_bps=0 AND NEW.commission_paisa=0 AND NEW.quantity=1\n            AND NEW.unit_price_paisa=6000 AND NEW.line_total_paisa=6000 AND NEW.commission_base_paisa=6000\n            AND NEW.return_eligible_snapshot=1 AND NEW.seller_discount_paisa=0\n            AND NEW.platform_discount_paisa=0 AND NEW.tax_paisa=0) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_evidence_required';\n  END IF;\nEND",
+        "company_sale_item_locked": "BEGIN\n  IF (NEW.commission_rule_version='company-owned-v1' OR OLD.commission_rule_version='company-owned-v1')\n  AND NOT (NEW.commission_rule_version <=> OLD.commission_rule_version AND NEW.seller_agreement_version <=> OLD.seller_agreement_version\n    AND NEW.order_id <=> OLD.order_id AND NEW.id <=> OLD.id AND NEW.seller_id <=> OLD.seller_id AND NEW.product_id <=> OLD.product_id\n    AND NEW.commission_paisa=0 AND NEW.commission_bps=0 AND NEW.quantity=1 AND NEW.unit_price_paisa=6000\n    AND NEW.line_total_paisa=6000 AND NEW.commission_base_paisa=6000) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_record_retained';\n  END IF;\nEND",
+        "company_sale_item_retain": "BEGIN\n  IF OLD.commission_rule_version='company-owned-v1' THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_record_retained';\n  END IF;\nEND",
+        "company_sale_fonepay_only": "BEGIN\n  IF EXISTS (SELECT 1 FROM company_sale_lines l WHERE l.order_id=NEW.order_id)\n    AND NOT (NEW.provider='fonepay' AND NEW.method='bank' AND NEW.amount_paisa=22000 AND NEW.currency='NPR') THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_fonepay_required';\n  END IF;\nEND",
+        "company_sale_no_maker": "BEGIN\n  IF EXISTS (SELECT 1 FROM company_sale_lines l WHERE l.order_item_id=NEW.order_item_id) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_no_maker';\n  END IF;\nEND",
+        "company_sale_no_ledger_insert": "BEGIN\n  IF EXISTS (SELECT 1 FROM company_sale_lines l WHERE l.order_item_id=NEW.order_item_id\n    OR l.order_id=(SELECT f.order_id FROM refunds f WHERE f.id=NEW.refund_id)) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_no_seller_ledger';\n  END IF;\nEND",
+        "company_sale_no_seller_cost_insert": "BEGIN\n  IF NEW.party='seller' AND EXISTS (SELECT 1 FROM company_sale_lines l\n    JOIN refunds f ON f.order_id=l.order_id WHERE f.id=NEW.refund_id) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_no_seller_cost';\n  END IF;\nEND",
+        "company_sale_no_ledger_update": "BEGIN\n  IF EXISTS (SELECT 1 FROM company_sale_lines l WHERE l.order_item_id=NEW.order_item_id\n    OR l.order_id=(SELECT f.order_id FROM refunds f WHERE f.id=NEW.refund_id)) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_no_seller_ledger';\n  END IF;\nEND",
+        "company_sale_no_seller_cost_update": "BEGIN\n  IF NEW.party='seller' AND EXISTS (SELECT 1 FROM company_sale_lines l\n    JOIN refunds f ON f.order_id=l.order_id WHERE f.id=NEW.refund_id) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='company_sale_no_seller_cost';\n  END IF;\nEND",
+        "order_items_require_available_inventory": "BEGIN\n  DECLARE product_seller VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL;\n  DECLARE legacy_stock BIGINT DEFAULT NULL;\n  DECLARE mapped_inventory TINYINT DEFAULT 0;\n\n  SELECT p.seller_id, p.inventory_quantity INTO product_seller, legacy_stock\n    FROM products p\n    WHERE p.id=NEW.product_id AND p.status='published'\n    FOR UPDATE;\n  IF product_seller IS NULL OR NOT EXISTS (\n    SELECT 1\n    FROM seller_profiles s\n    JOIN users u ON u.id=s.user_id\n    LEFT JOIN seller_participation_profiles participation ON participation.seller_id=s.id\n    WHERE s.id=product_seller\n      AND u.status='active'\n      AND (\n        (s.status='approved' AND (participation.participation_route IS NULL OR participation.participation_route='registered_seller'))\n        OR (participation.participation_route='managed_maker'\n          AND participation.application_stage='approved_for_activation'\n          AND s.status IN ('under_review','approved') AND NEW.seller_id=s.id\n          AND NEW.commission_rule_version='company-owned-v1'\n          AND EXISTS(SELECT 1 FROM company_sale_lines l JOIN company_sale_permits a ON a.id=l.permit_id\n            WHERE l.order_id=NEW.order_id AND l.order_item_id=NEW.id AND a.seller_id=s.id\n              AND a.owner_id=s.user_id AND a.product_id=NEW.product_id))\n        OR (\n          participation.participation_route='managed_maker'\n          AND participation.application_stage='active'\n          AND participation.commercial_model IS NOT NULL\n          AND participation.legal_seller_reference IS NOT NULL\n          AND participation.invoice_issuer_reference IS NOT NULL\n          AND (participation.payout_beneficiary_reference IS NOT NULL OR (\n          participation.commercial_model='managed_sale_linked_percentage_v1' AND EXISTS (\n            SELECT 1 FROM managed_live_activation_decisions a\n            JOIN managed_live_clearances c ON c.id=a.clearance_id AND c.seller_id=a.seller_id AND c.owner_id=a.owner_id\n            WHERE a.seller_id=s.id AND a.owner_id=s.user_id AND a.model=participation.commercial_model\n              AND c.state='active' AND c.material_scope_digest=a.material_scope_digest\n              AND NOT EXISTS(SELECT 1 FROM managed_live_activation_decisions newer WHERE newer.seller_id=s.id AND newer.revision>a.revision)\n          )))\n          AND participation.managed_agreement_version IS NOT NULL\n          AND participation.managed_agreement_accepted_at IS NOT NULL\n        )\n      )\n    FOR UPDATE\n  ) OR EXISTS (\n    SELECT 1 FROM product_deletions d WHERE d.product_id=NEW.product_id FOR UPDATE\n  ) OR EXISTS (\n    SELECT 1 FROM seller_restrictions restriction\n    WHERE restriction.seller_id=product_seller AND (\n      restriction.mode='disabled'\n      OR (restriction.mode='suspended' AND restriction.suspended_until>UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000)\n    )\n    FOR UPDATE\n  ) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='product_unavailable';\n  END IF;\n\n  SELECT h.inventory_mapped INTO mapped_inventory\n    FROM product_offer_heads h WHERE h.product_id=NEW.product_id FOR UPDATE;\n  IF mapped_inventory=1 THEN\n    IF NOT EXISTS (\n      SELECT 1\n      FROM offer_stock_reservations r\n      JOIN product_offer_identities i ON i.id=r.offer_id\n      JOIN orders o ON o.id=NEW.order_id\n      WHERE r.id=NEW.offer_reservation_id AND i.product_id=NEW.product_id\n        AND r.state='reserved' AND r.quantity=NEW.quantity AND r.customer_id <=> o.customer_id\n        AND JSON_UNQUOTE(JSON_EXTRACT(r.snapshot_json,'$.sellingPaisa'))=NEW.unit_price_paisa\n        AND BINARY JSON_UNQUOTE(JSON_EXTRACT(r.snapshot_json,'$.sku'))=BINARY NEW.sku_snapshot\n      FOR UPDATE\n    ) THEN\n      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='exact_offer_reservation_required';\n    END IF;\n  ELSEIF NEW.offer_reservation_id IS NOT NULL OR NOT COALESCE(legacy_stock>=NEW.quantity,0) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='product_unavailable';\n  END IF;\nEND",
+        "managed_live_invoice_original_source": "BEGIN IF (NEW.record_kind='live' AND NOT (\n EXISTS(SELECT 1 FROM managed_commercial_snapshots s JOIN order_items i ON i.id=s.order_item_id\n   JOIN managed_live_financial_scopes f ON f.id=s.live_financial_scope_id\n   WHERE i.order_id=NEW.order_id AND s.record_kind='live'\n   AND ((JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.shop')) IS NULL AND s.invoice_issuer_reference=NEW.issuer_reference)\n    OR (NEW.issuer_reference=CONCAT('shop:',i.seller_id) AND i.seller_id=s.seller_id\n     AND i.seller_id=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.shop.id'))\n     AND s.invoice_issuer_reference=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.reference'))\n     AND JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.kind'))='company'))\n   AND f.id=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.financialScopeId'))\n   AND f.issuer_model=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuerModel'))\n   AND f.issuer_scope_digest=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuerScopeDigest')))\n OR EXISTS(SELECT 1 FROM company_sale_lines l\n   JOIN company_sale_permits a ON a.id=l.permit_id\n   JOIN order_items i ON i.id=l.order_item_id AND i.order_id=l.order_id AND i.seller_id=a.seller_id\n   JOIN managed_live_financial_scopes f ON f.id=a.financial_scope_id\n   WHERE i.order_id=NEW.order_id AND NEW.issuer_reference=CONCAT('shop:',i.seller_id)\n   AND i.commission_rule_version='company-owned-v1' AND i.product_id=a.product_id\n   AND i.seller_id=JSON_VALUE(NEW.snapshot_json,'$.shop.id')\n   AND JSON_VALUE(NEW.snapshot_json,'$.issuer.kind')='company'\n   AND f.company_entity_reference=JSON_VALUE(NEW.snapshot_json,'$.issuer.reference')\n   AND f.id=JSON_VALUE(NEW.snapshot_json,'$.financialScopeId')\n   AND f.issuer_model=JSON_VALUE(NEW.snapshot_json,'$.issuerModel')\n   AND f.issuer_scope_digest=JSON_VALUE(NEW.snapshot_json,'$.issuerScopeDigest')\n   AND JSON_VALUE(NEW.snapshot_json,'$.issuer.pan')=JSON_VALUE(f.issuer_snapshot_json,'$.taxRegistrationNumber')\n   AND JSON_VALUE(NEW.snapshot_json,'$.issuer.legalName')=JSON_VALUE(f.issuer_snapshot_json,'$.legalName')\n   AND JSON_VALUE(NEW.snapshot_json,'$.goodsPaisa')=10000 AND JSON_VALUE(NEW.snapshot_json,'$.deliveryPaisa')=12000\n   AND JSON_VALUE(NEW.snapshot_json,'$.totalPaisa')=22000 AND JSON_UNQUOTE(JSON_EXTRACT(NEW.snapshot_json,'$.taxDocument'))='false'\n   AND JSON_VALUE(NEW.snapshot_json,'$.items[0].orderItemId')=i.id\n   AND NOT EXISTS (SELECT 1 FROM managed_commercial_snapshots ms WHERE ms.order_item_id=i.id))\n OR EXISTS(SELECT 1 FROM order_items i JOIN seller_profiles p ON p.id=i.seller_id\n   WHERE i.order_id=NEW.order_id AND NEW.issuer_reference=CONCAT('shop:',i.seller_id)\n   AND i.seller_id=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.shop.id'))\n   AND JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.kind'))='registered'\n   AND JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.reference'))=CONCAT('registered:',i.seller_id)\n   AND JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuerModel'))='registered_shop_v1'\n   AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.financialScopeId')) IS NULL\n   AND p.status='approved' AND p.tax_mode IN ('PAN','VAT','BOTH') AND p.tax_mode=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.taxMode'))\n   AND JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.taxDocument'))='false'\n   AND length(p.tax_registration_number)=9 AND p.tax_registration_number=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.pan'))\n   AND p.legal_name=JSON_UNQUOTE(json_extract(NEW.snapshot_json,'$.issuer.legalName'))\n   AND NOT EXISTS(SELECT 1 FROM seller_participation_profiles sp WHERE sp.seller_id=p.id AND sp.participation_route='managed_maker')\n   AND NOT EXISTS(SELECT 1 FROM managed_commercial_snapshots ms WHERE ms.order_item_id=i.id))\n)) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_invoice_original_source_required'; END IF; END",
+        "order_item_pricing_snapshot_insert": "BEGIN\n  DECLARE addition, customer_unit, customer_subtotal, customer_total, credit_applied, cash_payable DECIMAL(25,0);\n  IF EXISTS(SELECT 1 FROM order_item_pricing_snapshots WHERE order_item_id=NEW.order_item_id) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='order_item_pricing_immutable';\n  END IF;\n  IF NOT JSON_VALID(NEW.snapshot_json) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='order_item_pricing_mismatch';\n  END IF;\n  SET addition=JSON_VALUE(NEW.snapshot_json,'$.additionPaisa'),\n      customer_unit=JSON_VALUE(NEW.snapshot_json,'$.customerUnitPaisa'),\n      customer_subtotal=JSON_VALUE(NEW.snapshot_json,'$.customerSubtotalPaisa'),\n      customer_total=JSON_VALUE(NEW.snapshot_json,'$.customerTotalPaisa'),\n      credit_applied=JSON_VALUE(NEW.snapshot_json,'$.creditAppliedPaisa'),\n      cash_payable=JSON_VALUE(NEW.snapshot_json,'$.cashPayablePaisa');\n  IF NOT EXISTS(\n    SELECT 1\n    FROM order_items AS item\n    JOIN orders AS purchase ON purchase.id=item.order_id\n    JOIN order_item_offer_snapshots AS offer ON offer.order_item_id=item.id\n      AND offer.reservation_id=item.offer_reservation_id AND offer.legacy_mapping=0\n    LEFT JOIN managed_commercial_snapshots AS managed ON managed.order_item_id=item.id\n    LEFT JOIN business_setting_versions AS policy ON policy.setting_key='price_addition_policy'\n      AND policy.status='published' AND policy.version=(\n        SELECT MAX(latest.version) FROM business_setting_versions latest\n        WHERE latest.setting_key='price_addition_policy' AND latest.status='published')\n    WHERE ((policy.id IS NULL AND JSON_VALUE(NEW.snapshot_json,'$.policyVersion') IS NULL) OR (\n        policy.version>0 AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.policyVersion'))='INTEGER' AND JSON_VALUE(NEW.snapshot_json,'$.policyVersion')=policy.version\n        AND JSON_TYPE(JSON_EXTRACT(policy.value_json,'$.enabled'))='BOOLEAN' AND JSON_VALUE(policy.value_json,'$.enabled')=1\n        AND JSON_TYPE(JSON_EXTRACT(policy.value_json,'$.thresholdPaisa'))='INTEGER' AND CAST(JSON_VALUE(policy.value_json,'$.thresholdPaisa') AS DECIMAL(25,0)) BETWEEN 100 AND 100000000\n        AND JSON_TYPE(JSON_EXTRACT(policy.value_json,'$.lowAdditionPaisa'))='INTEGER' AND CAST(JSON_VALUE(policy.value_json,'$.lowAdditionPaisa') AS DECIMAL(25,0)) BETWEEN 0 AND 100000000\n        AND JSON_TYPE(JSON_EXTRACT(policy.value_json,'$.highAdditionPaisa'))='INTEGER' AND CAST(JSON_VALUE(policy.value_json,'$.highAdditionPaisa') AS DECIMAL(25,0)) BETWEEN 0 AND 100000000\n        AND JSON_TYPE(JSON_EXTRACT(policy.value_json,'$.nonReturnableBps'))='INTEGER' AND CAST(JSON_VALUE(policy.value_json,'$.nonReturnableBps') AS DECIMAL(25,0)) BETWEEN 0 AND 10000\n        AND CAST(JSON_VALUE(policy.value_json,'$.thresholdPaisa') AS DECIMAL(25,0)) % 100=0 AND CAST(JSON_VALUE(policy.value_json,'$.lowAdditionPaisa') AS DECIMAL(25,0)) % 100=0 AND CAST(JSON_VALUE(policy.value_json,'$.highAdditionPaisa') AS DECIMAL(25,0)) % 100=0))\n      AND item.id=NEW.order_item_id AND BINARY item.id=BINARY NEW.order_item_id\n      AND BINARY item.order_id=BINARY NEW.order_id AND item.created_at=NEW.created_at\n      AND BINARY JSON_VALUE(NEW.snapshot_json,'$.ruleVersion')='variant-price-addition-v1'\n      AND BINARY JSON_VALUE(NEW.snapshot_json,'$.offerId')=BINARY offer.offer_id\n      AND BINARY JSON_VALUE(NEW.snapshot_json,'$.offerVersionId')=BINARY offer.version_id\n      AND BINARY JSON_VALUE(NEW.snapshot_json,'$.publicVersionId')=BINARY JSON_VALUE(offer.snapshot_json,'$.publicVersionId')\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.publicVersionId'))='STRING'\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.returnEligible'))='BOOLEAN'\n      AND (JSON_UNQUOTE(JSON_EXTRACT(NEW.snapshot_json,'$.returnEligible'))='true')=item.return_eligible_snapshot\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.quantity'))='INTEGER'\n      AND JSON_VALUE(NEW.snapshot_json,'$.quantity')=item.quantity\n      AND item.quantity BETWEEN 1 AND 1000\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.sellerBasePaisa'))='INTEGER'\n      AND JSON_VALUE(NEW.snapshot_json,'$.sellerBasePaisa')=item.unit_price_paisa\n      AND JSON_VALUE(offer.snapshot_json,'$.sellingPaisa')=item.unit_price_paisa\n      AND item.unit_price_paisa BETWEEN 1 AND 9007199254740991\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.additionPaisa'))='INTEGER'\n      AND addition BETWEEN 0 AND 9007199254740991\n      AND addition=CASE\n        WHEN policy.id IS NOT NULL THEN CASE\n            WHEN item.return_eligible_snapshot=1 THEN CASE WHEN item.unit_price_paisa<CAST(JSON_VALUE(policy.value_json,'$.thresholdPaisa') AS DECIMAL(25,0))\n              THEN CAST(JSON_VALUE(policy.value_json,'$.lowAdditionPaisa') AS DECIMAL(25,0)) ELSE CAST(JSON_VALUE(policy.value_json,'$.highAdditionPaisa') AS DECIMAL(25,0)) END\n            ELSE 100 * ((item.unit_price_paisa DIV 1000000) * CAST(JSON_VALUE(policy.value_json,'$.nonReturnableBps') AS DECIMAL(25,0))\n              + (((item.unit_price_paisa % 1000000) * CAST(JSON_VALUE(policy.value_json,'$.nonReturnableBps') AS DECIMAL(25,0)) + 500000) DIV 1000000))\n          END\n          WHEN item.return_eligible_snapshot=1 THEN CASE WHEN item.unit_price_paisa<40000 THEN 4000 ELSE 8000 END\n        ELSE 100 * ((item.unit_price_paisa DIV 2000)\n          + CASE WHEN item.unit_price_paisa % 2000 >= 1000 THEN 1 ELSE 0 END)\n      END\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.customerUnitPaisa'))='INTEGER'\n      AND customer_unit BETWEEN 1 AND 9007199254740991\n      AND customer_unit=item.unit_price_paisa+addition\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.discounts.sellerFundedPaisa'))='INTEGER'\n      AND JSON_VALUE(NEW.snapshot_json,'$.discounts.sellerFundedPaisa')=item.seller_discount_paisa\n      AND item.seller_discount_paisa>=0\n      AND item.line_total_paisa=item.unit_price_paisa*item.quantity-item.seller_discount_paisa\n      AND item.line_total_paisa BETWEEN 0 AND 9007199254740991\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.discounts.platformPromoPaisa'))='INTEGER'\n      AND JSON_VALUE(NEW.snapshot_json,'$.discounts.platformPromoPaisa')=item.promo_discount_paisa\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.discounts.platformReferralPaisa'))='INTEGER'\n      AND JSON_VALUE(NEW.snapshot_json,'$.discounts.platformReferralPaisa')=item.referral_discount_paisa\n      AND item.platform_discount_paisa=item.promo_discount_paisa+item.referral_discount_paisa\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.discounts.promoCampaignId')) IN ('STRING','NULL')\n      AND (BINARY JSON_VALUE(NEW.snapshot_json,'$.discounts.promoCampaignId') <=> BINARY purchase.promo_campaign_id)\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.discounts.promoVersion')) IN ('INTEGER','NULL')\n      AND (JSON_VALUE(NEW.snapshot_json,'$.discounts.promoVersion') <=> purchase.promo_revision)\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.taxPaisa'))='INTEGER'\n      AND JSON_VALUE(NEW.snapshot_json,'$.taxPaisa')=item.tax_paisa AND item.tax_paisa>=0\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.customerSubtotalPaisa'))='INTEGER'\n      AND customer_subtotal BETWEEN 1 AND 9007199254740991\n      AND customer_subtotal=customer_unit*item.quantity\n      AND item.seller_discount_paisa+item.platform_discount_paisa<=customer_subtotal\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.customerTotalPaisa'))='INTEGER'\n      AND customer_total BETWEEN 0 AND 9007199254740991\n      AND customer_total=customer_subtotal-item.seller_discount_paisa-item.platform_discount_paisa+item.tax_paisa\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.creditAppliedPaisa'))='INTEGER'\n      AND credit_applied BETWEEN 0 AND purchase.wallet_credit_paisa\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.cashPayablePaisa'))='INTEGER'\n      AND cash_payable BETWEEN 0 AND 9007199254740991\n      AND cash_payable=customer_total-credit_applied\n      AND BINARY JSON_VALUE(NEW.snapshot_json,'$.commission.ruleVersion')=BINARY item.commission_rule_version\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.commission.settingVersionId')) IN ('STRING','NULL')\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.commission.acceptanceId')) IN ('STRING','NULL')\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.commission.bps'))='INTEGER'\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.commission.basePaisa'))='INTEGER'\n      AND JSON_VALUE(NEW.snapshot_json,'$.commission.basePaisa')=item.line_total_paisa\n      AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.commission.amountPaisa'))='INTEGER'\n      AND CAST(JSON_VALUE(NEW.snapshot_json,'$.commission.amountPaisa') AS DECIMAL(25,0)) BETWEEN 0 AND item.line_total_paisa\n      AND (\n        (BINARY JSON_VALUE(NEW.snapshot_json,'$.commission.kind')='registered'\n          AND managed.order_item_id IS NULL AND item.commission_rule_version<>'company-owned-v1'\n          AND BINARY JSON_VALUE(NEW.snapshot_json,'$.commission.agreementVersion')=BINARY item.seller_agreement_version\n          AND JSON_VALUE(NEW.snapshot_json,'$.commission.bps')=item.commission_bps\n          AND JSON_VALUE(NEW.snapshot_json,'$.commission.basePaisa')=item.commission_base_paisa\n          AND JSON_VALUE(NEW.snapshot_json,'$.commission.amountPaisa')=item.commission_paisa\n        ) OR\n        (BINARY JSON_VALUE(NEW.snapshot_json,'$.commission.kind')='company_owned'\n          AND managed.order_item_id IS NULL AND BINARY item.commission_rule_version='company-owned-v1'\n          AND BINARY JSON_VALUE(NEW.snapshot_json,'$.commission.agreementVersion')='company-owned-v1'\n          AND JSON_TYPE(JSON_EXTRACT(NEW.snapshot_json,'$.commission.settingVersionId'))='NULL'\n          AND JSON_VALUE(NEW.snapshot_json,'$.commission.bps')=0 AND JSON_VALUE(NEW.snapshot_json,'$.commission.amountPaisa')=0\n          AND customer_total=10000 AND cash_payable=10000\n          AND EXISTS(SELECT 1 FROM company_sale_lines l WHERE l.order_id=item.order_id AND l.order_item_id=item.id\n            AND BINARY l.permit_id=BINARY JSON_VALUE(NEW.snapshot_json,'$.commission.acceptanceId'))\n        ) OR\n        (BINARY JSON_VALUE(NEW.snapshot_json,'$.commission.kind')='managed_sale_linked'\n          AND managed.record_kind='live' AND managed.commercial_model='managed_sale_linked_percentage_v1'\n          AND managed.seller_id=item.seller_id\n          AND managed.product_value_paisa=item.unit_price_paisa*item.quantity\n          AND managed.maker_funded_discount_paisa=item.seller_discount_paisa\n          AND managed.platform_funded_discount_paisa=item.platform_discount_paisa\n          AND BINARY JSON_VALUE(NEW.snapshot_json,'$.commission.agreementVersion')=BINARY managed.agreement_version\n          AND (BINARY JSON_VALUE(NEW.snapshot_json,'$.commission.settingVersionId') <=> BINARY managed.terms_setting_version_id)\n          AND (BINARY JSON_VALUE(NEW.snapshot_json,'$.commission.acceptanceId') <=> BINARY managed.accepted_managed_detail_id)\n          AND JSON_VALUE(NEW.snapshot_json,'$.commission.bps')=managed.platform_retention_bps\n          AND JSON_VALUE(NEW.snapshot_json,'$.commission.basePaisa')=managed.eligible_base_paisa\n          AND JSON_VALUE(NEW.snapshot_json,'$.commission.amountPaisa')=managed.platform_retained_paisa\n        )\n      )\n  ) THEN\n    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='order_item_pricing_mismatch';\n  END IF;\nEND"
+      },
+      "requiredUniqueIndexes": {
+        "company_sale_permits.PRIMARY": [
+          "id"
+        ],
+        "company_sale_permits.company_sale_product": [
+          "product_id"
+        ],
+        "company_sale_permits.company_sale_request": [
+          "request_id"
+        ],
+        "company_sale_revocations.PRIMARY": [
+          "permit_id"
+        ],
+        "company_sale_lines.PRIMARY": [
+          "permit_id"
+        ],
+        "company_sale_lines.company_sale_order": [
+          "order_id"
+        ],
+        "company_sale_lines.company_sale_item": [
+          "order_item_id"
+        ]
+      }
     }
   ],
   "requiredTables": {
