@@ -14,7 +14,8 @@ void test('local runtime never selects a production origin even with a token', (
 
 void test('branch coverage reads live and older NCM field names without importing unrelated data', async () => {
   const client = createNcmClient(config(), async url => {
-    assert.equal(String(url), local.NCM_API_BASE_URL + '/api/v2/branches');
+    assert.ok(url instanceof URL);
+    assert.equal(url.href, local.NCM_API_BASE_URL + '/api/v2/branches');
     return Response.json([
       {name: 'TINKUNE', district_name: ' KATHMANDU ', areas_covered: 'Baneswor, Tinkune, ', phone: 'unused'},
       {branch: 'LAKESIDE', district: 'Kaski', covered_areas: ['Lakeside', '  ']},
