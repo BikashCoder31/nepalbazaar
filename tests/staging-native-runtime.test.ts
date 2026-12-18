@@ -170,7 +170,7 @@ void test('MariaDB loads items for the seller’s latest 100 orders', { skip: !e
         placed_at BIGINT, created_at BIGINT, payment_mode VARCHAR(24), shipping_address_json TEXT`],
       [`order_items`, `id VARCHAR(40) PRIMARY KEY, order_id VARCHAR(40), seller_id VARCHAR(40),
         product_id VARCHAR(40), fulfillment_status VARCHAR(24), product_name_snapshot VARCHAR(40),
-        quantity INT, line_total_paisa INT, commission_paisa INT`],
+        quantity INT, line_total_paisa INT, commission_paisa INT, commission_rule_version VARCHAR(100)`],
       ['product_media', 'id VARCHAR(40), product_id VARCHAR(40), mime_type VARCHAR(40), sort_order INT'],
       ['products', 'id VARCHAR(40), seller_id VARCHAR(40)'],
       ['product_publication_heads', 'product_id VARCHAR(40), current_version_id VARCHAR(40)'],
@@ -190,13 +190,15 @@ void test('MariaDB loads items for the seller’s latest 100 orders', { skip: !e
     const numbers = Array.from({ length: 101 }, (_, index) => index + 1);
     await queueConnection.query('INSERT INTO orders VALUES ?', [
       [...numbers.map(number => [`order-${number}`, `HB-TEST-${number}`, 'confirmed', number, number, 'cod', '{}']),
-        ['other-order', 'HB-TEST-OTHER', 'confirmed', 102, 102, 'cod', '{}']],
+        ['other-order', 'HB-TEST-OTHER', 'confirmed', 102, 102, 'cod', '{}'],
+        ['company-order', 'HB-TEST-COMPANY', 'confirmed', 103, 103, 'fonepay', '{}']],
     ]);
     await queueConnection.query('INSERT INTO order_items VALUES ?', [
-      [...numbers.map(number => [`item-${number}`, `order-${number}`, 'seller', 'product', 'confirmed', 'Test item', 1, 2500, 300]),
-        ['item-extra', 'order-101', 'seller', 'product', 'packing', 'Second test item', 1, 2500, 300],
-        ['item-other', 'order-101', 'other-seller', 'other-product', 'confirmed', 'Other seller item', 1, 2500, 300],
-        ['item-other-order', 'other-order', 'other-seller', 'other-product', 'confirmed', 'Other order', 1, 2500, 300]],
+      [...numbers.map(number => [`item-${number}`, `order-${number}`, 'seller', 'product', 'confirmed', 'Test item', 1, 2500, 300, 'registered-v1']),
+        ['item-extra', 'order-101', 'seller', 'product', 'packing', 'Second test item', 1, 2500, 300, null],
+        ['item-other', 'order-101', 'other-seller', 'other-product', 'confirmed', 'Other seller item', 1, 2500, 300, 'registered-v1'],
+        ['item-other-order', 'other-order', 'other-seller', 'other-product', 'confirmed', 'Other order', 1, 2500, 300, 'registered-v1'],
+        ['company-item', 'company-order', 'seller', 'product', 'confirmed', 'Company stock', 1, 10000, 0, 'company-owned-v1']],
     ]);
 
     const queueDb = nativeReadinessAdapter({
@@ -205,6 +207,7 @@ void test('MariaDB loads items for the seller’s latest 100 orders', { skip: !e
     const queue = await readSellerOrderQueue(queueDb, 'seller');
 
     assert.equal(queue.length, 100);
+    assert.ok(queue.every(order => order.id !== 'company-order'));
     assert.equal(queue[0].id, 'order-101');
     assert.equal(queue.at(-1)?.id, 'order-2');
     assert.deepEqual(queue[0].items.map(item => item.id), ['item-101', 'item-extra']);
