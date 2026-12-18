@@ -31,6 +31,23 @@ void test('only exact on in the checked local serve enables launch prices for ap
   } finally { f.dispose(); }
 });
 
+void test('local pricing requires the exact reviewed company sale pricing trigger', async () => {
+  const f = await publishedOfferFixture();
+  try {
+    const db = requireDatabase({DB: f.db, ...enabled});
+    const name = 'order_item_pricing_snapshot_insert';
+    const current = f.sqlite.prepare('SELECT sql FROM sqlite_schema WHERE name=?').get(name)!.sql as string;
+    assert.match(current, /company-owned-v1/);
+    assert.equal(await variantPricingEnabled(db), true);
+    f.sqlite.exec('DROP TRIGGER ' + name);
+    f.sqlite.exec(current.replaceAll('company-owned-v1', 'unreviewed-rule'));
+    const result = await inspectVariantPricingReadiness(db);
+    assert.equal(result.ready, false);
+    assert.ok(result.missing.includes('pricing-schema:definitions'));
+    await assert.rejects(() => getPublicOfferSet(db, f.productId), /Variant pricing is temporarily unavailable/);
+  } finally { f.dispose(); }
+});
+
 void test('live local readiness checks the exact unique partial index and blocks catalogue reads on drift', async () => {
   const f = await publishedOfferFixture();
   try {

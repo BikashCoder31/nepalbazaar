@@ -11,6 +11,8 @@ type PricingBindings = {
 // Pin the SQLite CREATE statements from migrations 0157–0159 and 0161–0163, with the 0176 trigger grouping,
 // ordered by object name. Table SQL includes column, key and CHECK definitions.
 const schemaDigest = '7b58a9c0c9bd3e8cebf6de977eb529fd6f4d83cab2f630c02efcebc99b58b3c6';
+// 0179 replaces only order_item_pricing_snapshot_insert in this inventory.
+const companySaleDigest = '744b7f0061ce88f65bcc4b6bde4428b8c5d408156025391c7240dbcabfab20b9';
 const tables = [
   'order_item_pricing_snapshots', 'order_delivery_shipment_allocations', 'order_delivery_unit_allocations',
   'order_delivery_unit_claims', 'order_delivery_unit_parcels', 'refund_variant_pricing_effects',
@@ -46,7 +48,8 @@ async function inspectLocalPricingSchema(db: D1Database) {
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
     // Exact post-upgrade inventory. No change to the other schema checks.
-    if (hex !== schemaDigest && hex !== 'cefee305c3ecd10c7435d25fec379a7be79c12ce6050ca627fba89f856f03b93') missing.push('pricing-schema:definitions');
+    if (hex !== schemaDigest && hex !== companySaleDigest &&
+        hex !== 'cefee305c3ecd10c7435d25fec379a7be79c12ce6050ca627fba89f856f03b93') missing.push('pricing-schema:definitions');
     if (settings?.foreign_keys !== 1 || settings.ignore_check_constraints !== 0) missing.push('pricing-schema:constraint-checks');
     return { ready: missing.length === 0, missing };
   } catch {
