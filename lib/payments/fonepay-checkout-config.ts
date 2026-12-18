@@ -38,7 +38,8 @@ export function readMerchant(environment: Record<string, string | undefined>, ex
   if (environment.NODE_ENV !== 'production' || environment.HASTABAZAAR_RUNTIME_ENV !== 'production' ||
       environment.HASTABAZAAR_PAYMENT_MODE === 'simulated') return null;
   const staging = mode === 'staging-restricted' || mode === 'staging-status';
-  const restricted = mode === 'restricted' || staging;
+  const deliveryTest = mode === 'restricted-delivery';
+  const restricted = mode === 'restricted' || staging || deliveryTest;
   const stagingUntil = staging ? stagingDeadline(environment) : null;
   if (staging) {
     if (!stagingUntil) return null;
@@ -54,12 +55,20 @@ export function readMerchant(environment: Record<string, string | undefined>, ex
     FONEPAY_CHECKOUT_MAX_PAISA: amountLimit,
   } = environment;
   const maxAmountPaisa = Number(amountLimit);
+  const deliverySellerId = environment.FONEPAY_CHECKOUT_TEST_SELLER_ID;
+  if (deliveryTest && (
+      ![deliverySellerId, buyerId, productId].every(id => /^[a-zA-Z0-9:_-]{1,100}$/.test(id ?? '')) ||
+      environment.FONEPAY_AUTO_RELEASE !== 'on' || environment.NCM_AUTO_BOOK_STAFF_ID ||
+      environment.NCM_DEMO_API_TOKEN || !environment.NCM_API_TOKEN ||
+      !/^https:\/\/portal\.nepalcanmove\.com\/?$/.test(environment.NCM_API_BASE_URL ?? '') ||
+      !/^[A-Za-z0-9_-]{32,512}$/.test(environment.NCM_WEBHOOK_KEY ?? ''))) return null;
   if ((restricted && (!buyerId?.trim() || !productId?.trim())) || !username?.trim() || username.includes(':') || !password ||
       !terminalId || !/^[a-zA-Z0-9]{1,16}$/.test(terminalId) || !passphrase || !keyPath ||
       !isAbsolute(keyPath) || resolve(keyPath) !== keyPath || inside(process.cwd(), keyPath) ||
       (environment.MEDIA_ROOT && inside(resolve(environment.MEDIA_ROOT), keyPath)) || !/^\d{3,9}$/.test(amountLimit ?? '') ||
       maxAmountPaisa < 100 || maxAmountPaisa > 999_999_900) return null;
   return { buyerId: restricted ? buyerId! : '', productId: restricted ? productId! : '', username, password, terminalId, keyPath, passphrase, maxAmountPaisa,
+    ...(deliveryTest ? {deliverySellerId} : {}),
     publicCheckout: !restricted, paused,
     ...(stagingUntil ? { stagingUntil } : {}),
     ...(environment.FONEPAY_AUTO_RELEASE === 'on' ? {autoRelease: true} : {}) } satisfies FonepayTarget & {

@@ -39,6 +39,15 @@ void test('standalone provider checks accept a private test key and reject missi
       FONEPAY_AUTO_RELEASE: '', NCM_AUTO_BOOK_STAFF_ID: '', NCM_API_TOKEN: '', NCM_WEBHOOK_KEY: '', NCM_API_BASE_URL: '',
     };
     assert.equal(check(pilot, '--restricted'), 0);
+    const delivery = { ...pilot, FONEPAY_CHECKOUT_MODE:'restricted-delivery',
+      FONEPAY_CHECKOUT_TEST_SELLER_ID:'fixture-shop', FONEPAY_AUTO_RELEASE:'on',
+      NCM_API_BASE_URL:'https://portal.nepalcanmove.com', NCM_API_TOKEN:'fictional-token',
+      NCM_WEBHOOK_KEY:'a'.repeat(43) };
+    assert.equal(check(delivery,'--restricted-delivery'),0);
+    for (const override of [{FONEPAY_CHECKOUT_TEST_SELLER_ID:''},{NCM_AUTO_BOOK_STAFF_ID:'staff'},
+      {NCM_API_TOKEN:''},{NCM_WEBHOOK_KEY:''},{FONEPAY_AUTO_RELEASE:'off'},{NCM_API_BASE_URL:'https://demo.nepalcanmove.com'},
+      {APP_ORIGIN:'https://staging.hastabazaar.com'}])
+      assert.equal(check({...delivery,...override},'--restricted-delivery'),1);
     const staging = {
       ...pilot, APP_ORIGIN: 'https://staging.hastabazaar.com', DB_HOST:'localhost', DB_PORT:'3306',
       DB_NAME:'hastabaz_staging', DB_USER:'hastabaz_stageapp', FONEPAY_CHECKOUT_MODE:'staging-restricted',

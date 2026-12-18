@@ -28,6 +28,7 @@ export function checkoutFonepay(
   return {
     buyerId,
     productId: config.productId,
+    deliverySellerId: config.deliverySellerId,
     terminalId: config.terminalId,
     maxAmountPaisa: config.maxAmountPaisa,
     publicCheckout: config.publicCheckout,
@@ -65,6 +66,9 @@ export async function paymentClient(
   }
   const config = readMerchant(process.env, true);
   if (simulate || !config || target.terminalId !== config.terminalId ||
+      target.deliverySellerId !== config.deliverySellerId ||
+      (config.deliverySellerId && (target.buyerId !== config.buyerId || target.productId !== config.productId ||
+        target.maxAmountPaisa !== config.maxAmountPaisa || !target.autoRelease || target.publicCheckout)) ||
       target.stagingUntil !== config.stagingUntil ||
       (config.stagingUntil && (target.buyerId !== config.buyerId || target.productId !== config.productId ||
         target.maxAmountPaisa !== config.maxAmountPaisa || target.autoRelease || target.publicCheckout ||

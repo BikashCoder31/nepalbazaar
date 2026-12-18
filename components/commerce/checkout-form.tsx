@@ -140,7 +140,8 @@ function ScopedCheckoutForm({
   const [cart, setCart] = useState<CartData | null>(null);
   const [paymentMethod,setPaymentMethod]=useState<CheckoutPaymentMethod>(paymentCapabilities.cod ? 'cod' :
     paymentCapabilities.manual_bank ? 'manual_bank' : paymentCapabilities.fonepay ? 'fonepay' : 'cod');
-  const placeOrderLabel = paymentMethod === 'fonepay' ? 'Continue to Fonepay' : paymentMethod === 'manual_bank' ? 'Place bank-transfer order' : 'Place COD order';
+  const placeOrderLabel = paymentCapabilities.deliveryTest && !paymentCapabilities.fonepay ? 'Order unavailable' :
+    paymentMethod === 'fonepay' ? 'Continue to Fonepay' : paymentMethod === 'manual_bank' ? 'Place bank-transfer order' : 'Place COD order';
   const [useWallet, setUseWallet] = useState(false);
   const [promoQuote, setPromoQuote] = useState<CheckoutPromoQuote | null>(null);
   const [promoPendingFor, setPromoPendingFor] = useState<{subtotalPaisa:number;pending:boolean}|null>(null);
@@ -858,11 +859,12 @@ function ScopedCheckoutForm({
                     <input className="mt-1 size-4 shrink-0 accent-[#14213d]" type="radio" name="paymentMethod" id="checkout-pay-fonepay" value="fonepay" checked={paymentMethod === 'fonepay'} onChange={() => setPaymentMethod('fonepay')} disabled={submitting || fonepayOutOfRange} />
                     <span><strong>Fonepay</strong>
                       {paymentCapabilities.fonepayStaging ? <strong className="block text-sm text-[#A8232E]">This test uses real money. We won’t ship this order.</strong> : null}
-                      <span className="block text-sm text-[#465573]">Pay with your banking app. We’ll check the payment for you.{paymentCapabilities.fonepayPilot ? ' For this test, leave out credit and discount codes.' : ''}{fonepayOutOfRange ? <span className="block font-semibold text-[#A8232E]">Choose another way to pay. Fonepay accepts totals from NPR 1 to {money(paymentCapabilities.fonepayLimit!)}.</span> : null}</span></span>
+                      {paymentCapabilities.deliveryTest ? <strong className="block text-sm text-[#A8232E]">This is a real payment. Staff will check the parcel before they request pickup.</strong> : null}
+                      <span className="block text-sm text-[#465573]">Pay with your banking app. We’ll check the payment for you.{paymentCapabilities.fonepayPilot ? ' For this test, leave out credit and discount codes.' : ''}{fonepayOutOfRange ? <span className="block font-semibold text-[#A8232E]">{paymentCapabilities.deliveryTest ? 'Check the delivery price.' : 'Choose another way to pay.'} Fonepay accepts totals from NPR 1 to {money(paymentCapabilities.fonepayLimit!)}.</span> : null}</span></span>
                   </label>
                 ) : null}
                 {paymentCapabilities.cod && paymentMethod === 'cod' && codConfirmationRequired ? <p className="rounded-xl bg-[#f1e4c5] p-3.5 text-sm leading-relaxed">{COD_CONFIRMATION_NOTICE}</p> : null}
-                {!paymentCapabilities.cod && !paymentCapabilities.manual_bank && !paymentCapabilities.fonepay ? <p className="text-sm">New payment methods are unavailable for this cart. You can still check a retained prior attempt.</p> : null}
+                {!paymentCapabilities.cod && !paymentCapabilities.manual_bank && !paymentCapabilities.fonepay ? <p className="text-sm">{paymentCapabilities.deliveryTest ? 'This shop is testing delivery. Remove its items to order from other shops.' : 'New payment methods are unavailable for this cart. You can still check a retained prior attempt.'}</p> : null}
               </div>
             ) : null}
             {customerEmail && !recoveryOnly ? (
@@ -987,6 +989,8 @@ function ScopedCheckoutForm({
           clearCheckoutRetry(checkoutAttemptKey);
           window.location.reload();
         }}>Review updated checkout</Button> : null}
+        {paymentCapabilities.deliveryTest && (!paymentCapabilities.fonepay || fonepayOutOfRange) ?
+          <output className="mt-3 block text-sm">{fonepayOutOfRange ? 'The total is outside the test limit. Check the delivery address or ask the shop for help.' : 'Only the test buyer can order one test item. Check your account and bag.'}</output> : null}
         {!recoveryOnly?<Button
           aria-label={submitting ? 'Placing order…' : placeOrderLabel}
           type="submit"

@@ -1,6 +1,7 @@
 import {getCart} from '../db/repositories/cart';
 import {getVerifiedCompanyReceivingAccount} from '../payments/company-accounts';
 import {fonepayStorageReady, type FonepayTarget} from '../payments/fonepay-checkout-orders';
+import {deliveryTestCart} from './delivery-test';
 
 export interface CheckoutPaymentCapabilities{
  readonly cod:boolean;
@@ -9,6 +10,7 @@ export interface CheckoutPaymentCapabilities{
  readonly fonepayLimit?:number;
  readonly fonepayPilot?:boolean;
  readonly fonepayStaging?:boolean;
+ readonly deliveryTest?:boolean;
  readonly state:'ready'|'empty'|'cart_unavailable'|'unknown';
 }
 const unavailable=(state:CheckoutPaymentCapabilities['state']):CheckoutPaymentCapabilities=>({cod:false,manual_bank:false,state});
@@ -22,6 +24,13 @@ export async function readCheckoutPaymentCapabilities(db:D1Database,input:{cartH
  let cart;try{cart=await getCart(db,input.cartHash);}catch{return unavailable('unknown');}
  if(!cart.items.length)return unavailable('empty');
  if(cart.hasUnavailableItems)return unavailable('cart_unavailable');
+ const test = deliveryTestCart(cart.items,input.customerId,input.fonepay);
+ if (test !== 'ordinary') {
+  if (test === 'reserved' || !await fonepayStorageReady(db))
+   return {...unavailable('cart_unavailable'),deliveryTest:true};
+  return {cod:false,manual_bank:false,fonepay:true,fonepayPilot:true,deliveryTest:true,
+    fonepayLimit:input.fonepay!.maxAmountPaisa,state:'ready'};
+ }
  // Validate the installed native lifecycle without reading or leaking customer/bank rows.
  const supported=async(sql:string)=>{try{await db.prepare(sql).all();return true;}catch{return false;}};
  const eligibleForFonepay = input.customerId && input.fonepay && !input.fonepay.paused && input.fonepay.buyerId === input.customerId && (input.fonepay.publicCheckout || cart.items.length === 1 &&

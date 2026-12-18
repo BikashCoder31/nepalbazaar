@@ -6,7 +6,7 @@ import { payableOrderTotalSql } from '../db/repositories/platform-service-fee';
 import { offerGuard } from '../products/offer-support';
 import { FonepayCheckoutError, type createFonepayCheckoutClient } from './fonepay-checkout-v2';
 
-export type FonepayTarget = { buyerId: string; productId: string; terminalId: string; maxAmountPaisa: number; autoRelease?: boolean; publicCheckout?:boolean; paused?:boolean; simulated?:boolean; stagingUntil?:number };
+export type FonepayTarget = { buyerId: string; productId: string; terminalId: string; maxAmountPaisa: number; autoRelease?: boolean; publicCheckout?:boolean; paused?:boolean; simulated?:boolean; stagingUntil?:number; deliverySellerId?:string };
 type Client = Pick<ReturnType<typeof createFonepayCheckoutClient>, 'generateQr'|'authenticate'|'getStatus'>;
 
 type StoredIntent = {
@@ -28,7 +28,7 @@ type StoredIntent = {
   traceId: string | null;
 };
 
-export function prepareFonepayIntent(db: D1Database, orderId: string, paymentId: string, terminalId: string, autoRelease = false, publicCheckout = false) {
+export function prepareFonepayIntent(db: D1Database, orderId: string, paymentId: string, terminalId: string, autoRelease = false, publicCheckout = false, deliverySellerId?: string) {
   const holdId=(db as D1Database & {dialect?:string}).dialect==='mariadb' ? "CONCAT('fp:',id)" : "'fp:' || id";
   const referenceLabel = orderId.replaceAll('-', '').slice(0, 30);
   const now = Date.now();
@@ -38,7 +38,7 @@ export function prepareFonepayIntent(db: D1Database, orderId: string, paymentId:
     db.prepare(`INSERT INTO order_fulfillment_holds(id,order_item_id,reason,source_type,source_id,
       prevents_preparation,prevents_handoff,started_at,review_due_at)
       SELECT ${holdId},id,'safety',?,?,1,1,?,? FROM order_items WHERE order_id=?`)
-      .bind(publicCheckout ? 'fonepay_public' : autoRelease ? 'fonepay_payment' : 'fonepay_pilot', orderId, now, now, orderId),
+      .bind(deliverySellerId ? 'fonepay_delivery_test' : publicCheckout ? 'fonepay_public' : autoRelease ? 'fonepay_payment' : 'fonepay_pilot', orderId, now, now, orderId),
   ];
 }
 
@@ -76,12 +76,14 @@ export async function readFonepayIntent(db: D1Database, target: FonepayTarget, o
     WHERE o.order_number=? AND o.customer_id=? AND f.terminal_id=? AND o.payment_mode='prepaid' AND o.currency='NPR'
     ${target.stagingUntil ? `AND EXISTS(SELECT 1 FROM order_fulfillment_holds h WHERE h.source_id=o.id
       AND h.source_type='fonepay_pilot' AND h.ended_at IS NULL AND h.prevents_preparation=1 AND h.prevents_handoff=1)` : ''}
+    ${target.deliverySellerId ? `AND EXISTS(SELECT 1 FROM order_items i JOIN order_fulfillment_holds h ON h.order_item_id=i.id
+      WHERE i.order_id=o.id AND i.seller_id=? AND h.source_type='fonepay_delivery_test' AND h.source_id=o.id)` : ''}
     AND p.provider='fonepay' AND p.currency='NPR' AND (p.amount_paisa=${payableOrderTotalSql('o')}
       OR (o.status='cancelled' AND p.status='cancelled')
       OR (f.captured_at IS NOT NULL AND f.trace_id IS NOT NULL AND p.amount_paisa=o.grand_total_paisa))
     AND (?=1 OR (EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.product_id=? AND i.quantity=1)
     AND (SELECT COUNT(*) FROM order_items i WHERE i.order_id=o.id)=1))`)
-    .bind(orderNumber, target.buyerId, target.terminalId, target.publicCheckout?1:0, target.productId).first<StoredIntent>();
+    .bind(orderNumber, target.buyerId, target.terminalId, ...(target.deliverySellerId ? [target.deliverySellerId] : []), target.publicCheckout?1:0, target.productId).first<StoredIntent>();
 }
 
 function isPending(intent: StoredIntent) {
@@ -206,6 +208,7 @@ async function releaseVerifiedPayment(db:D1Database,target:FonepayTarget,intent:
       AND (?=1 OR (SELECT COUNT(*) FROM order_items i WHERE i.order_id=o.id)=1)
       AND NOT EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=o.id AND (
         i.fulfillment_status<>'confirmed' OR (?=0 AND (i.product_id<>? OR i.quantity<>1))
+        ${target.deliverySellerId ? 'OR i.seller_id<>?' : ''}
         OR (SELECT COUNT(*) FROM order_fulfillment_holds h WHERE h.order_item_id=i.id AND h.ended_at IS NULL)<>1
         OR NOT EXISTS(SELECT 1 FROM order_fulfillment_holds h WHERE h.order_item_id=i.id
           AND h.source_type=? AND h.source_id=o.id AND h.reason='safety' AND h.ended_at IS NULL
@@ -213,8 +216,9 @@ async function releaseVerifiedPayment(db:D1Database,target:FonepayTarget,intent:
         OR EXISTS(SELECT 1 FROM seller_restrictions r WHERE r.seller_id=i.seller_id AND r.obligation_mode<>'allow_existing'
           AND (r.mode='disabled' OR (r.mode='suspended' AND r.suspended_until>?))))))`;
   const isPublic=target.publicCheckout?1:0;
-  const holdType=isPublic?'fonepay_public':'fonepay_payment';
-  const args=[orderId,target.buyerId,paymentId,amountPaisa,target.terminalId,referenceLabel,traceId,isPublic,isPublic,target.productId,holdType,now];
+  const holdType=target.deliverySellerId?'fonepay_delivery_test':isPublic?'fonepay_public':'fonepay_payment';
+  const args=[orderId,target.buyerId,paymentId,amountPaisa,target.terminalId,referenceLabel,traceId,isPublic,isPublic,target.productId,
+    ...(target.deliverySellerId ? [target.deliverySellerId] : []),holdType,now];
   if (!await db.prepare('SELECT 1 WHERE '+eligible).bind(...args).first()) return;
   const reason='Fonepay confirmed the exact order amount. Ready to pack.';
   try {
@@ -247,8 +251,8 @@ export async function checkOutstandingFonepay(db:D1Database,target:FonepayTarget
     WHERE o.customer_id=? AND f.terminal_id=? AND f.qr_requested_at IS NOT NULL AND f.qr_blocked_at IS NULL
       AND ((o.status='pending_payment' AND o.payment_status='pending') OR
         (?=1 AND o.status='placed' AND o.payment_status='paid' AND EXISTS(
-          SELECT 1 FROM order_fulfillment_holds h WHERE h.source_type='fonepay_payment' AND h.source_id=o.id AND h.ended_at IS NULL)))
-    LIMIT 1`).bind(target.buyerId,target.terminalId,target.autoRelease?1:0).first<{number:string}>();
+          SELECT 1 FROM order_fulfillment_holds h WHERE h.source_type=? AND h.source_id=o.id AND h.ended_at IS NULL)))
+    LIMIT 1`).bind(target.buyerId,target.terminalId,target.autoRelease?1:0,target.deliverySellerId?'fonepay_delivery_test':'fonepay_payment').first<{number:string}>();
   if (!row) return 'idle';
   const result = await checkFonepayPayment(db,target,row.number,client);
   return result?.status ?? 'review';

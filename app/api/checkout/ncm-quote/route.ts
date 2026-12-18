@@ -7,6 +7,9 @@ import { readBoundedJsonObject } from '@/lib/http/form-json-body';
 import { consumePublicRequestRateLimit, rateLimitJson } from '@/lib/http/rate-limit';
 import { isTrustedMutationRequest } from '@/lib/http/request-security';
 import { ncmRateCheckout, NcmQuoteError } from '@/lib/delivery/ncm-checkout';
+import { getCustomerUser } from '@/lib/auth/customer';
+import { checkoutFonepay } from '@/lib/payments/fonepay-service';
+import { deliveryTestCart } from '@/lib/checkout/delivery-test';
 
 function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -14,7 +17,8 @@ function json(body: unknown, status = 200) {
 
 export async function POST(request: Request): Promise<Response> {
   if (!isTrustedMutationRequest(request)) return json({ error: 'Request origin was not accepted.' }, 403);
-  const service = ncmRateCheckout(env);
+  const testing = process.env.FONEPAY_CHECKOUT_MODE === 'restricted-delivery';
+  const service = ncmRateCheckout(env,testing);
   if (!service) return json({ error: 'Reload checkout to see delivery options.' }, 409);
   const token = readCookie(request, CART_COOKIE);
   if (!token) return json({ error: 'Check your bag before you continue.' }, 409);
@@ -31,6 +35,11 @@ export async function POST(request: Request): Promise<Response> {
       return json({ error: 'Check the district, town and tole in your delivery address.' }, 400);
     const cart = await getCart(db, await hashOpaqueToken(token));
     if (!cart.items.length || cart.hasUnavailableItems) return json({ error: 'Check your bag before you continue.' }, 409);
+    if (testing) {
+      const buyer = (await getCustomerUser())?.userId;
+      if (deliveryTestCart(cart.items,buyer,checkoutFonepay(db,buyer)) !== 'eligible')
+        return json({ error: 'Check your account and bag before asking for a delivery price.' },409);
+    }
     const { quotes, deliveryPaisa } = await service.quote(db, cart.items.map(item => item.sellerId),
       { district, municipality: municipality.trim(), locality: locality.trim() });
     return json({ quotes, deliveryPaisa });

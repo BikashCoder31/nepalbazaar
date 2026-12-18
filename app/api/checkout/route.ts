@@ -102,7 +102,7 @@ export async function POST(request: Request): Promise<Response> {
       { versionId: configured.versionId, answers: configured.answers },
       resolveCheckoutContactPolicy((env as unknown as { CHECKOUT_CONTACT_POLICY?: string }).CHECKOUT_CONTACT_POLICY),
       Boolean(paymentCapabilities[parsed.value.paymentMethod??'cod']),
-      ncmRateCheckout(env) ?? ncmDemoCheckout(env),
+      ncmRateCheckout(env,paymentCapabilities.deliveryTest && paymentCapabilities.fonepay) ?? ncmDemoCheckout(env),
     );
     // A courier outage must never turn a committed order into a failed checkout.
     await planSellerPickups(database, env, result.orderNumber);

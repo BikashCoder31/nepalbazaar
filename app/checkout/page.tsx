@@ -53,7 +53,7 @@ export default async function CheckoutPage() {
             serviceFee={await getPlatformServiceFee(database)}
             policyContext={await getCheckoutPolicyContext()}
             deliveryRates={deliveryRates}
-            ncmQuotesEnabled={Boolean(ncmRateCheckout(env))}
+            ncmQuotesEnabled={Boolean(ncmRateCheckout(env,paymentCapabilities.deliveryTest && paymentCapabilities.fonepay))}
             ncmDemoQuotesEnabled={Boolean(ncmDemoCheckout(env))}
             walletBalancePaisa={wallet?.balancePaisa ?? 0}
             referralCampaign={wallet?.campaign}

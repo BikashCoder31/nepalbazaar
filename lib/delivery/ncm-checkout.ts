@@ -12,7 +12,9 @@ const unavailable = 'We could not get a delivery fee from Nepal Can Move. Try ag
 
 // Missing credentials must not switch an automatic order to district pricing.
 // Manual courier installations and the separate test-only demo retain their own rules.
-export function ncmRateCheckout(runtime: unknown) {
+export function ncmRateCheckout(runtime: unknown, deliveryTest = false) {
+  // Keep the usual delivery prices for other shops during the one-order test.
+  if (process.env.FONEPAY_CHECKOUT_MODE === 'restricted-delivery' && !deliveryTest) return undefined;
   const env = runtime as { NCM_AUTO_BOOK_STAFF_ID?: string; NCM_API_TOKEN?: string; NCM_API_BASE_URL?: string } | null;
   if (!env?.NCM_AUTO_BOOK_STAFF_ID && !env?.NCM_API_TOKEN && !env?.NCM_API_BASE_URL) return undefined;
   return {

@@ -14,6 +14,7 @@ import {processManualPaymentWindows} from '../../payments/payment-maintenance';
 import {operationalBusinessNotificationStatements} from '../../operations/business-notifications';
 import { orderMessageStatements } from '../../operations/order-message-statements';
 import { prepareFonepayIntent, type FonepayTarget } from '../../payments/fonepay-checkout-orders';
+import { deliveryTestCart } from '../../checkout/delivery-test';
 import {prepareNewCompanyPaymentInstruction} from '../../payments/company-accounts';
 import {calculateServiceDueAt} from '../../workflows/service-clock';
 import {checkoutCommitClock, checkoutCurrentPolicyGuards} from '../../checkout/commit-policy-guards';
@@ -344,7 +345,7 @@ async function createCodOrderAttempt(
 
   if(!allowNewOrders || fonepay && (!target || target.paused || target.buyerId !== customerId || ncmCheckout?.kind === 'demo'))throw new CheckoutUnavailableError('This payment method is temporarily unavailable. Your cart has been kept; no new order or payment was created.');
   const priorFonepayOrder = `SELECT 1 FROM fonepay_checkout_intents f JOIN orders o ON o.id=f.order_id
-    WHERE o.customer_id=? AND f.terminal_id=?${target?.stagingUntil ? '' : " AND o.status<>'cancelled'"}`;
+    WHERE o.customer_id=? AND f.terminal_id=?${target?.stagingUntil || target?.deliverySellerId ? '' : " AND o.status<>'cancelled'"}`;
   if (fonepay && !target!.publicCheckout && await database.prepare(priorFonepayOrder).bind(customerId, target!.terminalId).first()) {
     throw new CheckoutConflictError('Check the existing Fonepay pilot order in My orders.');
   }
@@ -406,6 +407,10 @@ async function createCodOrderAttempt(
     .bind(cartId)
     .all<CheckoutCartItem>();
   const items = itemResult.results;
+  const testScope = deliveryTestCart(items,customerId,target);
+  if (testScope === 'reserved' || (target?.deliverySellerId && testScope !== 'eligible') ||
+      (testScope === 'eligible' && (!fonepay || ncmCheckout?.kind !== 'ncm')))
+    throw new CheckoutUnavailableError('This shop is testing delivery. Remove its items to order from other shops.');
   if(items.length!==cart.items.length)throw new CheckoutConflictError('Your cart changed. Review every item before placing an order.');
   for(const item of items.filter(row=>row.offerId)) {
     const line=cart.items.find(row=>row.id===item.id);
@@ -555,6 +560,9 @@ async function createCodOrderAttempt(
   if (!estimate)
     throw new CheckoutConflictError('Enter your delivery district.');
   const courier = ncmCheckout?.kind === 'ncm' ? await ncmCheckout.quote(database, sellerIds, input.address) : undefined;
+  if (testScope === 'eligible' && (courier?.quotes.length !== 1 ||
+      courier.quotes[0].sellerId !== target?.deliverySellerId || courier.snapshot.deliveryType !== 'Door2Door'))
+    throw new CheckoutUnavailableError('Check the delivery address and get a fresh delivery price before paying.');
   const demo = ncmCheckout?.kind === 'demo' ? await ncmCheckout.quote(database, sellerIds, input.address.district) : undefined;
   const ncmDelivery = courier ?? demo;
   const delivery = ncmDelivery ? { ...estimate, chargePaisa: ncmDelivery.deliveryPaisa } : estimate;
@@ -868,6 +876,11 @@ async function createCodOrderAttempt(
         savedAddress.postalCode ?? '', ...(hasPin ? [savedAddress.latitude!, savedAddress.longitude!] : [])]));
   }
   statements.unshift(...checkoutContactGuards(database,contactProof),
+    ...(testScope === 'eligible' ? checkedCheckoutGuard(database, `EXISTS(SELECT 1 FROM users u
+      JOIN account_email_verifications v ON v.user_id=u.id AND v.email=LOWER(u.email) AND v.verified_at IS NOT NULL
+      WHERE u.id=? AND u.status='active') AND NOT EXISTS(SELECT 1 FROM order_items i
+      JOIN order_fulfillment_holds h ON h.order_item_id=i.id AND h.source_id=i.order_id
+      WHERE i.seller_id=? AND h.source_type='fonepay_delivery_test')`, [customerId,target!.deliverySellerId!]) : []),
     ...((promo || fonepay) && customerId ? promoCustomerGuards(database,customerId,input.customerAuthSubject!) : []),
     ...(fonepay && target?.stagingUntil ? checkedCheckoutGuard(database, `${checkoutCommitClock(database)} < ?`, [target.stagingUntil]) : []),
     ...(fonepay && !target!.publicCheckout ? checkedCheckoutGuard(database, `NOT EXISTS(${priorFonepayOrder})`, [customerId, target!.terminalId]) : []),
@@ -1265,7 +1278,7 @@ async function createCodOrderAttempt(
         now,
       ),
   );
-  if (fonepay) statements.push(...prepareFonepayIntent(database, id, paymentId, target!.terminalId, target!.autoRelease, target!.publicCheckout));
+  if (fonepay) statements.push(...prepareFonepayIntent(database, id, paymentId, target!.terminalId, target!.autoRelease, target!.publicCheckout, target!.deliverySellerId));
 
   if (form) statements.push(buildFormAnswerInsert(database, {
     formId: 'commerce.checkout', requestId: input.idempotencyKey,
