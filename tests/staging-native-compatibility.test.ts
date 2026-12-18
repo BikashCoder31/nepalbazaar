@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { translateSqliteSql } from '../lib/runtime/node-bindings';
+import { companySaleReady } from '../lib/orders/company-parcel';
+
+void test('company packing and pickup use a MariaDB-safe alias for the matching company response', () => {
+  const sql = translateSqliteSql(companySaleReady);
+  // MariaDB 10.11 treats PORTION as a keyword even when SQLite accepts it.
+  assert.doesNotMatch(sql, /\bportion\b/i);
+  const alias = sql.match(/JOIN order_response_portions (?:AS )?(\w+) ON/i)?.[1];
+  assert.ok(alias);
+  for (const predicate of ['id=r.portion_id', 'order_id=o.id', 'seller_id=i.seller_id', "operator_mode='company'"]) {
+    assert.ok(sql.includes(`${alias}.${predicate}`), predicate);
+  }
+});
 
 void test('native scheduled-state guards distinguish NULL from zero', () => {
   assert.equal(translateSqliteSql('WHERE draft_revision IS ? AND c.scheduled_revision IS NOT ? AND scheduled_for IS ?'),

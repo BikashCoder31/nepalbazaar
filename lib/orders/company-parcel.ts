@@ -12,10 +12,10 @@ export const companySaleReady = `${companyOwnedItemSql('i')} AND i.quantity=1 AN
   JOIN fonepay_checkout_intents f ON f.order_id=o.id
   JOIN payments pay ON pay.id=f.payment_id AND pay.order_id=o.id
   JOIN order_response_items r ON r.order_item_id=line.order_item_id
-  JOIN order_response_portions portion ON portion.id=r.portion_id AND portion.order_id=o.id
+  JOIN order_response_portions company_response ON company_response.id=r.portion_id AND company_response.order_id=o.id
   WHERE line.order_item_id=i.id AND line.order_id=i.order_id AND permit.seller_id=i.seller_id
     AND permit.product_id=i.product_id AND scope.company_entity_reference=?
-    AND portion.seller_id=i.seller_id AND portion.operator_mode='company'
+    AND company_response.seller_id=i.seller_id AND company_response.operator_mode='company'
     AND o.status IN ('confirmed','packing','ready_for_pickup') AND o.payment_mode='prepaid' AND o.payment_status='paid'
     AND o.currency='NPR' AND pay.provider='fonepay' AND pay.status='captured' AND pay.currency=o.currency
     AND o.grand_total_paisa=${COMPANY_SALE_PRICE.maximumPaisa} AND pay.amount_paisa=o.grand_total_paisa
