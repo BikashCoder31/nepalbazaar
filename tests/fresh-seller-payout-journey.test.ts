@@ -1265,7 +1265,7 @@ async function paySeller(
       packetId,
       outcome: 'paid' as const,
       amountPaisa: expected,
-      bankAt: Date.now(),
+      bankAt: finish.now,
       transactionIdentity: 'TEST-CLAY-TRANSFER-OUT',
       evidenceReference: 'TEST-CLAY-DEBIT-CONFIRMED',
       completedTransferConfirmed: true,
@@ -1535,13 +1535,14 @@ for (const [path, shop, product] of [
         await buyerRecords(db, accounts, order);
         const accountVersionId = await companyAccount(db);
         if (order.paymentReference) {
+          const credit = command('company-qr-credit');
           const receipt = await recordBankReceipt(
             db,
-            command('company-qr-credit'),
+            credit,
             {
               accountVersionId,
               transactionIdentity: 'TEST-QR-CREDIT',
-              bankAt: Date.now(),
+              bankAt: credit.now,
               amountMinor: order.total,
               currency: 'NPR',
               payerReference: order.paymentReference,
