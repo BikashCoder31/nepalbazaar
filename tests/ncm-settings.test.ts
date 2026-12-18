@@ -40,7 +40,7 @@ void test('staff connect, cache branches once a day, confirm an address revision
     endpoints.push(request.url ?? '');
     response.setHeader('Content-Type', 'application/json');
     response.end(JSON.stringify(request.url === '/api/v2/vendor/assigned-branches' ? ['KATHMANDU'] :
-      [{name:'KATHMANDU',district:'Kathmandu',covered_areas:['Tinkune']}]));
+      [{name:'KATHMANDU',district_name:'KATHMANDU',areas_covered:'Tinkune, Baneswor'}]));
   });
   try {
     await new Promise<void>((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject));

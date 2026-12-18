@@ -189,10 +189,10 @@ export function createNcmClient(configuration: NcmApiConfiguration, fetchImpl: t
       for (const value of payload) {
         const row = record(value);
         const name = clean(row.name ?? row.branch, 100);
-        const areaValues = row.covered_areas;
+        const areaValues = row.areas_covered ?? row.covered_areas;
         const areas = (Array.isArray(areaValues) ? areaValues : typeof areaValues === 'string' ? areaValues.split(',') : [])
           .map(area => clean(area, 120)).filter(Boolean);
-        if (name) branches.set(name, { name, district: clean(row.district, 120), areas });
+        if (name) branches.set(name, { name, district: clean(row.district_name ?? row.district, 120), areas });
       }
       if (!branches.size) throw new NcmApiError('uncertain', 'NCM did not return recognizable branch names.');
       return [...branches.values()];

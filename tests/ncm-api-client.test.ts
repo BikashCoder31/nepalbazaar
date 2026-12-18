@@ -12,6 +12,22 @@ void test('local runtime never selects a production origin even with a token', (
   assert.equal(ncmApiConfiguration({ ...local, HASTABAZAAR_RUNTIME_ENV: 'production' }), null);
 });
 
+void test('branch coverage reads live and older NCM field names without importing unrelated data', async () => {
+  const client = createNcmClient(config(), async url => {
+    assert.equal(String(url), local.NCM_API_BASE_URL + '/api/v2/branches');
+    return Response.json([
+      {name: 'TINKUNE', district_name: ' KATHMANDU ', areas_covered: 'Baneswor, Tinkune, ', phone: 'unused'},
+      {branch: 'LAKESIDE', district: 'Kaski', covered_areas: ['Lakeside', '  ']},
+      {name: 'EMPTY', district_name: 'KASKI', areas_covered: null},
+    ]);
+  });
+  assert.deepEqual(await client.branches(), [
+    {name: 'TINKUNE', district: 'KATHMANDU', areas: ['Baneswor', 'Tinkune']},
+    {name: 'LAKESIDE', district: 'Kaski', areas: ['Lakeside']},
+    {name: 'EMPTY', district: 'KASKI', areas: []},
+  ]);
+});
+
 void test('assigned branches and quote use the documented method, auth and query', async () => {
   const client = createNcmClient(config(), async (url, options) => {
     assert.ok(url instanceof URL);
