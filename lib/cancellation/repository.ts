@@ -1,3 +1,6 @@
+import { companyDetails } from '../content/company-details';
+import { unshippedCompanyReplacement } from '../orders/company-parcel';
+import { companyOwnedItemSql } from '../payments/company-owned';
 import { guestReceiptMatchSql } from '../orders/receipt-access';
 import { routeNewReviewTask } from '../workflows/review-tasks';
 import {readActionProof,type ActionReference,type AtomicActionProof} from '../orders/action-recovery';
@@ -123,7 +126,22 @@ async function source(db: D1Database, a: CancellationAccess) {
     .first<Order>();
   if (!order)
     throw new CancellationConflictError('Order access could not be verified.');
-  if (order.paymentMode === 'prepaid' && await db.prepare("SELECT 1 FROM payments WHERE order_id=? AND provider='fonepay'").bind(order.id).first()) {
+  const company = order.paymentMode === 'prepaid' && Boolean(await db.prepare(
+    `SELECT 1 FROM order_items i WHERE i.order_id=? AND ${companyOwnedItemSql('i')}`,
+  ).bind(order.id).first());
+  if (company) {
+    // A completed decision remains readable after stock release and payment
+    // reconciliation. A closed order cannot start another cancellation.
+    const evidence = order.status === 'cancelled'
+      ? await db.prepare(`SELECT 1 FROM order_cancellation_events e
+          JOIN cancellation_refund_sources c ON c.id=e.id AND c.order_id=e.order_id
+          WHERE e.order_id=? AND c.cash_paisa=? AND c.customer_id=?`)
+          .bind(order.id,order.total,order.customerId).first()
+      : await db.prepare('SELECT 1 WHERE '+unshippedCompanyReplacement)
+          .bind(order.id,companyDetails.entityReference).first();
+    if (!evidence)
+      throw new CancellationConflictError('Ask Hastabazaar to check the Fonepay payment and delivery before cancelling.');
+  } else if (order.paymentMode === 'prepaid' && await db.prepare("SELECT 1 FROM payments WHERE order_id=? AND provider='fonepay'").bind(order.id).first()) {
     const released=await db.prepare(`SELECT 1 FROM fonepay_checkout_intents f
       JOIN payments p ON p.id=f.payment_id AND p.order_id=f.order_id
       WHERE f.order_id=? AND p.provider='fonepay' AND p.status IN ('captured','part_refunded') AND p.currency='NPR' AND p.amount_paisa=?
@@ -172,7 +190,7 @@ async function source(db: D1Database, a: CancellationAccess) {
       .bind(order.id)
       .all<Parcel>()
   ).results;
-  return { order, items, parcels, storedLineTotals };
+  return { order, items, parcels, storedLineTotals, company };
 }
 async function deliveryRule(db: D1Database, order: Order, items: readonly Item[]) {
  if (usesSellerShipmentDelivery(order.deliverySnapshot)) {
@@ -556,6 +574,8 @@ export async function cancelSelectedParcels(
     return { status: 'review_requested', id: o.requestId };
   }
   const p = await cancellationPreview(db, a, o.sellerIds);
+  const companyGuard = () => p.company
+    ? guard(db,unshippedCompanyReplacement,[p.order.id,companyDetails.entityReference]) : [];
   if (o.codNotConfirmed && p.reviewRequired)
     throw new CancellationConflictError('The order changed. Open the order to review its cancellation.');
   if (p.fingerprint !== o.fingerprint && (o.reviewId || !p.reviewRequired))
@@ -596,6 +616,7 @@ export async function cancelSelectedParcels(
         .prepare('UPDATE orders SET updated_at=updated_at WHERE id=?')
         .bind(p.order.id),
       ...inferredSellerGuard(),
+      ...companyGuard(),
       ...guard(
         db,
         'EXISTS(SELECT 1 FROM orders WHERE id=? AND cancellation_version=?)',
@@ -670,6 +691,7 @@ export async function cancelSelectedParcels(
       )
       .bind(o.requestId, p.order.id, p.order.version),
     ...inferredSellerGuard(),
+    ...companyGuard(),
     ...guard(
       db,
       'EXISTS(SELECT 1 FROM orders WHERE id=? AND cancellation_version=? AND operation_request_id=?)',
@@ -1057,6 +1079,20 @@ export async function cancelSelectedParcels(
   }
   statements.push(...await prepareCancellationTender(db,{eventId:o.requestId,orderId:p.order.id,customerId:p.order.customerId,actorId:a.actorId??null,payablePaisa:p.next.total,walletRestoredPaisa:p.walletRestored,selectedSellerIds:p.selected,retainedParcels:p.next.parcels,now:o.now}));
   statements.push(...await prepareCancelledManualPayment(db,{orderId:p.order.id,requestId:o.requestId,actorId:authority?.role==='super_admin'?actorId:null,now:o.now}),...privateParcelGuard());
+  // A cancellation records cash owed. It cannot settle a refund or change
+  // the captured payment. Roll back the whole batch if either fact changed.
+  if (p.company) statements.push(...guard(db,`EXISTS(SELECT 1 FROM cancellation_refund_sources c
+    JOIN orders o ON o.id=c.order_id AND o.customer_id=c.customer_id
+    JOIN fonepay_checkout_intents f ON f.order_id=o.id
+    JOIN payments pay ON pay.id=f.payment_id AND pay.order_id=o.id
+    WHERE c.id=? AND c.order_id=? AND c.customer_id=? AND c.state='authorized' AND c.cash_paisa=?
+      AND c.wallet_restored_paisa=0 AND c.revised_payable_paisa=0 AND c.actual_collected_paisa=c.cash_paisa
+      AND o.status='cancelled' AND o.payment_status='paid' AND pay.status='captured'
+      AND pay.currency='NPR' AND pay.provider='fonepay' AND pay.amount_paisa=c.cash_paisa
+      AND f.captured_at IS NOT NULL AND f.qr_blocked_at IS NULL AND LENGTH(TRIM(f.trace_id))>0
+      AND NOT EXISTS(SELECT 1 FROM shipping_jobs j WHERE j.order_id=o.id AND j.direction='outbound')
+      AND NOT EXISTS(SELECT 1 FROM refund_obligations refund WHERE refund.order_id=o.id))`,
+    [o.requestId,p.order.id,p.order.customerId,p.order.total]));
   if (authority) statements.push(...authority.statements);
   try {
     await db.batch([...statements,...(o.originalProof?.statements??[])]);

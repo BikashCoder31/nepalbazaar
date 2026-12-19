@@ -9,6 +9,8 @@ import { getLiveManagedInvoiceDocument } from '../lib/db/repositories/live-manag
 import { getOrderDocument, getOrderDocumentView } from '../lib/db/repositories/orders';
 import { orderPaymentLabel } from '../lib/documents/order-payment';
 import { payByTestQr } from './helpers/automatic-order-fixture';
+import { executeFixtureRefund } from './helpers/execute-fixture-refund';
+import { cancellationChoices, cancellationOutcome, cancellationPreview, cancelSelectedParcels } from '../lib/cancellation/repository';
 import { getCart } from '../lib/db/repositories/cart';
 import { CART_COOKIE } from '../lib/cart/session';
 import { revokeCompanySale } from '../lib/checkout/company-sale';
@@ -327,12 +329,73 @@ void test('one company sale invoices once, releases to staff after verified paym
         return [document.snapshot,summary];
       };
       const originals=await verifyDocuments('Pending');
+      const customer={customerId:buyerId,orderNumber:receipt2.orderNumber};
+      const staff={actorId:'reviewer',orderNumber:receipt2.orderNumber};
+      const sellerIds=[sellerId];
+      await assert.rejects(cancellationPreview(db,customer,sellerIds),/Fonepay/);
       await payByTestQr(db,target,receipt2.orderNumber);
       assert.deepEqual(await verifyDocuments('Paid'),originals);
       assert.equal((await current())?.orderStatus,'cancelled');
       assert.equal((await readFonepayIntent(db,target,receipt2.orderNumber))?.orderStatus,'confirmed');
       assert.equal((await listCompanyPreparationGroups(db,second.orderId)).length,1);
       assert.deepEqual(await listCompanyPreparationGroups(db,orderId),[]);
+      await assert.rejects(cancellationChoices(db,{...customer,customerId:'other'}),/access/);
+      const preview=await cancellationPreview(db,customer,sellerIds);
+      assert.equal(preview.reviewRequired,true);
+      assert.equal(preview.executionBlocked,false);
+      assert.equal(preview.next.total,0);
+      const requestId='company-return-before-dispatch';
+      const {POST:cancel}=await import('../app/orders/[orderNumber]/cancel/route');
+      const cancelFromOrder=async(body:Record<string,unknown>)=>{
+        const response=await cancel(request('/orders/'+customer.orderNumber+'/cancel',
+          {sellerIds,formVersion:1,customAnswers:[],...body}),{params:Promise.resolve({orderNumber:customer.orderNumber})});
+        assert.equal(response.status,200,await response.clone().text());
+        return response.json() as Promise<{fingerprint?:string;status?:string}>;
+      };
+      assert.equal((await cancelFromOrder({action:'preview'})).fingerprint,preview.fingerprint);
+      const requestReview=()=>cancelFromOrder({action:'confirm',requestId,
+        fingerprint:preview.fingerprint,reason:'Request review before courier collection.'});
+      assert.deepEqual(await requestReview(),{id:requestId,status:'review_requested'});
+      assert.equal((await requestReview()).status,'review_requested');
+      assert.equal(stock()?.reserved,1);
+      assert.deepEqual(await listCompanyPreparationGroups(db,second.orderId),[]);
+      const refunds=()=>sqlite.prepare('SELECT state,cash_paisa AS cash,wallet_restored_paisa AS wallet FROM cancellation_refund_sources WHERE order_id=?').all(second.orderId);
+      assert.equal(refunds().length,0);
+      const reviewed=await cancellationPreview(db,staff,sellerIds);
+      const approvalId='review:'+requestId;
+      const form=await validateSellerFormSubmission(db,'staff.cancellation-review',1,[],approvalId);
+      const approval={sellerIds,requestId:approvalId,reviewId:requestId,
+        form:{formId:'staff.cancellation-review' as const,requestId:approvalId,versionId:form.versionId,answers:form.answers},
+        fingerprint:reviewed.fingerprint,note:'Confirm no handoff and return the full prepaid amount.',now:Date.now()};
+      await assert.rejects(cancelSelectedParcels(db,customer,approval));
+      sqlite.exec('SAVEPOINT payment_change');
+      sqlite.prepare("UPDATE payments SET status='part_refunded' WHERE order_id=?").run(second.orderId);
+      await assert.rejects(cancelSelectedParcels(db,staff,approval),/Fonepay/);
+      sqlite.exec('ROLLBACK TO payment_change; RELEASE payment_change');
+      // If the original payment changes inside the review transaction, even
+      // the stock and review decision must roll back with the refund record.
+      sqlite.exec(`CREATE TEMP TRIGGER changed_on_approval BEFORE UPDATE OF status ON order_cancellation_reviews
+        WHEN NEW.status='approved' BEGIN UPDATE payments SET status='part_refunded' WHERE order_id=NEW.order_id; END;`);
+      await assert.rejects(cancelSelectedParcels(db,staff,approval),/order changed/i);
+      sqlite.exec('DROP TRIGGER changed_on_approval');
+      assert.equal((await cancellationOutcome(db,customer,requestId))?.decision,'pending');
+      assert.equal(refunds().length,0);
+      assert.equal(stock()?.reserved,1);
+      assert.equal((await cancelSelectedParcels(db,staff,approval)).status,'cancelled');
+      assert.equal((await cancelSelectedParcels(db,staff,approval)).status,'cancelled');
+      assert.equal((await cancellationOutcome(db,customer,requestId))?.decision,'approved');
+      assert.equal(stock()?.available,1);
+      assert.equal(stock()?.reserved,0);
+      assert.equal(invoiceCounter(),2);
+      await assert.rejects(add(buyerId));
+      assert.deepEqual(refunds().map(r=>[r.state,r.cash,r.wallet]),[['authorized',22000,0]]);
+      assert.deepEqual(await verifyDocuments('Paid'),originals);
+      await executeFixtureRefund(db,{actorId:staff.actorId,customerId:buyerId,kind:'cancellation',sourceId:approval.requestId});
+      assert.deepEqual(refunds().map(r=>[r.state,r.cash]),[['paid',22000]]);
+      assert.deepEqual(await verifyDocuments('Refunded'),originals);
+      assert.equal((await cancellationOutcome(db,customer,requestId))?.decision,'approved');
+      assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM refund_obligations WHERE order_id=?').get(second.orderId)?.n,1);
+      assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM managed_entitlements').get()?.n,0);
       assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM seller_ledger_entries').get()?.n,0);
       assert.equal(ncm.bookings+ncm.tickets,0);
       return;
