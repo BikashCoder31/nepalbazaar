@@ -1,5 +1,5 @@
 import {companySlogan} from '@/lib/content/company-details';
-import {OrderOfferDetails} from './order-offer-details';
+import {documentSku,OrderOfferDetails} from './order-offer-details';
 import { buildCode39Barcode, buildInvoiceQr } from '@/lib/documents/machine-codes';
 /* oxlint-disable next/no-img-element -- Print documents use exact logo/private stamp URLs without an optimization proxy. */
 import { amountInWords, documentDate, documentTime, documentMoney, formatBillNumber, type ReceiptGroup } from '@/lib/documents/billing';
@@ -184,15 +184,15 @@ export function ApprovedBillingDocument({snapshot,kind,documentNumber,group,stam
       <thead><tr>{(receipt?['S.N.',invoice?'Item and details':'Description / supplier','Qty','Unit','Rate (NPR)','Amount (NPR)']:['S.N.','Product / shop','Platform SKU','Seller SKU','Selected option','Qty','List price (NPR)','Unit price* (NPR)','Amount (NPR)']).map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
       <tbody>{items.map((item,index)=><tr key={item.orderItemId??`${item.sku}-${index}`}>
         <BillField label="Item">{index+1}</BillField>
-        <td><strong>{item.productName}</strong><OrderOfferDetails offer={item.offerSnapshot}/>{invoice?(!item.offerSnapshot&&item.variant?<p>{item.variant}</p>:null):<><p>{billing.shopInvoices?'Sold by '+(item.shopName||item.sellerName):item.makerName?'Supplied by '+item.makerName:'Sold by '+item.sellerName}</p>
+        <td><strong>{item.productName}</strong><OrderOfferDetails forDocument offer={item.offerSnapshot}/>{invoice?(!item.offerSnapshot&&item.variant?<p>{item.variant}</p>:null):<><p>{billing.shopInvoices?'Sold by '+(item.shopName||item.sellerName):item.makerName?'Supplied by '+item.makerName:'Sold by '+item.sellerName}</p>
         <p className="bill-ref">{item.makerName?'Supplier ref:':'Seller ref:'} {item.sellerId||'—'}</p></>}
-        {receipt?<><p className="bill-ref">Platform SKU: {item.sku}</p><p className="bill-ref">Seller SKU: {item.sellerSku||'—'}</p></>:null}</td>
+        {receipt?<><p className="bill-ref">Platform SKU: {documentSku(item.sku)}</p><p className="bill-ref">Seller SKU: {item.sellerSku||'—'}</p></>:null}</td>
         {receipt ? <>
           <BillField label="Quantity">{item.quantity}</BillField>
           <BillField label="Unit">{item.offerSnapshot ? 'offer' : 'pc'}</BillField>
           <BillField label="Price each (NPR)" numeric>{documentMoney(item.listPricePaisa??item.unitPricePaisa)}</BillField>
         </> : <>
-          <BillField label="Platform SKU">{item.sku}</BillField>
+          <BillField label="Platform SKU">{documentSku(item.sku)}</BillField>
           <BillField label="Seller SKU">{item.sellerSku||'—'}</BillField>
           <BillField label="Selected option">{item.variant||'—'}</BillField>
           <BillField label="Quantity">{item.quantity} {item.offerSnapshot ? 'offer' : 'pc'}</BillField>

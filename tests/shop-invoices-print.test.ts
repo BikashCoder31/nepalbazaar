@@ -23,7 +23,14 @@ void test('shop invoices fit phones and A4, and each QR shows only that shop’s
     const first={...snap.items[0],quantity:1,lineTotalPaisa:snap.items[0].unitPricePaisa};
     const second={...first,orderItemId:'line-2',productId:'item-2',productName:'Painted bookmark',
       quantity:2,unitPricePaisa:first.unitPricePaisa/2,listPricePaisa:first.listPricePaisa!/2};
-    snap.items=[first,second,...snap.items.slice(1)];
+    const sku='HB-AAAA1111BBBB2222CCCC3333DDDD4444-AB1234CD';
+    const offer={sku,productId:'item-1',offerId:'offer-1',revision:'v1',productName:first.productName,
+      sellerSku:null,mediaId:null,selection:[],currency:'NPR',sellingPaisa:first.unitPricePaisa,
+      compareAtPaisa:null,baseUnit:'piece',unitsPerOffer:1,legacySelectionUnknown:false} as const;
+    const other=sku.slice(0,-8)+'9000FEDC';
+    snap.items=[{...first,sku,offerSnapshot:offer},{...second,sku:other,sellerSku:'BOOKMARK',
+      offerSnapshot:{...offer,sku:other,sellerSku:'BOOKMARK',productName:second.productName,productId:'item-2',
+        offerId:'offer-2',selection:[{name:'Colour',value:'Blue'}],unitsPerOffer:2}},...snap.items.slice(1)];
     const groups=buildReceiptGroups(snap);
     assert.equal(groups.length,2);
     for(const group of groups){
@@ -36,7 +43,15 @@ void test('shop invoices fit phones and A4, and each QR shows only that shop’s
       for(const width of [320,390,1280]){
         await page.setViewportSize({width,height:975});
         assert.equal(await page.locator('.invoice-facts dd').last().innerText(),'Partly refunded');
-        assert.doesNotMatch(await page.locator('body').innerText(),/at issue|tax invoice|later payments or changes/i);
+        const content=await page.locator('body').innerText();
+        assert.doesNotMatch(content,/at issue|tax invoice|later payments or changes|1 piece per offer|HB-AAAA1111/i);
+        if(group.items.some(item=>item.sku===sku)){
+          assert.equal(content.split('AB1234CD').length,2);
+          assert.match(content,/Platform SKU: AB1234CD/);
+          assert.match(content,/Platform SKU: 9000FEDC/);
+          assert.match(content,/Seller SKU: BOOKMARK/);
+          assert.match(content,/Colour: Blue · 2 pieces per offer/);
+        }
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'page fits '+width);
         assert.ok(await page.locator('footer img').evaluate((img:HTMLImageElement)=>img.naturalWidth>0));
         assert.ok(await page.locator('.bill-scroll').evaluate((node:HTMLElement)=>node.scrollWidth<=node.clientWidth));

@@ -1,4 +1,4 @@
-import {OrderOfferDetails} from '@/components/commerce/order-offer-details';
+import {documentSku,OrderOfferDetails} from '@/components/commerce/order-offer-details';
 import { env } from 'cloudflare:workers';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -124,9 +124,9 @@ export default async function OrderDocumentPage({
                     className="border-b"
                   >
                     <td className="py-4 pr-4">
-                      <strong>{item.productName}</strong><OrderOfferDetails offer={item.offerSnapshot} />
+                      <strong>{item.productName}</strong><OrderOfferDetails forDocument offer={item.offerSnapshot} />
                       <span className="block text-xs text-muted-foreground">
-                        SKU {item.sku}
+                        Platform SKU: {documentSku(item.sku)}
                       </span>
                     </td>
                     <td className="py-4 pr-4">{item.makerName ? <><span className="block">Supplied by {item.makerName}</span><span className="block text-xs">{item.legalSellerName ? `Sold and invoiced by ${item.legalSellerName}` : `Recorded seller: ${item.sellerName} · Invoice identity requires review`}</span></> : <>Sold by {item.sellerName}<span className="block text-xs">Through Hastabazaar</span>{item.legalSellerName ? <span className="block text-xs">Legal seller and invoice issuer: {item.legalSellerName}</span> : null}</>}</td>

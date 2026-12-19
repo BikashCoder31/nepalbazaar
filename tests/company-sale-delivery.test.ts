@@ -313,6 +313,11 @@ void test('one company sale invoices once, releases to staff after verified paym
         const summaryHtml=renderToStaticMarkup(createElement(ApprovedBillingDocument,{
           snapshot:summary.snapshot,kind:'order_statement',documentNumber:summary.documentNumber,paymentLabel:orderPaymentLabel(summary),
         }));
+        const shortCode=document.group.items[0].sku.slice(-8);
+        for(const html of [invoiceHtml,summaryHtml]){
+          assert.equal(html.split(shortCode).length,2);
+          assert.doesNotMatch(html,/1 piece per offer|per offer · SKU/);
+        }
         assert.ok(invoiceHtml.includes('<dd>'+expected+'</dd>'));
         assert.ok(summaryHtml.includes('Order payment status: '+expected));
         assert.doesNotMatch(invoiceHtml+summaryHtml,/Unpaid|at issue|Due: On delivery|Invoice 1 of 1|tax invoice/i);
