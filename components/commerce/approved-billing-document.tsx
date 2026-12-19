@@ -74,7 +74,7 @@ const styles=`
 .shop-bill .invoice-thanks{text-align:center;font:bold 19px Georgia,serif;margin:18px auto}
 .shop-bill footer{border-top:1.5px solid #161c24;padding-top:12px;font-size:12px}
 .shop-bill footer img{width:40px;height:40px}
-.shop-bill footer>div:last-child{text-align:right}
+.shop-bill footer>div+div{text-align:right}
 @media screen and (max-width:680px){
  .shop-bill{min-height:auto;font-size:12px}
  .shop-bill .invoice-facts{grid-template-columns:1fr 1fr}
@@ -108,8 +108,8 @@ function BillField({ label, children, numeric }: { label: string; children: Reac
 function Address({address}:{address?:NepalAddress}) {
   return address?<><p>{address.locality}{address.ward?`, Ward ${address.ward}`:''}</p><p>{address.municipality}, {address.district}</p><p>{address.province}, Nepal</p></>:null;
 }
-export function ApprovedBillingDocument({snapshot,kind,documentNumber,group,stampSource,notice}:{
-  snapshot:OrderDocumentSnapshot;kind:'order_statement'|'payment_receipt'|'commercial_invoice';documentNumber:string;group?:ReceiptGroup;stampSource?:string;notice?:string;
+export function ApprovedBillingDocument({snapshot,kind,documentNumber,group,stampSource,notice,paymentLabel}:{
+  snapshot:OrderDocumentSnapshot;kind:'order_statement'|'payment_receipt'|'commercial_invoice';documentNumber:string;group?:ReceiptGroup;stampSource?:string;notice?:string;paymentLabel?:string;
 }) {
   const billing=snapshot.billing;if(!billing)return null;
   const receipt=kind!=='order_statement';
@@ -156,7 +156,8 @@ export function ApprovedBillingDocument({snapshot,kind,documentNumber,group,stam
       <div><dt>ORDER NO.</dt><dd>{snapshot.orderNumber}</dd></div>
       <div><dt>INVOICE DATE</dt><dd>{documentDate(snapshot.issuedAt)}</dd></div>
       <div><dt>PAYMENT METHOD</dt><dd>{snapshot.paymentMethod}</dd></div>
-      <div><dt>PAYMENT STATUS</dt><dd>{snapshot.paymentStatus==='paid'?'Paid':'Unpaid'} at issue</dd></div>
+      <div><dt style={{textTransform:'uppercase'}}>Order payment status</dt>
+        <dd>{paymentLabel ?? (snapshot.paymentStatus==='paid'?'Paid at issue':'Unpaid at issue')}</dd></div>
     </dl></>:<>
     <header className="bill-header">
       {company?<img data-media-mode="contain" className="bill-logo object-contain" src="/brand/hastabazaar-logo-lockup-640.png" alt="Hastabazaar" width={64} height={64}/>:<span/>}
@@ -171,9 +172,10 @@ export function ApprovedBillingDocument({snapshot,kind,documentNumber,group,stam
     {group?.scope==='order_charges'?<p>Delivery and platform service charges for this order.</p>:null}
     <div className="bill-references"><p>{receipt?'Bill no.:':'Order confirmation no.:'} {number}</p><p>Date: {documentDate(snapshot.issuedAt)}</p>
       {receipt?<><p>Order no.: {snapshot.orderNumber}</p><span/><p>Related Order Invoice: {snapshot.orderNumber}</p></>:<p>Order placed (NPT): {documentDate(snapshot.issuedAt)}, {documentTime(snapshot.issuedAt)}</p>}</div>
-    <div className="bill-payment"><p>Payment mode: {snapshot.paymentMethod}</p>{kind === 'commercial_invoice' ? (
+    <div className="bill-payment"><p>Payment mode: {snapshot.paymentMethod}</p>
+      {paymentLabel && kind !== 'payment_receipt' ? <p>Order payment status: {paymentLabel}</p> : kind === 'commercial_invoice' ? (
         <p>{snapshot.paymentStatus === 'paid' ? 'Paid when this invoice was issued' : 'Unpaid when this invoice was issued'}</p>
-      ) : <p>Status: {snapshot.paymentStatus==='paid'?'Paid':'Unpaid'}</p>}{!receipt&&snapshot.paymentStatus!=='paid'?<p>Due: On delivery</p>:null}</div>
+      ) : <p>Status: {snapshot.paymentStatus==='paid'?'Paid':'Unpaid'}</p>}{!paymentLabel&&!receipt&&snapshot.paymentStatus!=='paid'?<p>Due: On delivery</p>:null}</div>
     </>}
     <div className="bill-addresses"><section><h3>BILL TO</h3><p><strong>{billing.customer.name||billing.customer.email}</strong></p><Address address={billing.billingAddress}/><p>Customer phone: {billing.customer.phone}</p></section>
       <section><h3>DELIVER TO</h3><p><strong>{billing.deliveryAddress.recipientName}</strong></p><Address address={billing.deliveryAddress}/>{billing.deliveryAddress.landmark?<p>Landmark: {billing.deliveryAddress.landmark}</p>:null}<p>Customer phone (delivery): {billing.deliveryAddress.phone}</p></section></div>
@@ -233,7 +235,7 @@ export function ApprovedBillingDocument({snapshot,kind,documentNumber,group,stam
       <p className="invoice-thanks">Thank you for shopping with us!</p>
       <footer><div className="invoice-brand"><img data-media-mode="contain" className="object-contain" src="/brand/hastabazaar-mark-192.png" alt="Hastabazaar" width={40} height={40}/>
         <div><strong>{company?'Hastabazaar':'Ordered through Hastabazaar'}</strong><br/><small>billing@hastabazaar.com / www.hastabazaar.com</small></div></div>
-        <div><strong>Invoice {invoice.position} of {invoice.count} for this order</strong><br/><small>This is not a tax invoice.</small></div>
+        {invoice.count>1?<div><strong>Invoice {invoice.position} of {invoice.count} for this order</strong></div>:null}
       </footer></div>:null}
     {receipt&&!invoice&&!company?<div className="bill-channel"><img data-media-mode="contain" className="object-contain" src="/brand/hastabazaar-logo-lockup-640.png" alt="Hastabazaar" width={45} height={45}/><p><strong>Ordered through Hastabazaar</strong><br/>billing@hastabazaar.com | www.hastabazaar.com</p></div>:null}
     {receipt&&!invoice?<div className="bill-authorization">{company&&stampSource?<img data-media-mode="contain" data-company-stamp className="bill-stamp object-contain" src={stampSource} alt="Hasta Bazaar Private Limited company stamp" width={136} height={118}/>:null}<p>Authorized signature / stamp</p></div>:null}

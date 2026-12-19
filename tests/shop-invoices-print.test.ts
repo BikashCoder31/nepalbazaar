@@ -31,10 +31,12 @@ void test('shop invoices fit phones and A4, and each QR shows only that shop’s
       const expected=['Hastabazaar','Invoice: '+number,'Order: '+snap.orderNumber,
         'Date: '+documentDate(snap.issuedAt),'Shop: '+group.shop!.name,
         'Items: '+group.items.reduce((units,item)=>units+item.quantity,0),'Total: NPR '+documentMoney(group.totalPaisa)].join('\n');
-      const html=renderToStaticMarkup(createElement(ApprovedBillingDocument,{snapshot:snap,kind:'commercial_invoice',documentNumber:number,group,notice:'Sample only. No payment is due.'}));
+      const html=renderToStaticMarkup(createElement(ApprovedBillingDocument,{snapshot:snap,kind:'commercial_invoice',documentNumber:number,group,paymentLabel:'Partly refunded'}));
       await page.setContent('<!doctype html><style>body{margin:0}*{box-sizing:border-box}</style>'+html.replaceAll('/brand/hastabazaar-mark-192.png','data:image/png;base64,'+Buffer.from(logo).toString('base64')));
       for(const width of [320,390,1280]){
         await page.setViewportSize({width,height:975});
+        assert.equal(await page.locator('.invoice-facts dd').last().innerText(),'Partly refunded');
+        assert.doesNotMatch(await page.locator('body').innerText(),/at issue|tax invoice|later payments or changes/i);
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'page fits '+width);
         assert.ok(await page.locator('footer img').evaluate((img:HTMLImageElement)=>img.naturalWidth>0));
         assert.ok(await page.locator('.bill-scroll').evaluate((node:HTMLElement)=>node.scrollWidth<=node.clientWidth));

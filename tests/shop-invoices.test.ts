@@ -105,7 +105,7 @@ void test('a registered VAT shop keeps its own number on a mixed order without c
   const html=renderToStaticMarkup(createElement(LiveManagedInvoiceDocumentView,{document}));
   assert.match(html,/VAT No. 123456789/);
   assert.doesNotMatch(html,/PAN No. 123456789|987654321/);
-  assert.match(html,/This is not a tax invoice/);
+  assert.doesNotMatch(html,/tax invoice|later payments or changes/i);
 });
 
 void test('failure on the second invoice rolls back the entire order and both numbers',async t=>{

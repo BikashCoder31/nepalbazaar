@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import './helpers/public-checkout-runtime';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ApprovedBillingDocument } from '../components/commerce/approved-billing-document';
+import { LiveManagedInvoiceDocumentView } from '../components/commerce/live-managed-invoice-document';
+import { getLiveManagedInvoiceDocument } from '../lib/db/repositories/live-managed-documents';
+import { getOrderDocument } from '../lib/db/repositories/orders';
+import { orderPaymentLabel } from '../lib/documents/order-payment';
 import { payByTestQr } from './helpers/automatic-order-fixture';
 import { getCart } from '../lib/db/repositories/cart';
 import { CART_COOKIE } from '../lib/cart/session';
@@ -292,7 +299,28 @@ void test('one company sale invoices once, releases to staff after verified paym
       await assert.rejects(add(buyerId));
       assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM company_sale_lines').get()?.n,2);
       assert.equal(ncm.bookings+ncm.tickets,0);
+      const verifyDocuments=async (expected:string)=>{
+        const invoiceId=String(sqlite.prepare('SELECT id FROM managed_invoice_groups WHERE order_id=?').get(second.orderId)?.id);
+        const summaryId=String(sqlite.prepare("SELECT id FROM order_documents WHERE order_id=? AND kind='order_statement'").get(second.orderId)?.id);
+        const document=await getLiveManagedInvoiceDocument(db,{orderNumber:receipt2.orderNumber,invoiceId,receiptTokenHash:null,customerId:buyerId});
+        const summary=await getOrderDocument(db,receipt2.orderNumber,summaryId,null,buyerId);
+        assert.ok(document && summary);
+        assert.equal(document.invoiceNumber,'HB-02');
+        assert.equal(document.snapshot.paymentStatus,'pending');
+        assert.equal(summary.snapshot.paymentStatus,'pending');
+        assert.equal(await getOrderDocument(db,receipt2.orderNumber,summaryId,null,'other'),null);
+        const invoiceHtml=renderToStaticMarkup(createElement(LiveManagedInvoiceDocumentView,{document}));
+        const summaryHtml=renderToStaticMarkup(createElement(ApprovedBillingDocument,{
+          snapshot:summary.snapshot,kind:'order_statement',documentNumber:summary.documentNumber,paymentLabel:orderPaymentLabel(summary),
+        }));
+        assert.ok(invoiceHtml.includes('<dd>'+expected+'</dd>'));
+        assert.ok(summaryHtml.includes('Order payment status: '+expected));
+        assert.doesNotMatch(invoiceHtml+summaryHtml,/Unpaid|at issue|Due: On delivery|Invoice 1 of 1|tax invoice/i);
+        return [document.snapshot,summary.snapshot];
+      };
+      const originals=await verifyDocuments('Pending');
       await payByTestQr(db,target,receipt2.orderNumber);
+      assert.deepEqual(await verifyDocuments('Paid'),originals);
       assert.equal((await current())?.orderStatus,'cancelled');
       assert.equal((await readFonepayIntent(db,target,receipt2.orderNumber))?.orderStatus,'confirmed');
       assert.equal((await listCompanyPreparationGroups(db,second.orderId)).length,1);
@@ -374,4 +402,20 @@ void test('one company sale invoices once, releases to staff after verified paym
   });
   await checkInactive();
   checkOwnership();
+});
+
+void test('document payment labels distinguish refunds, pending transfers and cash due',()=>{
+  const label=(currentPaymentStatus:string,currentOrderStatus='confirmed',currentPaymentMode='prepaid')=>
+    orderPaymentLabel({currentPaymentStatus,currentOrderStatus,currentPaymentMode});
+  assert.equal(label('part_refunded'),'Partly refunded');
+  assert.equal(label('refunded','cancelled'),'Refunded');
+  assert.equal(label('paid','cancelled'),'Paid');
+  assert.equal(label('pending','cancelled'),'No payment due');
+  assert.equal(label('cancelled'),'No payment due');
+  assert.equal(label('unpaid'),'Pending');
+  assert.equal(label('pending','confirmed','cod'),'Due on delivery');
+  assert.equal(label('pending','delivered','cod'),'Awaiting confirmation');
+  assert.equal(label('authorised'),'Awaiting confirmation');
+  assert.equal(label('failed'),'Payment failed');
+  assert.equal(label('unknown'),'Check your order');
 });

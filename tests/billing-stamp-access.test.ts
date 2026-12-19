@@ -13,10 +13,10 @@ import {billingPreviewSnapshot} from '../lib/staging/billing-preview';
 void test('actual stamp GET protects stored issued company receipts for customer and guest capability owners',async()=>{
   const f=securityDatabase();
   try{
-    f.sqlite.exec(`CREATE TABLE orders(id TEXT PRIMARY KEY,order_number TEXT,receipt_token_hash TEXT,customer_id TEXT);
+    f.sqlite.exec(`CREATE TABLE orders(id TEXT PRIMARY KEY,order_number TEXT,receipt_token_hash TEXT,customer_id TEXT,payment_status TEXT,status TEXT,payment_mode TEXT);
       CREATE TABLE order_documents(id TEXT PRIMARY KEY,order_id TEXT,kind TEXT,document_number TEXT,status TEXT,issued_at INTEGER,snapshot_json TEXT);`);
     const token='fixture-receipt-capability';
-    f.sqlite.prepare('INSERT INTO orders VALUES (?,?,?,?)').run('order','SAMPLE-ORDER-001',await hashOpaqueToken(token),null);
+    f.sqlite.prepare("INSERT INTO orders VALUES (?,?,?,?,'paid','confirmed','prepaid')").run('order','SAMPLE-ORDER-001',await hashOpaqueToken(token),null);
     const snapshot=billingPreviewSnapshot('mixed',1);
     const original=JSON.stringify(snapshot);
     f.sqlite.prepare("INSERT INTO order_documents VALUES ('doc','order','payment_receipt','RCPT','issued',1,?)").run(original);

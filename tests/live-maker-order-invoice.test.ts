@@ -40,9 +40,9 @@ void test('actual offer checkout retains live proof and one original company inv
   assert.match(html,/Invoice Number/);
   assert.match(html,/Sold by/);
   assert.match(html,/Thank you for shopping with us!/);
-  assert.match(html,/Invoice 1 of 1 for this order/);
+  assert.doesNotMatch(html,/Invoice 1 of 1|tax invoice|later payments or changes/i);
   assert.match(html,/data-invoice-barcode="HB-01"/);
-  assert.doesNotMatch(html,/COMMERCIAL INVOICE|Supplied by/);assert.ok(html.includes(invoices[0].invoiceNumber));assert.match(html,/not a tax invoice/);
+  assert.doesNotMatch(html,/COMMERCIAL INVOICE|Supplied by/);assert.ok(html.includes(invoices[0].invoiceNumber));assert.equal(document.snapshot.taxDocument,false);
   assert.doesNotMatch(html,/SIMULATED|SIM-INV|NaN|live-financial-scope|governmentId|identityDocument/);
   const linked=await withLiveInvoiceReferences(f.db,f.orderId,withReceiptGroups(document.snapshot));
   assert.equal(linked.billing!.receiptGroups![0].canonicalInvoiceId,document.id);

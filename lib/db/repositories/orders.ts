@@ -1,3 +1,4 @@
+import type { OrderPaymentState } from '../../documents/order-payment';
 import { guestReceiptMatchSql } from '../../orders/receipt-access';
 import { LEGACY_MANUAL_BANK_TRANSFER_WINDOW_MS } from '@/lib/payments/manual-payment-deadline';
 import {allocateOriginalDelivery,ORIGINAL_DELIVERY_ALLOCATION} from '../../returns/delivery-allocation';
@@ -1622,13 +1623,15 @@ export async function getOrderDocument(
   documentId: string,
   receiptTokenHash: string | null,
   customerId: string | null = null,
-): Promise<(OrderDocumentRow & { snapshot: OrderDocumentSnapshot }) | null> {
+): Promise<(OrderDocumentRow & OrderPaymentState & { snapshot: OrderDocumentSnapshot }) | null> {
   const row = await database
     .prepare(
       `SELECT order_documents.id, order_documents.kind,
       order_documents.document_number AS documentNumber,
       order_documents.status, order_documents.issued_at AS issuedAt,
-      order_documents.snapshot_json AS snapshotJson
+      order_documents.snapshot_json AS snapshotJson,
+      orders.payment_status AS currentPaymentStatus, orders.status AS currentOrderStatus,
+      orders.payment_mode AS currentPaymentMode
      FROM order_documents INNER JOIN orders ON orders.id = order_documents.order_id
      WHERE orders.order_number = ? AND order_documents.id = ?
        AND ((? IS NOT NULL AND ${guestReceiptMatchSql()})
@@ -1643,7 +1646,7 @@ export async function getOrderDocument(
       customerId,
       customerId,
     )
-    .first<OrderDocumentRow & { snapshotJson: string }>();
+    .first<OrderDocumentRow & OrderPaymentState & { snapshotJson: string }>();
   if (!row) return null;
   return {
     ...row,
