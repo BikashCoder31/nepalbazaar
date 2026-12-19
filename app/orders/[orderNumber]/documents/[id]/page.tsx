@@ -15,7 +15,7 @@ import {
   readCookieHeader,
 } from '@/lib/cart/session';
 import { requireDatabase } from '@/lib/db/d1';
-import { getOrderDocument } from '@/lib/db/repositories/orders';
+import { getOrderDocumentView } from '@/lib/db/repositories/orders';
 import { ApprovedBillingDocument } from '@/components/commerce/approved-billing-document';
 import { orderPaymentLabel } from '@/lib/documents/order-payment';
 import { APPROVED_BILLING_VERSION } from '@/lib/documents/billing';
@@ -43,14 +43,15 @@ export default async function OrderDocumentPage({
   const token = readCookieHeader(requestHeaders.get('cookie'), RECEIPT_COOKIE);
   const customer = await getCustomerUser();
   if (!token && !customer) notFound();
-  const document = await getOrderDocument(
+  const view = await getOrderDocumentView(
     requireDatabase(env as unknown as { DB?: D1Database }),
     orderNumber,
     id,
     token ? await hashOpaqueToken(token) : null,
     customer?.userId ?? null,
   );
-  if (!document) notFound();
+  if (!view) notFound();
+  const { document, payment } = view;
   const snapshot = document.snapshot;
   if(snapshot.billing?.version===APPROVED_BILLING_VERSION){
     const selected=(await searchParams)?.receipt;
@@ -66,7 +67,7 @@ export default async function OrderDocumentPage({
         {document.status!=='issued'?<output className="block">Document status: {document.status}</output>:null}
         {document.kind==='payment_receipt'?<nav className="flex flex-wrap gap-4" aria-label="Seller receipts">{groups.map(value=><Link key={value.key} className="underline" href={`${root}?receipt=${encodeURIComponent(value.key)}`}>{value.shop?.name??value.issuer.legalName}</Link>)}</nav>:null}
         <PrintDocumentButton/></div>
-      {document.kind==='order_statement'?<ApprovedBillingDocument snapshot={snapshot} kind="order_statement" documentNumber={document.documentNumber} paymentLabel={orderPaymentLabel(document)}
+      {document.kind==='order_statement'?<ApprovedBillingDocument snapshot={snapshot} kind="order_statement" documentNumber={document.documentNumber} paymentLabel={orderPaymentLabel(payment)}
         notice={document.status!=='issued'?`Document status: ${document.status}`:undefined}/>:
         !groups.length?<ApprovedBillingDocument snapshot={snapshot} kind="payment_receipt" documentNumber={document.documentNumber}
           notice={`Operational payment receipt. Official seller bills pending review.${document.status!=='issued'?` Document status: ${document.status}.`:''}`}/>:
@@ -187,7 +188,7 @@ export default async function OrderDocumentPage({
           <div className="mt-8 rounded-xl bg-secondary/35 p-5 text-sm leading-7">
             <p>
               <strong>Payment:</strong> {snapshot.paymentMethod} ·{' '}
-              {document.kind === 'order_statement' ? orderPaymentLabel(document) : snapshot.paymentStatus}
+              {document.kind === 'order_statement' ? orderPaymentLabel(payment) : snapshot.paymentStatus}
             </p>
             <p className="mt-2 text-muted-foreground">
               This operational document preserves the order and payment

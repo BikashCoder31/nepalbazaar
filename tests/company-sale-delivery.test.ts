@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { ApprovedBillingDocument } from '../components/commerce/approved-billing-document';
 import { LiveManagedInvoiceDocumentView } from '../components/commerce/live-managed-invoice-document';
 import { getLiveManagedInvoiceDocument } from '../lib/db/repositories/live-managed-documents';
-import { getOrderDocument } from '../lib/db/repositories/orders';
+import { getOrderDocument, getOrderDocumentView } from '../lib/db/repositories/orders';
 import { orderPaymentLabel } from '../lib/documents/order-payment';
 import { payByTestQr } from './helpers/automatic-order-fixture';
 import { getCart } from '../lib/db/repositories/cart';
@@ -303,15 +303,18 @@ void test('one company sale invoices once, releases to staff after verified paym
         const invoiceId=String(sqlite.prepare('SELECT id FROM managed_invoice_groups WHERE order_id=?').get(second.orderId)?.id);
         const summaryId=String(sqlite.prepare("SELECT id FROM order_documents WHERE order_id=? AND kind='order_statement'").get(second.orderId)?.id);
         const document=await getLiveManagedInvoiceDocument(db,{orderNumber:receipt2.orderNumber,invoiceId,receiptTokenHash:null,customerId:buyerId});
-        const summary=await getOrderDocument(db,receipt2.orderNumber,summaryId,null,buyerId);
-        assert.ok(document && summary);
+        const view=await getOrderDocumentView(db,receipt2.orderNumber,summaryId,null,buyerId);
+        assert.ok(document && view);
+        const summary=view.document;
+        assert.deepEqual(await getOrderDocument(db,receipt2.orderNumber,summaryId,null,buyerId),summary);
+        assert.ok(!('currentPaymentStatus' in summary));
         assert.equal(document.invoiceNumber,'HB-02');
         assert.equal(document.snapshot.paymentStatus,'pending');
         assert.equal(summary.snapshot.paymentStatus,'pending');
-        assert.equal(await getOrderDocument(db,receipt2.orderNumber,summaryId,null,'other'),null);
+        assert.equal(await getOrderDocumentView(db,receipt2.orderNumber,summaryId,null,'other'),null);
         const invoiceHtml=renderToStaticMarkup(createElement(LiveManagedInvoiceDocumentView,{document}));
         const summaryHtml=renderToStaticMarkup(createElement(ApprovedBillingDocument,{
-          snapshot:summary.snapshot,kind:'order_statement',documentNumber:summary.documentNumber,paymentLabel:orderPaymentLabel(summary),
+          snapshot:summary.snapshot,kind:'order_statement',documentNumber:summary.documentNumber,paymentLabel:orderPaymentLabel(view.payment),
         }));
         const shortCode=document.group.items[0].sku.slice(-8);
         for(const html of [invoiceHtml,summaryHtml]){
@@ -321,7 +324,7 @@ void test('one company sale invoices once, releases to staff after verified paym
         assert.ok(invoiceHtml.includes('<dd>'+expected+'</dd>'));
         assert.ok(summaryHtml.includes('Order payment status: '+expected));
         assert.doesNotMatch(invoiceHtml+summaryHtml,/Unpaid|at issue|Due: On delivery|Invoice 1 of 1|tax invoice/i);
-        return [document.snapshot,summary.snapshot];
+        return [document.snapshot,summary];
       };
       const originals=await verifyDocuments('Pending');
       await payByTestQr(db,target,receipt2.orderNumber);

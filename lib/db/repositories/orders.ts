@@ -1623,7 +1623,20 @@ export async function getOrderDocument(
   documentId: string,
   receiptTokenHash: string | null,
   customerId: string | null = null,
-): Promise<(OrderDocumentRow & OrderPaymentState & { snapshot: OrderDocumentSnapshot }) | null> {
+): Promise<(OrderDocumentRow & { snapshot: OrderDocumentSnapshot }) | null> {
+  const view = await getOrderDocumentView(database, orderNumberValue, documentId, receiptTokenHash, customerId);
+  return view?.document ?? null;
+}
+
+// Keep the historical document stable across later payments and refunds.
+// Read both parts with the same ownership check and database query.
+export async function getOrderDocumentView(
+  database: D1Database,
+  orderNumberValue: string,
+  documentId: string,
+  receiptTokenHash: string | null,
+  customerId: string | null = null,
+) {
   const row = await database
     .prepare(
       `SELECT order_documents.id, order_documents.kind,
@@ -1648,9 +1661,10 @@ export async function getOrderDocument(
     )
     .first<OrderDocumentRow & OrderPaymentState & { snapshotJson: string }>();
   if (!row) return null;
+  const { currentPaymentStatus, currentOrderStatus, currentPaymentMode, ...original } = row;
   return {
-    ...row,
-    snapshot: JSON.parse(row.snapshotJson) as OrderDocumentSnapshot,
+    document: { ...original, snapshot: JSON.parse(original.snapshotJson) as OrderDocumentSnapshot },
+    payment: { currentPaymentStatus, currentOrderStatus, currentPaymentMode },
   };
 }
 
