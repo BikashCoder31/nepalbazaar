@@ -44,7 +44,7 @@ void test('seller product previews use explicit responsive media modes', async (
 });
 
 void test('seller media routes retain upload type and content validation', async () => {
-  const [form, createRoute, updateRoute, imageValidator, videoValidator] =
+  const [form, createRoute, updateRoute, imageValidator, imageLimits, videoValidator] =
     await Promise.all([
       readFile(
         new URL(
@@ -66,6 +66,10 @@ void test('seller media routes retain upload type and content validation', async
         'utf8',
       ),
       readFile(
+        new URL('../lib/products/intake-media-limits.ts', import.meta.url),
+        'utf8',
+      ),
+      readFile(
         new URL('../lib/media/product-video.ts', import.meta.url),
         'utf8',
       ),
@@ -76,8 +80,9 @@ void test('seller media routes retain upload type and content validation', async
     2,
   );
   assert.match(form, /accept="video\/mp4"/);
+  assert.match(imageValidator, /if \(!isProductImageType\(file\.type\)\)/);
   assert.match(
-    imageValidator,
+    imageLimits,
     /new Set\(\['image\/jpeg', 'image\/png', 'image\/webp'\]\)/,
   );
   assert.match(videoValidator, /file\.type !== 'video\/mp4'/);

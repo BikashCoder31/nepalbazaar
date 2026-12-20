@@ -92,16 +92,17 @@ export function ProductIntakeVideoPreview({ id, name, file }: PreviewProps) {
   }, [source, attempt]);
 
   return (
-    <div ref={frame} className="relative aspect-video w-full max-w-md overflow-hidden rounded-lg bg-[#14213D] text-white">
+    <div ref={frame} data-media-frame="contain" className="relative aspect-video w-full max-w-md overflow-hidden rounded-lg bg-[#14213D] text-white">
       <video
         key={attempt}
+        data-media-mode="contain"
         ref={player}
         controls
         muted
         playsInline
         preload="auto"
         aria-label={'Preview of ' + name}
-        className="size-full object-contain"
+        className="h-full w-full object-contain"
         hidden={!!current?.error}
         onLoadedData={() => setResult({ source })}
         onError={() => setResult({ source, error: 'This device could not play the video. Try again or choose a different MP4.' })}
