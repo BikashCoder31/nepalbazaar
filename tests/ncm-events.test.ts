@@ -283,6 +283,65 @@ void test('comment receipts are linked to ours by order and distinct comment id 
   });
 });
 
+void test('the exchange comment is one staff Info note on the original booking, separate from delivery progress', async () => {
+  await withFixture(async ({ sqlite, runtime, calls, statuses }) => {
+    sqlite.exec(`
+      ALTER TABLE delivery_partners ADD COLUMN revision INTEGER DEFAULT 1;
+      ALTER TABLE shipping_jobs ADD COLUMN order_id TEXT DEFAULT 'original';
+      ALTER TABLE shipping_parcels ADD COLUMN version INTEGER DEFAULT 1;
+      ALTER TABLE shipping_parcels ADD COLUMN cod_due_paisa INTEGER DEFAULT 12300;
+      ALTER TABLE shipping_parcels ADD COLUMN collected_paisa INTEGER DEFAULT 0;
+      CREATE TABLE orders(id TEXT PRIMARY KEY,order_number TEXT,payment_mode TEXT);
+      INSERT INTO orders VALUES ('original','TEST-EXCHANGE','cod');
+    `);
+    const progress: string[] = [];
+    const receive = async (body: unknown, kind: 'comments'|'delivery' = 'comments') => {
+      const tasks: (() => Promise<unknown>)[] = [];
+      const response = await receiveNcmWebhook(post(body,'?key=' + key,kind),kind,runtime,task=>tasks.push(task),{
+        clock:()=>firstTick,applyProgress:async (_db,input)=>{ progress.push(input.booking.ncmOrderId); },
+      });
+      assert.equal(response.status,200);
+      for (const task of tasks) await task();
+    };
+    const note = {event:'exchange_initiated',order_id:'747',status:'Exchange Initiated',timestamp:eventTime,
+      comment:'Exchange requested for a fictional parcel.'};
+    const status = {event:note.event,order_id:note.order_id,status:note.status,timestamp:eventTime,
+      customer_order:{order_id:'909'},exchange_order:{order_id:'910'}};
+    const parcelState = () => ['orders','shipping_jobs','shipping_parcels','ncm_bookings'].map(table=>
+      sqlite.prepare('SELECT * FROM '+table).all());
+    const original = parcelState();
+    await receive(status);
+    await receive(note,'delivery');
+    await receive({...note,test:true});
+    await receive({...note,order_id:'404',order_ids:['747']});
+    await receive({...note,order_id:'987'});
+    await receive({...note,order_id:undefined,customer_order:{order_id:'747'}});
+    await receive({...note,comment:' '});
+    await receive({...note,event:'comment_added',comment_type:'Action'});
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM ncm_courier_notes').get()?.n,0);
+    await receive(note);
+    await receive({...note,timestamp:new Date(firstTick).toISOString()});
+    await receive({...note,comment_id:'untrusted',comment_type:'Action'});
+    const notes = sqlite.prepare('SELECT * FROM ncm_courier_notes').all();
+    assert.equal(notes.length,1);
+    assert.equal(notes[0].job_id,'open');
+    assert.equal(notes[0].ncm_order_id,'747');
+    assert.equal(notes[0].kind,'Info');
+    assert.equal(notes[0].comment,note.comment);
+    const receipt = sqlite.prepare("SELECT id FROM ncm_webhook_events WHERE kind='comments' AND attempts=1 AND event='exchange_initiated' AND payload_json LIKE ?")
+      .get('%"order_id":"747"%');
+    assert.equal(notes[0].comment_id,'exchange:'+receipt?.id);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM ncm_webhook_events WHERE processed_at IS NULL').get()?.n,0);
+    assert.deepEqual(parcelState(),original);
+    assert.deepEqual(calls,[]);
+    assert.deepEqual(progress,[]);
+    statuses.set(747,'Exchange Initiated');
+    await receive(status,'delivery');
+    assert.deepEqual(calls,[[747]]);
+    assert.deepEqual(progress,['747']);
+  });
+});
+
 void test('nested return and refund records identify ours without following new exchange or refund order IDs', async () => {
   await withFixture(async ({ runtime, calls, statuses }) => {
     const deferred: (() => Promise<unknown>)[] = [], applied: string[] = [];

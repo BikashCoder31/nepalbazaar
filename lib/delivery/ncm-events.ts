@@ -101,15 +101,19 @@ export async function receiveNcmWebhook(request: Request, kind: WebhookKind, run
     if (!await ncmSchemaAvailable(db)) return reply({ error: 'NCM webhook storage is unavailable.' }, 503);
     const event = text(payload.event).toLowerCase() || 'unknown';
     const timestamp = eventTimestamp(payload);
-    const orderIds = kind === 'comments' && event === 'comment_added' ? [ncmOrderId(payload.order_id)].filter((id): id is string => id !== null)
+    // NCM sends two exchange callbacks. Only the comment copy refers solely to
+    // the original order and has no provider comment ID or action type.
+    const exchangeNote = event === 'exchange_initiated' && Boolean(text(payload.comment)) &&
+      !payload.customer_order && !payload.exchange_order;
+    const orderIds = kind === 'comments' ? [ncmOrderId(payload.order_id)].filter((id): id is string => id !== null)
       : eventOrderIds(event, payload);
-    const commentId = kind === 'comments' ? ncmOrderId(payload.comment_id) ?? text(payload.comment_id) : '';
+    const commentId = exchangeNote ? 'exchange-note' : kind === 'comments' ? ncmOrderId(payload.comment_id) ?? text(payload.comment_id) : '';
     const portalTest = payload.test === true;
     const saved: SavedReceipt = { payload, remainingOrderIds: orderIds };
     const id = hexDigest(JSON.stringify([kind, portalTest, event, orderIds, timestamp, commentId,
       orderIds.length && timestamp ? null : hexDigest(JSON.stringify(payload))]));
     const supported = !portalTest && Boolean(timestamp) && orderIds.length > 0 &&
-      (kind === 'delivery' ? deliveryEvents.has(event) : event === 'comment_added' && Boolean(commentId));
+      (kind === 'delivery' ? deliveryEvents.has(event) && !exchangeNote : exchangeNote || (event === 'comment_added' && Boolean(commentId)));
     const context = worker(options), now = context.clock();
     const insert = ncmMariaDb(db) ? 'INSERT IGNORE' : 'INSERT OR IGNORE';
     const inserted = await db.prepare(`${insert} INTO ncm_webhook_events(id,kind,event,payload_json,received_at,processed_at)
@@ -199,7 +203,10 @@ async function applyWebhook(db: D1Database, runtime: unknown, kind: WebhookKind,
     if (!connection) continue;
     if (kind === 'comments') {
       const booking = group[0];
-      await context.recordComment(db, { booking, eventId: event.id, payload: event.payload, now: context.clock() });
+      const payload = event.event === 'exchange_initiated'
+        ? {comment_id: 'exchange:' + event.id, comment_type: 'Info', comment: event.payload.comment}
+        : event.payload;
+      await context.recordComment(db, { booking, eventId: event.id, payload, now: context.clock() });
       remaining.delete(booking.ncmOrderId);
       continue;
     }

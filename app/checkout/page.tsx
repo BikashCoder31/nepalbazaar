@@ -29,8 +29,9 @@ export default async function CheckoutPage() {
   const cartHash=cartToken?await hashOpaqueToken(cartToken):null;
   const database=requireDatabase(env as unknown as {DB?:D1Database});
   const [deliveryRates, customer] = await Promise.all([getDeliveryRates(database), getCustomerUser()]);
+  const ncm = ncmRateCheckout(env);
   const paymentCapabilities=await readCheckoutPaymentCapabilities(database,{
-    cartHash,customerId:customer?.userId,fonepay:checkoutFonepay(database,customer?.userId),
+    cartHash,customerId:customer?.userId,fonepay:checkoutFonepay(database,customer?.userId),ncm,
     bankMedia:env as unknown as {APP_ORIGIN?:string;MEDIA?:R2Bucket},
   });
   const contactStatus=customer?await getContactVerificationStatus(database,customer):null;
@@ -56,7 +57,7 @@ export default async function CheckoutPage() {
             serviceFee={await getPlatformServiceFee(database)}
             policyContext={await getCheckoutPolicyContext()}
             deliveryRates={deliveryRates}
-            ncmQuotesEnabled={Boolean(ncmRateCheckout(env,paymentCapabilities.deliveryTest && paymentCapabilities.fonepay))}
+            ncmQuotesEnabled={Boolean(ncm || (paymentCapabilities.deliveryTest && paymentCapabilities.fonepay && ncmRateCheckout(env,true)))}
             ncmDemoQuotesEnabled={Boolean(ncmDemoCheckout(env))}
             walletBalancePaisa={wallet?.balancePaisa ?? 0}
             referralCampaign={wallet?.campaign}

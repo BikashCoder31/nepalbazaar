@@ -1,7 +1,7 @@
 import { MAX_CART_LINES } from '../cart/storage';
 import { normalizeDistrict } from '../checkout/nepal-address';
 import type { NcmDeliveryQuote } from '../checkout/reviewed-quote';
-import { NcmApiError } from '../shipping/nepal-can-move';
+import { NcmApiError, ncmApiConfiguration, ncmConnectionFingerprint } from '../shipping/nepal-can-move';
 import { activeNcmConnection, ncmSchemaAvailable, suggestNcmBranch, ncmTransactionGuard } from './ncm-settings';
 import { locationFields, pickupContact, pickupFingerprint, type PickupLocation } from './ncm-pickup';
 import { reserveNcmUsage } from './ncm-usage';
@@ -14,6 +14,25 @@ export class NcmQuoteError extends Error {
   }
 }
 const unavailable = 'We could not get a delivery fee from Nepal Can Move. Try again in a moment. If you still need help, contact us before you pay.';
+const activePartner = "LOWER(TRIM(name))='nepal can move' AND status='in_use' AND booking_mode='api'";
+
+// Check only the connection and cash flag here. The branch directory belongs to
+// the full quote. Count all active partners, even one with no settings yet.
+async function canCollectCod(db: D1Database, runtime: unknown) {
+  try {
+    const config = ncmApiConfiguration(runtime);
+    if (!config) return false;
+    const {results} = await db.prepare(`SELECT p.collects_cod AS collectsCod, n.connection_fingerprint AS fingerprint,
+      n.delivery_type AS deliveryType, n.connected_at AS connectedAt FROM delivery_partners p
+      LEFT JOIN ncm_partner_settings n ON n.partner_id=p.id WHERE ${activePartner} LIMIT 2`)
+      .all<{collectsCod:number; fingerprint:string|null; deliveryType:string|null; connectedAt:number|null}>();
+    const partner = results[0];
+    return results.length === 1 && Number(partner.collectsCod) === 1 && partner.connectedAt != null &&
+      partner.deliveryType === 'Door2Door' && partner.fingerprint === await ncmConnectionFingerprint(config);
+  } catch {
+    return false;
+  }
+}
 
 // Missing credentials must not switch an automatic order to district pricing.
 // Manual courier installations and the separate test-only demo retain their own rules.
@@ -24,24 +43,27 @@ export function ncmRateCheckout(runtime: unknown, deliveryTest = false) {
   if (!env?.NCM_AUTO_BOOK_STAFF_ID && !env?.NCM_API_TOKEN && !env?.NCM_API_BASE_URL) return undefined;
   return {
     kind: 'ncm' as const,
-    quote: (db: D1Database, ids: readonly string[], destination: Destination) => quote(db, runtime, ids, destination),
+    canCollectCod: (db: D1Database) => canCollectCod(db, runtime),
+    quote: (db: D1Database, ids: readonly string[], destination: Destination, requireCod = false) =>
+      quote(db, runtime, ids, destination, requireCod),
   };
 }
 
 export type NcmRateCheckout = NonNullable<ReturnType<typeof ncmRateCheckout>>;
 
-async function quote(db: D1Database, runtime: unknown, sellerIds: readonly string[], address: Destination) {
+async function quote(db: D1Database, runtime: unknown, sellerIds: readonly string[], address: Destination, requireCod: boolean) {
   const ids = [...new Set(sellerIds)].sort();
   const district = normalizeDistrict(address.district);
   if (!district) throw new NcmQuoteError('Check the district in your delivery address.', 'address');
   if (!ids.length || ids.length > MAX_CART_LINES) throw new NcmQuoteError('Check your bag before you continue.', 'bag');
   if (!await ncmSchemaAvailable(db)) throw new NcmQuoteError(unavailable);
-  const partners = await db.prepare(`SELECT id FROM delivery_partners
-    WHERE LOWER(TRIM(name))='nepal can move' AND status='in_use' AND booking_mode='api' LIMIT 2`).all<{id:string}>();
+  const partners = await db.prepare(`SELECT id FROM delivery_partners WHERE ${activePartner} LIMIT 2`).all<{id:string}>();
   if (partners.results.length !== 1) throw new NcmQuoteError(unavailable);
   const partnerId = partners.results[0].id;
   const connection = await activeNcmConnection(db, partnerId, runtime);
   if (!connection || connection.settings.deliveryType !== 'Door2Door') throw new NcmQuoteError(unavailable);
+  if (requireCod && !connection.partner.collectsCod)
+    throw new NcmQuoteError('Cash on delivery is unavailable. Reload checkout to see other payment options.');
   const { settings, client } = connection;
   if (!settings.branches.length)
     throw new NcmQuoteError('Hastabazaar needs to refresh the delivery areas. Keep your address as it is and contact us for help.');
@@ -92,6 +114,7 @@ async function quote(db: D1Database, runtime: unknown, sellerIds: readonly strin
     guards: () => [
       ...ncmTransactionGuard(db, `EXISTS(SELECT 1 FROM ncm_partner_settings n JOIN delivery_partners p ON p.id=n.partner_id
         WHERE p.id=? AND p.status='in_use' AND p.booking_mode='api' AND LOWER(TRIM(p.name))='nepal can move'
+        ${requireCod ? `AND p.collects_cod=1 AND (SELECT COUNT(*) FROM delivery_partners WHERE ${activePartner})=1` : ''}
         AND n.revision=? AND n.connection_fingerprint=? AND n.connected_at IS NOT NULL AND n.delivery_type='Door2Door')`,
         partnerId, settings.revision, settings.fingerprint),
       ...results.flatMap(row => ncmTransactionGuard(db, `EXISTS(SELECT 1 FROM seller_operational_addresses a

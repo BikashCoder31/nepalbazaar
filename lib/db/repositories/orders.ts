@@ -597,7 +597,8 @@ async function createCodOrderAttempt(
   );
   if (!estimate)
     throw new CheckoutConflictError('Enter your delivery district.');
-  const courier = ncmCheckout?.kind === 'ncm' ? await ncmCheckout.quote(database, sellerIds, input.address) : undefined;
+  // Verify cash collection on the new order's quote after replay, and again in its batch.
+  const courier = ncmCheckout?.kind === 'ncm' ? await ncmCheckout.quote(database, sellerIds, input.address, method === 'cod') : undefined;
   if (testScope === 'eligible' && (courier?.quotes.length !== 1 ||
       courier.quotes[0].sellerId !== target?.deliverySellerId || courier.snapshot.deliveryType !== 'Door2Door'))
     throw new CheckoutUnavailableError('Check the delivery address and get a fresh delivery price before paying.');
