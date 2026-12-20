@@ -66,6 +66,7 @@ export default async function ProductAssistanceQueue({
         <HelpSelection
           key={work.id}
           initial={work}
+          canSetCategoryRules={staff.role === 'super_admin' && can(staff, 'catalog.manage')}
           category={work.categoryModel}
           categories={categories}
           sellerName={selected.sellerName}

@@ -10,15 +10,17 @@ import { getCategoryContractWorkspace } from '@/lib/products/category-contracts'
 
 export default async function AdminCatalogPage({
   searchParams,
-}: { searchParams?: Promise<{ category?: string; view?: string }> } = {}) {
+}: { searchParams?: Promise<{ category?: string; view?: string; reviewCase?: string }> } = {}) {
   const staff = await requireStaffPage('/admin/catalog', 'catalog.manage'),
     db = requireDatabase(env as unknown as { DB?: D1Database }),
     taxonomy = await listManagedTaxonomy(db),
     params = await searchParams,
     requested = params?.category;
-  const category =
-      taxonomy.categories.find((row) => row.id === requested) ??
-      taxonomy.categories[0],
+  const reviewCase = typeof params?.reviewCase === 'string' && /^[a-zA-Z0-9_-]{1,160}$/.test(params.reviewCase)
+    ? params.reviewCase : null;
+  const category = requested
+      ? taxonomy.categories.find((row) => row.id === requested)
+      : taxonomy.categories[0],
     policy =
       staff.role === 'super_admin' && category
         ? await getCategoryContractWorkspace(db, category.id).catch(() => null)
@@ -38,10 +40,23 @@ export default async function AdminCatalogPage({
         canManageParents={staff.role === 'super_admin'}
       />
       {staff.role === 'super_admin' ? (
-        <CategoryPolicyManager
-          categories={taxonomy.categories}
-          initial={policy}
-        />
+        <>
+          {requested && !category ? (
+            <p id="category-policy" className="mt-7">This category is no longer available. Check the product again.</p>
+          ) : (
+            <CategoryPolicyManager
+              key={category?.id}
+              categories={taxonomy.categories}
+              initial={policy}
+              requestedId={category?.id}
+            />
+          )}
+          {reviewCase && (
+            <a className="section-link mt-3 inline-flex min-h-11 items-center" href={'/admin/products/intakes/'+encodeURIComponent(reviewCase)}>
+              Return to the submitted product
+            </a>
+          )}
+        </>
       ) : null}
     </div>
   );

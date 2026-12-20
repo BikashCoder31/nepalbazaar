@@ -12,7 +12,7 @@ export function ProductHelpRequest({workspace,busy,onSend,onCancel,selectedOffer
 
  const [note,setNote]=useState(''),replacing=workspace.case&&(workspace.case.state==='resolved'||workspace.case.versionId!==workspace.versionId);
 
- return <section aria-label="Product assistance request" className="space-y-5 rounded-2xl border-2 border-primary/35 bg-card p-5"><div><h2 className="font-heading text-2xl">Get help with this product</h2><p className="mt-2 text-sm text-muted-foreground">The team will receive this saved product reference, the ordinary product details, selected offers and attached photos. Your private cost and target profit are excluded.</p><p className="mt-2 text-sm">Missing details and zero photos are welcome for assistance. The first assistance response is due within 24 hours; publication requires a separate review of the actual product facts.</p></div>
+ return <section aria-label="Product assistance request" className="space-y-5 rounded-2xl border-2 border-primary/35 bg-card p-5"><div><h2 className="font-heading text-2xl">Get help with this product</h2><p className="mt-2 text-sm text-muted-foreground">We’ll see your saved product details, offers and photos. Your costs and target profit stay private.</p><p className="mt-2 text-sm">You can ask for help even without photos. We’ll reply within 24 hours.</p></div>
 
   {replacing&&workspace.submitted?<details className="rounded-lg border p-4"><summary className="cursor-pointer font-medium">Compare the earlier submitted candidate</summary><div className="mt-4"><ProductIntakePreview snapshot={workspace.submitted.snapshot} offer={workspace.submitted.snapshot.offers.offers.find(row=>row.included)} uploads={workspace.uploads}/></div><p className="mt-3 text-sm">{workspace.case?.state==='resolved'?'Sending below starts a new review case under the same product reference. The closed case and its original deadlines remain in history.':'Sending below explicitly replaces that candidate. Its history and the original assistance deadline are retained.'}</p></details>:null}
 
@@ -28,7 +28,9 @@ export function ProductHelpRequest({workspace,busy,onSend,onCancel,selectedOffer
 
   <label className="grid gap-2 text-sm">A note for the team <textarea value={note} onChange={event=>setNote(event.target.value)} maxLength={4000} rows={3} className="rounded-lg border bg-background p-3" placeholder="You can leave this blank. Tell us about the category, photos or details you need help with."/></label>
 
-  <div className="flex flex-wrap gap-3"><button type="button" disabled={busy} onClick={()=>onSend(note)} className="min-h-11 rounded-lg bg-primary px-5 py-3 text-primary-foreground disabled:opacity-50">{busy?'Sending…':replacing?'Replace submitted version and send':'Send assistance request'}</button><button type="button" disabled={busy} onClick={onCancel} className="min-h-11 rounded-lg border px-4 py-3">Keep editing</button></div>
+  <p className="rounded-lg bg-[#F4EFE6] p-3 text-sm"><strong>This sends a help request only.</strong> To ask for approval, choose Keep editing, then Send for review.</p>
+
+  <div className="flex flex-wrap gap-3"><button type="button" disabled={busy} onClick={()=>onSend(note)} className="min-h-11 rounded-lg bg-primary px-5 py-3 text-primary-foreground disabled:opacity-50">{busy?'Sending…':replacing?'Replace version and ask for help':'Send help request'}</button><button type="button" disabled={busy} onClick={onCancel} className="min-h-11 rounded-lg border px-4 py-3">Keep editing</button></div>
 
  </section>;
 

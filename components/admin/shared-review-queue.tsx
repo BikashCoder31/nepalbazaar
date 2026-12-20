@@ -11,7 +11,7 @@ import {RecordedDateRangeFields} from '@/components/admin/recorded-date-range-fi
 import {postReviewTaskAssignment,type ReviewTaskAssignment} from './review-task-assignment';
 import {reviewTaskCanAssign} from './overview-today-model';
 import {ActivityLine,ActivityControls} from './activity-controls';
-import {reviewOverdue,reviewActivity,reviewTitle,reviewHasAssignment,reviewHasNextUpdate,filterReviewQueue,readReviewQueueFilters,reviewDepartments,reviewDueAt,reviewPriority,reviewQueueParams,reviewTaskLabels as names,reviewTaskOpen,reviewViews,selectedReviewView,type ReviewQueueFilters} from '@/lib/admin/review-queue-view';
+import {reviewOverdue,reviewActivity,reviewTitle,reviewHasAssignment,reviewHasNextUpdate,filterReviewQueue,readReviewQueueFilters,reviewDepartments,reviewDueAt,reviewPriority,reviewQueueParams,reviewTaskDisplayType,reviewTaskLabel,reviewTaskLabels as names,reviewTaskOpen,reviewViews,selectedReviewView,type ReviewQueueFilters} from '@/lib/admin/review-queue-view';
 type Task=ReviewQueueTask;
 const filterChanged='hastabazaar:review-queue-filters';
 const subscribeFilters=(changed:()=>void)=>{window.addEventListener('popstate',changed);window.addEventListener(filterChanged,changed);return()=>{window.removeEventListener('popstate',changed);window.removeEventListener(filterChanged,changed);};};
@@ -98,7 +98,7 @@ function ReviewQueue({tasks,actorId,unavailable=false,observedAt:providedObserve
    <p className="text-xs text-muted-foreground">Overdue means the current deadline for a staff response has passed. Dates and times use Nepal time.</p>
    <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
     <label className="min-w-0 text-sm">Department<select value={filters.department} onChange={event=>change({department:event.target.value})} className={control}><option value="all">All permitted departments</option>{reviewDepartments.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
-    <label className="min-w-0 text-sm">Type<select value={filters.type} onChange={event=>change({type:event.target.value})} className={control}><option value="all">All permitted types</option>{Object.entries(names).filter(([type])=>tasks.some(task=>task.sourceType===type)).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+    <label className="min-w-0 text-sm">Type<select value={filters.type} onChange={event=>change({type:event.target.value})} className={control}><option value="all">All permitted types</option>{Object.entries(names).filter(([type])=>tasks.some(task=>reviewTaskDisplayType(task)===type)).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
     <label className="min-w-0 text-sm">Owner<select value={filters.owner} onChange={event=>change({owner:event.target.value})} className={control}><option value="all">All owners</option><option value="me">Assigned to me</option><option value="unassigned">Unassigned</option>{owners.filter(owner=>owner!==actorId).map(owner=><option key={owner} value={owner}>{owner}</option>)}</select></label>
     <label className="min-w-0 text-sm">Priority<select value={filters.priority} onChange={event=>change({priority:event.target.value})} className={control}><option value="all">All priorities</option><option value="urgent">Urgent</option><option value="overdue">Overdue staff action</option><option value="recorded">Recorded priority review</option><option value="routine">Routine or waiting</option></select></label>
    </div>
@@ -127,9 +127,9 @@ function ReviewQueue({tasks,actorId,unavailable=false,observedAt:providedObserve
      {shop && <p className="mb-3 rounded-lg bg-muted/60 px-3 py-2 font-semibold">{shop}</p>}
      {priority.key!=='routine'?<p className="text-xs font-semibold">{priority.label}</p>:null}<h3 className="font-semibold">{groupDocuments && !('finance' in task) && task.sellerName
       ? (task.recordTitle || names[task.sourceType]) + ' · ' + (task.sourceStatus==='verified' ? 'Checked' : task.uploadAt ? 'Updated' : task.sourceType==='document_change' ? 'Change requested' : task.sourceStatus==='pending' ? 'New' : task.sourceStatus.replaceAll('_',' '))
-      : names[task.sourceType] + ' · ' + reviewTitle(task)}</h3>
+      : reviewTaskLabel(task) + ' · ' + reviewTitle(task)}</h3>
      <ActivityLine actorId={actorId} activity={reviewActivity(task)} linkSelector="[data-review-open]" overdue={priority.key==='urgent'&&reviewOverdue(task,observedAt)}/>
-     <p className="text-sm">{task.status.replaceAll('_',' ')} · {task.sourceStatus.replaceAll('_',' ')} · Next: {task.nextActor==='You'?'Seller':task.nextActor}</p>
+     <p className="text-sm">{task.status.replaceAll('_',' ')} · {!('finance' in task) && task.categoryReviewPending ? 'category check' : task.sourceStatus.replaceAll('_',' ')} · Next: {task.nextActor==='You'?'Seller':task.nextActor}</p>
      <p className="text-sm">
        {reviewActivity(task).at!==task.startedAt?<>Opened {sellerDate(task.startedAt)} · </>:null}
        {due===null?'No current agreed response deadline':`${reviewHasNextUpdate(task)?'Recorded next update':'Original response target'} ${sellerDate(due)}`}

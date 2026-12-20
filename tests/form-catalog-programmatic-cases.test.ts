@@ -453,10 +453,15 @@ void test('all conditional staff case controls mount published fields and retain
         await mount();
         let form = page.locator(`form[data-form-id="${mode==='complaint'?'staff.complaint-case-action':'staff.return-case-action'}"]`);
         await form.getByLabel('Case context').fill('Fictional case evidence');
-        await form.locator('textarea').nth(0).fill('Fictional investigation note');
-        await form.locator('textarea').nth(1).fill('Fictional customer message');
+        if (mode === 'complaint') {
+          await form.getByLabel('Internal case note').fill('Fictional investigation note');
+          await form.getByLabel('Customer message').fill('Fictional customer message');
+        } else {
+          await form.locator('textarea').nth(0).fill('Fictional investigation note');
+          await form.locator('textarea').nth(1).fill('Fictional customer message');
+        }
         const button = mode==='review'?'Save decision':mode==='high-value'?'Approve high-value refund':
-          mode==='operations'?'Complete replacement':'Apply action';
+          mode==='operations'?'Complete replacement':'Send reply';
         if (mode === 'operations') await form.getByLabel('Shipment, replacement, or payment reference').fill('SIM-TRACK');
         await form.getByRole('button', { name: button }).click();
         await form.getByText('Response unavailable').waitFor();
@@ -476,8 +481,13 @@ void test('all conditional staff case controls mount published fields and retain
         await mount();
         form = page.locator(`form[data-form-id="${mode==='complaint'?'staff.complaint-case-action':'staff.return-case-action'}"]`);
         await form.getByLabel('Case context').fill('Changed fictional evidence');
-        await form.locator('textarea').nth(0).fill('Changed fictional investigation');
-        await form.locator('textarea').nth(1).fill('Fictional customer message');
+        if (mode === 'complaint') {
+          await form.getByLabel('Internal case note').fill('Changed fictional investigation');
+          await form.getByLabel('Customer message').fill('Fictional customer message');
+        } else {
+          await form.locator('textarea').nth(0).fill('Changed fictional investigation');
+          await form.locator('textarea').nth(1).fill('Fictional customer message');
+        }
         if (mode === 'operations') await form.getByLabel('Shipment, replacement, or payment reference').fill('SIM-TRACK');
         await form.getByRole('button', { name: button }).click();
         await form.getByText('Response unavailable').waitFor();

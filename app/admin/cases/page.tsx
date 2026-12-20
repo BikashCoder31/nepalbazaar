@@ -13,7 +13,8 @@ export default async function AdminCasesPage({ searchParams }: {
   const staff=await requireStaffPage('/admin/cases', 'support.manage');
   const database = requireDatabase(env as unknown as { DB?: D1Database });
   const query=await searchParams;
-  const queue=await readCareQueue(database,caseQueueFilter(query?.view),query?.sort==='oldest',Number(query?.page));
+  const filter = caseQueueFilter(query?.view);
+  const queue=await readCareQueue(database,filter,query?.sort==='oldest',Number(query?.page));
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -24,9 +25,7 @@ export default async function AdminCasesPage({ searchParams }: {
           Record an earlier request
         </Link>
       </header>
-      <div className="min-w-0">
-        <ReturnCaseQueue queue={queue} actorId={staff.id} filter={caseQueueFilter(query?.view)} />
-      </div>
+      <ReturnCaseQueue queue={queue} actorId={staff.id} filter={filter} />
     </div>
   );
 }

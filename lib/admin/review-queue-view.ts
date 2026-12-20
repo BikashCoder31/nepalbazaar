@@ -6,6 +6,14 @@ export type NativeReviewTask=Awaited<ReturnType<typeof listReviewTasks>>[number]
 /** Finance keeps its native source identity and controls; it never acquires a review-task revision. */
 export function financeQueueItem(finance:FinanceWorkItem){return {finance,id:`finance:${finance.family}:${encodeURIComponent(finance.sourceKind)}:${encodeURIComponent(finance.id)}`,sourceType:finance.family,sourceId:finance.id,startedAt:finance.startedAt,dueAt:finance.dueAt,nextUpdateAt:finance.nextUpdateAt,ownerId:finance.ownerId,status:finance.completed?'completed' as const:finance.actionRequired?'awaiting_review' as const:'waiting_on_prerequisite' as const,sourceStatus:finance.status,nextActor:finance.nextActor};}
 export type ReviewQueueTask=NativeReviewTask|ReturnType<typeof financeQueueItem>;
+// Keep the recorded task and its deadline. Group the category step with
+// product reviews in the staff filter until a candidate can be created.
+export function reviewTaskDisplayType(task:ReviewQueueTask){
+ return !('finance' in task)&&task.categoryReviewPending?'product_intake_review':task.sourceType;
+}
+export function reviewTaskLabel(task:ReviewQueueTask){
+ return !('finance' in task)&&task.categoryReviewPending?'Product review · Category check':reviewTaskLabels[task.sourceType];
+}
 export function reviewActivity(task:ReviewQueueTask):Activity {
  if(!('finance' in task)&&task.sourceType==='seller_application')return applicationActivity(task.sourceId,task.startedAt,task);
  const key=['complaint','return_request'].includes(task.sourceType)?task.sourceType+':'+task.sourceId:task.id;
@@ -14,7 +22,7 @@ export function reviewActivity(task:ReviewQueueTask):Activity {
  const updated=at>task.startedAt;
  const label=!('finance' in task)&&task.action==='reply'&&at===fields.activityAt?'Customer replied':at===fields.uploadAt?'Replacement uploaded'
    :updated&&at===fields.triagedAt?'Review recorded'
-   :updated?reviewTaskLabels[task.sourceType]+' updated'
+   :updated?reviewTaskLabel(task)+' updated'
    :task.sourceType==='seller_document'?'Document uploaded'
    :task.sourceType==='document_change'?'Change requested':'Opened';
  return {key,at,updated,label};
@@ -72,7 +80,7 @@ export function filterReviewQueue(tasks:readonly ReviewQueueTask[],actorId:strin
   const open=reviewTaskOpen(task);
   if(!(view==='all'||view==='attention'&&task.status==='awaiting_review'||view==='assigned'&&open&&task.ownerId===actorId||view==='unassigned'&&open&&reviewHasAssignment(task)&&!task.ownerId||view==='waiting'&&open&&task.status!=='awaiting_review'||view==='completed'&&task.status==='completed'))return false;
   const references='finance'in task?Object.values(task.finance.origin).join(' '):`${task.sellerId??''} ${task.orderId??''}`;
-  return (filters.department==='all'||reviewCategory(task)===filters.department)&&(filters.type==='all'||task.sourceType===filters.type)&&(filters.owner==='all'||filters.owner==='me'&&task.ownerId===actorId||filters.owner==='unassigned'&&reviewHasAssignment(task)&&!task.ownerId||task.ownerId===filters.owner)&&(filters.priority==='all'||filters.priority==='overdue'&&reviewOverdue(task,now)||reviewPriority(task,now).key===filters.priority)&&(from===null||task.startedAt>=from)&&(to===null||task.startedAt<to+86400000)&&`${reviewTitle(task)} ${references} ${task.sourceId} ${reviewTaskLabels[task.sourceType]}`.toLowerCase().includes(query);
+  return (filters.department==='all'||reviewCategory(task)===filters.department)&&(filters.type==='all'||reviewTaskDisplayType(task)===filters.type)&&(filters.owner==='all'||filters.owner==='me'&&task.ownerId===actorId||filters.owner==='unassigned'&&reviewHasAssignment(task)&&!task.ownerId||task.ownerId===filters.owner)&&(filters.priority==='all'||filters.priority==='overdue'&&reviewOverdue(task,now)||reviewPriority(task,now).key===filters.priority)&&(from===null||task.startedAt>=from)&&(to===null||task.startedAt<to+86400000)&&`${reviewTitle(task)} ${references} ${task.sourceId} ${reviewTaskLabel(task)}`.toLowerCase().includes(query);
   }).sort((a,b)=>{
    if(filters.sort!=='priority')return (filters.sort==='oldest'?a.startedAt-b.startedAt:reviewActivity(b).at-reviewActivity(a).at)||a.id.localeCompare(b.id);
    const ap=reviewPriority(a,now),bp=reviewPriority(b,now);return ap.rank-bp.rank||(ap.key==='overdue'&&bp.key==='overdue'?(reviewDueAt(a)??0)-(reviewDueAt(b)??0):0)||a.startedAt-b.startedAt||a.id.localeCompare(b.id);});

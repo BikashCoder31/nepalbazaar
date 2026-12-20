@@ -60,7 +60,7 @@ for(const mode of ['order','review','reply','return','high-value','operations','
     const formId=mode==='order'?'staff.order-fulfillment':mode==='review'||mode==='reply'?'staff.review-moderation'
       :mode==='complaint'?'staff.complaint-case-action':'staff.return-case-action';
     const button=mode==='order'?'Mark dispatched':mode==='review'?'Publish review':mode==='reply'?'Publish reply'
-      :mode==='return'?'Save decision':mode==='high-value'?'Approve high-value refund':mode==='operations'?'Complete replacement':'Apply action';
+      :mode==='return'?'Save decision':mode==='high-value'?'Approve high-value refund':mode==='operations'?'Complete replacement':'Send reply';
     try {
       // oxlint-disable-next-line typescript/no-explicit-any -- Route types come from the supplied local runtime.
       await page.route('https://client-safety.test/**',(route:any)=>{
@@ -79,6 +79,11 @@ for(const mode of ['order','review','reply','return','high-value','operations','
         if(mode==='order'){
           await form.getByLabel('Tracking or consignment reference').fill('SIM-TRACK-1');
           await form.getByLabel('Operations note').fill('Fictional operations note');
+        }else if(mode==='complaint'){
+          assert.equal(await form.getByLabel('What do you want to do?').inputValue(),'investigate');
+          assert.equal(await form.getByRole('button',{name:'Send reply'}).isDisabled(),true);
+          await form.getByLabel('Customer message',{exact:true}).fill('We are checking the courier status.');
+          await form.getByLabel('Internal case note',{exact:true}).fill('Fictional private case note');
         }else if(mode==='review'||mode==='reply')await form.getByLabel('Moderation note').fill('Fictional moderation note');
         else {
           await form.locator('textarea').nth(0).fill('Fictional case note');
@@ -87,6 +92,7 @@ for(const mode of ['order','review','reply','return','high-value','operations','
         }
         return form;
       };
+      if(mode==='complaint')await page.setViewportSize({width:390,height:844});
       let form=await mount();
       const submit=async()=>{
         const previous=requests.length;
@@ -96,6 +102,12 @@ for(const mode of ['order','review','reply','return','high-value','operations','
         await page.waitForTimeout(70);
       };
       await submit();
+      if(mode==='complaint') {
+        assert.equal(requests[0].action,'investigate');
+        assert.equal(requests[0].note,'Fictional private case note');
+        assert.equal(requests[0].publicMessageEn,'We are checking the courier status.');
+        assert.equal(requests[0].resolutionEn,undefined);
+      }
       if(mode==='operations') {
         assert.equal(requests[0].action,'resolve_replacement');
         assert.equal(requests[0].reference,'SIM-TRACK');
@@ -130,6 +142,20 @@ for(const mode of ['order','review','reply','return','high-value','operations','
       const lastId=String(requests.at(-1)?.requestId??requests.at(-1)?.idempotencyKey);
       assert.notEqual(lastId,firstId);
       assert.equal(await page.evaluate((id:string)=>Object.values(sessionStorage).includes(id),lastId),false);
+      if(mode==='complaint') {
+        await form.getByText('Update saved.',{exact:false}).waitFor();
+        assert.equal(await form.getByLabel('Internal case note',{exact:true}).inputValue(),'');
+        await page.setViewportSize({width:1440,height:960});
+        await form.getByLabel('What do you want to do?').selectOption('resolve');
+        await form.getByLabel('Staff context').fill('Fictional private context');
+        await form.getByLabel('Internal case note',{exact:true}).fill('Checked delivery history');
+        await form.getByLabel('Customer message',{exact:true}).fill('The parcel has arrived.');
+        await form.getByRole('button',{name:'Send reply and resolve'}).click();
+        await form.getByText('Update saved.',{exact:false}).waitFor();
+        assert.equal(requests.at(-1)?.action,'resolve');
+        assert.equal(requests.at(-1)?.resolutionEn,'The parcel has arrived.');
+        assert.equal(requests.at(-1)?.publicMessageEn,'The parcel has arrived.');
+      }
       assert.equal(await page.evaluate(()=>Object.values(sessionStorage).some((value)=>String(value).includes('Fictional'))),false);
     } finally {await page.close();await browser.close();}
   });

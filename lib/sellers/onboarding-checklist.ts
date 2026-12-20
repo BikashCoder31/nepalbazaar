@@ -1,13 +1,14 @@
 import { withAdminReturnTo } from '@/lib/admin/return-context';
 import { publicProductEligibility, publicProductVisibility } from '@/lib/products/eligibility';
 import { publicCatalogueInventory } from '@/lib/products/public-catalogue-query';
+import { pendingCategoryReviewSql } from '@/lib/products/review-queue';
 import { managedSellingTermsHref } from './managed-identity';
 import type { SellerReadiness } from './readiness';
 
 type Actor = 'seller' | 'admin' | 'reviewer' | 'publisher';
 type Action = { actor: Actor; href?: string; label?: string };
 type ProductMilestone = {
-  state: 'draft' | 'assistance' | 'review' | 'changes' | 'closed' | 'approved' | 'published';
+  state: 'draft' | 'assistance' | 'category_review' | 'review' | 'changes' | 'closed' | 'approved' | 'published';
   complete: number;
   caseId: string | null;
   draftId: string | null;
@@ -47,6 +48,7 @@ async function readProductMilestone(db: D1Database, {sellerId, ownerId, viewer}:
         WHEN c.state='resolved' THEN 'closed'
         WHEN c.state='waiting_seller' THEN 'changes'
         WHEN c.first_complete_at IS NOT NULL THEN 'review'
+        WHEN ${pendingCategoryReviewSql('c','d')} THEN 'category_review'
         WHEN c.id IS NOT NULL THEN 'assistance'
         ELSE 'draft' END AS state,
         CASE WHEN c.first_complete_at IS NOT NULL OR h.current_version_id IS NOT NULL THEN 1 ELSE 0 END AS complete,
@@ -74,7 +76,7 @@ async function readProductMilestone(db: D1Database, {sellerId, ownerId, viewer}:
     )
     SELECT state,complete,caseId,draftId,productId,staffWithdrawn FROM milestones
     ORDER BY CASE state WHEN 'published' THEN 0 WHEN 'approved' THEN 1 WHEN 'review' THEN 2
-      WHEN 'changes' THEN 3 WHEN 'assistance' THEN 4 WHEN 'closed' THEN 5 ELSE 6 END, activity DESC, tie DESC LIMIT 1
+      WHEN 'category_review' THEN 2 WHEN 'changes' THEN 3 WHEN 'assistance' THEN 4 WHEN 'closed' THEN 5 ELSE 6 END, activity DESC, tie DESC LIMIT 1
   `).bind(sellerId, ownerId, sellerId).first<ProductMilestone>();
 }
 
@@ -146,7 +148,7 @@ function checklist(scope: Scope | null, product: ProductMilestone | null | undef
   }
 
   const publicListing = Boolean(readiness?.publicProductCount);
-  const sent = publicListing || Boolean(product?.complete);
+  const sent = publicListing || Boolean(product?.complete) || product?.state === 'category_review';
   const productApproved = publicListing || product?.state === 'approved' || product?.state === 'published';
   const ownerCase = product?.caseId ? '/seller/products/intakes/' + encodeURIComponent(product.caseId) : '/seller/products';
   const staffCase = product?.caseId ? '/admin/products/intakes/' + encodeURIComponent(product.caseId) : '/admin/products/' + encodeURIComponent(product?.productId ?? '');
@@ -180,7 +182,9 @@ function checklist(scope: Scope | null, product: ProductMilestone | null | undef
       : 'The reviewer asked the seller to make changes and send the product again.', sellerAction(
       product.caseId ? ownerCase : '/seller/products/' + encodeURIComponent(product.productId ?? '') + '/edit', 'View product feedback'));
   } else if (sent) {
-    add('approve', approveTitle, 'Pending', 'The product reviewer needs to review the submitted product.',
+    add('approve', approveTitle, 'Pending', product?.state === 'category_review'
+      ? 'Hastabazaar needs to check the category before approving this product.'
+      : 'The product reviewer needs to review the submitted product.',
       staffAction('reviewer', staffCase, 'Open product review', [ownerCase, 'Follow product review']));
   } else add('approve', approveTitle, 'Pending', 'Review can finish once the seller sends the product details.');
 

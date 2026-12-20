@@ -83,7 +83,7 @@ export function CatalogQueue({
             </h2>
             <p className="mt-1 text-sm text-[#46536F]">
               {help
-                ? 'Choose a request to see what the seller needs and suggest changes.'
+                ? 'Choose a request to see what needs fixing and who can help.'
                 : 'Approved products waiting to be published.'}
             </p>
           </header>
@@ -116,9 +116,9 @@ export function CatalogQueue({
                         <ActivityLine actorId={actorId} overdue={row.late} activity={{key:view+':'+row.id,at:row.at,label:help?'Help requested':'Approved',updated:row.at>(row.startedAt??row.at)}}/>
                         {!row.waitingForSeller && row.dueAt!=null && <span className={row.late?"block font-semibold text-red-800":"block"}>Due {taskTime(row.dueAt)} · {taskDuration(Math.abs(row.observedAt-row.dueAt))} {row.late?"overdue":"left"}</span>}
                         {row.dueAt==null && !row.waitingForSeller && row.at<=row.observedAt && <span className="block">Waiting {taskDuration(row.observedAt-row.at)}</span>}
-                        {help &&
-                          !!row.missing &&
-                          ` · ${row.missing} ${row.missing === 1 ? 'thing' : 'things'} missing`}
+                        {help && row.issueSummary && (
+                          <span className="block font-medium text-[#14213D]">{row.issueSummary}</span>
+                        )}
                       </span>
                     </span>
                     <span

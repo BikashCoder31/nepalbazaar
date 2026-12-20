@@ -15,6 +15,7 @@ import { loadQueryPresentationConfig, queryFieldPresentation } from '@/lib/catal
 import { getSellerReadiness } from '@/lib/sellers/readiness';
 import { publicProductEligibility } from '@/lib/products/eligibility';
 import { publicCatalogueInventory } from '@/lib/products/public-catalogue-query';
+import { sellerIntakeStateSql } from '@/lib/products/review-queue';
 import { detailText, type ProductDetailAnswers } from '@/lib/products/category-fields';
 
 export const dynamic = 'force-dynamic';
@@ -63,7 +64,7 @@ export default async function SellerProductsPage({
         AND o.delivered_at BETWEEN ? AND ? GROUP BY i.product_id`)
       .bind(sellerId, now - 30 * 86_400_000, now).all<{ id: string; quantity: number }>(),
     database.prepare(`SELECT d.id, d.answers_json AS answers, d.updated_at AS updatedAt, l.product_id AS productId,
-      c.state, e.detail_json AS detail
+      ${sellerIntakeStateSql('c','d')} AS state, e.detail_json AS detail
       FROM product_intake_drafts d LEFT JOIN product_publication_links l ON l.draft_id=d.id
       LEFT JOIN product_intake_cases c ON c.draft_id=d.id
         AND c.cycle_number=(SELECT MAX(latest.cycle_number) FROM product_intake_cases latest WHERE latest.draft_id=d.id)
@@ -88,7 +89,7 @@ export default async function SellerProductsPage({
   const displayStatus = (state: string | null | undefined): SellerProductRow['status'] | undefined => {
     if (state === 'waiting_seller') return 'needs_changes';
     if (state === 'ready_for_decision') return 'approved';
-    if (state === 'submitted' || state === 'in_review') return 'under_review';
+    if (state === 'submitted' || state === 'in_review' || state === 'category_review') return 'under_review';
     return undefined;
   };
   const reviewNote = (detail: string | null | undefined) => {
@@ -123,6 +124,7 @@ export default async function SellerProductsPage({
     products.push({
       id: draft.id, workspace: true, nameEn, nameNe: null, slug: '', sku: '', status: 'draft',
       displayStatus: displayStatus(draft.state), reviewNote: reviewNote(draft.detail), categoryName: '',
+      request: draft.state === 'category_review' ? 'category' : draft.state === 'details_needed' ? 'help' : undefined,
       pricePaisa: 0, inventoryQuantity: 0, createdAt: draft.updatedAt, updatedAt: draft.updatedAt,
       primaryMediaId: null, sold: 0, blockers: [],
     });

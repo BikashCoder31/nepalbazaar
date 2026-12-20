@@ -17,8 +17,13 @@ import {currentFundingAccount,fundingAvailableSql,getRefundFundingAvailability} 
 import {getRefundObligation,orderActualCashSql,originalRefundCashReservationsSql,refundCommand,refundEvent,refundIndependence,refundText,returnRefundCostCoverage,RefundObligationError,type RefundObligation,type SavedVariantRefundPricingEffect} from './refund-obligations';
 
 interface Packet{id:string;obligationId:string;fundingStatementId:string|null;accountVersionId:string|null;destinationVersionId:string|null;amountPaisa:number;state:string;revision:number;startedAt:number|null;}
+export function resolveCancellationException(db: D1Database, ctx: CommandContext, row: RefundObligation) {
+ return db.prepare(`UPDATE manual_payment_exceptions SET state='resolved',revision=revision+1,updated_at=${checkoutCommitClock(db)},
+    last_event_id=? WHERE source_key=? AND state<>'resolved'`).bind(ctx.requestId,'cancellation-refund:'+row.sourceId);
+}
+
 /** A fee or merchandise completion cannot conceal still-unpaid cancellation cash. */
-function orderRefundStatus(db:D1Database,orderId:string){
+export function orderRefundStatus(db:D1Database,orderId:string){
  const clock=checkoutCommitClock(db),cash=`COALESCE((SELECT SUM(r.amount_paisa-r.wallet_credit_paisa-r.referral_discount_paisa-r.promo_discount_paisa) FROM refunds r WHERE r.order_id=orders.id AND r.status='paid'),0)+COALESCE((SELECT SUM(r.cash_paisa) FROM refund_obligations r WHERE r.order_id=orders.id AND r.source_kind<>'return_refund' AND r.state='completed'),0)+COALESCE((SELECT SUM(json_extract(a.next_json,'$.request.amountPaisa')) FROM audit_logs a WHERE a.subject_type='order' AND a.subject_id=orders.id AND a.action='platform_service_fee.refunded' AND json_extract(a.next_json,'$.executionPacketId') IS NULL),0)`;
  const disposed=`COALESCE((SELECT SUM(amount_paisa) FROM refunds WHERE order_id=orders.id AND status='paid'),0)+${lawfulServiceFeeRefundTotalSql('orders')}>=${postCancellationGrossSql()}`;
  return [db.prepare(`UPDATE orders SET payment_status=CASE WHEN (${disposed}) AND (${cash})>=(${orderActualCashSql('orders')}) THEN 'refunded' ELSE 'part_refunded' END,updated_at=${clock} WHERE id=?`).bind(orderId),db.prepare(`UPDATE payments SET status=(SELECT payment_status FROM orders WHERE id=payments.order_id),updated_at=${clock} WHERE order_id=?`).bind(orderId)];
@@ -186,7 +191,9 @@ export async function recordRefundPacketOutcome(db:D1Database,ctx:CommandContext
   db.prepare(`UPDATE outgoing_payment_packets SET state=?,revision=revision+1,recorded_by=?,recorded_at=${clock},bank_at=?,transaction_identity=?,transaction_identity_hash=?,evidence_reference=? WHERE id=? AND revision=? AND state=?`).bind(input.outcome,ctx.actorId,bankAt,transaction,hash,input.evidenceReference,packet.id,packet.revision,packet.state),...paymentGuard(db,'changes()=1'),...native,
   ...obligationState(db,ctx,row,input.outcome==='paid'?'completed':input.outcome==='failed'?'open':'uncertain'),
   await refundEvent(db,ctx,row.id,'packet_'+input.outcome,input.outcome==='paid'?'The actual refund transfer is confirmed. Physical return and any seller recovery remain separate.':input.outcome==='uncertain'?'The original bank outcome is still being checked. No replacement payment will be sent while it is uncertain.':'The original attempt has confirmed failure evidence. A new reviewed packet is required before retrying.',{...input,sourceAccountVersionId:packet.accountVersionId,destinationVersionId:packet.destinationVersionId})];
- if(row.sourceKind==='cancellation'&&input.outcome==='paid')statements.push(db.prepare("UPDATE cancellation_refund_sources SET state='paid' WHERE id=? AND state='authorized'").bind(row.sourceId),...paymentGuard(db,'changes()=1'),db.prepare(`UPDATE manual_payment_exceptions SET state='resolved',revision=revision+1,updated_at=${clock},last_event_id=? WHERE source_key=? AND state<>'resolved'`).bind(ctx.requestId,'cancellation-refund:'+row.sourceId));
+ if(row.sourceKind==='cancellation'&&input.outcome==='paid')statements.push(
+  db.prepare("UPDATE cancellation_refund_sources SET state='paid' WHERE id=? AND state='authorized'").bind(row.sourceId),
+  ...paymentGuard(db,'changes()=1'),resolveCancellationException(db,ctx,row));
  if(row.sourceKind==='receipt_return'&&input.outcome==='paid')statements.push(db.prepare("UPDATE manual_receipt_uses SET state='returned',revision=revision+1 WHERE id=? AND target_id=? AND state='reserved' AND amount_minor=?").bind(row.receiptUseId,row.id,row.originalCashPaisa),...paymentGuard(db,'changes()=1'));
  if(input.outcome==='uncertain')statements.push(...await preparePaymentException(db,{sourceKey:'refund:'+row.id,orderId:row.orderId,receiptId:row.receiptId,kind:'outgoing_uncertain',reason:'Urgent reconciliation of the original outgoing refund; amount remains reserved and no resend is permitted.',ownerId:ctx.actorId,now:nativeNow}));
  else statements.push(db.prepare(`UPDATE manual_payment_exceptions SET state='resolved',revision=revision+1,updated_at=${clock},last_event_id=? WHERE source_key=? AND state<>'resolved'`).bind(ctx.requestId,'refund:'+row.id));

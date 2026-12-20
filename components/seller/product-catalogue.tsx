@@ -14,12 +14,16 @@ import { sendJson } from '@/lib/http/client-request';
 import type { SellerProductRow } from '@/lib/db/repositories/products';
 import { canEditSellerInventory, sellerDate, sellerMoney } from '@/lib/seller/presentation';
 
-export type CatalogueRow = SellerProductRow & { workspace?: boolean; hiddenBy?: 'staff' | 'seller' | null; offerManaged?: boolean; pendingCounts?: number; orderingEnabled?: boolean; displayStatus?: SellerProductRow['status']; sold: number; blockers: string[] };
+export type CatalogueRow = SellerProductRow & { workspace?: boolean; request?: 'help' | 'category'; hiddenBy?: 'staff' | 'seller' | null; offerManaged?: boolean; pendingCounts?: number; orderingEnabled?: boolean; displayStatus?: SellerProductRow['status']; sold: number; blockers: string[] };
 
 const editable = new Set(['draft', 'needs_changes', 'rejected', 'approved', 'published']);
 const grid = 'md:grid-cols-[44px_minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1.3fr)_minmax(0,0.65fr)_126px] xl:grid-cols-[44px_minmax(0,1.55fr)_minmax(0,0.75fr)_minmax(0,1.35fr)_minmax(0,0.65fr)_126px_minmax(0,0.6fr)]';
 
 function productState(product: CatalogueRow): { status: string; tone: string; turn: WhoseTurnStatus; note: string; turnLabel?: string; action?: string } {
+  if (product.request === 'category') return { status: 'In review', tone: 'bg-[#E3E9F4] text-[#264880]', turn: 'with-hastabazaar',
+    note: 'We’ll check the category before approval. No need to send it again.', action: 'View submission' };
+  if (product.request === 'help') return { status: 'Help requested', tone: 'bg-[#E3E9F4] text-[#264880]', turn: 'with-hastabazaar',
+    note: 'You can finish the draft and send it for review while you wait.', action: 'Continue draft' };
   switch (product.displayStatus ?? product.status) {
     case 'published':
       if (product.hiddenBy) return {
@@ -128,7 +132,7 @@ export function ProductCatalogue({ rows }: { rows: readonly CatalogueRow[] }) {
             </div>
             <div className="min-w-0">
               <Link href={edit ? editHref : base + '/answers'} className="block min-h-11 break-words font-bold leading-snug hover:underline">{product.nameEn}
-                <span title={product.sellerSku ? 'Seller SKU · ' + product.sellerSku : 'Platform SKU'} className="mt-0.5 block break-words font-mono text-xs font-normal text-[#665B4C]">{product.sku || 'Private draft'}</span>
+                {product.sku || !product.displayStatus ? <span title={product.sellerSku ? 'Seller SKU · ' + product.sellerSku : 'Platform SKU'} className="mt-0.5 block break-words font-mono text-xs font-normal text-[#665B4C]">{product.sku || 'Private draft'}</span> : null}
               </Link>
               {!product.workspace ? <details className="mt-0.5">
                 <summary className="flex min-h-11 cursor-pointer items-center text-xs font-semibold text-[#46536F]">Product actions</summary>

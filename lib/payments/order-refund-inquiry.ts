@@ -1,3 +1,4 @@
+import { verifiedFonepayRefundSql } from './fonepay-refund-proof';
 import { SERVICE_FEE_REFUND_ACTION } from '../db/repositories/platform-service-fee-refunds';
 import { orderActualCashSql } from './refund-obligations';
 import { bankSatisfiedReceiptReturnSql } from './receipt-return-bank-satisfaction';
@@ -167,7 +168,9 @@ export async function readOrderRefundInquiry(
     LEFT JOIN order_items oi ON ${exactKey('oi.id', 'request.order_item_id')} AND ${exactKey('oi.order_id', 'o.id')}
     WHERE r.status IN('approved','failed','processing','paid')
     UNION ALL
-    SELECT c.id,'cancellation',c.state,NULL,c.cash_paisa,0,o.id,c.customer_id,c.source_snapshot_json,HEX(c.order_id)=HEX(o.id)
+    SELECT c.id,'cancellation',CASE WHEN EXISTS(SELECT 1 FROM refund_obligations r
+      WHERE r.source_id=c.id AND r.order_id=c.order_id AND ${verifiedFonepayRefundSql(db,'r')})
+      THEN 'fonepay_refunded' ELSE c.state END,NULL,c.cash_paisa,0,o.id,c.customer_id,c.source_snapshot_json,HEX(c.order_id)=HEX(o.id)
     FROM authorized_order o JOIN cancellation_refund_sources c ON c.order_id=o.id
     UNION ALL
     SELECT f.id,'service_fee',f.state,NULL,f.amount_paisa,0,o.id,f.customer_id,NULL,HEX(f.order_id)=HEX(o.id)
@@ -179,9 +182,9 @@ export async function readOrderRefundInquiry(
           AND HEX(obligation.source_id)=HEX(source.source_id) AND ${exactKey('obligation.order_id', 'source.order_id')}
           AND ${exactKey('obligation.customer_id', 'o.customer_id')} AND obligation.cash_paisa=source.cash
           AND obligation.wallet_paisa=source.wallet AND obligation.currency='NPR'
-          AND ((source.status='paid' AND obligation.state='completed') OR (source.status<>'paid' AND obligation.state<>'completed')))
+          AND ((source.status IN('paid','fonepay_refunded') AND obligation.state='completed') OR (source.status NOT IN('paid','fonepay_refunded') AND obligation.state<>'completed')))
         THEN 0 ELSE 1 END AS obligation_mismatch,
-      CASE WHEN obligation.state='completed' AND ${verifiedBankPacket('obligation', 'source.cash')}
+      CASE WHEN obligation.state='completed' AND (${verifiedBankPacket('obligation', 'source.cash')} OR source.status='fonepay_refunded')
         THEN 1 ELSE 0 END AS settlement_verified
     FROM original_sources source JOIN authorized_order o ON ${exactKey('o.id', 'source.order_id')}
     LEFT JOIN refund_obligations obligation ON obligation.source_kind=source.source_kind AND obligation.source_id=source.source_id
@@ -282,7 +285,7 @@ export async function readOrderRefundInquiry(
       }
 
       const returns = bankReturns.filter(returned => returned.obligationId === source.obligationId);
-      if (source.status !== 'paid') {
+      if (source.status !== 'paid' && source.status !== 'fonepay_refunded') {
         if (returns.length) return reconciliation;
         outstanding += cash;
         continue;

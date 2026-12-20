@@ -3,7 +3,8 @@ import { detailText } from '@/lib/products/category-fields';
 import type { IntakeSnapshot } from '@/lib/products/intake-workspace';
 import type { ProductPublication } from '@/lib/products/publication-contract';
 import type { listReviewTasks } from '@/lib/workflows/review-tasks';
-import { describeRetainedHelp } from './retained-help';
+import { pendingCategoryReviewSql } from '@/lib/products/review-queue';
+import { describeRetainedHelp, intakeIssueLabel } from './retained-help';
 
 export type ReviewTask = Awaited<ReturnType<typeof listReviewTasks>>[number];
 
@@ -15,7 +16,7 @@ export interface CatalogQueueRow {
   photoId?: string;
   at: number;
   late?:boolean;startedAt?:number;dueAt?:number|null;
-  missing?: number;
+  issueSummary?: string;
   waitingForSeller?: boolean;
 }
 
@@ -26,6 +27,7 @@ interface IntakeRow {
   received: string | null;
   receivedAt: number | null;
   firstRequestedAt: number;
+  firstCompleteAt: number | null;
 }
 
 interface PublishingRow {
@@ -57,16 +59,18 @@ export async function listHelpRequests(
     const page = ids.slice(start, start + 90);
     const result = await db
       .prepare(`
-      SELECT c.id, c.state, v.snapshot_json AS snapshot, e.detail_json AS received,
+      SELECT c.id, c.state, c.first_complete_at AS firstCompleteAt, v.snapshot_json AS snapshot, e.detail_json AS received,
              e.created_at AS receivedAt, c.first_requested_at AS firstRequestedAt
       FROM product_intake_cases c
+      JOIN product_intake_drafts d ON d.id = c.draft_id
       JOIN product_intake_workspace_versions v ON v.id = c.version_id AND v.draft_id = c.draft_id
       LEFT JOIN product_intake_events e ON e.id = (
         SELECT latest.id FROM product_intake_events latest
-        WHERE latest.case_id = c.id AND latest.version_id = c.version_id AND latest.kind = 'received'
+        WHERE latest.case_id = c.id AND latest.version_id = c.version_id AND latest.actor_id = d.owner_id AND latest.kind = 'received'
         ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1
       )
       WHERE c.id IN (${page.map(() => '?').join(',')})
+        AND NOT (${pendingCategoryReviewSql('c', 'd')})
     `)
       .bind(...page)
       .all<IntakeRow>();
@@ -76,9 +80,14 @@ export async function listHelpRequests(
       const help = describeRetainedHelp(
         row.received ? JSON.parse(row.received) : undefined,
       );
-      if (!help.requested && task.sourceType !== 'product_intake_help')
+      if (!help.requested && (row.firstCompleteAt !== null || task.sourceType !== 'product_intake_help'))
         continue;
       const snapshot = JSON.parse(row.snapshot) as IntakeSnapshot;
+      const labels = help.issues.map(issue =>
+        issue.field === 'categoryId' && issue.code === 'policy' && snapshot.categoryId
+          ? 'Category setup'
+          : intakeIssueLabel(issue),
+      );
       rows.push({
         id: row.id, observedAt:Date.now(),
         title: task.recordTitle ?? 'Incomplete product information',
@@ -86,9 +95,9 @@ export async function listHelpRequests(
         photoId: snapshot.mediaIds[0],
         startedAt:row.firstRequestedAt,late:reviewOverdue(task,Date.now()), dueAt:reviewDueAt(task),
         at: row.receivedAt ?? row.firstRequestedAt,
-        missing: help.issues.filter(
-          (issue) => issue.code === 'missing' || issue.field === 'categoryId',
-        ).length,
+        issueSummary: labels.length
+          ? labels.slice(0, 2).join(' · ') + (labels.length > 2 ? ' and ' + (labels.length - 2) + ' more' : '')
+          : 'Read the seller’s message',
         waitingForSeller: task.nextActor === 'Seller',
       });
     }

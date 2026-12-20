@@ -33,6 +33,8 @@ export function refundStatus(row: Obligation, packet?: RefundPacketSummary): { s
 }
 
 export function refundDestination(row: Obligation, destination?: Destination) {
+  if (row.fonepay?.kind === 'recorded') return 'Original Fonepay account';
+  if (row.fonepay?.kind === 'available' && !destination) return 'Original payer · Check how the refund was sent';
   const wallet = row.walletPaisa > 0 ? 'Hastabazaar wallet' : null;
   const cash = row.cashPaisa > 0 ? destination?.status === 'verified' ? destination.label
     : destination?.status === 'submitted' ? `${destination.label} (verification pending)` : 'Bank destination needed' : null;
@@ -67,7 +69,8 @@ export function RefundReviewSummary({ row, destinations, live, funding, canOpenO
   let action: { label: string; id: string } | undefined;
 
   if (completed) {
-    next = 'The original refund is recorded as complete. See the payment and any later bank return below.';
+    next = row.fonepay?.kind === 'recorded' ? 'The Fonepay refund is recorded. Do not send another payment.' :
+      'The original refund is recorded as complete. See the payment and any later bank return below.';
   } else if (!canManageRefunds) {
     next = 'This refund is waiting for Finance to confirm the next step.';
   } else if (live && ['processing', 'uncertain'].includes(live.state)) {
@@ -103,6 +106,10 @@ export function RefundReviewSummary({ row, destinations, live, funding, canOpenO
       next = row.cashPaisa ? 'Review the verified destination and company funding for the exact refund.' : 'Prepare the restoration of the wallet credit recorded on the original payment.';
       action = { label: row.cashPaisa ? 'Prepare refund for review' : 'Prepare wallet credit restoration', id: `refund-action-${row.id}-prepare` };
     }
+  }
+  if (row.fonepay?.kind === 'available' && superAdmin && canManageRefunds && !live) {
+    next = 'If Fonepay already returned the money, record the receipt below. For a bank refund, use the bank steps only.';
+    action = { label: 'Review Fonepay refund', id: 'fonepay-refund-' + row.id };
   }
   if (action && action.id !== 'refund-company-funding') status = { status: 'your-turn', label: 'Review needed' };
 

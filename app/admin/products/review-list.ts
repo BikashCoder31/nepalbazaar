@@ -3,8 +3,8 @@ import { staffMutationGuard } from '@/lib/db/repositories/staff-mutation-guard';
 import { detailText } from '@/lib/products/category-fields';
 import type { IntakeSnapshot } from '@/lib/products/intake-workspace';
 import { offerGuard } from '@/lib/products/offer-support';
-import { independentProductStaffSql } from '@/lib/products/party-scope';
-import { reviewVersionSql } from '@/lib/products/review-queue';
+import { independentProductIntakeStaffSql, independentProductStaffSql } from '@/lib/products/party-scope';
+import { categoryReviewSource, reviewVersionSql } from '@/lib/products/review-queue';
 import { reviewPricingMode } from '@/lib/products/review-context';
 import { submittedChoicePrice } from '@/lib/products/review-choices';
 import { publicPublicationSnapshot } from '@/lib/products/publication-view';
@@ -26,6 +26,33 @@ type Submission = {
 
 export const reviewPageSize = 40;
 
+type CategoryReview = {
+  caseId: string;
+  revision: number;
+  title: string;
+  category: string | null;
+  shop: string;
+  setup: 'unavailable' | 'needed' | 'ready';
+};
+
+async function readCategoryReviews(
+  db: D1Database, actorId: string, page: number, seller?: string,
+) {
+  const pending = categoryReviewSource(actorId,db);
+  const maria = (db as D1Database & {dialect?: string}).dialect === 'mariadb';
+  const {results} = await db.prepare(`SELECT ic.id AS caseId, ic.revision,
+    ${maria ? "JSON_UNQUOTE(JSON_EXTRACT(v.snapshot_json,'$.answers.nameEn'))" : "json_extract(v.snapshot_json,'$.answers.nameEn')"} AS title,
+    cat.name_en AS category,
+    COALESCE(NULLIF(sp.display_name,''),NULLIF(s.trading_name,''),'Seller') AS shop,
+    CASE WHEN cat.id IS NULL OR cat.is_active=0 THEN 'unavailable'
+      WHEN policy.version_id IS NULL THEN 'needed' ELSE 'ready' END AS setup
+    ${pending.sql} ${seller ? 'AND d.seller_id=?' : ''}
+    ORDER BY ic.triage_due_at,ic.id LIMIT ? OFFSET ?`)
+    .bind(...pending.bindings, ...(seller ? [seller] : []), reviewPageSize + 1, (page-1)*reviewPageSize)
+    .all<CategoryReview>();
+  return results;
+}
+
 /** Read the exact shared version. A seller's newer private workspace may be a different product. */
 export async function readReviewList(
   db: D1Database,
@@ -44,7 +71,20 @@ export async function readReviewList(
     { actorId, offset: (page - 1) * reviewPageSize },
   );
   const products = source.slice(0, reviewPageSize);
-  if (!products.length) return { rows: [], more: false, observedAt };
+  const categorySource = published ? [] : await readCategoryReviews(db,actorId,page,seller);
+  const categoryReviews = categorySource.slice(0, reviewPageSize);
+  const more = source.length > reviewPageSize || categorySource.length > reviewPageSize;
+  const parties = independentProductIntakeStaffSql('ic.id', '?');
+  const categoryChecks = categoryReviews.flatMap((row) => offerGuard(db,
+    `EXISTS(SELECT 1 FROM product_intake_cases ic JOIN product_intake_drafts d ON d.id=ic.draft_id
+      JOIN seller_profiles s ON s.id=d.seller_id AND s.user_id=d.owner_id
+      WHERE ic.id=? AND ic.revision=? AND ${parties.join(' AND ')})`,
+    [row.caseId,row.revision,...parties.map(() => actorId)],
+  ));
+  if (!products.length) {
+    if (categoryReviews.length) await db.batch([...guard.statements, ...categoryChecks]);
+    return { rows: [], categoryReviews, more, observedAt };
+  }
   const mode = await reviewPricingMode(db);
   const ids = products.map((row) => row.id);
   // Rejecting closes the case and clears the pending pointer. Retain that history
@@ -123,6 +163,6 @@ export async function readReviewList(
       [row.id, row.versionId, actorId, actorId],
     ),
   );
-  await db.batch([...guard.statements, ...checks]);
-  return { rows, more: source.length > reviewPageSize, observedAt };
+  await db.batch([...guard.statements, ...checks, ...categoryChecks]);
+  return { rows, categoryReviews, more, observedAt };
 }

@@ -1,4 +1,17 @@
-import type { ReadinessIssue } from '@/lib/products/category-fields';
+import { productDetailGroups, type ReadinessIssue } from '@/lib/products/category-fields';
+
+const issueLabels = new Map<string, string>([
+  ...productDetailGroups.flatMap(group =>
+    group.fields.map(field => [field.key, field.label] as const),
+  ),
+  ['categoryId', 'Category'],
+  ['offers', 'Product options'],
+  ['publicBase', 'Latest listing'],
+]);
+
+export function intakeIssueLabel(issue: ReadinessIssue) {
+  return issueLabels.get(issue.field) ?? 'Product details';
+}
 
 export function describeRetainedHelp(detail: Record<string, unknown> = {}) {
   const issues: ReadinessIssue[] = [];

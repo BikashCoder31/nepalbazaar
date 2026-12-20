@@ -53,7 +53,7 @@ import {getSellerOnboardingChecklist} from '@/lib/sellers/onboarding-checklist';
 import {SharedReviewQueue} from '@/components/admin/shared-review-queue';
 import {listReviewTasks} from '@/lib/workflows/review-tasks';
 import { reviewTaskHref } from '@/lib/admin/review-task-links';
-import { reviewDueAt, reviewTaskLabels, reviewTaskOpen } from '@/lib/admin/review-queue-view';
+import { reviewDueAt, reviewTaskLabel, reviewTaskOpen } from '@/lib/admin/review-queue-view';
 import { getReviewedPublicProfileExtras } from '@/lib/sellers/public-profile-media';
 import { SellerRecord } from './seller-record';
 import { SellerRequestedChanges } from './seller-requested-changes';
@@ -261,7 +261,7 @@ export default async function SellerApplicationPage({
     ...(reviewTasks ?? []).filter(task => reviewTaskOpen(task) && task.sourceType !== 'order_response' && task.sourceType !== 'return_request')
       .map((task): RecordListItem => ({
         id: 'review-' + task.id, at: task.startedAt,
-        title: reviewTaskLabels[task.sourceType] + (task.recordTitle ? ' · ' + task.recordTitle : ''),
+        title: reviewTaskLabel(task) + (task.recordTitle ? ' · ' + task.recordTitle : ''),
         detail: task.sourceStatus.replaceAll('_', ' ') + ' · ' + taskTime(task.startedAt),
         status: task.status === 'awaiting_review' ? 'Your turn' : task.status === 'waiting_on_seller' ? 'Seller’s turn' : 'Open',
         href: sellerReviewLink(task, hrefFor('work'), staff.role === 'super_admin')?.href ?? reviewTaskHref(task, hrefFor('work')),

@@ -43,6 +43,7 @@ export default async function ProductReviewQueuePage({
   const db = requireDatabase(env as unknown as { DB?: D1Database });
   const {
     rows,
+    categoryReviews,
     more,
     observedAt: now,
   } = await readReviewList(db, staff.id, page, published, seller);
@@ -125,7 +126,45 @@ export default async function ProductReviewQueuePage({
           </Link>
         )}
       </nav>
-      {!rows.length && (
+      {categoryReviews.length > 0 && (
+        <section aria-labelledby="category-review-heading" className="min-w-0 rounded-[17px] border border-[#e6dece] bg-white">
+          <header className="border-b p-4 sm:px-6">
+            <h2 id="category-review-heading" className="font-heading text-2xl font-semibold">
+              Category checks
+            </h2>
+            <p className="mt-1 text-sm text-[#46536f]">
+              Sellers sent these products for review. Check the category before you approve the listing.
+            </p>
+          </header>
+          <ul className="divide-y divide-[#eee9e0]">
+            {categoryReviews.map(({caseId, title, shop, category, setup}) => (
+              <li key={caseId}>
+                <Link
+                  className="flex flex-wrap items-center justify-between gap-3 p-4 hover:bg-[#faf8f3] sm:px-6"
+                  href={withAdminReturnTo('/admin/products/intakes/' + encodeURIComponent(caseId), back)}
+                >
+                  <span className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
+                    <strong>{title}</strong>
+                    <span className="text-sm text-[#46536f]">{shop} · {category || 'Category unavailable'}</span>
+                    <span className="text-sm">
+                      {setup === 'ready'
+                        ? 'The rules are ready. Check the submitted details.'
+                        : setup === 'needed'
+                          ? 'A Super Admin needs to publish the category rules.'
+                          : 'This category is unavailable. Check which category fits.'}
+                    </span>
+                  </span>
+                  <span className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-[#a62330]">
+                    {setup === 'ready' ? 'Continue review' : 'Check category'}
+                    <ArrowRight aria-hidden className="size-4" />
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {!rows.length && !categoryReviews.length && (
         <section className="rounded-[17px] border bg-white p-8 text-center">
           <PackageCheck
             aria-hidden
@@ -359,7 +398,7 @@ export default async function ProductReviewQueuePage({
             </Link>
           )}
           <span className="text-sm">
-            Page {page} · Up to {reviewPageSize} products
+            Page {page} · Up to {reviewPageSize} products per list
           </span>
           {more && (
             <Link className="admin-button" href={url(published, page + 1)}>

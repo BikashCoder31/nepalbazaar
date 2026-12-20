@@ -227,7 +227,7 @@ void test('a seller repayment claim reopens the approved case without allocating
 
 void test('a customer complaint reaches the correct review, then a first-review reminder expires when the question changes',async t=>{
   const { commerceOrderFixture }=await import('./helpers/commerce-order-fixture');
-  const { createCustomerComplaint }=await import('../lib/db/repositories/complaints');
+  const { createCustomerComplaint, getCustomerComplaintDetail, updateComplaintAsAdmin }=await import('../lib/db/repositories/complaints');
   const { createCustomerReturnRequest, reviewReturnAsAdmin }=await import('../lib/db/repositories/returns');
   const { processReminderDispatch }=await import('../lib/operations/reminder-dispatch');
   const {default:complaint}=await import('../app/admin/cases/complaints/[id]/page');
@@ -242,7 +242,35 @@ void test('a customer complaint reaches the correct review, then a first-review 
       category:'other',subject:'Missing care instructions',detail:'The order arrived without the printed care instructions.',
       locale:'en-NP',requestId:'order-care-complaint',now:startedAt});
     const opened=await complaint(record(intake.id));
-    assert.match(JSON.stringify(opened),/Missing care instructions/);
+    const details=JSON.stringify(opened);
+    assert.match(details,/Missing care instructions/);
+    assert.match(details,/View order and delivery/);
+    assert.ok(details.includes('/admin/orders/'+f.orderId+'?returnTo='));
+    assert.ok(details.includes('Respond to this complaint'));
+    for (const secondary of ['Form answer history','Plan a follow-up','Case history','Customer contact']) {
+      assert.ok(details.includes(secondary));
+      assert.ok(details.indexOf('Respond to this complaint') < details.indexOf(secondary));
+    }
+    await updateComplaintAsAdmin(f.database,{complaintId:intake.id,actorId:'owner',actorRole:'super_admin',
+      action:'investigate',note:'Private note about the seller call.',
+      publicMessageEn:'We are checking the care instructions.',publicMessageNe:'We are checking the care instructions.',
+      requestId:'order-care-update',now:startedAt+1});
+    const updated=JSON.stringify(await complaint(record(intake.id)));
+    assert.match(updated,/Last update to the customer/);
+    assert.match(updated,/Private note about the seller call/);
+    const customerView=await getCustomerComplaintDetail(f.database,intake.id,f.access.orderNumber,null,f.access.customerId);
+    assert.equal(customerView?.events.at(-1)?.publicMessageEn,'We are checking the care instructions.');
+    assert.doesNotMatch(JSON.stringify(customerView),/Private note about the seller call/);
+    f.sqlite.exec(`INSERT INTO users(id,auth_subject,email,display_name,status,created_at,updated_at)
+      VALUES('support-only','support-only','support-only@local.hastabazaar.test','Fictional support','active',1,1);
+      INSERT INTO user_roles(user_id,role,assigned_at) VALUES('support-only','admin',1);
+      INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at)
+        VALUES('support-only','["support.manage"]',1,'owner',1);`);
+    state.subject='support-only';
+    const supportOnly=JSON.stringify(await complaint(record(intake.id)));
+    assert.match(supportOnly,/Respond to this complaint/);
+    assert.doesNotMatch(supportOnly,/View order and delivery|\/admin\/orders\//);
+    state.subject='owner';
     const itemId=String(f.sqlite.prepare('SELECT id FROM order_items').get()!.id);
     const request=await createCustomerReturnRequest(f.database,{...f.access,receiptTokenHash:null,orderItemId:itemId,quantity:1,
       reason:'defective',requestedResolution:'refund',detail:'The handle was cracked when the item arrived.',

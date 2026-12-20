@@ -4,11 +4,12 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { confirmOfferStock, pauseOfferStock } from '../lib/products/offer-inventory';
+import { saveProductWorkspace, submitProductIntake } from '../lib/products/intake-workspace';
 import { getProductPublicationReview, reviewProductPublication } from '../lib/products/publication';
 import { getSellerOnboardingChecklist, type SellerOnboardingChecklistModel } from '../lib/sellers/onboarding-checklist';
 import { getSellerReadiness } from '../lib/sellers/readiness';
 import { readyCheckoutSeller } from './helpers/checkout-contact';
-import { productPublicationFixture } from './helpers/product-publication-fixture';
+import { productPublicationDraftFixture, productPublicationFixture } from './helpers/product-publication-fixture';
 
 const setupModel: SellerOnboardingChecklistModel = {
   audience: 'seller',
@@ -70,6 +71,43 @@ void test('getting started preserves staff review, hold and unavailable states a
   assert.match(html, /href="\/seller\/products"[^>]*>View your products/);
   assert.match(html, /Couldn’t check/);
   assert.match(html, /href="#seller-readiness"[^>]*>View live order checks/);
+});
+
+void test('registered seller and staff can tell a help request from a review waiting on category setup', async () => {
+  const f = await productPublicationDraftFixture();
+  try {
+    f.sqlite.exec("INSERT INTO categories(id,slug,name_en,is_active,sort_order,created_at,updated_at) VALUES('new-cups','new-cups','New cups',1,0,1,1)");
+    const draft = await saveProductWorkspace(f.db,
+      { ...f.ctx, requestId: 'new-category', expectedRevision: String(f.attached.revision), now: f.now + 3 },
+      { ...f.input, categoryId: 'new-cups' });
+    const ctx = { ...f.ctx, expectedRevision: String(draft.revision) };
+    const request = { draftId: draft.id, versionId: draft.versionId, note: '' };
+    const read = async (staff: boolean) => {
+      const readiness = await getSellerReadiness(f.db, 'registered', f.now + 6);
+      const { steps } = await getSellerOnboardingChecklist(f.db, {
+        sellerId: 'registered', ownerId: 'registered-owner', stage: readiness.stage, readiness,
+        viewer: staff ? { kind: 'admin', actorId: 'reviewer' } : { kind: 'seller' },
+      });
+      return { send: steps.find(step => step.id === 'send'), approve: steps.find(step => step.id === 'approve') };
+    };
+    const help = await submitProductIntake(f.db, { ...ctx, requestId: 'ask-first', now: f.now + 4 },
+      { ...request, intent: 'help' });
+    for (const staff of [false, true]) {
+      const { send } = await read(staff);
+      assert.equal(send?.status, 'Pending');
+      assert.match(send?.detail ?? '', /help request/);
+    }
+    await submitProductIntake(f.db, { ...ctx, requestId: 'submit-after-help', now: f.now + 5 },
+      { ...request, intent: 'review', expectedCaseId: help.caseId, expectedCaseRevision: String(help.revision) });
+    for (const staff of [false, true]) {
+      const { send, approve } = await read(staff);
+      assert.equal(send?.status, 'Done');
+      assert.equal(approve?.status, 'Pending');
+      assert.match(approve?.detail ?? '', /check the category/);
+      assert.equal(approve?.action?.actor, 'reviewer');
+      assert.ok(approve?.action?.href?.startsWith(`/${staff ? 'admin' : 'seller'}/products/intakes/${help.caseId}`));
+    }
+  } finally { f.dispose(); }
 });
 
 void test('the checklist follows review, separate publication and available stock for the same seller', async () => {

@@ -142,9 +142,14 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  const changeDate=editor.saved?.proposal?.createdAt??latestReview?.createdAt??(legacyNote&&typeof observed?.updated_at==='number'?observed.updated_at:null);
  const targetField=changeNote?productDetailGroups.flatMap(group=>group.fields).find(field=>changeNote.toLocaleLowerCase().includes(field.label.toLocaleLowerCase()))?.key:undefined;
  const caseState=editor.saved?.case?.state;
- const inReview=caseState==='submitted'||caseState==='in_review'||caseState==='ready_for_decision';
+ const inReview=caseState==='submitted'||(caseState==='in_review'&&editor.saved?.case?.firstCompleteAt!=null)||caseState==='ready_for_decision';
  const reviewedVersionInShop=!!editor.saved?.publication?.currentVersionId&&caseState==='resolved'&&!editor.dirty;
- const awaitingCategoryReview=caseState==='details_needed'&&(editor.saved?.categoryReviewPending||categoryModel.status==='unmapped');
+ // A seller may ask for help with this same draft before sending it for approval.
+ // Only a saved review request tells us the team has the product for review.
+ const awaitingResponse=caseState==='details_needed'||(caseState==='in_review'&&!inReview);
+ const awaitingCategoryReview=awaitingResponse&&editor.saved?.categoryReviewPending===true;
+ const helpRequested=awaitingResponse&&!awaitingCategoryReview;
+ const helpReply=helpRequested&&editor.saved?.activity[0]?.kind==='triaged'?editor.saved.activity[0].note:undefined;
  const sent=(inReview||awaitingCategoryReview)&&!editor.dirty&&editor.saved?.case?.versionId===editor.saved?.versionId;
  // The combined action confirms only the exact saved counts shown on Check & send.
  const firstProduct=guided&&!editor.saved?.legacy&&!editor.saved?.publication;
@@ -242,7 +247,12 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   if(actionFlight.current)return;actionFlight.current=true;setOperating(true);setPendingAction(payload);const starting=editor.getCurrent();
   try{const response=await fetch('/api/seller/product-intakes/workspace',{method:'POST',headers:{'Content-Type':'application/json',...actorHeaders},body:JSON.stringify(payload)}),result=await response.json() as {error?:string;state?:string};if(!response.ok){if([401,403].includes(response.status))editor.denyAccess();if(response.status===409||response.status===400){setPendingAction(null);if(response.status===409){setHelp(null);await editor.refresh();}}throw new Error(result.error??'The action is not confirmed. Retry this same request.');}
    setPendingAction(null);setHelp(null);const work=await editor.refresh();if(replaceDraft&&work&&editor.getCurrent().generation===starting.generation)editor.applyConfirmed(work);
-   if(guided&&payload.action==='send'&&payload.intent==='review'&&work?.case?.versionId===payload.versionId){setMessage('');return;}
+   if(guided&&payload.action==='send'&&work?.case&&work.case.versionId===payload.versionId){
+    const needsDetails=work.case.state==='details_needed'&&!work.categoryReviewPending;
+    setMessage(payload.intent==='review'&&needsDetails?'Review could not start. Check the missing details and send again.':'');
+    moveGuided(productSteps.length-1);
+    return;
+   }
    setMessage(payload.action==='proposal'?payload.decision==='accept'?'The proposed changes are saved in your private draft. Review and explicitly send it when you are ready.':'Your response is recorded for the team.':result.state==='details_needed'?'Your information was received for assistance. Keep this reference while the team helps with the missing details.':'Your saved candidate was received for review. Further private edits will not change it.');
   }catch(error){setMessage(error instanceof Error?error.message:'The action is not confirmed. Your draft is retained.');}
   finally{actionFlight.current=false;setOperating(false);}
@@ -439,8 +449,8 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
       {guided&&editor.saved&&!editor.dirty&&!sent?<span className="text-sm font-medium text-[#236548]">Draft saved</span>:null}
     </div>
     {!guided?<div className="flex min-w-0 flex-wrap items-center gap-2"><span className="text-sm text-[#46536F]">{editor.saved&&!editor.dirty?'Saved as you type':editor.status}</span><button type="button" onClick={()=>void openPreview()} disabled={editor.busy||operating||!!pendingAction} className={buttonClass+' inline-flex items-center gap-2'}><Eye className="size-4" aria-hidden="true" /> Preview</button></div>:null}
-    {redesigned && <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={buttonClass} disabled={editor.busy||operating||!!pendingAction} onClick={()=>void openHelp()}>Get help with this product</button>
+    {redesigned && !sent && <div className="flex flex-wrap items-center gap-2">
+      {step!==4&&<button type="button" className={buttonClass} disabled={editor.busy||operating||!!pendingAction} onClick={()=>void openHelp()}>Get help with this product</button>}
       <button type="button" className={buttonClass} disabled={editor.busy||operating||!!pendingAction} onClick={()=>void finishLater()}>Save and finish later</button>
     </div>}
   </header>:null}
@@ -465,6 +475,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   <label className="grid gap-2 text-sm">
    <span>Category{guided&&<ProductFieldStatus required/>}</span>
    <select id="intake-categoryId" aria-label="Category" aria-required={guided||undefined}
+    aria-describedby={guided&&categoryModel.status==='unmapped'?'category-setup-note':undefined}
     className={inputClass} value={draft.categoryId??''} onFocus={()=>void refreshCategories()} onChange={event=>{
      const categoryId=event.target.value||null;
      setStepError(null);
@@ -483,7 +494,9 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   </div>:null}</div>
   {!guided&&detailText(draft.answers,'condition')&&detailText(draft.answers,'condition')!=='new'&&
     <p id="intake-condition" tabIndex={-1} className="text-sm">Hastabazaar needs to review this product before publication.</p>}
-  {guided&&categoryModel.status==='unmapped'?<p className="text-sm text-[#46536F]">You can continue with this category. Hastabazaar will check it before publishing.</p>:null}
+  {guided&&categoryModel.status==='unmapped'?<p id="category-setup-note" className="text-sm text-[#46536F]">
+    Hastabazaar needs to set up this category. {sent?'We have your product for review.':'Keep this category if it fits. You can still send your product for review.'}
+  </p>:null}
   <label className="grid gap-2 text-sm">
    <span>{descriptionDisplay?.label??'Description'}{guided&&<ProductFieldStatus required/>}</span>
    <textarea id="intake-descriptionEn" aria-label={descriptionDisplay?.label??'Description'} aria-required={guided||undefined}
@@ -697,7 +710,9 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
       <strong>Starting stock confirmed.</strong> You only need to update it if your counts change.
       {editor.saved?.publication&&<Link className="ml-1 inline-block font-semibold underline" href={'/seller/products/'+encodeURIComponent(editor.saved.publication.productId)+'/availability'}>Manage stock</Link>}</p>:
      sent&&editor.saved?.offers.offers.some(row=>row.included&&!row.browseOnly)?<p className="mt-3 rounded-xl bg-[#F4EFE6] p-3 text-sm">
-      {editor.saved.categoryReviewPending?'Your category is being reviewed. ':''}This submission didn’t change your stock. Use Manage stock for any counts you still need to add or change.</p>:null}
+      This submission didn’t change your stock. Use Manage stock for any counts you still need to add or change.</p>:null}
+    categoryToSetUp={categoryModel.status==='unmapped'?selectedCategory?.nameEn||categoryModel.name||'this category':undefined}
+    helpRequested={helpRequested} helpReply={helpReply}
     summaries={checkSummaries} issues={stepIssues} sent={sent} onChange={moveGuided}
     busy={editor.busy||operating||!!pendingAction||!!editor.comparison} hasSaved={!!editor.saved}
     onHelp={()=>void openHelp()} onCompare={()=>void editor.compare()}/>:null}

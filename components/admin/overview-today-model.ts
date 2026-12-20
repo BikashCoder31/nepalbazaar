@@ -1,5 +1,5 @@
 import { isGregorianDate, nepalDayIso } from '@/lib/dates/nepal-calendar';
-import { reviewActivity, reviewDueAt, reviewHasAssignment, reviewTaskLabels, reviewTaskOpen, reviewTitle, type ReviewQueueTask } from '@/lib/admin/review-queue-view';
+import { reviewActivity, reviewDueAt, reviewHasAssignment, reviewTaskLabel, reviewTaskOpen, reviewTitle, type ReviewQueueTask } from '@/lib/admin/review-queue-view';
 import { reviewTaskHref } from '@/lib/admin/review-task-links';
 
 type TodaySection = 'Today' | 'Orders' | 'Care' | 'Sellers' | 'Catalog' | 'Money' | 'Settings';
@@ -126,20 +126,21 @@ export function todayReviewTask(task: ReviewQueueTask, returnTo: string, ownerNa
   const [section, type, defaultAction] = presentation[task.sourceType];
   const title = reviewTitle(task);
   const pan = task.sourceType === 'seller_document' && !('finance' in task) && task.recordTitle === 'PAN document';
-  const action = pan ? 'Review PAN' : defaultAction;
+  const category = !('finance' in task) && task.categoryReviewPending;
+  const action = category ? 'Check category' : pan ? 'Review PAN' : defaultAction;
   const state = task.status === 'awaiting_review' ? 'action' : reviewTaskOpen(task) ? 'waiting' : 'done';
   const product = !('finance' in task) && state === 'action' &&
     (task.sourceType === 'product_review' && ['submitted', 'under_review'].includes(task.sourceStatus) ||
     task.sourceType === 'product_intake_review' && ['submitted', 'in_review', 'ready_for_decision'].includes(task.sourceStatus));
-  const source = copy?.context ?? (product
+  const source = copy?.context ?? (category ? 'Check the category rules before reviewing this product.' : product
     ? [task.sellerName ?? copy?.sellerName, 'Sent ' + todayShortDate.format(task.startedAt)].filter(Boolean).join(' · ')
     : task.sourceStatus.replaceAll('_', ' '));
   const next = task.nextActor === 'You' ? 'Seller' : task.nextActor;
   return {
-    id: task.id, section, type: copy?.type ?? type,
+    id: task.id, section, type: copy?.type ?? (category ? 'Product review' : type),
     title: copy?.title ?? (product && task.recordTitle ? 'Review product: ' + task.recordTitle
       : 'finance' in task || !task.sellerName || !('recordTitle' in task)
-        ? ('finance' in task ? title : reviewTaskLabels[task.sourceType] + ' · ' + title)
+        ? ('finance' in task ? title : reviewTaskLabel(task) + ' · ' + title)
         : title),
     context: state === 'waiting' ? `${source} · Next: ${next}` : source,
     activity: reviewActivity(task),

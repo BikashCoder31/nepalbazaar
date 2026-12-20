@@ -1,27 +1,30 @@
 import Link from 'next/link';
-import { MessageSquareText, PackageOpen } from 'lucide-react';
+import { ArrowRight, MessageSquareText, PackageOpen } from 'lucide-react';
 import { taskDuration, taskTime } from '@/lib/admin/task-time';
 import { withAdminReturnTo } from '@/lib/admin/return-context';
-import type {readCareQueue,CareView} from '@/lib/admin/care-queue';
-import {QueueOrder,ActivityLine} from './activity-controls';
-export type CaseQueueFilter=CareView;
+import type { CareRow, CareView, readCareQueue } from '@/lib/admin/care-queue';
+import { ActivityLine, QueueOrder } from './activity-controls';
+export type CaseQueueFilter = CareView;
 
 const labels: Record<string, string> = {
-  requested: 'New request',
+  open: 'New complaint',
+  assigned: 'Assigned',
+  investigating: 'In review',
+  escalated: 'Escalated',
+  requested: 'New return',
   under_investigation: 'In review',
-  needs_customer_changes: 'Customer needs to make changes',
-  waiting_customer: 'Waiting for a reply',
-  pending_high_value_approval: 'High-value refund',
+  pending_high_value_approval: 'Refund needs approval',
   approved: 'Approved',
   in_transit: 'In transit',
   received: 'Received',
-  rejected: 'Closed',
+  rejected: 'Rejected',
   resolved: 'Resolved',
+  closed: 'Closed',
 };
 
 const filters = [
   { name: 'All open', key: 'open' },
-  { name: 'Waiting for us', key: 'staff' },
+  { name: 'Our turn', key: 'staff' },
   { name: 'Overdue', key: 'overdue' },
   { name: 'Returns', key: 'returns' },
   { name: 'Complaints', key: 'complaints' },
@@ -33,69 +36,113 @@ export function caseQueueFilter(value: string | undefined): CaseQueueFilter {
   return filters.find(option => option.key === value)?.key ?? 'open';
 }
 
-export function ReturnCaseQueue({queue,actorId,filter,selected}:{
-  queue:Awaited<ReturnType<typeof readCareQueue>>;actorId:string;filter:CareView;selected?:string;
+function nextStep(item: CareRow) {
+  const status = labels[item.status] ?? item.status.replaceAll('_', ' ');
+  if (item.finished) return { status, action: 'View case', active: false };
+  const waiting = item.waiting ? 'Waiting for customer'
+    : item.party === 'carrier' ? 'Waiting for courier'
+    : item.party === 'seller' ? 'Waiting for seller' : null;
+  if (waiting) return { status: waiting, action: 'View case', active: false };
+  if (item.family === 'return_request') return { status, action: 'Review return', active: true };
+  return { status, action: item.status === 'open' || item.reply ? 'Review & reply' : 'Open complaint', active: true };
+}
+
+export function ReturnCaseQueue({ queue, actorId, filter, selected }: {
+  queue: Awaited<ReturnType<typeof readCareQueue>>; actorId: string; filter: CareView; selected?: string;
 }) {
   const now = queue.observedAt;
-  const suffix=(view:CareView,oldest=queue.oldest,page=1)=>'?view='+view+(oldest?'&sort=oldest':'')+(page>1?'&page='+page:'');
-  const filterSuffix=suffix(filter,queue.oldest,queue.page);
-  const visible=queue.rows.map(row=>({...row,
-    href:'/admin/cases/'+(row.family==='complaint'?'complaints/':'returns/')+encodeURIComponent(row.id),
-    title:row.family==='complaint'?row.title:row.title.replaceAll('_',' '),
-    detail:row.subject+' · '+row.seller,
-  }));
-  return (
-    <section className="min-w-0" aria-label="Returns and complaints list">
-      <nav aria-label="Filter cases" className="mb-3 flex flex-wrap gap-2">
-        <QueueOrder oldest={queue.oldest} latestHref={'/admin/cases'+suffix(filter,false)} oldestHref={'/admin/cases'+suffix(filter,true)}/>
-        {filters.map(option => (
-          <Link key={option.key} href={'/admin/cases' + suffix(option.key)}
-            aria-current={option.key === filter ? 'page' : undefined}
-            className={'inline-flex min-h-11 items-center gap-1 rounded-full border px-3 text-sm font-semibold ' +
-              (option.key === filter ? 'border-[#14213D] bg-[#14213D] text-white' : 'bg-card hover:border-[#14213D]')}>
-            {option.name} <span>{queue.counts[option.key+'Count']}</span>
-          </Link>
-        ))}
+  const suffix = (view: CareView, oldest = queue.oldest, page = 1) =>
+    '?view=' + view + (oldest ? '&sort=oldest' : '') + (page > 1 ? '&page=' + page : '');
+  const filterSuffix = suffix(filter, queue.oldest, queue.page);
+  const primary = (option: typeof filters[number]) => option.key === filter || option.key === 'open' ||
+    option.key === 'staff' || (option.key === 'overdue' && queue.counts.overdueCount > 0);
+  const chip = (option: typeof filters[number]) => (
+    <Link key={option.key} href={'/admin/cases' + suffix(option.key)}
+      aria-current={option.key === filter ? 'page' : undefined}
+      className={'inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold ' +
+        (option.key === filter ? 'border-[#14213D] bg-[#14213D] text-white'
+          : option.key === 'overdue' && queue.counts.overdueCount ? 'border-red-200 bg-red-50 text-red-900'
+          : 'bg-card hover:border-[#14213D]')}>
+      {option.name} <span>{queue.counts[option.key + 'Count']}</span>
+    </Link>
+  );
+  const list = (
+    <section className="@container min-w-0" aria-label="Returns and complaints list">
+      <nav aria-label="Filter cases" className="mb-3 flex flex-wrap items-center gap-2">
+        {filters.filter(primary).map(chip)}
+        <details className="min-w-0 open:basis-full">
+          <summary className="min-h-11 cursor-pointer content-center px-2 text-sm font-semibold underline underline-offset-4">
+            Filters &amp; sort{queue.oldest ? ' · Oldest first' : ''}
+          </summary>
+          <div className="flex flex-wrap items-center gap-2 py-2 [&_select]:max-w-full">
+            {filters.filter(option => !primary(option)).map(chip)}
+            <QueueOrder oldest={queue.oldest} latestHref={'/admin/cases' + suffix(filter, false)}
+              oldestHref={'/admin/cases' + suffix(filter, true)} />
+          </div>
+        </details>
       </nav>
-      {visible.length ? <ul className="divide-y rounded-2xl border bg-card">
-        {visible.map(item => (
-          <li key={item.href} className="min-w-0">
-            <Link href={withAdminReturnTo(item.href + filterSuffix, '/admin/cases' + filterSuffix)}
-              aria-current={selected === item.id ? 'page' : undefined}
-              className={'flex min-w-0 items-start gap-3 rounded-xl p-4 hover:bg-[#faf8f3] ' +
-                (selected === item.id ? 'bg-[#fdf8ed] ring-1 ring-[#14213D]' : '')}>
-              {!selected && <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#eaf0f9] text-[#324d78]">
-                {item.family === 'complaint' ? <MessageSquareText className="size-5" /> : <PackageOpen className="size-5" />}
-              </span>}
-              <span className="grid min-w-0 grow gap-1 wrap-anywhere">
-              <span className="flex flex-wrap items-baseline justify-between gap-2">
-                <strong className="first-letter:uppercase">{item.title}</strong>
-                <span className={'rounded-full px-2.5 py-1 text-xs font-semibold ' +
-                  (item.waiting ? 'bg-[#f7e7be] text-[#744a0b]' : 'bg-[#e1e8f4] text-[#24427a]')}>
-                  {labels[item.status] ?? item.status.replaceAll('_', ' ')}
+      {queue.rows.length ? <ul className="divide-y rounded-2xl border bg-card">
+        {queue.rows.map(item => {
+          const complaint = item.family === 'complaint';
+          const href = '/admin/cases/' + (complaint ? 'complaints/' : 'returns/') + encodeURIComponent(item.id);
+          const { status, action, active } = nextStep(item);
+          const current = !complaint && selected === item.id;
+          return <li key={href} className="min-w-0">
+            <Link href={withAdminReturnTo(href + filterSuffix, '/admin/cases' + filterSuffix)}
+              aria-current={current ? 'page' : undefined}
+              className={'group flex min-w-0 flex-col gap-3 rounded-xl p-4 hover:bg-[#faf8f3] focus-visible:ring-2 focus-visible:ring-[#14213D] @2xl:flex-row @2xl:items-center ' +
+                (current ? 'bg-[#fdf8ed] ring-1 ring-[#14213D]' : '')}>
+              <span aria-hidden="true" className="hidden size-11 shrink-0 place-items-center rounded-xl bg-[#eaf0f9] text-[#324d78] @2xl:grid">
+                {complaint ? <MessageSquareText className="size-5" /> : <PackageOpen className="size-5" />}
+              </span>
+              <span className="grid min-w-0 grow gap-1.5 wrap-anywhere">
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <strong className="first-letter:uppercase">{complaint ? item.title : item.title.replaceAll('_', ' ')}</strong>
+                  <span className={'rounded-full px-2.5 py-1 text-xs font-semibold ' +
+                    (item.late ? 'bg-red-50 text-red-900' : active ? 'bg-[#e1e8f4] text-[#24427a]'
+                      : item.finished ? 'bg-secondary' : 'bg-[#f7e7be] text-[#744a0b]')}>
+                    {status}
+                  </span>
+                </span>
+                {!item.finished && item.dueAt != null && <span className={'text-sm font-semibold ' + (item.late ? 'text-red-800' : '')}>
+                  {item.late ? taskDuration(now - item.dueAt) + ' overdue · ' : null}
+                  Follow up by {taskTime(item.dueAt)}
+                </span>}
+                <span className="text-sm text-muted-foreground">
+                  {complaint ? 'Order ' + item.subject : item.subject + ' · ' + item.seller} · {item.reference}
+                </span>
+                <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <ActivityLine actorId={actorId} selected={current} activity={{
+                    key: item.family + ':' + item.id, at: item.updatedAt, updated: item.updatedAt > item.startedAt,
+                    label: item.reply ? 'Customer replied' : item.updatedAt > item.startedAt ? 'Case updated' : 'Case opened',
+                  }}/>
+                  {!item.finished && item.startedAt <= now && <span>Open for {taskDuration(now - item.startedAt)}</span>}
                 </span>
               </span>
-              <span className="text-sm text-muted-foreground">{item.reference} · {item.detail}</span>
-              <ActivityLine actorId={actorId} selected={selected===item.id} overdue={!!item.late}
-                activity={{key:item.family+':'+item.id,at:item.updatedAt,label:item.reply?'Customer replied':item.updatedAt>item.startedAt?'Case updated':'Case opened',updated:item.updatedAt>item.startedAt}}/>
-              {!item.finished && <span className="text-sm text-muted-foreground">
-                {item.startedAt <= now && <>Open for {taskDuration(now - item.startedAt)}</>}
-                {item.party === 'carrier' ? ' · Waiting for courier' : item.party === 'seller' ? ' · Waiting for seller' : null}
-                {item.dueAt != null && <span className={item.late ? 'font-semibold text-red-800' : undefined}>
-                  {' · '}Follow up by {taskTime(item.dueAt)}
-                  {item.late ? ' · ' + taskDuration(now - item.dueAt) + ' overdue' : null}
-                </span>}
-              </span>}
+              <span className={'inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold ' +
+                (active && !current ? 'bg-[#14213D] text-white group-hover:bg-[#25406d]' : 'border bg-card')}>
+                {current ? 'Current case' : action}
+                {!current && <ArrowRight className="size-4" aria-hidden="true"/>}
               </span>
             </Link>
-          </li>
-        ))}
-      </ul> : <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">No cases in this queue.</p>}
-      {queue.pages>1?<nav className="flex items-center gap-4 py-3" aria-label="Care pages">
-        {queue.page>1?<Link href={'/admin/cases'+suffix(filter,queue.oldest,queue.page-1)}>Previous</Link>:null}
+          </li>;
+        })}
+      </ul> : <div className="rounded-xl border bg-card p-4 text-sm">
+        <p>{filter === 'staff' ? 'You’re caught up. No cases need your help right now.'
+          : filter === 'open' ? 'No open cases.' : 'No cases match this filter.'}</p>
+        {filter !== 'open' && queue.counts.openCount > 0 &&
+          <Link href={'/admin/cases' + suffix('open')} className="inline-flex min-h-11 items-center font-semibold underline">See all open cases</Link>}
+      </div>}
+      {queue.pages > 1 && <nav className="flex flex-wrap items-center gap-4 py-3" aria-label="Care pages">
+        {queue.page > 1 && <Link className="inline-flex min-h-11 items-center underline" href={'/admin/cases'+suffix(filter,queue.oldest,queue.page-1)}>Previous</Link>}
         Page {queue.page} of {queue.pages}
-        {queue.page<queue.pages?<Link href={'/admin/cases'+suffix(filter,queue.oldest,queue.page+1)}>Next</Link>:null}
-      </nav>:null}
+        {queue.page < queue.pages && <Link className="inline-flex min-h-11 items-center underline" href={'/admin/cases'+suffix(filter,queue.oldest,queue.page+1)}>Next</Link>}
+      </nav>}
     </section>
   );
+  // A long list above a return should never push its review form out of reach.
+  return selected ? <details className="min-w-0">
+    <summary className="min-h-11 cursor-pointer content-center font-semibold">Browse cases</summary>
+    {list}
+  </details> : list;
 }

@@ -7,7 +7,8 @@ import { StaffFormHistoryLinks } from '@/components/admin/staff-form-history-lin
 import { env } from 'cloudflare:workers';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { History } from 'lucide-react';
+import { can } from '@/lib/marketplace/permissions';
+import { orderStage } from '../../../orders/order-queue-presentation';
 import { ComplaintCaseActions } from '@/components/admin/complaint-case-actions';
 import { AnswerDetails } from '@/components/forms/answer-details';
 import { requireStaffPage } from '@/lib/auth/staff';
@@ -42,98 +43,108 @@ export default async function AdminComplaintPage({
   const allowed = await Promise.all(history.answers.map((answer) =>
     authorizeFormAnswerRead(db, { id: staff.id, role: staff.role }, answer)));
   if (allowed.some((value) => !value)) notFound();
+  const followup = item.staffFollowup;
+  const done = item.status === 'closed' || item.status === 'resolved';
+  const firstReviewDue = !done && followup?.firstActionAt === null ? followup.firstDueAt : null;
+  const promised = !done ? followup?.nextUpdateAt : null;
+  const lastUpdate = item.events.findLast(event => event.action.startsWith('admin_') || event.action === 'owned_followup');
+  const order = followup && can(staff, 'order.manage') ? await db.prepare(
+    'SELECT id, status FROM orders WHERE id=? AND order_number=?'
+  ).bind(followup.orderId, item.orderNumber).first<{id:string; status:string}>() : null;
+  const panel = 'min-w-0 rounded-2xl border bg-card p-4 sm:p-5';
+  const summary = 'min-h-11 cursor-pointer content-center font-semibold';
   return (
-    <div>
-      <ReviewBackLink returnTo={returnTo} actorId={staff.id}/>
-      <div className="mt-6 flex flex-wrap justify-between gap-4">
-        <div>
-          <AdminPageTitle><h1 className="section-title wrap-anywhere">{item.subject}</h1></AdminPageTitle>
-          <p className="mt-2 text-sm text-muted-foreground">{item.referenceNumber}</p>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Order {item.orderNumber} · {item.category} · {item.priority}{' '}
-            priority
-          </p>
-        </div>
-        <span className="h-fit rounded-full bg-secondary px-3 py-1.5 text-sm font-semibold capitalize">
-          {item.status.replaceAll('_', ' ')}
+    <div className="min-w-0 space-y-4 wrap-anywhere">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <ReviewBackLink returnTo={returnTo} actorId={staff.id}/>
+        <span className="rounded-full bg-secondary px-3 py-1.5 text-sm font-semibold first-letter:uppercase">
+          {item.status === 'waiting_customer' ? 'Waiting for customer' : item.status.replaceAll('_', ' ')}
         </span>
+      </header>
+      <div>
+        <AdminPageTitle><h1 className="section-title wrap-anywhere first-letter:uppercase">{item.subject}</h1></AdminPageTitle>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          {item.referenceNumber} · {item.priority} priority · {item.assignedTo === staff.id ? 'Assigned to you' : item.assignedName || 'Unassigned'}
+        </p>
       </div>
-      <StaffFormHistoryLinks returnTo={detailHref} entries={[{kind:'complaint-case-action',subjectId:id,label:'Staff decision answers'}]} />
-      <div className="mt-8 grid gap-6 2xl:grid-cols-[minmax(0,1fr)_23rem]">
-        <div className="space-y-6">
-          <section className="rounded-2xl border bg-card p-6">
-            <h2 className="font-heading text-2xl">Complaint</h2>
-            <p className="mt-4 whitespace-pre-wrap text-sm leading-7">
-              {item.detail}
-            </p>
-            <dl className="mt-6 grid gap-4 text-sm sm:grid-cols-2">
-              <Detail label="Related item">
-                {item.productName || 'Whole order or service'}
-              </Detail>
-              <Detail label="Seller">
-                {item.sellerName || 'Not seller-specific'}
-              </Detail>
-              <Detail label="Customer email">{item.customerEmail}</Detail>
-              <Detail label="Customer phone">{item.customerPhone}</Detail>
-              <Detail label="Assigned to">
-                {item.assignedName || 'Unassigned'}
-              </Detail>
-              <Detail label="Seller response">
-                {item.sellerResponse || 'No response'}
-              </Detail>
-            </dl>
-            {item.resolution ? (
-              <div className="mt-6 rounded-xl bg-emerald-50 p-4 text-sm leading-6 text-emerald-950">
-                <strong>Resolution</strong>
-                <p className="mt-2">{item.resolution}</p>
-              </div>
-            ) : null}
-          </section>
-          <details open={Boolean(query?.historyKind || after)} className="space-y-4 rounded-2xl border bg-card p-6" aria-label="Complaint form answer history">
-            <summary className="min-h-11 cursor-pointer content-center text-lg font-semibold">Form answer history</summary>
-            <nav className="flex gap-4 text-sm"><Link className="underline" href={withAdminReturnTo(`/admin/cases/complaints/${encodeURIComponent(id)}`,returnTo)}>Customer request</Link>
-              <Link className="underline" href={withAdminReturnTo(`/admin/cases/complaints/${encodeURIComponent(id)}?historyKind=seller`,returnTo)}>Seller response</Link></nav>
-            {history.answers.length ? history.answers.map((answer) => <AnswerDetails key={answer.id} answer={answer} />)
-              : <p>No saved answers for this action.</p>}
-            {history.nextCursor ? <Link className="underline" href={
-              withAdminReturnTo(`/admin/cases/complaints/${encodeURIComponent(id)}?historyKind=${kind}&historyAt=${history.nextCursor.createdAt}&historyId=${encodeURIComponent(history.nextCursor.id)}`,returnTo)
-            }>Next 50 answers</Link> : null}
-          </details>
-          <section className="rounded-2xl border bg-card p-6">
-            <h2 className="flex items-center gap-2 font-heading text-2xl">
-              <History className="size-5 text-primary" />
-              Case history
-            </h2>
-            <ol className="mt-5 space-y-4">
-              {item.events.map((event) => (
-                <li
-                  key={event.id}
-                  className="border-l-2 border-primary/30 pl-4"
-                >
-                  <p className="text-xs font-semibold uppercase text-primary">
-                    {event.toStatus.replaceAll('_', ' ')} ·{' '}
-                    {event.actorType.replaceAll('_', ' ')}
-                  </p>
-                  <p className="mt-2 text-sm">{event.publicMessageEn}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {taskTime(event.createdAt)}
-                  </p>
-                </li>
-              ))}
-            </ol>
-          </section>
-        </div>
-        <aside className="rounded-2xl border bg-card p-6">
-          <h2 className="font-heading text-2xl">Case action</h2>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            The history keeps a permanent record of who handled, escalated, resolved, reopened or closed the complaint.
-          </p>
-          <div className="mt-5">
-            {item.staffFollowup?<AftercareFollowupActions sourceType='complaint' source={item.staffFollowup} actorId={staff.id}/>:null}
-            <ComplaintCaseActions actorId={staff.id} id={item.id} status={item.status} />
+      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        <section className={panel+' space-y-4'} aria-label="Customer’s complaint">
+          <div>
+            <h2 className="text-lg font-semibold">What the customer wrote</h2>
+            <p className="mt-1 text-xs text-muted-foreground">{taskTime(item.createdAt)}</p>
+            <p className="mt-3 whitespace-pre-wrap leading-7">{item.detail}</p>
           </div>
-        </aside>
+          <div className="space-y-1 rounded-xl bg-secondary/60 p-3 text-sm">
+            <p className="font-semibold">Order {item.orderNumber}{order && ' · '+orderStage(order.status)}</p>
+            <p>{item.productName || 'Whole order or service'}{item.sellerName && ' · '+item.sellerName}</p>
+            {order && <Link className="section-link inline-flex min-h-11 items-center underline"
+              href={withAdminReturnTo('/admin/orders/'+encodeURIComponent(order.id),detailHref)}>View order and delivery</Link>}
+          </div>
+          {item.sellerResponse && <div>
+            <h3 className="font-semibold">Seller’s reply</h3>
+            <p className="mt-1 whitespace-pre-wrap text-sm leading-6">{item.sellerResponse}</p>
+          </div>}
+          {lastUpdate && <div>
+            <h3 className="font-semibold">Last update to the customer</h3>
+            <p className="mt-1 text-xs text-muted-foreground">{taskTime(lastUpdate.createdAt)}</p>
+            <p className="mt-2 whitespace-pre-wrap text-sm leading-6">{lastUpdate.publicMessageEn}</p>
+          </div>}
+          {item.resolution && item.resolution !== lastUpdate?.publicMessageEn && <div className="rounded-xl bg-emerald-50 p-3 text-sm leading-6 text-emerald-950">
+            <strong>{done ? 'Resolution' : 'Previous resolution'}</strong>
+            <p className="mt-1 whitespace-pre-wrap">{item.resolution}</p>
+          </div>}
+          {firstReviewDue != null && <p className="text-sm font-semibold">Review by {taskTime(firstReviewDue)}</p>}
+          {promised != null && <p className="text-sm font-semibold">Next update promised by {taskTime(promised)}</p>}
+        </section>
+        <section className={panel} aria-label="Handle this complaint">
+          <h2 className="mb-3 text-lg font-semibold">{done ? 'Case decision' : 'Respond to this complaint'}</h2>
+          <ComplaintCaseActions actorId={staff.id} id={item.id} status={item.status} />
+        </section>
       </div>
+      {followup && <details className={panel}>
+        <summary className={summary}>{done ? 'Follow-up history' : 'Plan a follow-up or ask for details'}</summary>
+        <AftercareFollowupActions sourceType="complaint" source={followup} actorId={staff.id}/>
+      </details>}
+      <details className={panel}>
+        <summary className={summary}>Customer contact and case details</summary>
+        <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-2">
+          <Detail label="Customer email">{item.customerEmail}</Detail>
+          <Detail label="Customer phone">{item.customerPhone}</Detail>
+          <Detail label="Assigned to">{item.assignedName || 'Unassigned'}</Detail>
+          <Detail label="Category">{item.category.replaceAll('_', ' ')}</Detail>
+          <Detail label="Seller">{item.sellerName || 'No specific seller'}</Detail>
+          <Detail label="Seller response">{item.sellerResponse || 'No response'}</Detail>
+        </dl>
+      </details>
+      <details className={panel}>
+        <summary className={summary}>Case history ({item.events.length})</summary>
+        <ol className="mt-4 space-y-4">
+          {item.events.slice().reverse().map(event =>
+            <li key={event.id} className="border-l-2 border-primary/30 pl-4">
+              <p className="text-xs font-semibold uppercase text-primary">
+                {event.toStatus.replaceAll('_', ' ')} · {event.actorType.replaceAll('_', ' ')} · {taskTime(event.createdAt)}
+              </p>
+              <p className="mt-2 whitespace-pre-wrap text-sm">{event.publicMessageEn}</p>
+              {event.internalNote && ['admin','super_admin'].includes(event.actorType) &&
+                <p className="mt-2 whitespace-pre-wrap rounded-lg bg-amber-50 p-3 text-sm">
+                  <strong className="block">Private staff note</strong>{event.internalNote}
+                </p>}
+            </li>)}
+        </ol>
+      </details>
+      <details open={Boolean(query?.historyKind || after)} className={panel+' space-y-3'} aria-label="Complaint form answer history">
+        <summary className={summary}>Form answer history</summary>
+        <StaffFormHistoryLinks returnTo={detailHref} entries={[{kind:'complaint-case-action',subjectId:id,label:'Staff decision answers'}]} />
+        <nav className="flex flex-wrap gap-x-4 text-sm">
+          <Link className="inline-flex min-h-11 items-center underline" href={withAdminReturnTo(`/admin/cases/complaints/${encodeURIComponent(id)}`,returnTo)}>Customer request</Link>
+          <Link className="inline-flex min-h-11 items-center underline" href={withAdminReturnTo(`/admin/cases/complaints/${encodeURIComponent(id)}?historyKind=seller`,returnTo)}>Seller response</Link>
+        </nav>
+        {history.answers.length ? history.answers.map((answer) => <AnswerDetails key={answer.id} answer={answer} />)
+          : <p>No saved answers for this action.</p>}
+        {history.nextCursor ? <Link className="underline" href={
+          withAdminReturnTo(`/admin/cases/complaints/${encodeURIComponent(id)}?historyKind=${kind}&historyAt=${history.nextCursor.createdAt}&historyId=${encodeURIComponent(history.nextCursor.id)}`,returnTo)
+        }>Next 50 answers</Link> : null}
+      </details>
     </div>
   );
 }

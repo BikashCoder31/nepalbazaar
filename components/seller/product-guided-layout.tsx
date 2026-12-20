@@ -70,7 +70,10 @@ export function StartingStock({ rows, disabled, onDefer }: {
   </fieldset>;
 }
 
-export function GuidedCheck({ summaries, issues, sent, busy, hasSaved, onChange, onHelp, onCompare, stockReview }: {
+export function GuidedCheck({ summaries, issues, sent, busy, hasSaved, onChange, onHelp, onCompare, stockReview, categoryToSetUp, helpRequested, helpReply }: {
+  helpReply?: string;
+  categoryToSetUp?: string;
+  helpRequested?: boolean;
   stockReview?: ReactNode;
   summaries: readonly string[];
   issues: readonly (readonly ReadinessIssue[])[];
@@ -84,9 +87,16 @@ export function GuidedCheck({ summaries, issues, sent, busy, hasSaved, onChange,
   const missingCount = issues.reduce((total, section) => total + new Set(section.map(issue => issue.reason)).size, 0);
   return <section className={card} aria-labelledby="product-check-title">
     <h2 id="product-check-title" tabIndex={-1} className="text-lg font-bold">Check &amp; send</h2>
+    {helpRequested && !sent && <div className="mt-4 rounded-xl bg-[#E2E8F4] p-3.5 text-sm text-[#284779]">
+      <output className="block font-bold">Help requested. Review hasn’t started.</output>
+      {helpReply && <p className="mt-1 whitespace-pre-wrap wrap-anywhere"><strong>Hastabazaar replied</strong> · {helpReply}</p>}
+      <p className="mt-1">{!helpReply && 'We’ll reply here. '}You can finish the details and send this product for review.</p>
+    </div>}
     {sent ? <div className="mt-4 rounded-xl bg-[#E2E8F4] p-3.5 text-sm text-[#284779]">
       <output className="block font-bold">Your product is in review.</output>
-      <p className="mt-1">Hastabazaar received all four sections together and will contact you if anything needs changing.</p>
+      <p className="mt-1 wrap-anywhere">{categoryToSetUp
+        ? <>Hastabazaar needs to set up <strong>{categoryToSetUp}</strong> before approval. You don’t need to send it again.</>
+        : 'We’ll contact you if anything needs changing.'}</p>
     </div> : <p className={`mt-3 rounded-lg p-3 text-sm font-semibold ${missingCount ? 'bg-[#F7E8C6] text-[#784B11]' : 'bg-[#DFECE4] text-[#236548]'}`}>
       {missingCount ? `${missingCount} ${missingCount === 1 ? 'thing' : 'things'} needed before review` : 'Ready to send for review'}
     </p>}
@@ -115,11 +125,13 @@ export function GuidedCheck({ summaries, issues, sent, busy, hasSaved, onChange,
     {stockReview}
     {!sent && <div className="mt-2 space-y-1.5 rounded-xl bg-[#F4EFE6] p-3.5 text-sm">
       <h3 className="font-bold">After you send</h3>
-      <p className="leading-relaxed text-[#46536F]">Hastabazaar checks the photos, details, stock and price. Customers can order once the product is live and your shop can take orders.</p>
+      <p className="wrap-anywhere leading-relaxed text-[#46536F]">{categoryToSetUp
+        ? <>Hastabazaar will set up <strong>{categoryToSetUp}</strong> and check your product. You can send it for review without asking for help.</>
+        : 'Hastabazaar checks the photos, details, stock and price. Customers can order once the product is live and your shop can take orders.'}</p>
     </div>}
     {!sent && <div className="mt-3 flex flex-wrap items-center gap-x-4">
-      <button type="button" disabled={busy} className="min-h-11 text-left text-sm font-semibold text-[#A8232E] underline underline-offset-2 disabled:opacity-50" onClick={onHelp}>
-        Stuck? Ask Hastabazaar to help fill this in
+      <button id="product-help" type="button" disabled={busy} className="min-h-11 scroll-mt-24 text-left text-sm font-semibold text-[#A8232E] underline underline-offset-2 disabled:opacity-50" onClick={onHelp}>
+        {helpRequested?'Update help request':'Stuck? Ask Hastabazaar to help fill this in'}
       </button>
       {hasSaved && <button type="button" disabled={busy} className="min-h-11 text-sm font-semibold underline underline-offset-2 disabled:opacity-50" onClick={onCompare}>Compare saved version</button>}
     </div>}

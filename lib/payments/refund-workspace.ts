@@ -1,3 +1,4 @@
+import { availableFonepaySql, verifiedFonepayRefundSql } from './fonepay-refund-proof';
 import {bankSatisfiedReceiptReturnSql} from './receipt-return-bank-satisfaction';
 import {actualManualReceiptUseSql} from './receipt-use-accounting';
 import {actualRecoveryAllocationSql} from './recovery-receipt-accounting';
@@ -13,7 +14,9 @@ import {refundBankStaffEvidenceSql} from './refund-evidence';
 import type {RefundBankDetails} from './refund-destinations';
 class AccessError extends RefundObligationError{constructor(message:string){super(message,403);}}
 const moneyColumns=`r.id,r.source_kind AS sourceKind,r.source_id AS sourceId,r.order_id AS orderId,r.customer_id AS customerId,r.cash_paisa AS originalCashPaisa,${bankSatisfiedReceiptReturnSql('r')} AS bankSatisfiedPaisa,r.cash_paisa-${bankSatisfiedReceiptReturnSql('r')} AS cashPaisa,r.wallet_paisa AS walletPaisa,COALESCE((SELECT c.wallet_restored_paisa FROM cancellation_refund_sources c WHERE r.source_kind='cancellation' AND c.id=r.source_id),0) AS alreadyRestoredWalletPaisa,r.state,r.revision,r.authorized_at AS authorizedAt,r.first_finance_due_at AS firstFinanceDueAt,r.next_update_at AS nextUpdateAt,(SELECT d.initiation_due_at FROM refund_obligation_deadlines d WHERE d.obligation_id=r.id) AS initiationDueAt,${effectiveRefundBindingDeadlineSql('r')} AS bindingDueAt,(SELECT d.revision FROM refund_obligation_deadlines d WHERE d.obligation_id=r.id) AS deadlineRevision`;
-export interface RefundWorkspaceRow{activityAt?:number;id:string;sourceKind:string;sourceId:string;orderId:string|null;customerId:string;cashPaisa:number;originalCashPaisa:number;bankSatisfiedPaisa:number;walletPaisa:number;alreadyRestoredWalletPaisa:number;state:string;revision:number;authorizedAt:number;firstFinanceDueAt:number;nextUpdateAt:number;initiationDueAt:number|null;bindingDueAt:number|null;deadlineRevision:number|null;orderNumber:string|null;customerName:string;ownerName:string;}
+export interface RefundWorkspaceRow{
+ fonepay?: { kind: 'available' } | { kind: 'recorded'; reference: string; evidence: string; refundedAt: number; recordedBy: string };
+ activityAt?:number;id:string;sourceKind:string;sourceId:string;orderId:string|null;customerId:string;cashPaisa:number;originalCashPaisa:number;bankSatisfiedPaisa:number;walletPaisa:number;alreadyRestoredWalletPaisa:number;state:string;revision:number;authorizedAt:number;firstFinanceDueAt:number;nextUpdateAt:number;initiationDueAt:number|null;bindingDueAt:number|null;deadlineRevision:number|null;orderNumber:string|null;customerName:string;ownerName:string;}
 type RefundPacketActor = { id: string; displayName: string };
 type RefundPacketReview = {
   preparedBy: RefundPacketActor;
@@ -61,6 +64,8 @@ type RefundAdminPacketRow = Omit<RefundPacketSummary, 'route' | 'privateReview'>
 };
 type RefundAdminRow = RefundWorkspaceRow & {
   independentReviewer: number;
+  canRecordFonepay: number;
+  fonepayDetails: string | null;
   sourceSnapshotJson: string;
   itemPaisa: number | null;
   deliveryPaisa: number | null;
@@ -77,9 +82,15 @@ function independentRefundSql(db: D1Database, obligation: string, actor: string,
 }
 
 function summarizeRefundObligation({
-  independentReviewer, sourceSnapshotJson, itemPaisa, deliveryPaisa, ...row
+  independentReviewer, canRecordFonepay, fonepayDetails, sourceSnapshotJson, itemPaisa, deliveryPaisa, ...row
 }: RefundAdminRow): RefundWorkspaceRow & { independentReviewer: boolean; returnTender?: RefundReturnTender } {
   const base = { ...row, independentReviewer: Boolean(independentReviewer) };
+  if (independentReviewer && canRecordFonepay) base.fonepay = { kind: 'available' };
+  if (independentReviewer && fonepayDetails) {
+    const saved = JSON.parse(fonepayDetails);
+    base.fonepay = { kind: 'recorded', reference: saved.refundReference, evidence: saved.evidenceReference,
+      refundedAt: saved.refundedAt, recordedBy: row.ownerName };
+  }
   if (row.sourceKind !== 'return_refund') return base;
   const retained = JSON.parse(sourceSnapshotJson) as {
     amount?: unknown; wallet?: unknown; referral?: unknown; promo?: unknown;
@@ -149,11 +160,18 @@ export async function getRefundFinanceWorkspace(db:D1Database,actorId:string,cas
  const workOnly=options.workOnly?"AND (r.state<>'completed' OR EXISTS(SELECT 1 FROM customer_refund_reversals returned WHERE returned.obligation_id=r.id))":'';
  const rows=await db.prepare(`SELECT ${activity} AS activityAt,${moneyColumns},o.order_number AS orderNumber,u.display_name AS customerName,owner.display_name AS ownerName,
    CASE WHEN ${independentRefundSql(db,'r','viewer.id','viewer.super_admin')} THEN 1 ELSE 0 END AS independentReviewer,
+   CASE WHEN viewer.super_admin=1 AND r.source_kind='cancellation' AND EXISTS(SELECT 1 ${availableFonepaySql(db)}) THEN 1 ELSE 0 END AS canRecordFonepay,
+   CASE WHEN viewer.super_admin=1 AND ${verifiedFonepayRefundSql(db,'r')} THEN
+     (SELECT fp.private_details_json FROM refund_obligation_events fp WHERE fp.obligation_id=r.id AND fp.action='fonepay_refunded')
+   END AS fonepayDetails,
    r.source_snapshot_json AS sourceSnapshotJson,original.item_amount_paisa AS itemPaisa,original.delivery_amount_paisa AS deliveryPaisa
    FROM refund_obligations r LEFT JOIN orders o ON o.id=r.order_id JOIN users u ON u.id=r.customer_id JOIN users owner ON owner.id=r.owner_id
    LEFT JOIN refunds original ON r.source_kind='return_refund' AND original.id=r.source_id AND original.order_id=r.order_id
    CROSS JOIN (SELECT ? AS id,? AS super_admin) viewer
-   WHERE (r.state<>'completed' OR ?=1 OR r.source_kind='return_refund' AND EXISTS(
+   WHERE (r.state<>'completed' OR ?=1 OR
+     (viewer.super_admin=1 AND r.source_kind='cancellation' AND EXISTS(
+       SELECT 1 FROM refund_obligation_events fp WHERE fp.obligation_id=r.id AND fp.action='fonepay_refunded'))
+     OR r.source_kind='return_refund' AND EXISTS(
      SELECT 1 FROM outgoing_payment_packets packet WHERE packet.obligation_id=r.id AND packet.state='paid' AND packet.amount_paisa>0))
    ${scope} ${searchSql} ${after} ${workOnly} ORDER BY ${rank},${sortTime} ${direction},r.id LIMIT ?`)
    .bind(actorId,superAdmin?1:0,caseId||obligationId?1:0,...values,...obligationId?[obligationId]:[],...search?[search,search,search,search]:[],
@@ -243,7 +261,7 @@ export async function getCustomerRefundWorkspace(db:D1Database,actorId:string){
    })(),
    db.prepare('SELECT d.id,d.status,d.details_json AS details,h.revision FROM refund_destination_heads h JOIN refund_destination_versions d ON d.id=h.version_id WHERE h.obligation_id=?').bind(row.id).first<{id:string;status:string;details:string;revision:number}>(),
    db.prepare("SELECT id,public_message AS message,created_at AS createdAt FROM refund_obligation_events WHERE obligation_id=? AND action<>'customer_delay' ORDER BY created_at DESC,id LIMIT 12").bind(row.id).all<{id:string;message:string;createdAt:number}>(),
-   db.prepare("SELECT i.id,i.original_name AS name FROM finance_evidence_intents i JOIN finance_evidence_files f ON f.id=i.id WHERE i.scope_kind='obligation' AND i.scope_id=? AND i.uploaded_by=? ORDER BY i.created_at DESC LIMIT 20").bind(row.id,actorId).all<{id:string;name:string}>(),
+   db.prepare(`SELECT i.id,i.original_name AS name FROM finance_evidence_intents i JOIN finance_evidence_files f ON f.id=i.id WHERE i.scope_kind='obligation' AND i.scope_id=? AND i.uploaded_by=? AND NOT ${refundBankStaffEvidenceSql(db,'i','?')} ORDER BY i.created_at DESC LIMIT 20`).bind(row.id,actorId,actorId).all<{id:string;name:string}>(),
   ]);
   return {...progress,initiationDueAt:row.initiationDueAt,bindingDueAt:row.bindingDueAt,evidenceFiles:evidenceFiles.results,id:row.id,orderNumber:row.orderNumber,cashPaisa:row.cashPaisa,originalCashPaisa:row.originalCashPaisa,bankSatisfiedPaisa:row.bankSatisfiedPaisa,walletPaisa:row.walletPaisa,alreadyRestoredWalletPaisa:row.alreadyRestoredWalletPaisa,state:row.state,nextUpdateAt:progress.paymentProgress?.delay?.nextUpdateAt??null,destination:destination?{id:destination.id,status:destination.status,label:masked(JSON.parse(destination.details)),revision:destination.revision}:null,events:events.results};
  }));

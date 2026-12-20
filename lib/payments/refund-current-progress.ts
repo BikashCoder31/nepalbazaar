@@ -1,3 +1,4 @@
+import { verifiedFonepayRefundSql } from './fonepay-refund-proof';
 import { checkoutCommitClock } from '../checkout/commit-policy-guards';
 import { bankSatisfiedReceiptReturnSql } from './receipt-return-bank-satisfaction';
 import { refundBankStaffEvidenceSql } from './refund-evidence';
@@ -137,6 +138,7 @@ async function readPaymentProgress(db:D1Database,id:string,forReturn:boolean):Pr
  const row=await db.prepare(`SELECT original.state,original.cash_paisa AS originalCash,${cash} AS cash,
    original.next_update_at AS nextUpdateAt,${destinationStatusSql()} AS destinationStatus,
    EXISTS(SELECT 1 FROM outgoing_payment_packets packet WHERE packet.obligation_id=original.id AND packet.state='processing') AS processingPacket,
+   ${verifiedFonepayRefundSql(db,"original")} AS fonepayConfirmed,
    EXISTS(SELECT 1 FROM refund_obligation_events native_event WHERE native_event.obligation_id=original.id
     AND native_event.action='packet_submitted' AND ${currentRefundBankSubmissionSql(db)}) AS bankSubmitted,
    EXISTS(SELECT 1 FROM outgoing_payment_packets packet WHERE packet.obligation_id=original.id
@@ -154,10 +156,12 @@ async function readPaymentProgress(db:D1Database,id:string,forReturn:boolean):Pr
       AND native_event.action='customer_delay' AND ${currentRefundDelaySql(db)}) AS delayReason
   FROM refund_obligations original WHERE ${match}`).bind(id).first<{
    state:string;originalCash:number;cash:number;nextUpdateAt:number;destinationStatus:string|null;
-   processingPacket:number;bankSubmitted:number;paymentConfirmed:number;delayReason:CustomerRefundDelayReason|null;
+   processingPacket:number;fonepayConfirmed:number;bankSubmitted:number;paymentConfirmed:number;delayReason:CustomerRefundDelayReason|null;
   }>();
  if(!row)return null;
  const delay=row.delayReason?{reason:customerRefundDelayReasons[row.delayReason],nextUpdateAt:row.nextUpdateAt}:null;
+ if(row.state==='completed'&&row.fonepayConfirmed)
+  return {status:'confirmed_settled',label:'Refunded through Fonepay',message:'Finance recorded the refund to your original payment account.',delay:null};
  if(row.state==='completed'&&(row.paymentConfirmed||row.originalCash>0&&row.cash===0)){
   const message=row.cash>0?'The refund payment has settled.':row.originalCash>0
    ?'The bank returned the verified amount directly to its original payer.':'Your original wallet credit has been restored.';

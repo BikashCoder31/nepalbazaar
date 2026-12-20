@@ -114,6 +114,10 @@ async function nativeItems(db: D1Database, actorId: string) {
       activity:reviewActivity(task),sellerId, sellerName, startedAt: task.startedAt, dueAt: reviewDueAt(task), sourceStatus: task.sourceStatus,
       href: fullReview(task), title: task.recordTitle || (sourceType === 'seller_application' ? sellerName : families[sourceType][1]),
     });
+    if (task.categoryReviewPending) {
+      row.group = 'products';
+      row.kind = 'Category check';
+    }
     if (sourceType === 'product_intake_review' || sourceType === 'product_review') {
       const revision = sourceType === 'product_review'
         ? await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='product.resubmitted'").bind(task.sourceRevision).first()

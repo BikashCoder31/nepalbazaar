@@ -9,6 +9,12 @@ import { getLiveManagedInvoiceDocument } from '../lib/db/repositories/live-manag
 import { getOrderDocument, getOrderDocumentView } from '../lib/db/repositories/orders';
 import { orderPaymentLabel } from '../lib/documents/order-payment';
 import { payByTestQr } from './helpers/automatic-order-fixture';
+import { passivePdfFixture } from './helpers/passive-pdf';
+import { uploadFinanceEvidence } from '../lib/payments/refund-evidence';
+import { openRefundObligation, prepareRefundPacket } from '../lib/payments/refund-obligations';
+import { recordFonepayRefund } from '../lib/payments/record-fonepay-refund';
+import { readOrderRefundInquiry } from '../lib/payments/order-refund-inquiry';
+import { getCustomerRefundWorkspace, getRefundFinanceWorkspace } from '../lib/payments/refund-workspace';
 import { executeFixtureRefund } from './helpers/execute-fixture-refund';
 import { cancellationChoices, cancellationOutcome, cancellationPreview, cancelSelectedParcels } from '../lib/cancellation/repository';
 import { getCart } from '../lib/db/repositories/cart';
@@ -59,7 +65,7 @@ void test('an unused company approval closes on expiry, revocation or a change o
   assert.equal(sqlite.prepare('SELECT last_number n FROM shop_invoice_counter').get()?.n,0);
 });
 
-for (const path of ['normal','awaiting-scan','recover','duplicate','replacement'] as const)
+for (const path of ['normal','awaiting-scan','recover','duplicate','replacement','record-fonepay'] as const)
 void test('one company sale invoices once, releases to staff after verified payment and never earns a seller balance · '+path, async t => {
   const { f, buyer, financialScopeId, permitId, token, target, site, env, courier, checkInactive, add,
     ncm, line, cartHash, pricingRuleVersion, formVersion, parcelVersion, prepVersion } = await prepareCompanyCart(t);
@@ -227,7 +233,7 @@ void test('one company sale invoices once, releases to staff after verified paym
       async generateQr(bill:{amountPaisa:number;billId:string;referenceLabel:string}){
         requests++;
         assert.deepEqual(bill,{billId:orderNumber,referenceLabel:intent.referenceLabel,amountPaisa:22000});
-        if(path==='duplicate' || path==='replacement') throw new FonepayCheckoutError('duplicate_reference');
+        if(path==='duplicate' || path==='replacement' || path==='record-fonepay') throw new FonepayCheckoutError('duplicate_reference');
         return {qrString,displayName:'Fictional merchant'};
       },
     };
@@ -244,7 +250,7 @@ void test('one company sale invoices once, releases to staff after verified paym
     assert.equal(restored?.traceId,null);
     assert.equal(ncm.bookings+ncm.tickets,0);
     checkOwnership();
-    if(path==='replacement'){
+    if(path==='replacement' || path==='record-fonepay'){
       const review = {
         permitId, sellerId, originalOrderId:orderId, referenceLabel:intent.referenceLabel,
         evidenceReference:'FICTIONAL-CLOSED-UNPAID-RECORD',evidenceDigest:'a'.repeat(64),providerClosedUnpaid:true,
@@ -390,8 +396,50 @@ void test('one company sale invoices once, releases to staff after verified paym
       await assert.rejects(add(buyerId));
       assert.deepEqual(refunds().map(r=>[r.state,r.cash,r.wallet]),[['authorized',22000,0]]);
       assert.deepEqual(await verifyDocuments('Paid'),originals);
-      await executeFixtureRefund(db,{actorId:staff.actorId,customerId:buyerId,kind:'cancellation',sourceId:approval.requestId});
-      assert.deepEqual(refunds().map(r=>[r.state,r.cash]),[['paid',22000]]);
+      if (path === 'record-fonepay') {
+        const ctx = (requestId:string, expectedRevision:string|null='0') => ({actorId:staff.actorId,requestId,expectedRevision,now:Date.now()});
+        const {id} = await openRefundObligation(db,ctx('open-original',null),{kind:'cancellation',sourceId:approval.requestId,reason:'Approved before dispatch in the isolated test.'});
+        const inquiry = () => readOrderRefundInquiry(db,customer.orderNumber,{kind:'account',customerId:buyerId});
+        const admin = async () => (await getRefundFinanceWorkspace(db,staff.actorId,undefined,id)).obligations[0];
+        assert.deepEqual(await inquiry(),{state:'owed',amountPaisa:22000});
+        assert.equal((await admin()).fonepay?.kind,'available');
+        const file = new File([passivePdfFixture('Fictional completed refund')],'fictional.pdf',{type:'application/pdf'});
+        const bucket = {get:async()=>null,put:async()=>({})} as unknown as R2Bucket;
+        const proof = await uploadFinanceEvidence(db,bucket,ctx('receipt-upload',null),{kind:'obligation',id},file,'staff');
+        const input = {obligationId:id,originalTraceId:'12345',refundReference:'FICTIONAL-REFUND-001',
+          amountPaisa:22000,refundedAt:Date.now(),evidenceReference:proof.id,originalPayerCredited:true,
+          noOtherRefund:true,reason:'Verified the fictional receipt against the original payer.'};
+        const record = () => recordFonepayRefund(db,ctx('save-result'),input);
+        for (const change of [{originalTraceId:'12346'}, {amountPaisa:21999}, {refundReference:'12345'},
+          {evidenceReference:'fin-file-missing'}, {refundedAt:Date.now()+86400000}, {refundedAt:1},
+          {originalPayerCredited:false},{noOtherRefund:false}]) {
+          await assert.rejects(recordFonepayRefund(db,ctx('bad-input'),{...input,...change}));
+        }
+        await assert.rejects(recordFonepayRefund(db,{...ctx('wrong-role'),actorId:buyerId},input));
+        await assert.rejects(recordFonepayRefund(db,ctx('stale','1'),input));
+        sqlite.exec(`CREATE TEMP TRIGGER refuse_record AFTER INSERT ON refund_obligation_events
+          WHEN NEW.action='fonepay_refunded' BEGIN SELECT RAISE(ABORT,'fixture rollback'); END;`);
+        await assert.rejects(record(),/fixture rollback/);
+        sqlite.exec('DROP TRIGGER refuse_record');
+        assert.deepEqual(await inquiry(),{state:'owed',amountPaisa:22000});
+        assert.equal((await admin()).state,'open');
+        assert.deepEqual(await record(),{id,revision:1});
+        assert.deepEqual(await record(),{id,revision:1});
+        await assert.rejects(recordFonepayRefund(db,ctx('second-record','1'),input));
+        await assert.rejects(recordFonepayRefund(db,ctx('save-result'),{...input,refundReference:'changed'}));
+        await assert.rejects(prepareRefundPacket(db,ctx('second-transfer','1'),
+          {obligationId:id,fundingStatementId:null,destinationVersionId:null,reason:'A second payment must be refused.'}),/pending payment/);
+        assert.equal((await admin()).fonepay?.kind,'recorded');
+        assert.deepEqual(await inquiry(),{state:'settled',amountPaisa:0});
+        const [visible] = await getCustomerRefundWorkspace(db,buyerId);
+        assert.equal(visible.paymentProgress?.status,'confirmed_settled');
+        assert.doesNotMatch(JSON.stringify(visible), /fin-file-|FICTIONAL-REFUND-001|Verified the fictional receipt/);
+        assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM outgoing_payment_packets WHERE obligation_id=?").get(id)?.n,0);
+        assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM refund_obligation_events WHERE action='fonepay_refunded'").get()?.n,1);
+      } else {
+        await executeFixtureRefund(db,{actorId:staff.actorId,customerId:buyerId,kind:'cancellation',sourceId:approval.requestId});
+      }
+      assert.deepEqual(refunds().map(r=>[r.state,r.cash]),[[path==='record-fonepay'?'authorized':'paid',22000]]);
       assert.deepEqual(await verifyDocuments('Refunded'),originals);
       assert.equal((await cancellationOutcome(db,customer,requestId))?.decision,'approved');
       assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM refund_obligations WHERE order_id=?').get(second.orderId)?.n,1);

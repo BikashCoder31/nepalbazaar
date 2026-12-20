@@ -1,7 +1,7 @@
 'use client';
 import { taskTime } from '@/lib/admin/task-time';
 import {QueueOrder,ActivityLine} from './activity-controls';
-import {useRef,type SubmitEvent} from 'react';
+import {useRef,useState,type SubmitEvent} from 'react';
 import {useRouter} from 'next/navigation';
 import {safeAdminReturnTo,withAdminReturnTo} from '@/lib/admin/return-context';
 import Link from 'next/link';
@@ -13,7 +13,7 @@ import type {CustomerRefundDelayReason} from '@/lib/payments/refund-current-prog
 import {RefundQueueRow,RefundRecoveryHeader,refundColumns,refundLink,refundPanel} from './refund-recovery-layout';
 import {RefundReviewSummary,refundDate as date,refundDestination,refundMoney as money,refundReason,refundStatus} from './refund-review-summary';
 type Field={name:string;label:string;type?:'text'|'textarea'|'checkbox'|'money'|'date'|'select';options?:{value:string;label:string}[];group?:'trigger'};
-type FinancialActionProps={id?:string;actorId:string;scope:string;action:string;label:string;revision:string|null;input:Record<string,unknown>;fields?:Field[];onRecorded?:(id:string)=>void};
+type FinancialActionProps={expectedFonepayPaisa?:number;id?:string;actorId:string;scope:string;action:string;label:string;revision:string|null;input:Record<string,unknown>;fields?:Field[];onRecorded?:(id:string)=>void};
 export type RefundFinanceQuery={sort?:string;case?:string;obligation?:string;returnLoss?:string;returnSatisfaction?:string;search?:string;cursor?:string;sourceCursor?:string;pageSize?:string};
 const reason:Field={name:'reason',label:'Decision and evidence-based reason',type:'textarea'},evidence:Field={name:'evidenceReference',label:'Restricted evidence reference'};
 
@@ -79,10 +79,10 @@ export function FinancialOutcomeRecovery({actorId,action,scope}:{actorId:string;
  return command.saved||command.message?<div className="space-y-2"><button type="button" disabled={command.busy} onClick={()=>void command.recover()}>Check saved outcome</button>{command.message?<output className="block" aria-live="polite">{command.message}</output>:null}</div>:null;
 }
 function paisa(value:string){if(!/^\d+(?:\.\d{1,2})?$/.test(value))throw new Error('Enter an exact nonnegative NPR amount with at most two decimal places.');const [whole,fraction='']=value.split('.'),result=BigInt(whole)*BigInt(100)+BigInt(fraction.padEnd(2,'0'));if(result>BigInt(Number.MAX_SAFE_INTEGER))throw new Error('The amount is outside the supported range.');return Number(result);}
-export function FinancialAction({id,actorId,scope,action,label,revision,input,fields=[],onRecorded}:FinancialActionProps){
- return <FinancialActionScope id={id} key={JSON.stringify([actorId,scope,action])} actorId={actorId} scope={scope} action={action} label={label} revision={revision} input={input} fields={fields} onRecorded={onRecorded}/>;
+export function FinancialAction({expectedFonepayPaisa,id,actorId,scope,action,label,revision,input,fields=[],onRecorded}:FinancialActionProps){
+ return <FinancialActionScope expectedFonepayPaisa={expectedFonepayPaisa} id={id} key={JSON.stringify([actorId,scope,action])} actorId={actorId} scope={scope} action={action} label={label} revision={revision} input={input} fields={fields} onRecorded={onRecorded}/>;
 }
-function FinancialActionScope({id,actorId,scope,action,label,revision,input,fields=[],onRecorded}:FinancialActionProps){
+function FinancialActionScope({expectedFonepayPaisa,id,actorId,scope,action,label,revision,input,fields=[],onRecorded}:FinancialActionProps){
  const ref=useRef<HTMLFormElement>(null),command=useCaseCommand('system.refund-finance',actorId,action,scope,'/api/admin/refunds',{created:true,onSuccess:onRecorded});
  async function submit(event:SubmitEvent<HTMLFormElement>){
   event.preventDefault();
@@ -93,6 +93,19 @@ function FinancialActionScope({id,actorId,scope,action,label,revision,input,fiel
     const value=data.get(field.name);
     if (value!==null&&typeof value!=='string') throw new Error('Use a text value for '+field.label+'.');
     const raw=value??'';
+    if(action==='record_fonepay'){
+     const control=ref.current.elements.namedItem(field.name);
+     if(control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement){
+      const original=data.get('originalTraceId');
+      const issue=fonepayFieldIssue(field.name,raw.trim(),typeof original==='string'?original.trim():'',expectedFonepayPaisa);
+      if(issue){
+       control.setCustomValidity(issue);
+       control.reportValidity();
+       control.setCustomValidity('');
+       return;
+      }
+     }
+    }
     const parsed=field.type==='checkbox'?value==='on':field.type==='money'?paisa(raw):field.type==='date'?Date.parse(raw+'+05:45'):raw;
     if (field.group==='trigger') {
      values.trigger={...values.trigger as Record<string,unknown>,[field.name]:parsed};
@@ -106,7 +119,59 @@ function FinancialActionScope({id,actorId,scope,action,label,revision,input,fiel
   }
  }
  if(command.accessDenied)return <FinanceAccessNotice message={command.message} busy={command.busy} onCheck={()=>void command.recover()}/>;
- return <details id={id} className="min-w-0 scroll-mt-20 rounded-lg border border-[#E4DACA] px-3"><summary className="min-h-11 cursor-pointer py-2.5 font-medium">{label}</summary>{command.saved?<div className="my-3 flex flex-wrap gap-3 [&_button]:min-h-11"><button disabled={command.busy} onClick={()=>void command.recover()}>Check saved outcome</button>{command.canRetry?<button disabled={command.busy} onClick={()=>void command.retry()}>Retry unchanged action</button>:null}{command.unrecorded?<button disabled={command.busy} onClick={command.restart}>Start a new reviewed attempt</button>:null}</div>:null}<form ref={ref} data-form-id="system.refund-finance" aria-label={label} onSubmit={submit}><fieldset disabled={command.busy||command.saved} className="my-3 grid min-w-0 gap-3">{fields.map(field=><label key={field.name} className="block">{field.label}{field.type==='checkbox'?<input name={field.name} type="checkbox" required className="ml-2"/>:field.type==='select'?<select name={field.name} required className="block min-h-11 w-full rounded border p-2"><option value="">Choose a verified record</option>{field.options?.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select>:field.type==='textarea'?<textarea name={field.name} required minLength={10} maxLength={1500} className="block min-h-11 w-full rounded border p-2"/>:<input name={field.name} required type={field.type==='date'?'datetime-local':'text'} inputMode={field.type==='money'?'decimal':undefined} step={field.type==='date'?1:undefined} className="block min-h-11 w-full rounded border p-2"/>}</label>)}<button className="min-h-11 rounded-lg bg-[#14213D] px-3 py-2 font-semibold text-white">{label}</button></fieldset></form>{command.message?<output className="mt-2 block" aria-live="polite">{command.message}</output>:null}</details>;
+ return <details id={id} open={action==='record_fonepay'||undefined} className="min-w-0 scroll-mt-20 rounded-lg border border-[#E4DACA] px-3"><summary className="min-h-11 cursor-pointer py-2.5 font-medium">{action==='record_fonepay'?'2. Check the refund details':label}</summary>{command.saved?<div className="my-3 flex flex-wrap gap-3 [&_button]:min-h-11"><button disabled={command.busy} onClick={()=>void command.recover()}>Check saved outcome</button>{command.canRetry?<button disabled={command.busy} onClick={()=>void command.retry()}>Retry unchanged action</button>:null}{command.unrecorded?<button disabled={command.busy} onClick={command.restart}>Start a new reviewed attempt</button>:null}</div>:null}<form ref={ref} data-form-id="system.refund-finance" aria-label={label} onSubmit={submit}><fieldset disabled={command.busy||command.saved} className="my-3 grid min-w-0 gap-3">{fields.map(field=><label key={field.name} className="block">{field.label}{field.type==='checkbox'?<input name={field.name} type="checkbox" required className="ml-2"/>:field.type==='select'?<select name={field.name} required className="block min-h-11 w-full rounded border p-2"><option value="">Choose a verified record</option>{field.options?.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select>:field.type==='textarea'?<textarea name={field.name} required minLength={10} maxLength={1500} className="block min-h-11 w-full rounded border p-2"/>:<input name={field.name} required type={field.type==='date'?'datetime-local':'text'} inputMode={field.type==='money'?'decimal':undefined} step={field.type==='date'?1:undefined} className="block min-h-11 w-full rounded border p-2"/>}</label>)}<button className="min-h-11 rounded-lg bg-[#14213D] px-3 py-2 font-semibold text-white">{label}</button></fieldset></form>{command.message?<output className="mt-2 block" aria-live="polite">{command.message}</output>:null}</details>;
+}
+
+function fonepayFieldIssue(name:string, value:string, original:string, expected?:number) {
+ if(name==='originalTraceId' && !value) return 'Enter the transaction ID from the original payment.';
+ if(name==='refundReference'){
+  if(value.toUpperCase()===original.toUpperCase()) return 'Use the new reference on the refund receipt. You entered the original payment ID.';
+  if(!/^[A-Za-z0-9][A-Za-z0-9._:/-]{3,127}$/.test(value)) return 'Check the refund reference. Enter 4 to 128 characters without spaces.';
+ }
+ if(name==='amountPaisa' && expected!==undefined){
+  try { if(paisa(value)===expected) return ''; } catch { /* Show the expected amount below. */ }
+  return 'The receipt must match '+money(expected)+'. If the amounts differ, stop and check with Finance.';
+ }
+ if(name==='refundedAt' && Date.parse(value+'+05:45')>Date.now()) return 'Enter the time the refund finished in Nepal. It cannot be in the future.';
+ if(name==='reason' && value.length<10) return 'Explain the refund in at least 10 characters.';
+ return '';
+}
+
+type RefundRow = Awaited<ReturnType<typeof getRefundFinanceWorkspace>>['obligations'][number];
+
+function FonepayRefundReview({row, actorId}:{row:RefundRow; actorId:string}) {
+ const [receipt, setReceipt] = useState('');
+ if (row.fonepay?.kind === 'recorded') return <section className="space-y-2 rounded-lg border p-4">
+  <h4 className="font-semibold">Fonepay refund recorded</h4>
+  <p>{money(row.cashPaisa)} returned to the original payer on {date(row.fonepay.refundedAt)} (Nepal time).</p>
+  <p>Recorded by {row.fonepay.recordedBy} · Refund reference {row.fonepay.reference}</p>
+  <a className="underline" target="_blank" rel="noreferrer"
+    href={'/api/admin/finance-evidence?file='+encodeURIComponent(row.fonepay.evidence)}>View private refund receipt</a>
+  <p>Do not send another payment.</p>
+  <FinancialOutcomeRecovery actorId={actorId} scope={row.id} action="record_fonepay"/>
+ </section>;
+ return <details id={'fonepay-refund-'+row.id} className="min-w-0 scroll-mt-20 rounded-lg border border-[#D3C5AD] px-4 [overflow-wrap:anywhere] [&_fieldset]:min-w-0 [&_input]:max-w-full [&_label]:min-w-0">
+  <summary className="min-h-11 cursor-pointer py-2.5 font-semibold">Record Fonepay Refund</summary>
+  <div className="mb-4 space-y-3">
+   <p>Use this only after Fonepay shows {money(row.cashPaisa)} returned to the original payer for {row.orderNumber}.</p>
+   <p>If the money only reached our company, the customer still needs a refund. If the customer was repaid another way, skip this form.</p>
+   <p>Saving closes this refund and updates the customer’s order. It sends no money.</p>
+   <h4 className="font-semibold">1. Upload the receipt from Fonepay</h4>
+   <FinanceEvidenceUpload actorId={actorId} mode="staff" scope={{kind:'obligation',id:row.id}} onSaved={setReceipt}/>
+   {receipt ? <FinancialAction expectedFonepayPaisa={row.cashPaisa} actorId={actorId} scope={row.id} action="record_fonepay"
+    label="Save completed Fonepay refund" revision={String(row.revision)} input={{obligationId:row.id,evidenceReference:receipt}}
+    fields={[
+     {name:'originalTraceId',label:'Original Fonepay transaction ID'},
+     {name:'refundReference',label:'Separate refund reference from Fonepay'},
+     {name:'amountPaisa',label:'Amount returned in NPR',type:'money'},
+     {name:'refundedAt',label:'When the refund completed (Nepal time)',type:'date'},
+     {name:'reason',label:'Reason for the refund (at least 10 characters)',type:'textarea'},
+     {name:'originalPayerCredited',label:'I checked the receipt. The original payer received the full amount.',type:'checkbox'},
+     {name:'noOtherRefund',label:'I checked that no other refund was sent or is pending.',type:'checkbox'},
+    ]}/> : <><p>You need the receipt to continue. If the refund is pending, wait for Fonepay to confirm it.</p>
+      <FinancialOutcomeRecovery actorId={actorId} scope={row.id} action="record_fonepay"/></>}
+  </div>
+ </details>;
 }
 
 function RefundFailureReview({actorId,packet}:{actorId:string;packet:RefundPacketSummary}) {
@@ -216,6 +281,8 @@ export function RefundFundingReview({workspace,actorId,query={},returnTo,canRevi
    const canReviewDeadline=canManageRefunds&&row.independentReviewer&&row.deadlineRevision!==null&&(row.state!=='completed'||
     workspace.customerRefundReversals.some(item=>item.obligationId===row.id));
    return <article key={row.id} className="space-y-3 break-words [&_summary]:min-h-11 [&_summary]:py-2.5 [&_a]:min-h-11"><h3 className="text-lg font-semibold">{row.orderNumber??'Identified payer receipt'} · {row.customerName}</h3><p className="break-all text-sm text-[#46536F]">Refund reference {row.id}</p><p>Cash {money(row.cashPaisa)} · Original wallet credit {money(row.walletPaisa)}{row.alreadyRestoredWalletPaisa>0?` · Wallet credit already restored by cancellation ${money(row.alreadyRestoredWalletPaisa)}`:''} · {row.state}</p>{row.bankSatisfiedPaisa>0?<p>Originally authorized cash: {money(row.originalCashPaisa)}. The bank already returned {money(row.bankSatisfiedPaisa)} directly to the original payer; this is excluded from the separate cash transfer above.</p>:null}{canManageRefunds?<FinancialOutcomeRecovery actorId={actorId} action="open" scope={row.sourceId}/>:null}<p>Owner: {row.ownerName}. Authorized {date(row.authorizedAt)} · First Finance target {date(row.firstFinanceDueAt)}{row.state!=='completed'?' · Next update '+date(row.nextUpdateAt):''}</p>
+    {workspace.superAdmin&&canManageRefunds&&row.independentReviewer&&row.fonepay
+     ?<FonepayRefundReview key={row.id+actorId} row={row} actorId={actorId}/>:null}
     {row.returnTender?<dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
      <div><dt>Merchandise</dt><dd>{money(row.returnTender.merchandisePaisa)}</dd></div>
      <div><dt>Original delivery</dt><dd>{money(row.returnTender.deliveryPaisa)}</dd></div>
