@@ -25,10 +25,15 @@ import { companySlogan } from '@/lib/content/company-details';
 import { mediaObjectClass } from '@/lib/media/responsive-media';
 import { loadQueryPresentationConfig, queryFieldPresentation } from '@/lib/catalog/shop-query';
 import type { PublishedFormConfig } from '@/lib/forms/types';
+import { readSellerWorkspaceLink, type SellerWorkspaceLink } from '@/lib/sellers/workspace-link';
 
-export async function SiteHeader() {
-  const [identity, searchPresentation] = await Promise.all([getAuthenticatedUser(),
-    loadQueryPresentationConfig((env as unknown as { DB?: D1Database }).DB, 'catalog.header-search')]);
+export async function SiteHeader({ sellerLink }: { sellerLink?: SellerWorkspaceLink | null } = {}) {
+  const db = (env as unknown as { DB?: D1Database }).DB;
+  const [identity, searchPresentation] = await Promise.all([
+    getAuthenticatedUser(), loadQueryPresentationConfig(db, 'catalog.header-search'),
+  ]);
+  const workspace = !identity ? null : sellerLink === undefined
+    ? await readSellerWorkspaceLink(db, identity.userId) : sellerLink;
   const savedHref = identity ? '/account/wishlist' : signInPath('/account/wishlist');
   const accountHref = identity ? '/account' : signInPath('/account');
   return (
@@ -46,7 +51,7 @@ export async function SiteHeader() {
       <header id="storefront-header" className={`sticky top-0 z-40 ${styles.header}`}>
         <div className={`site-header-main shell flex min-h-20 items-center justify-between gap-2 py-3 sm:gap-5 ${styles.main}`}>
           <div className="site-header-brand-group flex min-w-0 items-center gap-1 sm:gap-2">
-            <MobileNavigation />
+            <MobileNavigation sellerLink={workspace} />
             <Link
               href="/"
               aria-label="Hastabazaar home"
@@ -140,7 +145,13 @@ export async function SiteHeader() {
           </div>
         </div>
         <div className="border-t border-border/60 bg-secondary/25 lg:hidden">
-          <div className="shell flex min-h-11 items-center justify-between gap-3 max-[299px]:flex-wrap max-[299px]:gap-y-0 max-[299px]:pt-1">
+          {workspace ? (
+            <Link href={workspace.href} prefetch={false}
+              className="shell flex min-h-11 items-center justify-center gap-2 rounded-lg text-center text-sm font-bold text-primary focus-visible:outline-2 focus-visible:outline-primary">
+              <Store className="size-4 shrink-0" aria-hidden="true" />
+              {workspace.label} <span aria-hidden="true">→</span>
+            </Link>
+          ) : <div className="shell flex min-h-11 items-center justify-between gap-3 max-[299px]:flex-wrap max-[299px]:gap-y-0 max-[299px]:pt-1">
             <span className="text-xs text-muted-foreground">Bring your work to Hastabazaar</span>
             <Link
               href="/sell#seller-application"
@@ -149,7 +160,7 @@ export async function SiteHeader() {
               <Store className="size-4" aria-hidden="true" />
               Sell with us <span aria-hidden="true">→</span>
             </Link>
-          </div>
+          </div>}
         </div>
         <div className={`hidden lg:block ${styles.navigation}`}>
           <div className="shell flex min-h-12 items-center justify-between gap-4">
@@ -172,11 +183,12 @@ export async function SiteHeader() {
               ))}
             </nav>
             <Link
-              href="/sell"
+              href={workspace?.href ?? '/sell'}
+              prefetch={workspace ? false : undefined}
               className={`inline-flex shrink-0 items-center gap-2 text-sm font-semibold ${styles.sell}`}
             >
-              <Store className="size-4" />
-              Sell with us
+              <Store className="size-4" aria-hidden="true" />
+              {workspace?.label ?? 'Sell with us'}
             </Link>
           </div>
         </div>

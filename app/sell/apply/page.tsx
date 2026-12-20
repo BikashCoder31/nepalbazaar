@@ -8,6 +8,7 @@ import { requireAuthenticatedUser } from '@/app/auth';
 import { companyDetails, companyPublicContacts } from '@/lib/content/company-details';
 import { requireDatabase } from '@/lib/db/d1';
 import { getSellerCenterAccess } from '@/lib/db/repositories/seller-center-access';
+import { sellerWorkspaceLink } from '@/lib/sellers/workspace-link';
 import { loadSellerApplicationTerms } from '@/lib/sellers/application-terms';
 import { readSellerDraft } from '@/lib/sellers/draft-store';
 import { hasVerifiedRegistrationEmail, normalizeSellerRegistrationEmail } from '@/lib/sellers/registration-email';
@@ -41,7 +42,7 @@ export default async function SellerRegistrationPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F3EEE3] text-[#14213D]">
-      <SiteHeader />
+      <SiteHeader sellerLink={sellerWorkspaceLink(owner)} />
       <main id="main-content" tabIndex={-1} className={shell + ' flex-1 pt-6 pb-14 sm:pt-8 md:pb-[5.5rem]'}>
         <Link href="/sell" className="mb-3 inline-flex min-h-11 items-center text-sm font-semibold text-[#A8232E] underline underline-offset-4">← Sell with us</Link>
         <SellerRegistrationIntakeForm wizard accountId={owner.userId} accountEmail={owner.email} verifiedEmails={verifiedEmails}

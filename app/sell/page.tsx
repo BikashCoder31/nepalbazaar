@@ -12,6 +12,7 @@ import { requireDatabase } from '@/lib/db/d1';
 import { getEffectiveBusinessSetting, CommissionRateUnavailableError } from '@/lib/db/repositories/business-settings';
 import { getCommissionSetting } from '@/lib/db/repositories/marketplace-settings';
 import { getSellerCenterAccess } from '@/lib/db/repositories/seller-center-access';
+import { sellerWorkspaceLink, type SellerWorkspaceLink } from '@/lib/sellers/workspace-link';
 import { mediaFrameClass, mediaObjectClass } from '@/lib/media/responsive-media';
 import { maximumDocumentBytes } from '@/lib/sellers/application';
 
@@ -62,18 +63,18 @@ const questions = [
   ['How do I know what happens next?', 'Your dashboard shows each step and whose turn it is. Updates also appear in Requests & help and your seller notifications.'],
 ] as const;
 
-function ApplicationAction({ signedIn, started, sellerId, secondary = false }: {
-  signedIn: boolean; started: boolean; sellerId?: string | null; secondary?: boolean;
+function ApplicationAction({ signedIn, workspace, hasProfile, secondary = false }: {
+  signedIn: boolean; workspace: SellerWorkspaceLink | null; hasProfile: boolean; secondary?: boolean;
 }) {
   const style = button + (secondary
     ? ' bg-white text-[#14213D] hover:bg-[#F7F3EC] focus-visible:outline-white'
     : ' bg-[#A8232E] text-white hover:bg-[#881C27] focus-visible:outline-white');
-  if (signedIn && !started) {
+  if (signedIn && !workspace) {
     return <StartSellerRegistration label="Start your application" className={style} />;
   }
-  const href = sellerId ? '/seller' : started ? '/sell/apply' : signInPath('/sell');
-  return <Link href={href} className={style}>
-    {sellerId ? 'Open Seller Studio' : started ? 'Continue your application' : 'Start your application'} <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+  const href = workspace ? hasProfile ? workspace.href : '/sell/apply' : signInPath('/sell');
+  return <Link href={href} prefetch={false} className={style}>
+    {workspace ? hasProfile ? workspace.label : 'Continue your application' : 'Start your application'} <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
   </Link>;
 }
 
@@ -93,7 +94,8 @@ export default async function SellPage() {
     }),
   ]);
   const owner = identity ? await getSellerCenterAccess(db, identity.userId) : null;
-  const apply = { signedIn: Boolean(identity), started: Boolean(owner), sellerId: owner?.sellerId };
+  const workspace = sellerWorkspaceLink(owner);
+  const apply = { signedIn: Boolean(identity), workspace, hasProfile: Boolean(owner?.sellerId) };
   const payoutDay = weekday ? weekday.value.slice(0, 1).toUpperCase() + weekday.value.slice(1) + 's' : null;
   const steps = [
     { title: 'Apply', detail: 'Fill in what you have. Your progress saves as you go.', person: 'You' },
@@ -106,7 +108,7 @@ export default async function SellPage() {
 
   return (
     <div className="min-h-screen bg-[#F3EEE3] text-[#14213D]">
-      <SiteHeader />
+      <SiteHeader sellerLink={workspace} />
       <main tabIndex={-1} id="main-content">
         <section className="grid bg-[#14213D] text-white lg:grid-cols-2" aria-labelledby="sell-title">
           <div data-media-frame="cover" className={mediaFrameClass('cover', 'min-h-[18.75rem] bg-[#E8DDCB] lg:order-2 lg:min-h-[38rem]')}>
@@ -187,7 +189,7 @@ export default async function SellPage() {
             </div>
             <div className="flex max-w-full flex-wrap items-center gap-2.5">
               <ApplicationAction {...apply} secondary />
-              {!owner?.sellerId ? <Link href="/seller" className={button + ' border border-white/55 hover:bg-white/10 focus-visible:outline-white'}>Already applied? Open Seller Studio</Link> : null}
+              {!identity ? <Link href="/seller" prefetch={false} className={button + ' border border-white/55 hover:bg-white/10 focus-visible:outline-white'}>Already applied? Open Seller Studio</Link> : null}
             </div>
           </div>
         </section>

@@ -36,7 +36,7 @@ function fixture() {
     CREATE TABLE user_roles (user_id TEXT, role TEXT);
     CREATE TABLE staff_permission_profiles(user_id TEXT,permissions_json TEXT,version INTEGER,updated_by TEXT,updated_at INTEGER);
     CREATE TABLE seller_profiles (id TEXT PRIMARY KEY, user_id TEXT, status TEXT,seller_agreement_version TEXT,seller_agreement_accepted_at INTEGER,updated_at INTEGER,trading_name TEXT);
-    CREATE TABLE seller_participation_profiles(seller_id TEXT PRIMARY KEY);
+    CREATE TABLE seller_participation_profiles(seller_id TEXT PRIMARY KEY,participation_route TEXT,application_stage TEXT);
     CREATE TABLE seller_application_drafts(user_id TEXT PRIMARY KEY,revision TEXT,attempt_id TEXT,form_version INTEGER,answers_json TEXT,files_json TEXT,updated_at INTEGER,expires_at INTEGER);
     CREATE TABLE account_email_verifications(user_id TEXT,email TEXT,verified_at INTEGER);
     CREATE TABLE audit_logs (id TEXT PRIMARY KEY,actor_id TEXT,action TEXT,subject_type TEXT,subject_id TEXT,reason TEXT,previous_json TEXT,next_json TEXT,request_id TEXT,ip_hash TEXT,created_at INTEGER);

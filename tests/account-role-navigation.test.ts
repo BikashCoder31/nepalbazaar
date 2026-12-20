@@ -6,7 +6,8 @@ import { cloneElement, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 interface AccountFixture {
-  seller: { userId: string; sellerId: string | null; tradingName: string; status: string | null; approvedSeller: boolean } | null;
+  seller: { userId: string; sellerId: string | null; tradingName: string; status: string | null; approvedSeller: boolean; approvedManagedMaker?: boolean } | null;
+  headerLink?: unknown;
   superAdmin?: boolean;
   profile: { status: string } | null;
   riderLookups: string[];
@@ -30,7 +31,7 @@ registerHooks({ resolve(specifier, context, nextResolve) {
     '@/lib/db/repositories/seller-center-access': 'export async function getSellerCenterAccess(db,subject){if(db!==globalThis.accountRoleDatabase||subject!=="external-auth-subject")throw Error("Expected the authenticated account subject");return globalThis.accountRoleFixture.seller}',
     '@/lib/riders/repository': 'export async function riderProfile(db,userId){if(db!==globalThis.accountRoleDatabase)throw Error("Unexpected database");globalThis.accountRoleFixture.riderLookups.push(userId);return globalThis.accountRoleFixture.profile}',
     '@/components/ui/sidebar': 'const Wrapper=({children})=>globalThis.accountRoleElement("div",null,children);export const Sidebar=Wrapper,SidebarContent=Wrapper,SidebarHeader=Wrapper,SidebarMenu=Wrapper,SidebarMenuItem=Wrapper,SidebarProvider=Wrapper;export function SidebarMenuButton({render,children}){return globalThis.accountRoleClone(render,{},children)}',
-    '@/components/layout/site-header': 'export function SiteHeader(){return null}',
+    '@/components/layout/site-header': 'export function SiteHeader({sellerLink}){globalThis.accountRoleFixture.headerLink=sellerLink;return null}',
     '@/components/layout/site-footer': 'export function SiteFooter(){return null}',
   };
   return stubs[specifier] ? { url: `data:text/javascript,${encodeURIComponent(stubs[specifier])}`, shortCircuit: true } : nextResolve(specifier, context);
@@ -56,7 +57,8 @@ for (const scenario of scenarios) {
     const { default: AccountLayout } = await import('../app/account/layout');
     const html = renderToStaticMarkup(await AccountLayout({ children: createElement('p', null, 'Shopping account content') }));
     assert.equal((html.match(/href="\/seller"/g) ?? []).length, scenario.seller ? 2 : 0);
-    assert.equal(html.includes('Open Seller Studio'), scenario.seller);
+    assert.equal(html.includes('Seller dashboard'), scenario.seller);
+    assert.deepEqual(globals.accountRoleFixture.headerLink, scenario.seller ? { href:'/seller', label:'Seller dashboard' } : null);
     assert.equal(html.includes('Fictional pottery'), scenario.seller);
     assert.doesNotMatch(html, /href="\/admin"|Back to Super Admin/);
     assert.doesNotMatch(html, />Customer account</);
@@ -78,10 +80,30 @@ for (const scenario of scenarios) {
   });
 }
 
+void test('approved managed makers can return to the dashboard without a registered seller role', async () => {
+  globals.accountRoleFixture = {
+    seller: { userId:'customer-user-id', sellerId:'maker', tradingName:'Fictional crafts',
+      status:'under_review', approvedSeller:false, approvedManagedMaker:true },
+    profile:null, riderLookups:[],
+  };
+  const { default: AccountLayout } = await import('../app/account/layout');
+  const html = renderToStaticMarkup(await AccountLayout({ children:null }));
+  assert.deepEqual(globals.accountRoleFixture.headerLink, { href:'/seller', label:'Seller dashboard' });
+  const panels = html.split('account-menu-panel').slice(1);
+  assert.equal(panels.length, 2);
+  for (const panel of panels) {
+    assert.match(panel, /<a href="\/seller"[^>]*>[\s\S]*?Seller dashboard/);
+    assert.ok(panel.indexOf('Seller dashboard') < panel.indexOf('href="/account/orders"'));
+    assert.doesNotMatch(panel, /View seller application|Continue seller application/);
+  }
+  assert.ok(panels[1].indexOf('Seller dashboard') < panels[1].indexOf('<details'), 'Available without opening the phone menu');
+});
+
 for (const { status, href, label } of [
   { status: null, href: '/seller/registration', label: 'Continue seller application' },
   { status: 'draft', href: '/seller/registration', label: 'Continue seller application' },
   { status: 'submitted', href: '/seller', label: 'View seller application' },
+  { status: 'under_review', href: '/seller', label: 'View seller application' },
   { status: 'needs_changes', href: '/seller', label: 'View seller application' },
   { status: 'approved', href: '/seller', label: 'View seller application' },
 ]) {
@@ -95,7 +117,8 @@ for (const { status, href, label } of [
     const html = renderToStaticMarkup(await AccountLayout({ children: null }));
     const links = html.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) ?? [];
     assert.equal(links.filter(link => link.includes(`href="${href}"`) && link.includes(label)).length, 2);
-    assert.doesNotMatch(html, /Open Seller Studio|>Customer account</);
+    assert.deepEqual(globals.accountRoleFixture.headerLink, { href, label });
+    assert.doesNotMatch(html, /Seller dashboard|>Customer account</);
     assert.match(html, /Rider dashboard \/ apply/);
   });
 }
@@ -106,7 +129,7 @@ void test('a customer with Super Admin access sees the admin switch on both layo
   const html = renderToStaticMarkup(await AccountLayout({ children: null }));
   assert.equal((html.match(/href="\/admin"/g) ?? []).length, 2);
   assert.equal((html.match(/Back to Super Admin/g) ?? []).length, 2);
-  assert.doesNotMatch(html, /href="\/seller"|Open Seller Studio/);
+  assert.doesNotMatch(html, /href="\/seller"|Seller dashboard/);
 });
 
 void test('account navigation defaults to hiding assigned deliveries unless approved rider access is supplied', async () => {

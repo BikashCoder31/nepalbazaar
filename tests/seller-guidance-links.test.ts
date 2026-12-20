@@ -187,7 +187,7 @@ void test('a Managed Maker can open Seller Studio and resume a private product d
 
     const { default: SellPage } = await import('../app/sell/page');
     const entry = renderToStaticMarkup(await SellPage());
-    assert.match(entry, /href="\/seller"[^>]*>Open Seller Studio/);
+    assert.match(entry, /href="\/seller"[^>]*>Seller dashboard/);
 
     const { SellerApplicationWorkspace } = await import('../components/seller/application-workspace');
     const application = renderToStaticMarkup(await SellerApplicationWorkspace());

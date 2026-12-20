@@ -11,6 +11,7 @@ import { requireCustomerPage } from '@/lib/auth/customer';
 import { requireDatabase } from '@/lib/db/d1';
 import { getSellerCenterAccess } from '@/lib/db/repositories/seller-center-access';
 import { riderProfile } from '@/lib/riders/repository';
+import { sellerWorkspaceLink } from '@/lib/sellers/workspace-link';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,22 +47,11 @@ export default async function AccountLayout({
     getSellerCenterAccess(database, customer.authSubject),
     isRiderPortalEnabled() ? riderProfile(database, customer.userId) : null,
   ]);
-  let sellerLink = null;
-  if (seller?.approvedSeller) {
-    sellerLink = <AccountSwitchLink href="/seller" label="Open Seller Studio" detail={seller.tradingName} icon={Store} />;
-  } else if (seller) {
-    const draft = !seller.sellerId || seller.status === 'draft';
-    sellerLink = <AccountSwitchLink
-      href={draft ? '/seller/registration' : '/seller'}
-      label={draft ? 'Continue seller application' : 'View seller application'}
-      detail={seller.sellerId ? seller.tradingName : undefined}
-      icon={Store}
-    />;
-  }
+  const sellerLink = sellerWorkspaceLink(seller);
   const switches = customer.isSuperAdmin === 1 || sellerLink ? (
     <div className="grid gap-2">
+      {sellerLink ? <AccountSwitchLink {...sellerLink} detail={seller?.sellerId ? seller.tradingName : undefined} icon={Store} /> : null}
       {customer.isSuperAdmin === 1 ? <AccountSwitchLink href="/admin" label="Back to Super Admin" icon={ShieldCheck} /> : null}
-      {sellerLink}
     </div>
   ) : null;
   const riderLink = isRiderPortalEnabled() && (!seller?.approvedSeller || rider) ? (
@@ -72,7 +62,7 @@ export default async function AccountLayout({
   const workspaceLinks = switches || riderLink ? <div className="grid gap-2">{switches}{riderLink}</div> : null;
   return (
     <div className="min-h-screen bg-[#F5EFE3] text-[#14213D]">
-      <SiteHeader />
+      <SiteHeader sellerLink={sellerLink} />
       <div className="mx-auto w-full max-w-[1264px] px-4 py-6 md:px-12 md:py-9 min-[1360px]:px-0!">
         <AccountAccessBoundary actorId={customer.userId}><div className="customer-account grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-10">
           <AccountNavigation

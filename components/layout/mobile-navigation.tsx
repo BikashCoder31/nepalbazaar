@@ -17,8 +17,9 @@ import {
   customerNavigation,
   storefrontNavigation,
 } from '@/lib/catalog/storefront-navigation';
+import type { SellerWorkspaceLink } from '@/lib/sellers/workspace-link';
 
-export function MobileNavigation() {
+export function MobileNavigation({ sellerLink }: { sellerLink?: SellerWorkspaceLink | null } = {}) {
   const [open, setOpen] = useState(false);
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -42,6 +43,14 @@ export function MobileNavigation() {
           </SheetDescription>
         </SheetHeader>
         <div className="px-5">
+          {sellerLink && (
+            <Link href={sellerLink.href} prefetch={false} onClick={() => setOpen(false)}
+              className="mb-3 flex min-h-11 items-center gap-2 rounded-xl bg-[#14213D] px-3 py-2 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14213D]">
+              <Store className="size-5 shrink-0" aria-hidden="true" />
+              {sellerLink.label}
+              <ArrowUpRight className="ml-auto size-4 shrink-0" aria-hidden="true" />
+            </Link>
+          )}
           <nav aria-label="Mobile shopping navigation" className="space-y-1">
             {[{ label: 'Home', href: '/' }, ...storefrontNavigation].map(
               (item) => (
@@ -75,7 +84,7 @@ export function MobileNavigation() {
               </Link>
             ))}
           </nav>
-          <div className="mt-6 rounded-2xl bg-secondary p-4">
+          {!sellerLink && <div className="mt-6 rounded-2xl bg-secondary p-4">
             <p className="flex items-center gap-2 font-semibold">
               <Store className="size-5 text-primary" />
               For our makers
@@ -87,14 +96,7 @@ export function MobileNavigation() {
             >
               Become a seller →
             </Link>
-            <Link
-              href="/seller"
-              onClick={() => setOpen(false)}
-              className="flex min-h-11 items-center rounded-md py-2 text-sm font-semibold text-primary"
-            >
-              Seller dashboard →
-            </Link>
-          </div>
+          </div>}
         </div>
       </SheetContent>
     </Sheet>

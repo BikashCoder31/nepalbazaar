@@ -86,6 +86,7 @@ export function AccountNavigation({ displayName, email, signOutPath, showAssigne
     <aside className="account-sidebar min-w-0" ref={sidebar}>
       <div className="account-menu-panel account-sidebar-desktop hidden flex-col gap-2 px-2 py-3 lg:flex">
         <div className="max-h-[60%] shrink-0 overflow-y-auto">
+          {workspaceLinks ? <div className="px-1 pb-1">{workspaceLinks}</div> : null}
           <div className="flex items-center gap-3 px-3 py-2">
             <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-full bg-[#F1E4C5] font-semibold text-[#704D15]">{initial}</span>
             <div className="min-w-0 wrap-anywhere">
@@ -93,19 +94,20 @@ export function AccountNavigation({ displayName, email, signOutPath, showAssigne
               <p className="text-xs text-[#655848]">{email}</p>
             </div>
           </div>
-          {workspaceLinks ? <div className="px-1 pb-1">{workspaceLinks}</div> : null}
         </div>
         <AccountLinks pathname={pathname} showRiderLink={showRiderLink} />
         <AccountSignOut action={signOutPath} />
       </div>
-      {workspaceLinks ? <div className="mb-3 lg:hidden">{workspaceLinks}</div> : null}
-      <details className="account-menu-panel lg:hidden">
-        <summary aria-label="My account menu" className="min-h-11 cursor-pointer content-center rounded-xl px-4 text-sm font-semibold text-[#14213D] focus-visible:outline-2 focus-visible:outline-[#14213D]">My account</summary>
-        <div className="px-2 pb-2">
-          <AccountLinks pathname={pathname} showRiderLink={showRiderLink} />
-          <AccountSignOut action={signOutPath} />
-        </div>
-      </details>
+      <div className="account-menu-panel lg:hidden">
+        {workspaceLinks ? <div className="px-2 pt-2">{workspaceLinks}</div> : null}
+        <details>
+          <summary aria-label="My account menu" className="min-h-11 cursor-pointer content-center rounded-xl px-4 text-sm font-semibold text-[#14213D] focus-visible:outline-2 focus-visible:outline-[#14213D]">My account</summary>
+          <div className="px-2 pb-2">
+            <AccountLinks pathname={pathname} showRiderLink={showRiderLink} />
+            <AccountSignOut action={signOutPath} />
+          </div>
+        </details>
+      </div>
     </aside>
   );
 }
