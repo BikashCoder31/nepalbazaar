@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { build } from 'esbuild';
+import postcss from 'postcss';
+import tailwind from '@tailwindcss/postcss';
 
 void test('registration restores partial answers and files after reopening and submits with optional fields empty', async () => {
   const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
@@ -9,8 +12,14 @@ void test('registration restores partial answers and files after reopening and s
     import {SellerRegistrationIntakeForm} from './components/seller/seller-registration-intake-form';
     import {MANAGED_SUPPLIER_AGREEMENT_VERSION} from './lib/sellers/managed-identity';
     const managedTerms = {version:MANAGED_SUPPLIER_AGREEMENT_VERSION,platformRetentionBps:1200,context:'fictional-agreement-context'};
-    const initial = location.pathname === '/dashboard' ? { version:1, answers:{province:['Bagmati'],district:['Kathmandu'],municipality:['Kathmandu'],pickupAddress:['Saved pickup'],returnAddress:['Saved pickup']}, documents:{}, missing:[] } : undefined;
-    createRoot(document.getElementById('root')).render(<SellerRegistrationIntakeForm accountId="test-owner" accountEmail="fictional@local.hastabazaar.test" managedTerms={managedTerms} initial={initial} />);
+    const registeredTerms = {percent:12, context:'fictional-business-terms'};
+    const locked = location.pathname === '/locked' || location.pathname === '/older';
+    const answers = {province:['Bagmati'],district:['Kathmandu'],municipality:['Kathmandu'],pickupAddress:['Saved pickup'],returnAddress:['Saved pickup'],
+      ...(locked ? {hasBusinessTaxRegistration:['yes']} : {}), ...(location.pathname === '/locked' ? {applicantType:['partnership']} : {})};
+    const initial = location.pathname === '/dashboard' || locked ? { version:1, answers, documents:{}, missing:[] } : undefined;
+    createRoot(document.getElementById('root')).render(<SellerRegistrationIntakeForm accountId="test-owner" accountEmail="fictional@local.hastabazaar.test"
+      wizard={location.pathname === '/registered'} verifiedEmails={['fictional@local.hastabazaar.test']} lockedFields={locked ? ['applicantType'] : []}
+      managedTerms={managedTerms} registeredTerms={registeredTerms} initial={initial} />);
   ` }, bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' },
     plugins: [{ name: 'fixture-navigation', setup(builder) {
       builder.onResolve({ filter: /^next\/(navigation|link)$/ }, args => ({ path: args.path, namespace: 'fixture' }));
@@ -18,7 +27,7 @@ void test('registration restores partial answers and files after reopening and s
         ? 'export const useRouter=()=>({refresh(){}});'
         : 'import React from "react"; export default function Link(props){return React.createElement("a",props)}', resolveDir: process.cwd() }));
     } }] });
-  const browser = await chromium.launch({ headless: true, args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND'], executablePath: process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
+  const browser = await chromium.launch({ headless: true, args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND'], executablePath: process.env.CHROME_PATH });
   const page = await browser.newPage();
   let draft = null; let submitted = null; let submissionMethod = null; const files = new Map();
   const config = { formId: 'seller.application', version: 1, publishedAt: 1, fields: [
@@ -134,6 +143,7 @@ void test('registration restores partial answers and files after reopening and s
     assert.equal(await page.locator('body').evaluate(() => Object.values(localStorage).join('').includes('Fictional Partial Maker')), false);
     await submit().click(); await page.getByRole('heading', { name:'Application submitted' }).waitFor();
     assert.equal(submissionMethod, 'POST');
+    assert.deepEqual(submitted.getAll('applicantType'), ['individual']);
     assert.equal(submitted.get('phone'), '');
     assert.equal(submitted.get('managedAgreementAccepted'), 'yes');
     assert.equal(submitted.get('managedAgreementContext'), 'fictional-agreement-context');
@@ -158,5 +168,76 @@ void test('registration restores partial answers and files after reopening and s
     assert.equal(submitted.get('pickupAddress'), 'Updated dashboard location');
     assert.equal(submitted.get('returnAddress'), 'Separate dashboard return');
     assert.equal(submitted.get('revision'), '1');
+
+    const css = (await postcss([tailwind()]).process((await readFile('app/globals.css', 'utf8'))
+      .replace("@import 'tailwindcss';", "@import 'tailwindcss' source(none);\n@source '../components';\n@source './sell/apply/page.tsx';"),
+      { from: 'app/globals.css' })).css;
+    async function openRegistration(path) {
+      await page.goto('https://registration.test/' + path);
+      await page.addStyleTag({ content:css });
+      await page.addScriptTag({ content:bundle.outputFiles[0].text });
+    }
+    const structure = page.getByLabel('Organization structure', { exact:true });
+    const next = page.getByRole('button', { name:'Continue', exact:true });
+    for (const width of [390, 1366]) {
+      await page.setViewportSize({width, height:844});
+      await openRegistration('registered');
+      await page.getByRole('radio', {name:'Registered business seller'}).check();
+      await next.click();
+      await structure.waitFor();
+      assert.deepEqual(await structure.locator('option').allTextContents(), [
+        'Sole proprietor / individual business', 'Company / organisation', 'Partnership', 'Public Limited', 'Private Limited',
+      ]);
+      for (const value of ['company','partnership','public_limited','private_limited']) {
+        await structure.selectOption(value);
+        await page.getByRole('button', {name:'Save progress', exact:true}).click();
+        await page.getByText('Progress saved', { exact:true }).waitFor();
+        assert.deepEqual(draft.answers.applicantType, [value]);
+        await openRegistration('registered');
+        await structure.waitFor();
+        assert.equal(await structure.inputValue(), value);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'Fits ' + width + 'px');
+      }
+      if (width === 390) {
+        draft = { ...draft, attemptId:'registration_v1_earlier', answers:{ ...draft.answers, applicantType:['partnership'] } };
+        await openRegistration('registered');
+        await page.locator('details dd').filter({hasText:/^Partnership$/}).waitFor();
+        await page.getByRole('button', {name:'Use saved progress', exact:true}).click();
+        await structure.waitFor();
+        assert.equal(await structure.inputValue(), 'partnership');
+        await structure.selectOption('private_limited');
+      }
+      await next.click();
+      await page.locator('[name="province"]').selectOption('Bagmati');
+      await page.locator('[name="district"]').selectOption('Kathmandu');
+      await page.locator('[name="municipality"]').fill('Kathmandu');
+      await page.locator('[name="pickupAddress"]').fill('Fictional pickup');
+      await page.getByRole('checkbox', { name:'Returns come back to the same address' }).check();
+      await next.click();
+      await page.getByRole('heading', {name:'Documents', exact:true}).waitFor();
+      await next.click();
+      await page.getByText('Private Limited', {exact:true}).filter({visible:true}).waitFor();
+      await page.getByRole('button', {name:'Change organization structure'}).click();
+      await page.waitForFunction(() => document.activeElement?.getAttribute('name') === 'applicantType');
+      await structure.selectOption('public_limited');
+      await page.getByRole('button', {name:/Agree & submit/}).click();
+      await page.locator('[name="acceptedTerms"]').check();
+      await acknowledgement().check();
+      await submit().click();
+      await page.getByRole('heading', {name:'Application sent',exact:true}).waitFor();
+      assert.deepEqual(submitted.getAll('applicantType'), ['public_limited']);
+      assert.equal(await page.getByText('Public Limited', {exact:true}).count(), 1);
+      assert.equal(draft, null);
+    }
+    for (const [path,expected] of [['locked','partnership'],['older','']]) {
+      await openRegistration(path);
+      await page.getByRole('status').filter({hasText:'Progress saves automatically'}).waitFor();
+      await page.locator('details').filter({has:page.locator('select[name="applicantType"]')}).locator('summary').first().click();
+      assert.equal(await structure.isDisabled(), true);
+      assert.equal(await structure.inputValue(), expected);
+      await page.getByRole('button',{name:'Submit updated details for review',exact:true}).click();
+      await page.getByRole('heading',{name:'Registration details saved',exact:true}).waitFor();
+      assert.deepEqual(submitted.getAll('applicantType'), [expected]);
+    }
   } finally { await browser.close(); }
 });

@@ -55,7 +55,7 @@ void test('seller review opens with the submitted evidence and saves decisions f
       const answers = {legalName:['Fictional applicant'],tradingName:['Fictional studio'],phone:['9800000000'],
         province:['Bagmati'],district:['Kathmandu'],municipality:['Kathmandu'],locality:['Workshop'],
         pickupAddress:['17 Fictional Street'],returnAddress:['23 Return Street'],publicCity:['Kathmandu'],
-        hasBusinessTaxRegistration:[maker?'no':'yes'],applicantType:[maker?'individual':'company'],
+        hasBusinessTaxRegistration:[maker?'no':'yes'],applicantType:[maker?'individual':'private_limited'],
         ...(maker ? {governmentIdType:['citizenship'],governmentIdDescription:['FAKE-ID-213'],personalPan:['123456789']}
           : {registrationAuthority:['Fictional registry'],registrationNumber:['REG-123'],taxRegistrationNumber:['123456789'],representativeName:['Test contact']})};
       const doc=managedIdentityDocument(id);
@@ -130,12 +130,15 @@ void test('seller review opens with the submitted evidence and saves decisions f
         return route.abort();
       });
       for(const [id,width] of [['new-maker',390],['new-company',1366]] as const) {
+        const applicantLabel=id==='new-maker'?'Individual':'Private Limited';
         const overview = async () => {
           const tree=await record({params:Promise.resolve({id}),searchParams:Promise.resolve({tab:'overview'})});
           const html=renderToStaticMarkup(tree);
           for(const label of ['Seller overview','Shop and contact details','What needs attention','Staff notes','Products','Orders','Recent activity',id+'-owner@local.hastabazaar.test'])
             assert.ok(html.includes(label),label);
           assert.ok(!html.includes((id==='new-maker'?'new-company':'new-maker')+'-owner'));
+          assert.ok(html.includes('>'+applicantLabel+'<'));
+          assert.doesNotMatch(html,/private_limited|Sole proprietor/);
           assert.doesNotMatch(html,/private\/seller-documents|managedAgreementContext/);
           await page.setViewportSize({width,height:860});
           await page.goto(origin+'/admin/sellers/'+id+'?tab=overview');
@@ -165,6 +168,7 @@ void test('seller review opens with the submitted evidence and saves decisions f
             editProps:componentProps(review,'SellerRequestedChanges')});
           await page.addScriptTag({content:bundle.outputFiles[0].text});
           await page.getByText(id==='new-maker'?'FAKE-ID-213':'REG-123',{exact:true}).waitFor();
+          assert.ok(await page.locator('#seller-registration').getByText(applicantLabel,{exact:true}).isVisible());
           assert.ok(await page.getByText(edited?'31 New Loom Lane':'17 Fictional Street',{exact:true}).first().isVisible());
           assert.ok(await page.getByText('23 Return Street',{exact:true}).first().isVisible());
           assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);

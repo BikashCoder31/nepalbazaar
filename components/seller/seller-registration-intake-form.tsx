@@ -18,6 +18,7 @@ import { ACTOR_INTENT_HEADER } from '@/lib/http/actor-intent';
 import { ManagedMakerAgreementFields } from './managed-maker-identity-fields';
 import type { ManagedMakerApplicationTerms } from '@/lib/db/repositories/managed-maker-details';
 import { registrationFields } from '@/lib/sellers/registration-intake';
+import { registrationApplicantType, registrationStructure, registrationStructureLabel, registrationStructures } from '@/lib/sellers/registration-structure';
 import { sellerPhoneCountries, sellerPhoneConstraints } from '@/lib/sellers/contact-phone';
 import { governmentIdTypes } from '@/lib/sellers/managed-identity';
 import { maximumDocumentBytes, sellerDocumentsForApplication } from '@/lib/sellers/application';
@@ -72,7 +73,10 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
   const [visited, setVisited] = useState(0);
   const [routeChosen, setRouteChosen] = useState(!wizard || Boolean(initial));
   const [registration, setRegistration] = useState<'yes' | 'no'>(initial?.answers.hasBusinessTaxRegistration?.[0] === 'yes' ? 'yes' : 'no');
-  const [applicant, setApplicant] = useState<'company' | 'individual'>(initial?.answers.applicantType?.[0] === 'company' ? 'company' : 'individual');
+  const recordedStructure = registrationStructure(initial?.answers.applicantType?.[0]);
+  const structureLocked = lockedFields.includes('applicantType');
+  const [chosenStructure, setChosenStructure] = useState(() => recordedStructure ?? 'individual');
+  const applicant = structureLocked ? recordedStructure : chosenStructure;
   const [tax, setTax] = useState<'business_pan_only' | 'vat_registered'>(initial?.answers.taxStatus?.[0] === 'vat_registered' ? 'vat_registered' : 'business_pan_only');
   const [sameAddress, setSameAddress] = useState(Boolean(initial?.answers.pickupAddress?.[0] && initial.answers.pickupAddress[0] === initial.answers.returnAddress?.[0]
     && (initial.answers.pickupMapPin?.[0] ?? '') === (initial.answers.returnMapPin?.[0] ?? '')));
@@ -101,9 +105,10 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
   const [acceptedAgreement, setAcceptedAgreement] = useState<{ route: string; context: string }>();
   const [acknowledgedRoute, setAcknowledgedRoute] = useState<string>();
   const registered = registration === 'yes';
+  const structureLabel = registered ? registrationStructureLabel(applicant) : null;
   const documentFields = sellerDocumentsForApplication({
     participationRoute: registered ? 'registered_seller' : 'managed_maker',
-    applicantType: registered ? applicant : 'individual',
+    applicantType: registered && applicant ? registrationApplicantType(applicant) : 'individual',
     taxMode: registered ? tax === 'vat_registered' ? 'VAT' : 'PAN' : 'NONE',
     onboarding: { version: CURRENT_ONBOARDING_VERSION, bankDetailsDeferred: true },
   });
@@ -117,7 +122,7 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
   const catalog = usePublishedFormConfig('seller.application');
   const restore = useCallback((values: RouteValues) => {
     setRegistration(initial ? initial.answers.hasBusinessTaxRegistration?.[0] === 'yes' ? 'yes' : 'no' : values.registration);
-    setApplicant(lockedFields.includes('applicantType')?(initial?.answers.applicantType?.[0]==='company'?'company':'individual'):values.applicant);
+    setChosenStructure(values.applicant ?? recordedStructure ?? 'individual');
     setTax(lockedFields.includes('taxStatus')?(initial?.answers.taxStatus?.[0]==='vat_registered'?'vat_registered':'business_pan_only'):values.tax);
     setIdentityType(lockedFields.includes('governmentIdType') ? recordedIdentity(initial?.answers) : recordedIdentity(values.identityAnswers));
     const pickup = values.identityAnswers.pickupMapPin?.[0] ?? initial?.answers.pickupMapPin?.[0] ?? '';
@@ -137,7 +142,7 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
       bookmark.current = registrationResumeStep(values.identityAnswers, Boolean(address && (verifiedEmails.includes(address) || address === verifiedThisSession)));
       setStep(bookmark.current);
     }
-  }, [initial,lockedFields,savedEmail,accountEmail,wizard,verifiedEmails,verifiedThisSession]);
+  }, [initial,lockedFields,recordedStructure,savedEmail,accountEmail,wizard,verifiedEmails,verifiedThisSession]);
   const draft = useSellerDraft(formRef, accountId, catalog.config, restore, true, initial ? `registration_v${initial.version}` : 'new', isCurrent, wizard ? bookmark : undefined);
   useEffect(() => { if (draft.accessDenied && isCurrent()) router.refresh(); }, [draft.accessDenied, isCurrent, router]);
   useEffect(()=>{
@@ -350,6 +355,7 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
       <CircleCheck className="size-9 text-[#236548]" aria-hidden="true" />
       <ConfirmationHeading id={controlId + 'sent'} className="font-heading text-3xl">{initial ? 'Registration details saved' : wizard ? 'Application sent' : 'Application submitted'}</ConfirmationHeading>
       <output className="block text-[#465573]">{message}</output>
+      {structureLabel && <p>Organization structure · <strong>{structureLabel}</strong></p>}
       <p>Reference <strong className="break-words">{reference}</strong></p>
       {remaining.length ? <div className="space-y-2 rounded-xl bg-[#F3EEE3] p-4">
         <h3 className="font-semibold">Still to add from your dashboard</h3>
@@ -429,9 +435,10 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
         {draft.conflictDraft ? <>
           <details open><summary className="min-h-11 cursor-pointer py-2 font-semibold">Latest saved values — compare with your form below</summary>
             <dl className="mt-3 space-y-2">
-              {Object.entries(draft.conflictDraft.answers).filter(([key]) => key !== 'registrationStep').map(([key, values]) => <div key={key}>
-                <dt className="font-semibold">{registrationFields.find(([name]) => name === key)?.[1] ?? key}</dt>
-                <dd className="whitespace-pre-wrap break-words">{values.join(', ') || 'Blank'}</dd>
+              {Object.entries(draft.conflictDraft.answers).filter(([key]) => key !== 'registrationStep' &&
+                (key !== 'applicantType' || draft.conflictDraft?.answers.hasBusinessTaxRegistration?.[0] === 'yes')).map(([key, values]) => <div key={key}>
+                <dt className="font-semibold">{key === 'applicantType' ? 'Organization structure' : registrationFields.find(([name]) => name === key)?.[1] ?? key}</dt>
+                <dd className="whitespace-pre-wrap break-words">{key === 'applicantType' ? registrationStructureLabel(values[0]) ?? 'No type recorded' : values.join(', ') || 'Blank'}</dd>
               </div>)}
               {Object.entries(draft.conflictDraft.files).map(([key, file]) => <div key={key}><dt>{key}</dt><dd className="break-words">Saved file: {file.name}</dd></div>)}
             </dl>
@@ -528,15 +535,24 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
               <div className="grid min-w-0 gap-4 sm:grid-cols-2">
                 {availableFields.filter(([name]) => !contactFields.has(name) && !['phone', 'pickupAddress', 'returnAddress'].includes(name)).map(field)}
                 {registered ? <>
-                  <label htmlFor={controlId + 'applicantType'} className="grid min-w-0 gap-1.5 text-sm font-medium">Business registration type
-                    <NativeSelect id={controlId + 'applicantType'} className={selectStyle} name="applicantType" value={applicant}
-                      onChange={event => setApplicant(event.target.value as typeof applicant)} disabled={lockedFields.includes('applicantType')}>
-                      <NativeSelectOption value="individual">Sole proprietor / individual business</NativeSelectOption>
-                      <NativeSelectOption value="company">Company / organisation</NativeSelectOption>
+                  <div className="grid min-w-0 content-start gap-1.5 text-sm font-medium">
+                    <label htmlFor={controlId + 'applicantType'}>Organization structure</label>
+                    <NativeSelect id={controlId + 'applicantType'} className={selectStyle} name="applicantType" value={applicant ?? ''}
+                      aria-describedby={controlId + 'applicantType-help'} disabled={structureLocked}
+                      onChange={event => {
+                        const choice = registrationStructure(event.target.value);
+                        if (choice) setChosenStructure(choice);
+                      }}>
+                      {!applicant && <NativeSelectOption value="">No type recorded</NativeSelectOption>}
+                      {registrationStructures.map(choice => <NativeSelectOption key={choice.value} value={choice.value}>{choice.label}</NativeSelectOption>)}
                     </NativeSelect>
-                    {lockedFields.includes('applicantType') ? <input type="hidden" name="applicantType" value={applicant} /> : null}
-                  </label>
-                  <label htmlFor={controlId + 'taxStatus'} className="grid min-w-0 gap-1.5 text-sm font-medium">Tax registration
+                    {structureLocked && <input type="hidden" name="applicantType" value={applicant ?? ''} />}
+                    <p id={controlId + 'applicantType-help'} className="font-normal text-[#465573]">
+                      {structureLocked ? <>This field is locked. <Link href="/contact-us#contact-form-heading" className="underline">Ask Hastabazaar to review a change</Link>.</>
+                        : 'Choose the type shown on your business registration certificate.'}
+                    </p>
+                  </div>
+                  <label htmlFor={controlId + 'taxStatus'} className="grid min-w-0 content-start gap-1.5 text-sm font-medium">Tax registration
                     <NativeSelect id={controlId + 'taxStatus'} className={selectStyle} name="taxStatus" value={tax}
                       onChange={event => setTax(event.target.value as typeof tax)} disabled={lockedFields.includes('taxStatus')}>
                       <NativeSelectOption value="business_pan_only">Business PAN</NativeSelectOption>
@@ -663,6 +679,14 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
             <SavedAnswers grouped={grouped} title={steps[4][2]}>
             <section id="registration-agreement" tabIndex={-1} className={panel} hidden={wizard && step !== 4} data-registration-step="4">
               {panelHeading(4)}
+              {wizard && structureLabel && <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 text-sm">
+                <p>Organization structure · <strong>{structureLabel}</strong></p>
+                {!structureLocked && <button type="button" className="min-h-11 font-semibold text-[#A8232E] underline"
+                  onClick={() => {
+                    openStep(1, false);
+                    requestAnimationFrame(() => document.getElementById(controlId + 'applicantType')?.focus());
+                  }}>Change<span className="sr-only"> organization structure</span></button>}
+              </div>}
               {wizard && !verified ? <p className="mb-4 text-sm text-[#465573]">
                 Verify the email for seller updates before submitting.{' '}
                 <button type="button" className="min-h-11 font-semibold text-[#A8232E] underline" onClick={() => openStep(2)}>Go to Contact &amp; pickup</button>

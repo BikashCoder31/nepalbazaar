@@ -16,6 +16,7 @@ import { readSellerDraft } from '@/lib/sellers/draft-store';
 import { registrationResumeStep, registrationSteps } from '@/lib/sellers/registration-progress';
 import { sellerTaskTimestamp } from '@/lib/seller/task-presentation';
 import { optionalRegistrationInput } from '@/lib/sellers/registration-intake';
+import { registrationStructureLabel } from '@/lib/sellers/registration-structure';
 import { readRegistration, type RegistrationRecord } from '@/lib/sellers/registration-store';
 import { getSellerOnboardingChecklist } from '@/lib/sellers/onboarding-checklist';
 
@@ -102,6 +103,8 @@ export async function SellerRegistrationApplicationOverview({ db, viewer, record
   const sellerId = viewer.sellerId;
   if (!sellerId) {
     const draft = await readSellerDraft(db, viewer.userId);
+    const structure = draft?.answers.hasBusinessTaxRegistration?.[0] === 'yes'
+      ? registrationStructureLabel(draft.answers.applicantType?.[0]) : null;
     const email = normalizeSellerRegistrationEmail(draft?.answers.registrationEmailChoice?.[0] || viewer.email);
     const verified = draft && email ? await hasVerifiedRegistrationEmail(db, viewer, email) : false;
     const current = draft ? registrationResumeStep(draft.answers, verified) : 0;
@@ -121,6 +124,8 @@ export async function SellerRegistrationApplicationOverview({ db, viewer, record
           <p className="leading-relaxed text-[#465573]">{guidance[current]}</p>
           <Link href="/sell/apply" className={primary}>{draft ? 'Continue registration' : 'Start registration'} <ArrowRight className="size-4" aria-hidden="true" /></Link>
           {draft ? <dl className="grid gap-3 border-t pt-4 text-sm sm:grid-cols-2">
+            {structure && <div className="sm:col-span-2"><dt className="font-semibold">Organization structure</dt>
+              <dd className="mt-1 text-[#465573]">{structure}</dd></div>}
             {([['Last saved', draft.updatedAt], ['Draft expires', draft.expiresAt]] as const).map(([label, at]) =>
               <div key={label}><dt className="font-semibold">{label}</dt>
                 <dd className="mt-1 text-[#465573]"><time dateTime={new Date(at).toISOString()}>{sellerTaskTimestamp(at)}</time></dd></div>)}
@@ -173,7 +178,9 @@ export async function SellerRegistrationApplicationOverview({ db, viewer, record
   const closed = ['rejected', 'suspended'].includes(status);
   const approved = ['approved_for_activation', 'active', 'approved'].includes(status);
   const submitted = status !== 'draft';
-  const routeName = managed ? 'Sell through Hastabazaar' : 'Registered business seller';
+  const structure = !managed && saved?.answers.hasBusinessTaxRegistration?.[0] === 'yes'
+    ? registrationStructureLabel(saved.answers.applicantType?.[0]) : null;
+  const routeName = managed ? 'Sell through Hastabazaar' : ['Registered business seller', structure].filter(Boolean).join(' · ');
   const agreementName = managed ? 'Managed Supplier/Maker Agreement' : 'Seller Marketplace Agreement';
   const savedTerms=terms&&saved&&acceptedRegistrationTerms(saved.answers,terms)?terms:null;
   const addressIssue=saved&&registrationAddressIssue(key=>saved.answers[key]?.[0]??'');

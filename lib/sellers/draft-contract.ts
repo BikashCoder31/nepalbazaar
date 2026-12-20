@@ -1,4 +1,5 @@
 import { parseRegistrationMapPin, registrationMapPinFields } from './registration-map-pins';
+import { registrationStructureIssue } from './registration-structure';
 
 export const draftLifetimeMs = 30 * 24 * 60 * 60_000;
 export const draftFieldNames = new Set([
@@ -36,6 +37,8 @@ export function parseDraftAnswers(raw: unknown, customKeys: readonly string[]): 
     if (key === 'registrationEmailChoice' && (values.length !== 1 || values[0].length > 254))
       throw new SellerDraftError('Invalid seller registration email field.');
   }
+  const structureIssue = registrationStructureIssue(raw as DraftAnswers);
+  if (structureIssue) throw new SellerDraftError(structureIssue);
   for (const key of registrationMapPinFields) {
     const values = (raw as DraftAnswers)[key];
     if (!values) continue;

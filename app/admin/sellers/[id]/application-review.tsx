@@ -95,7 +95,9 @@ export function ApplicationReview({ application: a, submission, managed, address
         <Field label={a.applicantType==='company'?'Legal business name':'Full legal name'}>{a.legalName}</Field>
         <Field label="Shop name">{shopName}</Field>
         {a.tradingName && a.tradingName!==shopName ? <Field label="Current trading name">{a.tradingName}</Field> : null}
-        <Field label="Applicant type">{a.applicantType==='individual'?'Individual':a.applicantType==='company'?'Company':null}</Field>
+        <Field label={submission?.registrationTypeLabel?'Registration type':'Applicant type'}>
+          {submission?.registrationTypeLabel ?? (a.applicantType==='individual'?'Individual':a.applicantType==='company'?'Company':null)}
+        </Field>
         {(a.representativeName && a.representativeName !== a.legalName) || a.applicantType==='company' ? <Field label="Representative">{a.representativeName}</Field> : null}
         <Field label="Registration email">{email}</Field>
         <Field label={submission?.phoneCountry ? 'Phone · '+submission.phoneCountry : 'Phone'}>{a.supportPhone}</Field>

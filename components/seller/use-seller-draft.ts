@@ -2,12 +2,24 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { draftFieldNames, draftFileNames, type DraftAnswers, type SellerDraft, type DraftSave } from '@/lib/sellers/draft-contract';
+import { registrationStructure, type RegistrationStructure } from '@/lib/sellers/registration-structure';
 import {sellerAccessDenied} from '@/lib/sellers/client-access';
 import type { PublishedFormConfig } from '@/lib/forms/types';
 
 const endpoint = '/api/seller-applications/draft';
 type DraftState = { status: 'loading' | 'ready' | 'dirty' | 'saving' | 'error' | 'conflict'; message: string; draft: SellerDraft | null };
-export type RouteValues = { registration: 'yes' | 'no'; applicant: 'individual' | 'company'; tax: 'business_pan_only' | 'vat_registered'; addressesMatch: boolean; phoneCountry: string; email?: string; identityAnswers: DraftAnswers };
+export type RouteValues = { registration: 'yes' | 'no'; applicant: RegistrationStructure | null; tax: 'business_pan_only' | 'vat_registered'; addressesMatch: boolean; phoneCountry: string; email?: string; identityAnswers: DraftAnswers };
+function routeValues(answers: DraftAnswers): RouteValues {
+  return {
+    registration: answers.hasBusinessTaxRegistration?.[0] === 'no' ? 'no' : 'yes',
+    applicant: registrationStructure(answers.applicantType?.[0]),
+    tax: answers.taxStatus?.[0] === 'vat_registered' ? 'vat_registered' : 'business_pan_only',
+    addressesMatch: Boolean(answers.pickupAddress?.[0] && answers.pickupAddress[0] === answers.returnAddress?.[0]),
+    phoneCountry: answers.phoneCountry?.[0] || 'NP',
+    email: answers.registrationEmailChoice?.[0],
+    identityAnswers: answers,
+  };
+}
 function readAnswers(form: HTMLFormElement, config: PublishedFormConfig): DraftAnswers {
   const allowed = new Set([...draftFieldNames, ...config.fields.filter(field => field.status === 'active').map(field => `custom.${field.key}`)]);
   const answers: DraftAnswers = {};
@@ -22,7 +34,7 @@ function readAnswers(form: HTMLFormElement, config: PublishedFormConfig): DraftA
 function restoreAnswers(form: HTMLFormElement, answers: DraftAnswers) {
   for (const control of Array.from(form.elements)) {
     if (!(control instanceof HTMLInputElement || control instanceof HTMLSelectElement || control instanceof HTMLTextAreaElement)) continue;
-    if (control.disabled || (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement) && control.readOnly) continue;
+    if (control.disabled || control.name === 'applicantType' || (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement) && control.readOnly) continue;
     const values = answers[control.name];
     if (!values || control instanceof HTMLInputElement && ['file', 'hidden'].includes(control.type)) continue;
     if (control instanceof HTMLSelectElement) {
@@ -82,10 +94,7 @@ export function useSellerDraft(formRef: RefObject<HTMLFormElement | null>, accou
           return;
         }
         restoring.current = true;
-        const registration = draft.answers.hasBusinessTaxRegistration?.[0] === 'no' ? 'no' : 'yes';
-        latest.current.restoreRoute({ registration, applicant: draft.answers.applicantType?.[0] === 'individual' ? 'individual' : 'company',
-          tax: draft.answers.taxStatus?.[0] === 'vat_registered' ? 'vat_registered' : 'business_pan_only',
-          addressesMatch: Boolean(draft.answers.pickupAddress?.[0] && draft.answers.pickupAddress[0] === draft.answers.returnAddress?.[0]), phoneCountry: draft.answers.phoneCountry?.[0] || 'NP', email: draft.answers.registrationEmailChoice?.[0], identityAnswers: draft.answers });
+        latest.current.restoreRoute(routeValues(draft.answers));
         requestAnimationFrame(() => {
           if (controller.signal.aborted || !currentScope.current() || stopped.current) return;
           if (formRef.current) restoreAnswers(formRef.current, draft.answers);
@@ -116,9 +125,7 @@ export function useSellerDraft(formRef: RefObject<HTMLFormElement | null>, accou
       if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => { void flush(); }, 1200); };
     if (!useSaved) { ready(); return; }
     restoring.current = true; removed.current.clear(); formRef.current.reset();
-    latest.current.restoreRoute({ registration: draft.answers.hasBusinessTaxRegistration?.[0] === 'no' ? 'no' : 'yes',
-      applicant: draft.answers.applicantType?.[0] === 'individual' ? 'individual' : 'company', tax: draft.answers.taxStatus?.[0] === 'vat_registered' ? 'vat_registered' : 'business_pan_only',
-      addressesMatch: Boolean(draft.answers.pickupAddress?.[0] && draft.answers.pickupAddress[0] === draft.answers.returnAddress?.[0]), phoneCountry: draft.answers.phoneCountry?.[0] || 'NP', email: draft.answers.registrationEmailChoice?.[0], identityAnswers: draft.answers });
+    latest.current.restoreRoute(routeValues(draft.answers));
     requestAnimationFrame(() => { if (!currentScope.current() || stopped.current) return; if (formRef.current) restoreAnswers(formRef.current, draft.answers); restoring.current = false; ready(); });
   }
 

@@ -6,6 +6,7 @@ import { registrationAddressIssue } from '../sellers/registration-address';
 import { sellerNotificationEmail } from '../sellers/registration-email';
 import { parseRegistrationMapPin } from '../sellers/registration-map-pins';
 import { readRegistrationProgress, type RegistrationRecord } from '../sellers/registration-store';
+import { registrationApplicantType, registrationStructure, registrationStructureLabel } from '../sellers/registration-structure';
 
 function pinLabel(value: string) {
   try {
@@ -69,8 +70,15 @@ export async function readSellerApplicationSubmission(db: D1Database, applicatio
     throw new Error('The seller updated this registration. Reload to see the latest details.');
   }
   const maker = application.participationRoute === 'managed_maker';
+  // The profile groups several structures as company. Only show an exact, matching declaration.
+  const declared = record?.answers.applicantType;
+  const registered = record?.answers.hasBusinessTaxRegistration;
+  const structure = application.participationRoute === 'registered_seller' && registered?.length === 1 &&
+    registered[0] === 'yes' && declared?.length === 1 ? registrationStructure(declared[0]) : null;
   return {
     version: row?.version, updatedAt: row?.updatedAt, email, missing, extra,
+    registrationTypeLabel: structure && registrationApplicantType(structure) === application.applicantType
+      ? registrationStructureLabel(structure) : null,
     tradingName: text('tradingName'), phoneCountry: text('phoneCountry'), publicCity: text('publicCity'),
     pickupAddress: text('pickupAddress'), returnAddress: text('returnAddress'),
     pickupPin: pinLabel(text('pickupMapPin')), returnPin: pinLabel(text('returnMapPin')),

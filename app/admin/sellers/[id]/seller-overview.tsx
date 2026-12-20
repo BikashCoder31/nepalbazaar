@@ -159,7 +159,8 @@ export function SellerOverview(props:Props) {
       <details><summary className="min-h-11 cursor-pointer py-3 font-semibold">Registration, agreement and other answers</summary>
         <dl className={grid}>
           <Field name="Registered on">{taskTime(a.createdAt)}</Field><Field name="Legal name">{a.legalName}</Field><Field name="Trading name">{a.tradingName}</Field>
-          <Field name="Registration email">{s.email}</Field><Field name="Applicant">{a.applicantType&&words(a.applicantType)}</Field>
+          <Field name="Registration email">{s.email}</Field>
+          <Field name={s.registrationTypeLabel?'Registration type':'Applicant'}>{s.registrationTypeLabel ?? (a.applicantType&&words(a.applicantType))}</Field>
           {!maker&&<><Field name="Registration office">{a.registrationAuthority}</Field><Field name="Registration number">{a.registrationNumber}</Field></>}
           <Field name="Tax type">{a.taxMode}</Field><Field name="Tax number">{a.taxRegistrationNumber}</Field>
           <Field name="Agreement">{managed?.agreementVersion||a.sellerAgreementVersion||s.agreementVersion}</Field>

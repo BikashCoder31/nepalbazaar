@@ -5,6 +5,7 @@ import { CURRENT_ONBOARDING_VERSION, parseCurrentSellerApplication } from './onb
 import { MANAGED_SUPPLIER_AGREEMENT_VERSION, governmentIdTypes } from './managed-identity';
 import type { SellerApplicationInput } from './application';
 import { parseRegistrationMapPin, registrationMapPinFields } from './registration-map-pins';
+import { registrationApplicantType, registrationStructure, registrationStructureIssue } from './registration-structure';
 
 export const intakeVersion = 'seller-registration-2026-10-29';
 export const registrationFields = [
@@ -38,7 +39,9 @@ export function readOptionalRegistration(form: FormData): DraftAnswers {
   if (text('phoneCountry') && !sellerPhoneCountries.some(country => country.code === text('phoneCountry'))) throw new Error('Choose a valid phone country.');
   if (text('phone')) parseSellerPhone(text('phone'), text('phoneCountry') || 'NP');
   for (const key of ['taxRegistrationNumber', 'personalPan']) if (text(key) && !/^\d{9}$/.test(text(key))) throw new Error('A PAN or VAT number, when entered, must have 9 digits.');
-  const enums: Record<string, string[]> = { hasBusinessTaxRegistration: ['yes', 'no'], applicantType: ['individual', 'company'], taxStatus: ['business_pan_only', 'vat_registered'],
+  const structureIssue = registrationStructureIssue(answers);
+  if (structureIssue) throw new Error(structureIssue);
+  const enums: Record<string, string[]> = { hasBusinessTaxRegistration: ['yes', 'no'], taxStatus: ['business_pan_only', 'vat_registered'],
     governmentIdType: [...governmentIdTypes], province: ['Koshi', 'Madhesh', 'Bagmati', 'Gandaki', 'Lumbini', 'Karnali', 'Sudurpashchim'] };
   for (const [key, choices] of Object.entries(enums)) if (text(key) && !choices.includes(text(key))) throw new Error(`Choose a valid ${key}.`);
   if (new TextEncoder().encode(JSON.stringify(answers)).length > 64_000) throw new Error('Registration answers are too large.');
@@ -49,7 +52,7 @@ export function optionalRegistrationInput(answers: DraftAnswers, email: string):
   const registered = text('hasBusinessTaxRegistration') === 'yes';
   const country = text('phoneCountry') || 'NP';
   return { participationRoute: registered ? 'registered_seller' : 'managed_maker', hasBusinessTaxRegistration: registered,
-    applicantType: registered && text('applicantType') === 'company' ? 'company' : 'individual', legalName: text('legalName'),
+    applicantType: registered ? registrationApplicantType(registrationStructure(text('applicantType')) ?? 'individual') : 'individual', legalName: text('legalName'),
     tradingName: text('tradingName'), representativeName: text('representativeName'), email,
     phone: text('phone') ? parseSellerPhone(text('phone'), country).phone : '', phoneCountry: country,
     registrationAuthority: registered ? text('registrationAuthority') : '', registrationNumber: registered ? text('registrationNumber') : '',
@@ -68,7 +71,9 @@ export function completeRegistrationInput(answers: DraftAnswers, email: string) 
   }
   form.set('email', email);
   if (!form.get('hasBusinessTaxRegistration')) form.set('hasBusinessTaxRegistration', 'no');
-  if (!form.get('applicantType')) form.set('applicantType', 'individual');
+  const structure = registrationStructure(form.get('applicantType'));
+  if (structure) form.set('applicantType', registrationApplicantType(structure));
+  else if (!form.get('applicantType')) form.set('applicantType', 'individual');
   if (form.get('hasBusinessTaxRegistration') === 'no') form.set('managedAgreementVersion', MANAGED_SUPPLIER_AGREEMENT_VERSION);
   return parseCurrentSellerApplication(form);
 }
