@@ -19,7 +19,10 @@ export type NcmOrderInput = {
   name: string; phone: string; cod_charge: string; address: string; fbranch: string; branch: string;
   phone2?: string; package?: string; vref_id?: string; instruction?: string; delivery_type?: NcmDeliveryType; weight?: number;
 };
-export type NcmBranch = { name: string; district: string; areas: string[] };
+export type NcmBranch = {
+  name: string; district: string; areas: string[];
+  code?: string; municipality?: string; region?: string; phone?: string; secondaryPhone?: string;
+};
 type NcmApiBindings = {
   NCM_API_BASE_URL?: string; NCM_API_TOKEN?: string; NCM_DEMO_API_TOKEN?: string; HASTABAZAAR_RUNTIME_ENV?: string;
 };
@@ -76,6 +79,31 @@ const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const clean = (value: unknown, length: number) =>
   typeof value === 'string' ? value.replace(/\p{Cc}/gu, ' ').trim().slice(0, length) : '';
+
+// Only these public branch fields may be cached or sent to the staff directory.
+// Keep older three-field rows usable until the next refresh.
+export function ncmDirectoryEntry(row: Record<string, unknown>): NcmBranch {
+  const name = clean(row.name ?? row.branch, 100);
+  const district = clean(row.district_name ?? row.district, 120);
+  const values = row.areas_covered ?? row.covered_areas ?? row.areas;
+  const areas = (Array.isArray(values) ? values : typeof values === 'string' ? values.split(',') : [])
+    .map(area => clean(area, 120)).filter(area => area && !/^(?:none|null|n\/a|-)$/i.test(area));
+  const entry: NcmBranch = { name, district, areas };
+  for (const [key, value] of [
+    ['code', row.branch_code ?? row.code],
+    ['municipality', row.municipality_name ?? row.municipality ?? row.muncipality],
+    ['region', row.region_name ?? row.region ?? row.province_name ?? row.province],
+    ['phone', row.phone ?? row.phone_number],
+    ['secondaryPhone', row.secondary_phone ?? row.secondaryPhone ?? row.phone2 ?? row.phone_2],
+  ] as const) {
+    const text = clean(typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : value, 120);
+    if (!text || /^(?:none|null|n\/a|-)$/i.test(text)) continue;
+    if ((key === 'phone' || key === 'secondaryPhone') &&
+      (!/^[+\d\s().,/-]+$/.test(text) || text.replace(/\D/g, '').length < 6)) continue;
+    entry[key] = text;
+  }
+  return entry;
+}
 
 export function ncmOrderId(value: unknown): string | null {
   const id = typeof value === 'number' || typeof value === 'string' ? String(value) : '';
@@ -187,12 +215,8 @@ export function createNcmClient(configuration: NcmApiConfiguration, fetchImpl: t
       if (!Array.isArray(payload)) throw new NcmApiError('uncertain', 'NCM did not return a branch list.');
       const branches = new Map<string, NcmBranch>();
       for (const value of payload) {
-        const row = record(value);
-        const name = clean(row.name ?? row.branch, 100);
-        const areaValues = row.areas_covered ?? row.covered_areas;
-        const areas = (Array.isArray(areaValues) ? areaValues : typeof areaValues === 'string' ? areaValues.split(',') : [])
-          .map(area => clean(area, 120)).filter(Boolean);
-        if (name) branches.set(name, { name, district: clean(row.district_name ?? row.district, 120), areas });
+        const branch = ncmDirectoryEntry(record(value));
+        if (branch.name) branches.set(branch.name, branch);
       }
       if (!branches.size) throw new NcmApiError('uncertain', 'NCM did not return recognizable branch names.');
       return [...branches.values()];
@@ -226,7 +250,14 @@ export function createNcmClient(configuration: NcmApiConfiguration, fetchImpl: t
       return ticket;
     },
     async orderDetails(id: string) {
-      return record(await request('/api/v1/order', { query: { id: requireId(id) } }));
+      const expected = requireId(id);
+      const details = record(await request('/api/v1/order', { query: { id: expected } }));
+      // Older responses omit the ID. Reject conflicting evidence before using parcel amounts.
+      for (const field of ['orderid', 'order_id']) {
+        if (field in details && ncmOrderId(details[field]) !== expected)
+          throw new NcmApiError('uncertain', 'NCM returned a different order number. Check the parcel in NCM.');
+      }
+      return details;
     },
     statusHistory: (id: string) => request('/api/v1/order/status', { query: { id: requireId(id) } }),
     async bulkStatuses(ids: string[]) {

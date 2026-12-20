@@ -29,6 +29,8 @@ void test('storefront navigation uses one indexed owner read, no guest query and
   assert.deepEqual(await readSellerWorkspaceLink(db, 'applicant'), draft);
   const owner = await getSellerCenterAccess(db, 'registered-owner');
   assert.ok(owner);
+  assert.doesNotMatch(statements.at(-1)!, /seller_participation_profiles/, 'Access checks do not load menu data');
+  assert.match(statements[0], /seller_participation_profiles/);
   const reads = statements.length;
   assert.deepEqual(sellerWorkspaceLink(owner), dashboard);
   assert.equal(statements.length, reads);

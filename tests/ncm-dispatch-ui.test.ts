@@ -39,6 +39,8 @@ const { DispatchBookingForm } =
   await import('../components/admin/dispatch-booking-form');
 const { DispatchWorkspace } =
   await import('../components/admin/dispatch-workspace');
+const { NcmDispatchReview } =
+  await import('../components/admin/ncm-dispatch-actions');
 hooks.deregister();
 
 const parcel = {
@@ -103,6 +105,18 @@ void test('NCM and hand booking are offered only when the selected partner has N
   assert.doesNotMatch(renderForm([upaya]), />Book with NCM<\/button>/);
   assert.doesNotMatch(renderForm([partner], null), />Book with NCM<\/button>/);
   assert.match(renderForm([partner], null), /Book pickup for 1 parcel/);
+});
+
+void test('staff see which bookings request pickup before confirming one parcel or a group', () => {
+  for (const parcels of [[parcel], [parcel, {...parcel, key:'order:second'}]]) {
+    const html = renderToStaticMarkup(createElement(NcmDispatchReview, {
+      parcels, actorId:'super-admin', settings:ncm, disabled:false, blocked:new Set<string>(),
+      onBusy() {}, onSaved() {}, onResults() {},
+    }));
+    const notice = html.indexOf('ask NCM to pick up each parcel marked “Collect from”');
+    const confirm = html.indexOf(parcels.length === 1 ? 'Confirm NCM booking' : 'Book all with NCM');
+    assert.ok(notice >= 0 && notice < confirm);
+  }
 });
 
 void test('an uncertain NCM booking is actionable on its parcel without selecting it', () => {

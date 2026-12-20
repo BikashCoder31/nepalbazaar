@@ -1,52 +1,78 @@
 import { staffMutationGuard } from '../db/repositories/staff-mutation-guard';
-import { ncmOrderId } from '../shipping/nepal-can-move';
+import { ncmOrderId, ncmRupeesToPaisa } from '../shipping/nepal-can-move';
 import { commandReceipt } from '../workflows/contracts';
 import { NcmBookingError } from './ncm-booking';
 import { activeNcmConnection, ncmSchemaAvailable, ncmTransactionGuard } from './ncm-settings';
 import { reserveNcmUsage } from './ncm-usage';
 
 const booked = `SELECT b.partner_id AS partnerId,b.ncm_order_id AS tracking,
-  b.vendor_reference AS vendorReference,b.label_json AS labelJson,o.order_number AS orderNumber
+  b.vendor_reference AS vendorReference,b.label_json AS labelJson,o.order_number AS orderNumber,
+  CASE WHEN o.payment_mode='cod' THEN p.cod_due_paisa WHEN o.payment_mode='prepaid' THEN 0 END AS codDuePaisa
   FROM ncm_bookings b JOIN shipping_jobs j ON j.id=b.job_id
   JOIN shipping_parcels p ON p.shipping_job_id=j.id
   JOIN orders o ON o.id=j.order_id
   WHERE b.job_id=? AND b.state='booked' AND p.delivery_partner_id=b.partner_id AND HEX(j.tracking_code)=HEX(b.ncm_order_id)`;
-type ConfirmedBooking = {partnerId:string; tracking:string; vendorReference:string; labelJson:string|null; orderNumber:string};
+type LabelParcel = {tracking:string; vendorReference:string; orderNumber:string; codDuePaisa:number|null};
+type ConfirmedBooking = LabelParcel & {partnerId:string; labelJson:string|null};
 const clean = (value: unknown, limit = 500) => typeof value === 'string' ? value.replace(/\p{Cc}/gu,' ').trim().slice(0,limit) : '';
 const object = (value: unknown): Record<string,unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string,unknown> : {};
 
 function party(value: unknown) {
   const row = object(value);
-  return [clean(row.name) || clean(value), clean(row.phone), clean(row.address)].filter(Boolean);
+  return [clean(row.name) || clean(value), clean(row.phone), clean(row.phone2), clean(row.address)].filter(Boolean);
 }
-function branch(value: unknown) { return clean(value) || clean(object(value).name); }
-function normalizeLabel(provider: Record<string,unknown>, booking: ConfirmedBooking) {
+function branch(value: unknown) {
+  const row = object(value);
+  return clean(value) || [clean(row.name), clean(row.code), clean(row.district)].filter(Boolean).join(' · ');
+}
+function checkedCash(amount: number|null, booking: LabelParcel) {
+  if (amount === null || !Number.isSafeInteger(amount) || amount < 0 ||
+      booking.codDuePaisa == null || amount !== Number(booking.codDuePaisa))
+    throw new NcmBookingError('The NCM cash amount does not match this parcel. Check both amounts before printing.');
+  return amount;
+}
+export function normalizeNcmLabel(provider: Record<string,unknown>, booking: LabelParcel) {
   const description = object(provider.description);
   if (ncmOrderId(provider.orderid) !== booking.tracking || description.vendor_orderid !== booking.vendorReference)
     throw new NcmBookingError('The NCM label does not match this parcel.');
   return {
     tracking: booking.tracking, orderNumber: booking.orderNumber, vendorReference: booking.vendorReference,
     from: branch(provider.from_branch), to: branch(provider.to_branch),
-    sender: party(provider.sender), receiver: party(provider.receiver),
-    description: clean(description.package ?? provider.description),
-    handling: clean(provider.handling), deliveryType: clean(provider.delivery_type),
+    sender: party(provider.from ?? provider.sender), receiver: party(provider.receiver),
+    description: clean(description.description) || clean(description.package) || clean(provider.description),
+    instruction: clean(description.delivery_instruction) || clean(provider.delivery_instruction),
+    handling: clean(description.handling) || clean(provider.handling), deliveryType: clean(provider.delivery_type),
+    codPaisa: provider.cod_charge == null ? null : checkedCash(ncmRupeesToPaisa(provider.cod_charge), booking),
   };
 }
-export type NcmLabelView = ReturnType<typeof normalizeLabel>;
+export type NcmLabelView = ReturnType<typeof normalizeNcmLabel>;
 
 export async function getNcmLabel(db: D1Database, runtime: unknown, jobId: string, now = Date.now()): Promise<NcmLabelView> {
   if (!await ncmSchemaAvailable(db)) throw new NcmBookingError('NCM labels are unavailable.', 404);
   const booking = await db.prepare(booked).bind(jobId).first<ConfirmedBooking>();
   if (!booking) throw new NcmBookingError('NCM label not found.', 404);
+  let preview: NcmLabelView | null = null;
   if (booking.labelJson) {
-    try { return JSON.parse(booking.labelJson) as NcmLabelView; } catch { /* Try the provider if the saved label cannot be read. */ }
+    let cached: NcmLabelView | null = null;
+    try { cached = JSON.parse(booking.labelJson); } catch { /* Refresh unreadable labels. */ }
+    if (cached && cached.tracking === booking.tracking && cached.vendorReference === booking.vendorReference &&
+        cached.orderNumber === booking.orderNumber && Array.isArray(cached.sender) && Array.isArray(cached.receiver)) {
+      if (cached.codPaisa != null) {
+        checkedCash(cached.codPaisa, booking);
+        return cached;
+      }
+      // Old saved labels have no verified amount. Refresh before allowing a print.
+      preview = {...cached,codPaisa:null,instruction:clean(cached.instruction)};
+    }
   }
   const context = await activeNcmConnection(db, booking.partnerId, runtime);
-  if (!context || !await reserveNcmUsage(db, 'view', 1, now))
+  if (!context || !await reserveNcmUsage(db, 'view', 1, now)) {
+    if (preview) return preview;
     throw new NcmBookingError('The NCM label is unavailable. Keep using manual booking details.');
+  }
   // Store only the printable fields, never the complete provider response.
-  const label = normalizeLabel(await context.client.label(booking.tracking), booking);
+  const label = normalizeNcmLabel(await context.client.label(booking.tracking), booking);
   await db.prepare("UPDATE ncm_bookings SET label_json=? WHERE job_id=? AND ncm_order_id=? AND state='booked'")
     .bind(JSON.stringify(label), jobId, booking.tracking).run();
   return label;

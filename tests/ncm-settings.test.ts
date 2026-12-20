@@ -57,7 +57,8 @@ void test('staff connect, cache branches once a day, confirm an address revision
     endpoints.push(request.url ?? '');
     response.setHeader('Content-Type', 'application/json');
     response.end(JSON.stringify(request.url === '/api/v2/vendor/assigned-branches' ? ['KATHMANDU'] :
-      [{name:'KATHMANDU',district_name:'KATHMANDU',areas_covered:'Tinkune, Baneswor'}]));
+      [{name:'KATHMANDU',district_name:'KATHMANDU',areas_covered:'Tinkune, Baneswor'},
+        {name:'HILLS',district_name:'Kaski',areas_covered:'Ridge',branch_code:'HILL1',region:'Gandaki'}]));
   });
   try {
     await new Promise<void>((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject));
@@ -74,6 +75,13 @@ void test('staff connect, cache branches once a day, confirm an address revision
     await assert.rejects(() => change({action:'refresh',requestId:'refresh-too-soon'}, 1_003), {status:429});
     assert.deepEqual(endpoints, ['/api/v2/vendor/assigned-branches', '/api/v2/branches']);
     const refreshed = await ncmSettingsView(fixture.db, 'ncm', runtime, 1_003);
+    assert.deepEqual(refreshed?.directory, [
+      {name:'KATHMANDU',district:'KATHMANDU',areas:['Tinkune','Baneswor']},
+      {name:'HILLS',district:'Kaski',areas:['Ridge'],code:'HILL1',region:'Gandaki'},
+    ]);
+    assert.deepEqual(refreshed?.assignedBranches, ['KATHMANDU']);
+    await assert.rejects(() => change({action:'map',requestId:'directory-only',pickupAddressId:'addr',addressUpdatedAt:10,branch:'HILLS'}, 1_003), {status:400});
+    assert.deepEqual(endpoints, ['/api/v2/vendor/assigned-branches', '/api/v2/branches']);
     assert.equal(refreshed?.pickups[0].suggestedBranch, 'KATHMANDU');
     assert.equal(refreshed?.pickups[0].branch, null);
     await change({action:'map',requestId:'confirm-pickup',pickupAddressId:'addr',addressUpdatedAt:10,branch:'KATHMANDU'}, 1_004);

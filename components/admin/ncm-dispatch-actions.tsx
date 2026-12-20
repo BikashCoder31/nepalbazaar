@@ -270,9 +270,13 @@ function ReviewDetails({
         </select>
       </label>
       {draft.chargePaisa !== null ? (
-        <p className="rounded-lg bg-[#E2E8F4] p-3 font-medium text-[#233B66]">
-          NCM charges you {dispatchMoney(draft.chargePaisa)}
-        </p>
+        <div className="space-y-1 rounded-lg bg-[#E2E8F4] p-3 text-[#233B66]">
+          <p className="font-semibold">NCM route estimate · {dispatchMoney(draft.chargePaisa)}</p>
+          <p>The packed weight can change the cost. Before booking, check the weight in the{' '}
+            <a className="font-semibold underline" href="https://portal.nepalcanmove.com/accounts/vendor/price-calculator"
+              target="_blank" rel="noopener noreferrer">NCM price calculator</a>.
+            If the price differs, ask the delivery manager to check it. Keep the customer’s total unchanged.</p>
+        </div>
       ) : draft.destinationBranch ? (
         <p className="text-[#46536F]">NCM’s delivery charge is unavailable.</p>
       ) : null}
@@ -607,6 +611,9 @@ export function NcmDispatchReview({
         </p>
       ) : null}
       {progress ? <output className="block">{progress}</output> : null}
+      <p className="text-[#46536F]">
+        When you confirm, we’ll also ask NCM to pick up each parcel marked “Collect from”.
+      </p>
       <button
         type="submit"
         disabled={

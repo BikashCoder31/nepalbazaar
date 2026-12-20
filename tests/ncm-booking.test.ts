@@ -4,7 +4,8 @@ import test, { mock } from 'node:test';
 import { readDispatchParcels } from '../app/admin/orders/dispatch/read-dispatch';
 import { bookReadyNcmParcels } from '../lib/delivery/automatic-ncm';
 import { bookWithNcm, getNcmBookingDraft, ncmVendorReference, recoverNcmBooking } from '../lib/delivery/ncm-booking';
-import { getNcmLabel } from '../lib/delivery/ncm-booked-actions';
+import { getNcmLabel, normalizeNcmLabel } from '../lib/delivery/ncm-booked-actions';
+import { formatPaisaExact } from '../lib/marketplace/money-display';
 import { applyConfirmedNcmProgress, completeNcmReview, recordNcmComment } from '../lib/delivery/ncm-progress';
 import { cancellationPreview } from '../lib/cancellation/repository';
 import { validateSellerFormSubmission } from '../lib/forms/submission';
@@ -15,6 +16,39 @@ import { listReviewTasks } from '../lib/workflows/review-tasks';
 import { installFixtureTables } from './helpers/delivery-partner-fixture';
 import { manualOrderFixture } from './helpers/manual-payment-fixture';
 import { installNcmFixtureTables } from './helpers/ncm-fixture-tables';
+
+void test('NCM labels read the documented fields, exact cash and both contact numbers without retaining unrelated data', () => {
+  const parcel = {tracking:'747',orderNumber:'TEST-A',vendorReference:'FIXTURE-A',codDuePaisa:12_305};
+  const provider = {
+    orderid:747,cod_charge:'123.05',delivery_type:'Door2Door',
+    from_branch:{name:'Test origin',code:'ORG',district:'District A'},to_branch:'Test destination',
+    from:{name:'Fictional sender',phone:'Test line A',phone2:'Test line B',extra:'Omit'},
+    receiver:{name:'Fictional receiver',phone:'Test line C',phone2:'Test line D',address:'Test road'},
+    description:{vendor_orderid:'FIXTURE-A',description:'Clay pot',handling:'Fragile',delivery_instruction:'Use the side gate'},
+    private_data:'Omit',
+  };
+  const label = normalizeNcmLabel(provider,parcel);
+  assert.deepEqual(label,{
+    tracking:'747',orderNumber:'TEST-A',vendorReference:'FIXTURE-A',codPaisa:12_305,deliveryType:'Door2Door',
+    from:'Test origin · ORG · District A',to:'Test destination',sender:['Fictional sender','Test line A','Test line B'],
+    receiver:['Fictional receiver','Test line C','Test line D','Test road'],description:'Clay pot',handling:'Fragile',instruction:'Use the side gate',
+  });
+  assert.equal(formatPaisaExact(label.codPaisa!),'NPR 123.05');
+  for (const cod_charge of [0,'0.00']) {
+    const prepaid = normalizeNcmLabel({...provider,cod_charge},{...parcel,codDuePaisa:0});
+    assert.equal(formatPaisaExact(prepaid.codPaisa!),'NPR 0.00');
+  }
+  for (const cod_charge of ['123.06',0,'invalid','123.051'])
+    assert.throws(()=>normalizeNcmLabel({...provider,cod_charge},parcel),/cash amount/);
+  assert.throws(()=>normalizeNcmLabel({...provider,orderid:748},parcel),/does not match/);
+  assert.throws(()=>normalizeNcmLabel(provider,{...parcel,vendorReference:'FIXTURE-B'}),/does not match/);
+  const legacy = normalizeNcmLabel({orderid:747,description:{vendor_orderid:'FIXTURE-A',package:'Legacy item'},
+    sender:'Legacy sender',handling:'Legacy note'},parcel);
+  assert.equal(legacy.codPaisa,null);
+  assert.equal(legacy.description,'Legacy item');
+  assert.equal(legacy.handling,'Legacy note');
+  assert.deepEqual(legacy.sender,['Legacy sender']);
+});
 
 void test('one parcel uses its short order number and split parcels have stable distinct NCM references', async () => {
   const one = {orderId:'one',sellerId:'seller-a',orderNumber:'HB-100',singleParcel:true};
@@ -27,7 +61,7 @@ void test('one parcel uses its short order number and split parcels have stable 
   assert.equal(await ncmVendorReference({...one,singleParcel:false}), a);
 });
 
-async function fakeBooking(kind: 'auto_timeout'|'auto_ambiguous'|'ok'|'timeout'|'rejected'|'mode_off'|'mismatched'|'returned') {
+async function fakeBooking(kind: 'auto_timeout'|'auto_ambiguous'|'ok'|'timeout'|'rejected'|'mode_off'|'mismatched'|'returned', changeFee = false) {
   const f = await manualOrderFixture({method:'cod'});
   installFixtureTables(f.sqlite);
   installNcmFixtureTables(f.sqlite);
@@ -53,6 +87,7 @@ async function fakeBooking(kind: 'auto_timeout'|'auto_ambiguous'|'ok'|'timeout'|
   f.sqlite.prepare("INSERT INTO ncm_pickup_branches VALUES(?,'ncm',1,'KATHMANDU',1)").run(pickup.id!);
   f.sqlite.prepare("UPDATE seller_profiles SET support_phone='+9779812345600' WHERE id=?").run(sellerId);
   let requests = 0;
+  let fee = '110.25', rateChecks = 0;
   const tickets: Array<{ticket_type:string;branch:string;message:string}> = [];
   let savedBeforeRequest: unknown = null;
   let posted: Record<string, unknown> | null = null;
@@ -68,13 +103,22 @@ async function fakeBooking(kind: 'auto_timeout'|'auto_ambiguous'|'ok'|'timeout'|
       });
       return;
     }
-    if (req.url?.startsWith('/api/v1/shipping-rate?')) { res.end(JSON.stringify({charge:'110.25'})); return; }
+    if (req.url?.startsWith('/api/v1/shipping-rate?')) {
+      rateChecks++;
+      res.end(JSON.stringify({charge:fee}));
+      return;
+    }
     if (req.url === '/api/v1/order?id=747') {
       const codPaisa = f.order.grandTotalPaisa + (kind === 'mismatched' ? 100 : 0);
       res.end(JSON.stringify({cod_charge:codPaisa/100,delivery_charge:'110.25',last_delivery_status:'Delivered'}));
       return;
     }
     if (req.url === '/api/v2/vendor/order/label/747') {
+      if (kind === 'ok') {
+        res.end(JSON.stringify({orderid:747,cod_charge:posted?.cod_charge,from:{name:'Test shop'},receiver:{name:'Test Receiver'},
+          description:{vendor_orderid:posted?.vref_id,description:'Fixture art',handling:'Fragile',delivery_instruction:'Test gate'}}));
+        return;
+      }
       res.end(JSON.stringify({orderid:747,from_branch:'KATHMANDU',to_branch:'GODAWARI',receiver:{name:'Test Receiver'},
         description:{vendor_orderid:posted?.vref_id,package:'Fixture art'}}));
       return;
@@ -148,6 +192,22 @@ async function fakeBooking(kind: 'auto_timeout'|'auto_ambiguous'|'ok'|'timeout'|
     const form = {requestId,versionId:validated.versionId,answers:validated.answers};
     const input = {selection,partnerId:'ncm',destinationBranch:'GODAWARI',reviewKey:draft.reviewKey,requestId,form};
     const book = () => bookWithNcm(f.db,runtime,'reviewer',input);
+    if (changeFee) {
+      fee = '110.26';
+      await assert.rejects(book, {status:409, message:/fee changed/i});
+      fee = 'unavailable';
+      await assert.rejects(book, {status:409, message:/confirm the delivery fee/i});
+      assert.equal(requests + tickets.length, 0);
+      assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM ncm_bookings').get()?.n, 0);
+      assert.equal(f.sqlite.prepare("SELECT COALESCE(SUM(used),0) n FROM ncm_api_daily_usage WHERE bucket='create'").get()?.n, 0);
+      fee = '110.26';
+      const fresh = await getNcmBookingDraft(f.db,runtime,selection,'ncm');
+      assert.equal(fresh.chargePaisa, 11_026);
+      assert.equal(fresh.codPaisa, draft.codPaisa);
+      assert.ok(fresh.reviewKey);
+      assert.notEqual(fresh.reviewKey, draft.reviewKey);
+      input.reviewKey = fresh.reviewKey;
+    }
     if (kind === 'ok' && before.version === null) {
       // An earlier parcel in a batch can initialize the still-ready jobs.
       await prepareSellerParcels(f.db,{orderId:f.orderId,actorId:'reviewer',requestId:'initialized-sibling',now:Date.now()});
@@ -155,13 +215,26 @@ async function fakeBooking(kind: 'auto_timeout'|'auto_ambiguous'|'ok'|'timeout'|
     if (kind === 'ok' || kind === 'returned') {
       assert.equal(await book(),'747');
       assert.equal(await book(),'747');
+      if (changeFee) assert.equal(rateChecks, 5, 'replay must not recheck the fee after a booking');
       const [after] = await readDispatchParcels(f.db,{orderId:f.orderId,sellerId});
       assert.equal(after.lane,'booked');
       assert.equal(after.trackingNumber,'747');
       const preview = await cancellationPreview(f.db,{orderNumber:f.order.orderNumber,actorId:'reviewer'},[sellerId]);
       assert.ok(preview.reviewRequired && preview.executionBlocked && preview.ncmBlocked);
-      assert.equal((await getNcmLabel(f.db,runtime,after.jobId!)).description,'Fixture art');
       const jobId = after.jobId!;
+      const label = await getNcmLabel(f.db,runtime,jobId);
+      assert.equal(label.description,'Fixture art');
+      assert.equal(label.codPaisa,kind==='ok'?f.order.grandTotalPaisa:null);
+      if (kind === 'ok') {
+        const replaceCache = f.sqlite.prepare('UPDATE ncm_bookings SET label_json=? WHERE job_id=?');
+        replaceCache.run(JSON.stringify({...label,codPaisa:undefined,instruction:undefined}),jobId);
+        assert.deepEqual(await getNcmLabel(f.db,runtime,jobId),label);
+        replaceCache.run(JSON.stringify({...label,vendorReference:'OTHER-PARCEL'}),jobId);
+        assert.deepEqual(await getNcmLabel(f.db,runtime,jobId),label);
+        replaceCache.run(JSON.stringify({...label,codPaisa:label.codPaisa!+1}),jobId);
+        await assert.rejects(getNcmLabel(f.db,runtime,jobId),/cash amount/);
+        replaceCache.run(JSON.stringify(label),jobId);
+      }
       const booking = {jobId,actorId:'reviewer',partnerId:'ncm',ncmOrderId:'747'};
       const client = createNcmClient(ncmApiConfiguration(runtime)!);
       const update = (status: string, event?:string,payload:Record<string,unknown> = {}) => applyConfirmedNcmProgress(f.db,{
@@ -263,3 +336,6 @@ void test('automatic booking sends an ambiguous address to Dispatch without call
 for (const kind of ['ok','timeout','rejected','mode_off','mismatched','returned'] as const) {
   void test('Dispatch preserves its manual safeguards when NCM returns ' + kind, () => fakeBooking(kind));
 }
+
+void test('Dispatch blocks a changed or unavailable NCM fee until staff review it without changing customer cash',
+  () => fakeBooking('ok', true));

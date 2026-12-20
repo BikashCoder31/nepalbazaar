@@ -1,6 +1,6 @@
 import { normalizeDistrict } from '../checkout/nepal-address';
 import { staffMutationGuard } from '../db/repositories/staff-mutation-guard';
-import { createNcmClient, ncmApiConfiguration, ncmConnectionFingerprint, ncmDeliveryTypes,
+import { createNcmClient, ncmApiConfiguration, ncmConnectionFingerprint, ncmDeliveryTypes, ncmDirectoryEntry,
   type NcmBranch, type NcmDeliveryType } from '../shipping/nepal-can-move';
 import { commandReceipt } from '../workflows/contracts';
 
@@ -85,6 +85,7 @@ export function suggestNcmBranch(branches: NcmBranch[], address: {district: stri
 
 export type NcmSettingsView = {
   partnerId: string; configured: boolean; connectedAt: number | null; assignedBranches: string[];
+  directory?: NcmBranch[];
   branchesCheckedAt: number | null; canRefresh: boolean; deliveryType: NcmDeliveryType; packageName: string;
   revision: number; pickups: {
     id: string; sellerName: string; address: string; updatedAt: number; branch: string | null; suggestedBranch: string | null;
@@ -111,6 +112,7 @@ export async function ncmSettingsView(db: D1Database, partnerId: string, runtime
   const branches = connected ? settings.branches.filter(branch => assignedBranches.includes(branch.name)) : [];
   return {
     partnerId, configured: Boolean(config), connectedAt: connected ? settings.connectedAt : null, assignedBranches,
+    directory: connected ? settings.branches.map(ncmDirectoryEntry) : [],
     branchesCheckedAt: connected ? settings.branchesCheckedAt : null,
     canRefresh: connected && (settings.refreshStartedAt === null || now - settings.refreshStartedAt >= ncmSettingsDayMs),
     deliveryType: settings?.deliveryType ?? 'Door2Door', packageName: settings?.packageName ?? '', revision: settings?.revision ?? 0,

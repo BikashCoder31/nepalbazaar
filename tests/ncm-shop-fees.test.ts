@@ -54,6 +54,30 @@ void test('NCM quotes Tanahun and Kapilvastu using the courier spelling and refu
   assert.deepEqual(destinations, ['FIXTURE-A', 'FIXTURE-B']);
 });
 
+void test('checkout points to only the affected shops for pickup issues and separates delivery address failures', async t => {
+  const f = await ncmRateFixture(t);
+  const { POST } = await import('../app/api/checkout/ncm-quote/route');
+  const check = async (reason: string, sellerIds?: string[]) => {
+    const response = await POST(f.preview());
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const { error, ...detail } = await response.json() as {error:string};
+    assert.deepEqual(detail, {code:'ncm_quote_unavailable',reason,...(sellerIds ? {sellerIds} : {})});
+    assert.match(error, reason === 'pickup' ? /pickup address/ : reason === 'courier' ? /refresh the delivery areas/ : /district, town and tole/);
+  };
+  f.sqlite.exec("UPDATE seller_operational_addresses SET updated_at=updated_at+1 WHERE seller_id='secondary' AND purpose='pickup'");
+  await check('pickup', ['secondary']);
+  f.sqlite.exec("UPDATE seller_profiles SET support_phone='invalid' WHERE id='registered'");
+  await check('pickup', ['registered','secondary']);
+  f.sqlite.exec("UPDATE ncm_partner_settings SET branches_json='[]'");
+  await check('courier');
+  f.sqlite.prepare('UPDATE ncm_partner_settings SET branches_json=?').run(JSON.stringify([
+    {name:'TEST',district:'Other',areas:['Other']},
+  ]));
+  await check('address');
+  assert.deepEqual(f.requests, []);
+});
+
 void test('two NCM pickups share one destination and keep separate fees on the receipt, COD parcels and partial cancellation', async t => {
   const f = await ncmRateFixture(t);
   const preview = await import('../app/api/checkout/ncm-quote/route');

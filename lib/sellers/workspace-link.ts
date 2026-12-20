@@ -21,6 +21,6 @@ export async function readSellerWorkspaceLink(
 ): Promise<SellerWorkspaceLink | null> {
   if (!db || !authSubject) return null;
   // Optional navigation must not prevent shopping if the private workspace is unavailable.
-  const access = await getSellerCenterAccess(db, authSubject).catch(() => null);
+  const access = await getSellerCenterAccess(db, authSubject, 'navigation').catch(() => null);
   return access?.authSubject === authSubject ? sellerWorkspaceLink(access) : null;
 }

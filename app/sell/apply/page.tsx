@@ -25,7 +25,7 @@ const footerLinks = [
 export default async function SellerRegistrationPage() {
   const identity = await requireAuthenticatedUser('/sell/apply');
   const database = requireDatabase(env as unknown as { DB?: D1Database });
-  const owner = await getSellerCenterAccess(database, identity.userId);
+  const owner = await getSellerCenterAccess(database, identity.userId, 'navigation');
   if (!owner) redirect('/sell');
   if (owner.sellerId) redirect('/seller/registration');
   const clock = await database.prepare("SELECT unixepoch('now') * 1000 AS now").first<{ now: number }>();

@@ -55,3 +55,51 @@ void test('an API-mode partner keeps the by-hand fallback without exposing the d
   assert.doesNotMatch(html, />Make default<\/button>/);
   assert.match(render(partners, { ...ncm, configured: false }), /Choose Book by hand in Dispatch while the NCM connection is unavailable/);
 });
+
+const directory = [
+  { name: 'Sample East', district: 'Hill District', areas: ['Sample Market'], code: 'EX01',
+    municipality: 'Test Town', region: 'Sample Region', phone: '0000000001', secondaryPhone: '0000000002' },
+  { name: 'Sample West', district: 'Lake District', areas: [] },
+];
+
+void test('the directory explains how to add a pickup branch without offering unassigned locations', () => {
+  const html = render([partner], {
+    ...ncm, assignedBranches: ['Sample West'], directory,
+    pickups: [{ ...ncm.pickups[0], branch: 'Sample East', suggestedBranch: 'Sample East' }],
+  });
+  assert.match(html, /Pickup menu · 1 assigned/);
+  assert.match(html, /NCM directory · 2 branches/);
+  assert.match(html, /ask NCM to assign it, then select <strong>Test connection/i);
+  assert.match(html, /Refresh branches<\/strong> updates the directory only/);
+  assert.match(html, /href="https:\/\/portal\.nepalcanmove\.com\/accounts\/vendor\/branches" target="_blank" rel="noopener noreferrer"/);
+  assert.match(html, /Sample East · EX01<\/strong><span[^>]*>Directory only/);
+  assert.match(html, /Sample West<\/strong><span[^>]*>Assigned for pickup/);
+  assert.match(html, /Test Town · Hill District · Sample Region/);
+  assert.match(html, /Sample Market/);
+  assert.match(html, /0000000001 · 0000000002/);
+  const form = html.match(/<form data-form-id="system\.ncm-pickup-branch"[\s\S]*?<\/form>/)?.[0] ?? '';
+  assert.match(form, /<option value="Sample West">Sample West<\/option>/);
+  assert.doesNotMatch(form, /Sample East|EX01|Suggested branch|Confirmed:/);
+});
+
+void test('an empty assignment keeps pickup disabled and a disconnected account hides cached contacts', () => {
+  const html = render([partner], { ...ncm, assignedBranches: [], directory });
+  assert.match(html, /Pickup menu · 0 assigned/);
+  assert.match(html, /<fieldset disabled=""[^>]*>\s*<label[^>]*>Pickup branch/);
+  assert.doesNotMatch(html, /Assigned for pickup|<option value="Sample/);
+  for (const disconnected of [{ configured: false }, { connectedAt: null }]) {
+    assert.doesNotMatch(render([partner], { ...ncm, directory, ...disconnected }), /Sample East|0000000001|Find a branch/);
+  }
+  assert.match(render([partner], ncm), /No directory saved yet/);
+});
+
+void test('large directories start with a short page and keep the pickup menu separate', () => {
+  const rows = Array.from({ length: 40 }, (_, index) => ({ name: 'Sample office ' + index, district: 'Test', areas: [] }));
+  const html = render([partner], { ...ncm, directory: rows });
+  assert.match(html, /NCM directory · 40 branches/);
+  assert.match(html, /Showing 1–6 of 40/);
+  assert.equal((html.match(/Directory only/g) ?? []).length, 6);
+  assert.doesNotMatch(html, /Sample office 39/);
+  assert.match(html, /<button[^>]*disabled=""[^>]*>Previous<\/button>/);
+  assert.match(html, />Next<\/button>/);
+});

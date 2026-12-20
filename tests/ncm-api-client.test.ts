@@ -29,6 +29,30 @@ void test('branch coverage reads live and older NCM field names without importin
   ]);
 });
 
+void test('the staff directory keeps only branch details and handles older rows and missing coverage', async () => {
+  const client = createNcmClient(config(), async () => Response.json([
+    { name: 'NORTH', branch_code:'NR1', municipality_name:'Hill Town', region:'Koshi',
+      phone:'01-0000000', secondary_phone:'01-0000001 / 01-0000002', district_name:'Hills',
+      areas_covered:'None', private_note:'internal', assigned:true },
+    { name:'SOUTH', code:'SR1', municipality:'Plain', province:'Madhesh', phone2:'None', areas_covered:['Main Road'] },
+  ]));
+  assert.deepEqual(await client.branches(), [
+    { name:'NORTH', code:'NR1', municipality:'Hill Town', region:'Koshi', district:'Hills',
+      phone:'01-0000000', secondaryPhone:'01-0000001 / 01-0000002', areas:[] },
+    { name:'SOUTH', code:'SR1', municipality:'Plain', region:'Madhesh', district:'', areas:['Main Road'] },
+  ]);
+});
+
+void test('courier amounts cannot come from a different order', async () => {
+  const lookup = (fields: Record<string, unknown>) => createNcmClient(config(), async () =>
+    Response.json({cod_charge: 500, delivery_charge: 70, ...fields})).orderDetails('42');
+  assert.equal((await lookup({orderid:42})).cod_charge, 500);
+  assert.equal((await lookup({order_id:'42'})).delivery_charge, 70);
+  assert.equal((await lookup({})).delivery_charge, 70);
+  for (const wrong of [{orderid:43}, {orderid:null}, {order_id:'-1'}, {orderid:42, order_id:43}])
+    await assert.rejects(lookup(wrong), /different order number/);
+});
+
 void test('assigned branches and quote use the documented method, auth and query', async () => {
   const client = createNcmClient(config(), async (url, options) => {
     assert.ok(url instanceof URL);

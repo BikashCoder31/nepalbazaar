@@ -54,6 +54,7 @@ import {
 import { DELIVERY_ESTIMATE_NOTICE, explainShopDelivery } from '@/lib/checkout/delivery-presentation';
 import { COD_CONFIRMATION_NOTICE } from '@/lib/commerce/order-presentation';
 import { companyPublicContacts } from '@/lib/content/company-details';
+import type { NcmQuoteReason } from '@/lib/delivery/ncm-checkout';
 import { normalizeNepalMobile } from '@/lib/auth/nepal-phone';
 import type { CustomerAddressRow } from '@/lib/db/repositories/customers';
 import type { CheckoutPromoQuote } from '@/lib/incentives/types';
@@ -342,6 +343,8 @@ function ScopedCheckoutForm({
     request: NonNullable<typeof ncmQuoteRequest>;
     quote?: { quotes: NcmDeliveryQuote[]; deliveryPaisa: number };
     error?: string;
+    reason?: NcmQuoteReason;
+    sellerIds?: string[];
   }>();
   useEffect(() => {
     if (!ncmQuoteRequest) return;
@@ -350,10 +353,20 @@ function ScopedCheckoutForm({
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       signal: controller.signal, body: JSON.stringify(ncmQuoteRequest.address),
     }).then(async response => {
-      const result = await response.json().catch(() => null) as { quotes?: NcmDeliveryQuote[]; deliveryPaisa?: number; error?: unknown } | null;
+      const result = await response.json().catch(() => null) as {
+        quotes?: NcmDeliveryQuote[]; deliveryPaisa?: number; error?: unknown; reason?: unknown; sellerIds?: unknown;
+      } | null;
       if (!response.ok || !Array.isArray(result?.quotes) || typeof result.deliveryPaisa !== 'number' ||
-        !Number.isSafeInteger(result.deliveryPaisa) || result.deliveryPaisa < 0)
-        throw new Error(typeof result?.error === 'string' ? result.error : 'We could not check delivery fees. Please try again.');
+        !Number.isSafeInteger(result.deliveryPaisa) || result.deliveryPaisa < 0) {
+        const reason = result?.reason;
+        if (!controller.signal.aborted) setNcmQuoteResult({
+          request: ncmQuoteRequest,
+          error: typeof result?.error === 'string' ? result.error : 'We could not check delivery fees. Please try again.',
+          reason: reason === 'pickup' || reason === 'address' || reason === 'bag' ? reason : 'courier',
+          sellerIds: reason === 'pickup' && Array.isArray(result?.sellerIds) ? result.sellerIds : [],
+        });
+        return;
+      }
       if (!controller.signal.aborted) setNcmQuoteResult({
         request: ncmQuoteRequest, quote: { quotes: result.quotes, deliveryPaisa: result.deliveryPaisa },
       });
@@ -596,6 +609,7 @@ function ScopedCheckoutForm({
 
   const recoveryOnly = cart.items.length === 0 && retainedAttempt;
   const parcels = groupCheckoutParcels(cart.items);
+  const affectedShops = parcels.filter(parcel => currentNcmQuote?.sellerIds?.includes(parcel.sellerId));
   const deliveryBySeller = currentNcmQuote?.quote ? new Map(currentNcmQuote.quote.quotes.map(quote => [quote.sellerId, quote.amountPaisa])) : undefined;
   const parcelCash = delivery && total !== null && !cart.hasUnavailableItems
     ? checkoutParcelCash(parcels, {
@@ -912,9 +926,23 @@ function ScopedCheckoutForm({
             ) : null}
             {ncmQuoteRequest && !currentNcmQuote ? <output className="block text-sm">Checking delivery fees with Nepal Can Move…</output> : null}
             {currentNcmQuote?.error ? (
-              <div className="space-y-2 text-sm"><p role="alert">{currentNcmQuote.error}</p><Button type="button" variant="outline" className="min-h-11" onClick={() => setNcmQuoteAttempt(attempt => attempt + 1)}>Try again</Button></div>
+              <div className="space-y-2 text-sm">
+                <p role="alert" className="wrap-anywhere">
+                  {affectedShops.length > 0 ? <strong className="block">{affectedShops.map(shop => shop.sellerName).join(', ')}</strong> : null}
+                  {currentNcmQuote.error}
+                </p>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  {currentNcmQuote.reason === 'address' ?
+                    <button type="button" className={fixLink} onClick={() => showStep(2, 'municipality')}>Check your delivery address</button>
+                    : currentNcmQuote.reason !== 'pickup' && currentNcmQuote.reason !== 'bag' ?
+                      <Button type="button" variant="outline" className="min-h-11" onClick={() => setNcmQuoteAttempt(attempt => attempt + 1)}>Try again</Button> : null}
+                  {currentNcmQuote.reason !== 'bag' ? <Link href="/contact-us" className={fixLink}>Contact us</Link> : null}
+                  {currentNcmQuote.reason === 'pickup' || currentNcmQuote.reason === 'bag'
+                    ? <Link href="/cart" className={fixLink}>Review your bag</Link> : null}
+                </div>
+              </div>
             ) : null}
-            {!delivery && !recoveryOnly && (currentNcmQuote?.error || !ncmQuoteRequest) ? (
+            {!delivery && !recoveryOnly && !ncmQuoteRequest && !quoteChanged ? (
               cart.hasUnavailableItems ? <Link href="/cart" className={fixLink}>Review unavailable items in your cart</Link>
                 : <button type="button" className={fixLink} onClick={() => showStep(2, 'municipality')}>Check your delivery address</button>
             ) : null}
@@ -1094,7 +1122,9 @@ function ScopedCheckoutForm({
             {!policyContext ? <p>Reload checkout to get the latest terms.</p> : null}
             {cart.hasUnavailableItems || !paymentCapabilities[paymentMethod] || total === null
               ? <Link className={fixLink} href="/cart">Review your cart before paying</Link>
-              : !quoteChanged && (!delivery || (paymentMethod === 'fonepay' && fonepayOutOfRange))
+              : currentNcmQuote?.error
+                ? <button type="button" className={fixLink} onClick={() => showStep(3)}>Check delivery options</button>
+              : !quoteChanged && ((!delivery && !ncmQuoteRequest) || (paymentMethod === 'fonepay' && fonepayOutOfRange))
                 ? <button type="button" className={fixLink} onClick={() => showStep(2, 'municipality')}>Check your delivery address and fee</button>
                 : promoPending ? <p>Checking your discount…</p> : null}
             {legacyAttempt && !legacyAcknowledged ? <Link className={fixLink} href="/account/orders">Check your earlier orders first</Link> : null}

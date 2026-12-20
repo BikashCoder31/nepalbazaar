@@ -44,7 +44,7 @@ export default async function AccountLayout({
   const customer = await requireCustomerPage('/account');
   const database = requireDatabase(env as unknown as { DB?: D1Database });
   const [seller, rider] = await Promise.all([
-    getSellerCenterAccess(database, customer.authSubject),
+    getSellerCenterAccess(database, customer.authSubject, 'navigation'),
     isRiderPortalEnabled() ? riderProfile(database, customer.userId) : null,
   ]);
   const sellerLink = sellerWorkspaceLink(seller);

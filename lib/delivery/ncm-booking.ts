@@ -171,19 +171,27 @@ async function reviewParcel(db: D1Database, context: Context, selection: Courier
     vendorReference, branches, orderNumber: details.orderNumber,
   };
   const payload = destinationBranch ? ncmBookingPayload({...draft, destinationBranch}) : null;
-  const reviewKey = payload ? await sha256([payload, details.items, options.pickupId, Number(options.pickupUpdatedAt), fingerprint]) : null;
-  return {draft, payload, reviewKey, fingerprint, location:options, pickupId: options.pickupId, pickupUpdatedAt: Number(options.pickupUpdatedAt), addressJson: options.addressJson};
+  return {draft, payload, fingerprint, location:options, pickupId: options.pickupId, pickupUpdatedAt: Number(options.pickupUpdatedAt), addressJson: options.addressJson};
 }
 
 async function checkBookingRate(db:D1Database, context:Context, parcel:Awaited<ReturnType<typeof reviewParcel>>) {
   const {pickupBranch,destinationBranch,deliveryType}=parcel.draft;
-  if (!destinationBranch) return null;
+  if (!destinationBranch) return {chargePaisa:null, reviewKey:null};
   if (!await reserveNcmUsage(db, 'view', 1, Date.now()) || !await settingsStillActive(db, context))
     throw new NcmBookingError('NCM rate checks are unavailable. Check the delivery fee before booking.');
-  const charge=await context.client.shippingRate(pickupBranch,destinationBranch,deliveryType);
+  let charge: number;
+  try {
+    charge = await context.client.shippingRate(pickupBranch,destinationBranch,deliveryType);
+  } catch (error) {
+    if (!(error instanceof NcmApiError)) throw error;
+    // A failed quote happens before creation. No parcel needs recovery.
+    throw new NcmBookingError('NCM could not confirm the delivery fee. Refresh Dispatch and check the fee before booking.');
+  }
   if (parcel.location.companyOwned && charge!==COMPANY_SALE_PRICE.deliveryPaisa)
     throw new NcmBookingError('The delivery fee has changed. Check the price with Nepal Can Move before booking.');
-  return charge;
+  // The staff quote is a courier cost. Never add a change to the customer's bill.
+  const reviewKey = await sha256([parcel.payload, parcel.draft.items, parcel.pickupId, parcel.pickupUpdatedAt, parcel.fingerprint, charge]);
+  return {chargePaisa:charge, reviewKey};
 }
 
 export async function getNcmBookingDraft(db: D1Database, runtime: unknown, selection: CourierParcelSelection, partnerId: string, branch?: string) {
@@ -191,8 +199,7 @@ export async function getNcmBookingDraft(db: D1Database, runtime: unknown, selec
   const prior = await ncmBookingForParcel(db, selection.orderId, selection.sellerId);
   if (prior && prior.state !== 'rejected') throw existingBookingError(prior, Date.now());
   const draft = await reviewParcel(db, context, selection, branch, prior?.vendorReference);
-  const chargePaisa=await checkBookingRate(db,context,draft);
-  return {...draft.draft, chargePaisa, reviewKey: draft.reviewKey};
+  return {...draft.draft, ...await checkBookingRate(db,context,draft)};
 }
 
 function existingBookingError(booking: NcmBookingRow, now: number) {
@@ -265,12 +272,13 @@ export async function bookWithNcm(db: D1Database, runtime: unknown, actorId: str
   if (prior && (prior.requestId === requestId || prior.state !== 'rejected'))
     throw existingBookingError(prior, now);
   const reviewed = await reviewParcel(db, context, selection, input.destinationBranch, prior?.vendorReference);
-  if (!reviewed.payload || reviewed.reviewKey !== input.reviewKey)
+  if (!reviewed.payload || !/^[a-f0-9]{64}$/.test(input.reviewKey))
     throw new NcmBookingError('The parcel or booking details changed. Check the details again.');
-  if (reviewed.location.companyOwned) {
-    if (input.automatic) throw new NcmBookingError('A staff member must check and book this company parcel.');
-    await checkBookingRate(db,context,reviewed);
-  }
+  if (reviewed.location.companyOwned && input.automatic)
+    throw new NcmBookingError('A staff member must check and book this company parcel.');
+  const quote = await checkBookingRate(db,context,reviewed);
+  if (quote.reviewKey !== input.reviewKey)
+    throw new NcmBookingError('The parcel details or NCM fee changed. Refresh Dispatch and check the details and fee before booking.');
   if (input.automatic && (!reviewed.fingerprint || !await plannedPickupMatches(db,selection.orderId,
     reviewed.location,context,reviewed.fingerprint)))
     throw new NcmBookingError('Check the shop address and pickup branch in Delivery partners before booking.');

@@ -1,4 +1,7 @@
+import Link from 'next/link';
 import type { customerParcel } from '@/lib/operations/parcels';
+import { sellerSupportHref } from '@/lib/sellers/workspace-navigation';
+
 export function ParcelList({
   parcels, sellerView = false,
 }: {
@@ -37,7 +40,18 @@ export function ParcelList({
           ) : null}
           {['delivery_failed', 'returning', 'returned', 'cancelled'].includes(
             p.status,
-          ) ? (
+          ) ? sellerView ? (
+            <div className="space-y-2">
+              <Link href="/seller/cases" className="section-link min-h-11 underline">
+                View returns and complaints
+              </Link>
+              <p>
+                New problem? <Link href={sellerSupportHref} className="underline">Ask Hastabazaar for help</Link>.
+                Include the order number and tell us what happened.
+              </p>
+              <p>This delivery status does not confirm a refund.</p>
+            </div>
+          ) : (
             <p>
               Please contact support using this order’s complaint form. An
               exception does not automatically confirm a refund.

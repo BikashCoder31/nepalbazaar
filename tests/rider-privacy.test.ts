@@ -317,6 +317,29 @@ void test('customer parcel UI never renders rider maps or rider-specific copy, w
   assert.doesNotMatch(html, /rider|iframe|leaflet|openstreetmap/i);
 });
 
+void test('delivery problems link sellers to existing cases and new support without changing customer help', async () => {
+  const { ParcelList } = await import('../components/delivery/parcel-list');
+  const { sellerSupportHref } = await import('../lib/sellers/workspace-navigation');
+  const render = (status: string, sellerView: boolean) => renderToStaticMarkup(
+    createElement(ParcelList, {sellerView, parcels: [{
+      id: 'parcel', sellerName: 'Maker', status, method: 'courier', courierName: null,
+      trackingCode: null, trackingUrl: null, codDuePaisa: 0, collectedPaisa: 0,
+      latitude: null, longitude: null, accuracy: null,
+    }]}),
+  );
+  for (const status of ['delivery_failed', 'returning', 'returned', 'cancelled']) {
+    const seller = render(status, true);
+    assert.match(seller, /href="\/seller\/cases"/);
+    assert.ok(seller.includes('href="' + sellerSupportHref + '"'));
+    assert.match(seller, /order number/);
+    assert.doesNotMatch(seller, /complaint form/);
+    const customer = render(status, false);
+    assert.match(customer, /this order’s complaint form/);
+    assert.doesNotMatch(customer, /seller\/cases|seller-support/);
+  }
+  assert.doesNotMatch(render('dispatched', true), /seller\/cases|seller-support/);
+});
+
 void test('customer legacy delivery projection removes rider metadata without mutating retained records', async () => {
   const { publicDelivery } = await import('../lib/delivery/repository');
   const original = {

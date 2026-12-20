@@ -39,6 +39,75 @@ function ActionFeedback({ value }: { value: Feedback | null }) {
     : <output className="block rounded-lg bg-[#DFECE4] p-3 text-sm text-[#21553E]">{value.text}</output>;
 }
 
+const branchesPerPage = 6;
+
+function BranchDirectory({ directory = [], assignedBranches }: Pick<NcmSettingsView, 'directory' | 'assignedBranches'>) {
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(0);
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = words.length ? directory.filter(branch => {
+    const location = [branch.name, branch.code, branch.district, branch.municipality, branch.region, ...branch.areas]
+      .join(' ').toLowerCase();
+    return words.every(word => location.includes(word));
+  }) : directory;
+  const lastPage = Math.max(0, Math.ceil(matches.length / branchesPerPage) - 1);
+  const current = Math.min(page, lastPage);
+  const start = current * branchesPerPage;
+  const visible = matches.slice(start, start + branchesPerPage);
+
+  return <div className="min-w-0 space-y-2 rounded-lg bg-[#F7F3EC] p-3 text-sm text-[#344766] sm:p-4">
+    <p className="flex flex-wrap gap-x-4 gap-y-1 font-semibold text-[#14213D]">
+      <span>Pickup menu · {assignedBranches.length} assigned</span>
+      <span>NCM directory · {directory.length} {directory.length === 1 ? 'branch' : 'branches'}</span>
+    </p>
+    <p>{assignedBranches.length ? 'Only assigned branches appear in the pickup menu.' : 'Ask Nepal Can Move to assign a pickup branch before booking parcels with the API.'}
+      {' '}Ask NCM which branch collects from the seller’s address.
+      If it is missing, ask NCM to assign it, then select <strong>Test connection</strong>.</p>
+    <p><strong>Refresh branches</strong> updates the directory only.</p>
+    <details>
+      <summary className="min-h-11 cursor-pointer content-center font-semibold text-[#14213D] underline underline-offset-4">Find a branch</summary>
+      <div className="space-y-3">
+        <a href="https://portal.nepalcanmove.com/accounts/vendor/branches" target="_blank" rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">
+          Full contact details on NCM (opens in a new tab)
+        </a>
+        {directory.length === 0 ? <p>No directory saved yet. Select <strong>Refresh branches</strong> when it is available.</p> : <>
+          <label className="grid min-w-0 gap-1 font-semibold">Search by branch, code, area, municipality, district or region
+            <input type="search" className={field} autoComplete="off" value={query} onChange={event => {
+              setQuery(event.target.value);
+              setPage(0);
+            }} />
+          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <output>{visible.length ? `Showing ${start + 1}–${start + visible.length} of ${matches.length}` : 'No matches. Try another name or code.'}</output>
+            {lastPage > 0 && <div className="flex flex-wrap gap-2">
+              <button type="button" className={control} disabled={current === 0} onClick={() => setPage(current - 1)}>Previous</button>
+              <button type="button" className={control} disabled={current === lastPage} onClick={() => setPage(current + 1)}>Next</button>
+            </div>}
+          </div>
+          <ul aria-label="Matching NCM branches" className="grid min-w-0 gap-2 lg:grid-cols-2">
+            {visible.map(branch => {
+              const assigned = assignedBranches.includes(branch.name);
+              const contacts = [branch.phone, branch.secondaryPhone].filter(Boolean).join(' · ');
+              return <li key={branch.name} className="min-w-0 space-y-1 rounded-lg bg-white p-3 wrap-anywhere">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <strong>{[branch.name, branch.code].filter(Boolean).join(' · ')}</strong>
+                  <span className={assigned ? 'font-semibold text-[#21553E]' : 'text-[#46536F]'}>
+                    {assigned ? 'Assigned for pickup' : 'Directory only'}
+                  </span>
+                </div>
+                <p>{[branch.municipality, branch.district, branch.region].filter(Boolean).join(' · ')}</p>
+                {branch.areas.length > 0 && <p>Areas · {branch.areas.join(', ')}</p>}
+                {contacts && <p>Phone · {contacts}</p>}
+              </li>;
+            })}
+          </ul>
+        </>}
+      </div>
+    </details>
+  </div>;
+}
+
 function PickupBranchForm({ pickup, assignedBranches, disabled, feedback, onSave }: {
   pickup: Pickup; assignedBranches: string[]; disabled: boolean;
   feedback: Feedback | null; onSave: (value: MapAction) => void;
@@ -172,7 +241,7 @@ export function NcmSettings({ view, actorId, partnerBusy }: {
     <div className="space-y-3 border-t border-[#E2D6C2] pt-4">
       <h3 className="font-semibold">Pickup branch per pickup address</h3>
       {!connected && <p className="text-sm text-[#46536F]">Test the connection to load your assigned pickup branches.</p>}
-      {connected && !view.assignedBranches.length && <p className="text-sm text-[#46536F]">Ask Nepal Can Move to assign a pickup branch before booking parcels with the API.</p>}
+      {connected && <BranchDirectory directory={view.directory} assignedBranches={view.assignedBranches} />}
       {view.pickups.length === 0 && <p className="text-sm text-[#46536F]">No seller pickup addresses to map.</p>}
       {view.pickups.map(pickup => <PickupBranchForm key={`${pickup.id}:${pickup.updatedAt}`} pickup={pickup}
         assignedBranches={view.assignedBranches} disabled={busy || !connected || !view.assignedBranches.length}

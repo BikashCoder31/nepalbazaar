@@ -7,7 +7,12 @@ import { locationFields, pickupContact, pickupFingerprint, type PickupLocation }
 import { reserveNcmUsage } from './ncm-usage';
 
 type Destination = { district: string; municipality: string; locality: string };
-export class NcmQuoteError extends Error {}
+export type NcmQuoteReason = 'address' | 'bag' | 'pickup' | 'courier';
+export class NcmQuoteError extends Error {
+  constructor(message: string, readonly reason: NcmQuoteReason = 'courier', readonly sellerIds: string[] = []) {
+    super(message);
+  }
+}
 const unavailable = 'We could not get a delivery fee from Nepal Can Move. Try again in a moment. If you still need help, contact us before you pay.';
 
 // Missing credentials must not switch an automatic order to district pricing.
@@ -28,7 +33,8 @@ export type NcmRateCheckout = NonNullable<ReturnType<typeof ncmRateCheckout>>;
 async function quote(db: D1Database, runtime: unknown, sellerIds: readonly string[], address: Destination) {
   const ids = [...new Set(sellerIds)].sort();
   const district = normalizeDistrict(address.district);
-  if (!district || !ids.length || ids.length > MAX_CART_LINES) throw new NcmQuoteError('Check your bag and delivery address.');
+  if (!district) throw new NcmQuoteError('Check the district in your delivery address.', 'address');
+  if (!ids.length || ids.length > MAX_CART_LINES) throw new NcmQuoteError('Check your bag before you continue.', 'bag');
   if (!await ncmSchemaAvailable(db)) throw new NcmQuoteError(unavailable);
   const partners = await db.prepare(`SELECT id FROM delivery_partners
     WHERE LOWER(TRIM(name))='nepal can move' AND status='in_use' AND booking_mode='api' LIMIT 2`).all<{id:string}>();
@@ -37,17 +43,27 @@ async function quote(db: D1Database, runtime: unknown, sellerIds: readonly strin
   const connection = await activeNcmConnection(db, partnerId, runtime);
   if (!connection || connection.settings.deliveryType !== 'Door2Door') throw new NcmQuoteError(unavailable);
   const { settings, client } = connection;
+  if (!settings.branches.length)
+    throw new NcmQuoteError('Hastabazaar needs to refresh the delivery areas. Keep your address as it is and contact us for help.');
   const destinationBranch = suggestNcmBranch(settings.branches, { ...address, district });
   if (!destinationBranch)
-    throw new NcmQuoteError('We could not find one delivery area for this address. Check your district, town and tole. If they are right, ask us for help.');
+    throw new NcmQuoteError('We could not find one delivery area for this address. Check your district, town and tole. If they are right, ask us for help.', 'address');
   const { results } = await db.prepare(`SELECT s.id AS sellerId,${locationFields}
     FROM seller_profiles s JOIN seller_operational_addresses a ON a.seller_id=s.id AND a.purpose='pickup'
     JOIN ncm_pickup_branches m ON m.pickup_address_id=a.id AND m.address_updated_at=a.updated_at AND m.partner_id=?
     WHERE s.id IN (${ids.map(() => '?').join(',')})`).bind(partnerId, ...ids).all<PickupLocation>();
-  const bySeller = new Map(results.map(row => [row.sellerId, row]));
-  if (results.length !== ids.length || bySeller.size !== ids.length || results.some(row =>
-    !pickupContact(row) || !settings.assignedBranches.includes(row.pickupBranch)))
-    throw new NcmQuoteError('A shop needs to check its pickup address. Ask us for help or remove that shop’s items and try again.');
+  const duplicates = new Set<string>();
+  const bySeller = new Map<string, PickupLocation>();
+  for (const row of results) {
+    if (bySeller.has(row.sellerId)) duplicates.add(row.sellerId);
+    bySeller.set(row.sellerId, row);
+  }
+  const affected = ids.filter(id => {
+    const row = bySeller.get(id);
+    return !row || duplicates.has(id) || !pickupContact(row) || !settings.assignedBranches.includes(row.pickupBranch);
+  });
+  if (affected.length || results.length !== ids.length || bySeller.size !== ids.length)
+    throw new NcmQuoteError('Hastabazaar needs to check the shop’s pickup address, phone or courier branch. Keep your address as it is. Contact us for help or remove the affected items from your bag.', 'pickup', affected);
 
   // A rate lookup depends on the route. Even if two shops use one branch,
   // allocate one full returned rate to each independent pickup.

@@ -93,7 +93,7 @@ export default async function SellPage() {
       throw error;
     }),
   ]);
-  const owner = identity ? await getSellerCenterAccess(db, identity.userId) : null;
+  const owner = identity ? await getSellerCenterAccess(db, identity.userId, 'navigation') : null;
   const workspace = sellerWorkspaceLink(owner);
   const apply = { signedIn: Boolean(identity), workspace, hasProfile: Boolean(owner?.sellerId) };
   const payoutDay = weekday ? weekday.value.slice(0, 1).toUpperCase() + weekday.value.slice(1) + 's' : null;
