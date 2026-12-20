@@ -71,7 +71,10 @@ void test('customer, seller, and staff navigation wrap labels instead of truncat
   assert.doesNotMatch(buttonVariants, /\[&>span:last-child\]:truncate/);
   assert.match(buttonVariants, /\[&>span:last-child\]:whitespace-normal/);
   assert.match(buttonVariants, /\[&>span:last-child\]:break-words/);
-  assert.match(account, /<details className="[^"]*\blg:hidden\b[^"]*">/);
+  // The phone panel keeps the shop switch visible even when the account menu is closed.
+  const phonePanel = account.match(/<div className="account-menu-panel lg:hidden">([\s\S]*?)<\/details>\s*<\/div>/)?.[1];
+  assert.ok(phonePanel, 'The whole phone panel must be hidden on desktop');
+  assert.match(phonePanel, /\{workspaceLinks\}[^<]*<\/div>[^<]*<details>\s*<summary aria-label="My account menu"/);
   assert.match(account, /const baseLink = '[^']*\bmin-w-0\b[^']*'/);
   assert.doesNotMatch(account, /(?:className="[^"]*|const baseLink = '[^']*)\b(?:truncate|whitespace-nowrap)\b/);
   assert.match(seller, /<nav aria-label="Seller quick links" className="seller-mobile-tabs">/);
