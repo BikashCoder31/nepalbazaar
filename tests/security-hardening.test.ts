@@ -34,6 +34,7 @@ void test('security headers block embedding while permitting explicit map locati
  assert.equal(marketplaceSecurityHeaders['X-Frame-Options'],'DENY');
  assert.match(marketplaceSecurityHeaders['Content-Security-Policy'],/frame-ancestors 'none'/);
  assert.match(marketplaceSecurityHeaders['Content-Security-Policy'],/https:\/\/tile.openstreetmap.org/);
+ assert.ok(marketplaceSecurityHeaders['Content-Security-Policy'].split('; ').includes("media-src 'self' blob:"));
  assert.match(marketplaceSecurityHeaders['Permissions-Policy'],/geolocation=\(self\)/);
 });
 

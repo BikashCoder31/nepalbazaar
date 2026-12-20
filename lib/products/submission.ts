@@ -1,6 +1,7 @@
 import { maximumProductGiftOccasions } from './gift-occasion-policy';
 import { isGregorianDate } from '../dates/nepal-calendar';
 import { normalizeSellerSku } from './stock-codes';
+import { isProductImageType, maximumProductImageBytes } from './intake-media-limits';
 
 export const productImageFields = [
   'image1',
@@ -25,8 +26,7 @@ export function productImageFiles(formData: FormData): File[] {
   );
 }
 
-export const maximumProductImageBytes = 5 * 1024 * 1024;
-export const maximumProductSubmissionBytes = 47 * 1024 * 1024;
+export { maximumProductImageBytes, maximumProductSubmissionBytes } from './intake-media-limits';
 
 export interface ProductSubmissionInput {
   categoryId: string;
@@ -303,13 +303,11 @@ export function parseProductSubmission(formData: FormData): {
   return errors.length > 0 ? { errors } : { input, errors };
 }
 
-const acceptedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
-
 export function validateProductImage(file: File): string | null {
   if (file.size === 0) return 'The selected image is empty.';
   if (file.size > maximumProductImageBytes)
     return 'Each image must be 5 MB or smaller.';
-  if (!acceptedImageTypes.has(file.type))
+  if (!isProductImageType(file.type))
     return 'Images must be JPG, PNG, or WebP.';
   return null;
 }

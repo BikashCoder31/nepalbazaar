@@ -3,7 +3,7 @@
 import { useId, useState } from 'react';
 import { Check, CircleHelp, Plus, X } from 'lucide-react';
 import { ProductDiscount } from '@/components/catalog/product-discount';
-import { maximumOfferOptionTypes, offerMoney, type OfferAxis, type OfferDraft, type OfferMatrix } from '@/lib/products/offer-contracts';
+import { maximumOfferOptionTypes, offerMoney, offerPriceErrors, type OfferAxis, type OfferDraft, type OfferMatrix } from '@/lib/products/offer-contracts';
 import {
   addOfferAxis, choiceTypes, draftCustomerPrice, draftOfferPrices, isBlankOfferDetails, isPackSize, newGuidedOffer, offerCount, optionLabelKey,
   packLabel, removeOfferAxis, removeOfferValue, saleMeasures, saleMeasureUnits, setOfferChoice, updateGuidedOffer,
@@ -77,15 +77,17 @@ function OfferAmountField({ field, row, first, onChange, examples, required=row?
     stockIntent: { label: stockLabel, id: 'studio-offer-stockIntent', example: pack?'5':'8' },
   }[field];
   const zeroStock = field === 'stockIntent' && row?.included && !row.browseOnly && offerCount(row.stockIntent) === 0;
-  const controlId = row && field !== 'price' ? guidedOfferControlId(row.id, field) : undefined;
+  const error = zeroStock ? 'Enter at least 1 before sending for review.'
+    : row && field === 'price' ? offerPriceErrors(row).price : undefined;
+  const controlId = row ? guidedOfferControlId(row.id, field) : undefined;
   return <label className={labelClass}>
     <span>{config.label}<ProductFieldStatus required={required} /></span>
     <input id={controlId ?? (first ? config.id : undefined)} aria-label={config.label} aria-required={required}
-      aria-invalid={zeroStock || undefined} aria-describedby={zeroStock ? errorId : undefined}
+      aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined}
       inputMode={field==='price'?'decimal':'numeric'} maxLength={field==='price'?200:16} className={`${fieldClass} aria-invalid:border-[#A8232E]`}
       placeholder={`e.g. ${config.example}`} value={row?.[field]??(field==='unitsPerOffer'?'1':'')}
       onChange={event=>onChange({[field]:event.target.value})} />
-    {zeroStock && <span id={errorId} className="text-xs font-normal text-[#A8232E]">Enter at least 1 before sending for review.</span>}
+    {error && <span id={errorId} className="text-xs font-normal text-[#A8232E]">{error}</span>}
   </label>;
 }
 
@@ -95,12 +97,17 @@ function OriginalPriceField({ row, first, onChange, examples }: {
   onChange: (patch: Partial<OfferDraft>) => void;
   examples: Examples;
 }) {
+  const errorId = useId();
+  const error = row && offerPriceErrors(row).compareAt;
   return (
     <label className={labelClass}>
       <span>Price before discount (NPR)<ProductFieldStatus /></span>
-      <input id={first ? 'studio-offer-compareAt' : undefined} aria-label="Price before discount (NPR)" inputMode="decimal" maxLength={200} className={fieldClass}
+      <input id={row ? guidedOfferControlId(row.id, 'compareAt') : first ? 'studio-offer-compareAt' : undefined}
+        aria-label="Price before discount (NPR)" inputMode="decimal" maxLength={200} className={`${fieldClass} aria-invalid:border-[#A8232E]`}
+        aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined}
         placeholder={'e.g. ' + (hasPack(row) ? String(Math.max(Number(examples.packPrice) + 100, Number(examples.priorPrice))) : examples.priorPrice)}
         value={row?.compareAt ?? ''} onChange={event => onChange({ compareAt: event.target.value })} />
+      {error && <span id={errorId} className="text-xs font-normal text-[#A8232E]">{error}</span>}
     </label>
   );
 }
@@ -109,11 +116,9 @@ function DraftDiscountPreview({ row, context }: { row?: OfferDraft; context: Pri
   if (!row?.compareAt) return null;
   const original = offerMoney(row.compareAt);
   const selling = offerMoney(row.price);
+  if (original === null || selling === null || original <= selling) return null;
   const customer = draftCustomerPrice(row.price, context.returnEligibility, context.launchPricing);
-  const message = original === null ? 'Enter a valid price before discount.'
-    : selling === null ? 'Enter your selling price to preview the discount.'
-    : original <= selling ? 'Price before discount must be higher than your selling price.'
-    : customer === null ? 'A customer price is needed to preview the discount.'
+  const message = customer === null ? 'A customer price is needed to preview the discount.'
     : original <= customer ? `No discount at the customer price of ${sellerMoney(customer)}.`
     : null;
 

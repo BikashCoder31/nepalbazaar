@@ -16,6 +16,7 @@ const menuItem = 'min-h-11 gap-2 px-3';
 type GuidedProductPhotoProps = {
   id: string;
   name: string;
+  sizeLabel?: string;
   localFile?: File;
   position: { index: number; count: number } | null;
   replacing: boolean;
@@ -30,7 +31,7 @@ type GuidedProductPhotoProps = {
 };
 
 export function GuidedProductPhoto({
-  id, name, localFile, position, replacing, editingBlocked, attachingBlocked,
+  id, name, sizeLabel, localFile, position, replacing, editingBlocked, attachingBlocked,
   onMove, onCover, onReplace, onRemove, onAttach, onUseForOffer,
 }: GuidedProductPhotoProps) {
   const cover = position?.index === 0;
@@ -67,6 +68,9 @@ export function GuidedProductPhoto({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {sizeLabel && <p className="mt-1.5 wrap-anywhere text-center text-xs font-semibold tabular-nums text-[#46536F]">
+        {position ? `Photo ${position.index + 1}` : name} · {sizeLabel}
+      </p>}
       <div className="mt-1.5 flex min-h-11 flex-wrap items-center justify-center gap-1.5 px-0.5">
         {replacing ? <output className="text-center text-xs text-[#46536F]">Replacing…</output>
           : position ? <>

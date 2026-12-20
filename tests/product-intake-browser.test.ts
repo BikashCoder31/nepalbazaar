@@ -4,6 +4,7 @@ import type {Plugin} from 'esbuild';
 import {getProductAvailability} from '../lib/products/availability';
 import {getProductPublicationReview,reviewProductPublication} from '../lib/products/publication';
 import {getPublicOfferSet} from '../lib/products/public-offers';
+import {guidedOfferControlId} from '../lib/products/guided-product-steps';
 import {getProductIntakeHistory} from '../lib/products/intake-history';
 import {resolvePublishedForm} from '../lib/forms/runtime';
 import {saveFormDraft,publishFormDraft} from '../lib/db/repositories/form-catalog';
@@ -18,7 +19,7 @@ import sharpImport from 'sharp';
 import type {SharpConstructor} from '../node_modules/sharp/dist/index.d.mts';
 import {completeVersionFixture} from './helpers/complete-version-fixture';
 import {getCategoryDetailGroups,publishCategoryContract,saveProductIntakeDraft} from '../lib/products/category-contracts';
-import {getProductWorkspace,saveProductWorkspace,submitProductIntake,confirmProductIntakeProposal} from '../lib/products/intake-workspace';
+import {getProductWorkspace,saveProductWorkspace,submitProductIntake,confirmProductIntakeProposal,ProductMediaLimitError} from '../lib/products/intake-workspace';
 import {getProductIntakeReview,proposeProductIntakeChanges,triageProductIntake} from '../lib/products/intake-assistance';
 import {uploadProductIntakeMedia,readProductIntakeMedia} from '../lib/products/intake-media';
 import {getPriceScenarios} from '../lib/products/price-scenarios';
@@ -28,7 +29,7 @@ import {newGuidedOffer} from '../lib/products/guided-offers';
 const sharp=sharpImport as SharpConstructor;
 type Route={request():{url():string;method():string;postDataJSON():Record<string,unknown>;postDataBuffer():Buffer|null;headers():Record<string,string>};fulfill(value:{status?:number;contentType?:string;body?:string|Buffer;headers?:Record<string,string>}):Promise<void>;abort():Promise<void>};
 const intakeFramework:Plugin={name:'fixture-framework',setup(b){stubFixtureLink(b);stubFixtureImage(b);b.onResolve({filter:/^next\/navigation$/},()=>({path:'navigation',namespace:'fixture-framework'}));b.onLoad({filter:/.*/,namespace:'fixture-framework'},()=>({loader:'js',contents:'export function useRouter(){return{refresh(){location.reload()}}}'}));}};
-void test('actual optional editor and staff case recover interrupted saves/uploads, retain variants through refresh, and require owner-confirmed proposals', {timeout:180000},async()=>{
+void test('actual optional editor and staff case recover interrupted saves/uploads, retain variants through refresh, and require owner-confirmed proposals', {timeout:240000},async()=>{
  const f=await completeVersionFixture(),generic={recommendedGroups:['identity','contents'],publicationRules:[],orderingRules:[],eligibilityRequirements:[],labels:{}};let browser;
  try{
   const occasions=['Birthday','Festival','Wedding','Housewarming','Baby','Mother’s Day','Anniversary','Father’s Day','Valentine’s Day','New Year','Corporate gifting']
@@ -38,8 +39,10 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   f.sqlite.exec("INSERT INTO categories(id,slug,name_en,is_active,sort_order,created_at,updated_at) VALUES('intake-category','intake-category','Fictional ceramics',1,0,1,1)");await publishCategoryContract(f.db,{actorId:'reviewer',requestId:'browser-category-v1',expectedRevision:null,now:f.now},{categoryId:'intake-category',contract:generic,reason:'Reviewed fictional category contract for an isolated browser journey'});
   const formBase={formId:'seller.product-submission',actorId:'reviewer',actorRole:'super_admin' as const,expectedPublishedVersion:0,now:f.now,reason:'Fictional optional product questions for isolated browser verification'},formDraft=await saveFormDraft(f.db,{...formBase,requestId:'browser-intake-questions',config:{formId:formBase.formId,fields:[{id:'extra_measure',key:'extra_measure',type:'number',label:'Additional measurement',required:true,order:0,status:'active'}]}});await publishFormDraft(f.db,{...formBase,draftId:formDraft.id,expectedDraftRevision:formDraft.revision,requestId:'browser-intake-question-publication'});
   const model=await getCategoryDetailGroups(f.db,null),bundle=await build({stdin:{sourcefile:'intake-browser.tsx',resolveDir:process.cwd(),loader:'tsx',contents:`import React from'react';import{createRoot}from'react-dom/client';import{ProductIntakeWorkspace}from'./components/seller/product-intake-workspace';import{usesGuidedProductEditor}from'./lib/products/guided-product-steps';import{ProductIntakeReview}from'./components/admin/product-intake-review';async function start(){const q=new URL(location.href).searchParams,categories=[{id:'intake-category',nameEn:'Fictional ceramics'}];if(location.pathname==='/staff'){const initial=await(await fetch('/api/admin/product-intakes?caseId='+q.get('caseId'))).json();createRoot(document.getElementById('root')).render(<main className="mx-auto max-w-5xl p-4"><ProductIntakeReview initial={initial} categories={categories} category={${JSON.stringify(model)}}/></main>);return;}const initial=q.get('draftId')?await(await fetch('/api/seller/product-intakes/workspace?draftId='+q.get('draftId'))).json():null;createRoot(document.getElementById('root')).render(<main className="mx-auto max-w-5xl p-4"><ProductIntakeWorkspace guided={q.has('guided')&&usesGuidedProductEditor(initial)} studio={q.has('guided')} launchPricing={q.has('guided')} profitHelperEnabled={JSON.parse(document.getElementById('profit-helper-enabled').textContent)} initial={initial} initialOfferId={q.get('offer')??undefined} categories={categories} occasions={[...${JSON.stringify(occasions)},...JSON.parse(document.getElementById("seller-occasions").textContent)]} initialCategoryModel={${JSON.stringify(model)}}/></main>);}void start();`},plugins:[intakeFramework],bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'}}),css=await postcss([tailwind()]).process((await readFile('app/globals.css','utf8')).replace("@import 'tailwindcss';","@import 'tailwindcss' source(none);\n@source '../components';\n@source '../app';\n@source '../hooks';\n@source '../lib';\n@source inline('mx-auto max-w-5xl max-w-4xl p-4 p-5');"),{from:'app/globals.css'});
-  const runtime=await import(process.env.PLAYWRIGHT_MODULE??'playwright');browser=await runtime.chromium.launch({headless:true,executablePath:process.env.CHROME_PATH??'C:/Program Files/Google/Chrome/Application/chrome.exe'});
-  const owner=await browser.newPage(),staff=await browser.newPage(),errors:string[]=[],writes:Record<string,unknown>[]=[];let loseSave=false,loseUpload=false,failObjectWrite=false,clock=f.now+100,objectWrites=0;
+  const runtime=await import(process.env.PLAYWRIGHT_MODULE??'playwright');
+  browser=await runtime.chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
+  let delayedUploadId:string|undefined;
+  const owner=await browser.newPage({offline:true,serviceWorkers:'block'}),staff=await browser.newPage({offline:true,serviceWorkers:'block'}),errors:string[]=[],writes:Record<string,unknown>[]=[];let loseSave=false,loseUpload=false,failObjectWrite=false,clock=f.now+100,objectWrites=0;
   const helperSetting='product_profit_helper_enabled';
   const profitHelper=async()=> (await getEffectiveBusinessSetting(f.db,helperSetting,clock)).value;
   const saveHelper=(value:boolean,expectedVersion:number,actorId=f.roles.superAdmin)=>saveBusinessSettingChange(f.db,{
@@ -63,7 +66,10 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
     if(path==='/app.js')return route.fulfill({status:200,contentType:'text/javascript',body:bundle.outputFiles[0].text});if(path==='/style.css')return route.fulfill({status:200,contentType:'text/css',body:css.css});
     if(path==='/api/seller/product-intakes/workspace'&&request.method()==='GET'){
      if(url.searchParams.get('categories')==='active')return send({categories:await listActiveCategories(f.db)});
-     return send(url.searchParams.has('categoryId')?await getCategoryDetailGroups(f.db,url.searchParams.get('categoryId')||null):await getProductWorkspace(f.db,actorId,url.searchParams.get('draftId')!));
+     if(url.searchParams.has('categoryId'))return send(await getCategoryDetailGroups(f.db,url.searchParams.get('categoryId')||null));
+     const view=await getProductWorkspace(f.db,actorId,url.searchParams.get('draftId')!);
+     // Simulate an attachment whose metadata has not arrived in the editor yet.
+     return send(delayedUploadId ? {...view,uploads:view.uploads.filter(file=>file.id!==delayedUploadId)} : view);
     }
     if(path==='/api/seller/product-intakes/workspace'){
      const body=request.postDataJSON(),ctx={actorId,requestId:body.requestId as string,expectedRevision:body.expectedRevision as string|null,now:++clock};writes.push(structuredClone(body));
@@ -85,7 +91,10 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
      if(request.method()==='GET')return send(await getProductIntakeReview(f.db,actorId,url.searchParams.get('caseId')!));const body=request.postDataJSON(),ctx={actorId,requestId:body.requestId as string,expectedRevision:body.expectedRevision as string,now:++clock};return send(body.action==='propose'?await proposeProductIntakeChanges(f.db,ctx,body as unknown as Parameters<typeof proposeProductIntakeChanges>[2]):await triageProductIntake(f.db,ctx,body as unknown as Parameters<typeof triageProductIntake>[2]));
     }
     return route.abort();
-   }catch(error){return send({error:error instanceof Error?error.message:'Fixture request failed'},typeof (error as {status?:unknown}).status==='number'?(error as {status:number}).status:503);}
+   }catch(error){
+    if(error instanceof ProductMediaLimitError)
+     return send({error:error.message,code:error.issue.code,phase:'rejected_before_write'},error.status);
+    return send({error:error instanceof Error?error.message:'Fixture request failed'},typeof (error as {status?:unknown}).status==='number'?(error as {status:number}).status:503);}
   });}
   const earlierDraft=await saveProductIntakeDraft(f.db,{actorId:'registered-owner',requestId:'earlier-private-detail-draft',expectedRevision:null,now:++clock},{draftId:null,sellerId:'registered',categoryId:null,answers:{}});assert.equal((await getProductWorkspace(f.db,'registered-owner',earlierDraft.id)).versionId,null);await owner.goto('https://intake-flow.test/editor?draftId='+earlierDraft.id);await owner.getByRole('button',{name:'Get help with this product',exact:true}).last().click();await owner.getByRole('button',{name:'Send help request',exact:true}).waitFor({timeout:5000});await owner.getByRole('button',{name:'Send help request',exact:true}).click();await owner.getByText(/Your information was received for assistance/).waitFor();const draftId=new URL(owner.url()).searchParams.get('draftId')!;assert.equal(draftId,earlierDraft.id);let current=await getProductWorkspace(f.db,'registered-owner',draftId);const caseId=current.case!.caseId,firstRequested=current.case!.firstRequestedAt;console.log('Empty intake reached one native assistance case.');
   await owner.getByRole('button',{name:'1. Basics',exact:true}).click();loseSave=true;await owner.getByLabel('Product name',{exact:true}).first().fill('Fictional bowl');await owner.getByText('Fictional save acknowledgement lost. Retry the same save.',{exact:true}).waitFor();const lostPayload=writes.at(-1)!;await owner.getByLabel('Product name',{exact:true}).first().fill('Fictional bowl, corrected');await owner.getByRole('button',{name:'Retry same save',exact:true}).click();await owner.getByRole('status').filter({hasText:/^Saved$/}).waitFor();assert.ok(writes.filter(value=>value.requestId===lostPayload.requestId).length>=2);assert.deepEqual(writes.filter(value=>value.requestId===lostPayload.requestId)[1],lostPayload);
@@ -448,8 +457,40 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   await unit.selectOption({label:'By item or pack'});
   await secondChoice.getByLabel('Pieces per purchase',{exact:true}).fill('1');
   const creamSellingPrice=secondChoice.getByLabel('Selling price (NPR)',{exact:true});
-  await creamSellingPrice.fill('500');
   const creamPreviousPrice=secondChoice.getByLabel('Price before discount (NPR)',{exact:true});
+  assert.ok(Number(existingPrice)>0);
+  for(const width of [1440,390]){
+   await owner.setViewportSize({width,height:844});
+   await creamPreviousPrice.fill('');
+   await creamSellingPrice.fill('');
+   await draftSaved();
+   const choices=(await getProductWorkspace(f.db,photoCtx.actorId,newDraft.id)).offers.offers;
+   assert.equal(choices[0].price,existingPrice);
+   assert.equal(choices[1].price,'');
+   for(const [field,pattern] of [
+    ['price',/Choice 2.*Enter a selling price/],
+    ['compareAt',/Choice 2.*Price before discount must be higher than your selling price/],
+   ] as const){
+    const input=field==='price'?creamSellingPrice:creamPreviousPrice;
+    if(field==='compareAt')await creamPreviousPrice.fill('450');
+    await reviewStep.click();
+    await readiness.getByRole('button',{name:pattern}).click();
+    const expected=guidedOfferControlId(choices[1].id,field);
+    await owner.waitForFunction((id:string)=>document.activeElement?.id===id,expected);
+    assert.equal(await input.getAttribute('id'),expected);
+    assert.equal(await input.getAttribute('aria-invalid'),'true');
+    assert.ok(await input.evaluate((node:HTMLInputElement)=>document.getElementById(node.getAttribute('aria-describedby')??'')?.textContent));
+    assert.equal(await firstSellingPrice.inputValue(),existingPrice);
+    assert.equal(await firstSellingPrice.getAttribute('aria-invalid'),null);
+    await input.fill(field==='price'?'500':'700');
+    assert.equal(await input.getAttribute('aria-invalid'),null);
+   }
+   await draftSaved();
+   const corrected=(await getProductWorkspace(f.db,photoCtx.actorId,newDraft.id)).offers.offers;
+   assert.deepEqual(corrected.map(row=>[row.id,row.price,row.compareAt]),[
+    [choices[0].id,existingPrice,''],[choices[1].id,'500','700'],
+   ]);
+  }
   assert.equal(await creamPreviousPrice.isVisible(),true);
   assert.equal(await secondChoice.getByLabel('Items ready to sell',{exact:true}).isVisible(),true);
   assert.equal(await secondChoice.getByLabel('Pieces per purchase',{exact:true}).isVisible(),true);
@@ -911,6 +952,127 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   await makingDays.fill('4');
   await draftSaved();
   assert.equal((await getProductWorkspace(f.db,photoCtx.actorId,deliveryDraft.id)).answers.preparationDays,'4');
+  // A delayed file list can leave the browser unaware of an existing video.
+  // The real draft guard must reject the pair without changing the saved version.
+  function clipBox(type:string,bytes:Uint8Array){
+   const box=Buffer.alloc(8+bytes.length);
+   box.writeUInt32BE(box.length);box.write(type,4);box.set(bytes,8);
+   return box;
+  }
+  const mediaHeader=Buffer.alloc(100);
+  mediaHeader.writeUInt32BE(1000,12);mediaHeader.writeUInt32BE(10000,16);
+  const track=clipBox('trak',clipBox('mdia',Buffer.concat([
+   clipBox('mdhd',mediaHeader),clipBox('hdlr',Buffer.concat([Buffer.alloc(8),Buffer.from('vide'),Buffer.alloc(12)])),
+  ])));
+  const videoBytes=Buffer.concat([clipBox('ftyp',Buffer.from('isom0000isom')),
+   clipBox('moov',Buffer.concat([clipBox('mvhd',mediaHeader),track])),clipBox('mdat',Buffer.alloc(8))]);
+  for(const width of [390,1440]){
+   const context=(operation:string)=>({...photoCtx,requestId:'guided-media-'+width+'-'+operation,now:++clock});
+   const entry=await saveProductWorkspace(f.db,context('create'),photoInput);
+   const clip=await uploadProductIntakeMedia(f.db,bucket,context('clip'),{
+    draftId:entry.id,file:new File([new Uint8Array(videoBytes)],'original.mp4',{type:'video/mp4'}),
+   });
+   const cover=await uploadProductIntakeMedia(f.db,bucket,context('cover'),{
+    draftId:entry.id,file:new File([new Uint8Array(png)],'cover.png',{type:'image/png'}),
+   });
+   const baseline=await saveProductWorkspace(f.db,{...context('attach'),expectedRevision:String(entry.revision)},
+    {...photoInput,draftId:entry.id,mediaIds:[cover.id,clip.id]});
+   const readDraft=()=>getProductWorkspace(f.db,photoCtx.actorId,entry.id);
+   const saves=()=>writes.filter(body=>body.action==='save'&&body.draftId===entry.id);
+   const videoRow=(name:string)=>owner.getByRole('group',{name:'Video: '+name,exact:true});
+   const removeVideo={name:'Remove from this draft',exact:true};
+   const original=videoRow('original.mp4'),replacementClip=videoRow('second.mp4');
+   await owner.setViewportSize({width,height:844});
+   delayedUploadId=clip.id;
+   await owner.goto('https://intake-flow.test/editor?guided=1&draftId='+entry.id);
+   await owner.getByRole('button',{name:/Step 1: Photos/}).click();
+   await photoCard('cover.png').waitFor();
+   const rejected=owner.waitForResponse((response:import('playwright').Response)=>
+    response.url().endsWith('/api/seller/product-intakes/workspace')&&response.status()===413);
+   await owner.locator('input[type=file][accept="video/mp4"]').setInputFiles({
+    name:'second.mp4',mimeType:'video/mp4',buffer:videoBytes,
+   });
+   const error=await (await rejected).json();
+   assert.equal(error.code,'product_video_count');
+   assert.equal(error.phase,'rejected_before_write');
+   assert.equal((await readDraft()).versionId,baseline.versionId);
+   assert.equal(saves().length,1);
+   const mediaMessage=owner.locator('#guided-media-error');
+   await mediaMessage.waitFor();
+   assert.match(await mediaMessage.innerText(),/2 videos.*remove/i);
+   delayedUploadId=undefined;
+   await owner.evaluate(()=>window.dispatchEvent(new Event('focus')));
+   await original.getByText('original.mp4').waitFor();
+   await replacementClip.getByText('second.mp4').waitFor();
+   await owner.getByRole('button',{name:/Step 3: Price & stock/}).click();
+   await owner.getByRole('button',{name:'Fix photos or video',exact:true}).click();
+   await mediaMessage.waitFor();
+   await owner.waitForFunction(()=>document.activeElement?.id==='guided-media-error');
+   assert.equal(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   await original.getByRole('button',removeVideo).click();
+   await mediaMessage.waitFor({state:'hidden'});
+   await draftSaved();
+   const recovered=await readDraft();
+   const secondId=recovered.uploads.find(file=>file.originalName==='second.mp4')?.id;
+   assert.ok(secondId);
+   assert.deepEqual(recovered.mediaIds,[cover.id,secondId]);
+   assert.ok(recovered.uploads.some(file=>file.id===clip.id),'The previous upload must be retained');
+   assert.equal(saves().length,2);
+   assert.notEqual(saves()[0].requestId,saves()[1].requestId);
+   await owner.reload();
+   await owner.getByRole('button',{name:/Step 1: Photos/}).click();
+   await replacementClip.getByRole('button',removeVideo).waitFor();
+   await photoCard('cover.png').waitFor();
+   assert.equal(await mediaMessage.count(),0);
+   const videoFiles=owner.locator('input[type=file][accept="video/mp4"]');
+   const changeVideo=owner.getByLabel('Change video',{exact:true});
+   assert.equal(await videoFiles.count(),1);
+   assert.equal(await changeVideo.count(),1);
+   assert.equal(await owner.getByText('Add a video',{exact:false}).count(),0);
+   assert.match(await replacementClip.innerText(),/Video uploaded/);
+   await changeVideo.setInputFiles({name:'empty.mp4',mimeType:'video/mp4',buffer:Buffer.alloc(0)});
+   const invalidVideo=owner.getByRole('alert').filter({hasText:'empty.mp4'});
+   await invalidVideo.waitFor();
+   await owner.getByText('Your original video is still here.',{exact:true}).waitFor();
+   assert.match(await invalidVideo.innerText(),/This file is empty\. Choose another video\./);
+   assert.match(await replacementClip.innerText(),/Video uploaded/);
+   assert.equal((await readDraft()).versionId,recovered.versionId);
+   const anotherVideo=Buffer.from(videoBytes);
+   anotherVideo[anotherVideo.length-1]=1;
+   const retryFile=owner.getByLabel('Choose another file',{exact:true});
+   await retryFile.setInputFiles({name:'final.mp4',mimeType:'video/mp4',buffer:anotherVideo});
+   await invalidVideo.waitFor({state:'hidden'});
+   const finalClip=videoRow('final.mp4');
+   await finalClip.getByRole('button',removeVideo).waitFor();
+   await draftSaved();
+   const replaced=await readDraft();
+   const finalId=replaced.uploads.find(file=>file.originalName==='final.mp4')?.id;
+   assert.ok(finalId);
+   assert.deepEqual(replaced.mediaIds,[cover.id,finalId]);
+   assert.ok(replaced.uploads.some(file=>file.id===secondId),'Replacing a file must preserve upload history');
+   assert.equal(replaced.uploads.some(file=>file.originalName==='empty.mp4'),false);
+   await owner.reload();
+   await owner.getByRole('button',{name:/Step 1: Photos/}).click();
+   await finalClip.getByRole('button',removeVideo).waitFor();
+   assert.match(await finalClip.innerText(),/Video uploaded/);
+   assert.equal(await videoFiles.count(),1);
+   assert.equal(await changeVideo.count(),1);
+   assert.equal(await replacementClip.getByRole('button',removeVideo).count(),0);
+   const photos=owner.getByLabel('Product photo files',{exact:true});
+   await photos.setInputFiles({name:'empty.png',mimeType:'image/png',buffer:Buffer.alloc(0)});
+   const invalid=owner.getByRole('alert').filter({hasText:'empty.png'});
+   await invalid.waitFor();
+   assert.match(await invalid.innerText(),/This file is empty\. Choose another photo\./);
+   assert.equal(await owner.getByRole('button',{name:'Leave out',exact:true}).isVisible(),true);
+   await owner.getByLabel('Choose another file',{exact:true}).setInputFiles({name:'corrected.png',mimeType:'image/png',buffer:png});
+   await invalid.waitFor({state:'hidden'});
+   await photoCard('corrected.png').waitFor();
+   await draftSaved();
+   const fixed=await readDraft();
+   assert.equal(fixed.uploads.some(file=>file.originalName==='empty.png'),false);
+   assert.deepEqual(fixed.mediaIds.map(id=>fixed.uploads.find(item=>item.id===id)?.originalName),['cover.png','final.mp4','corrected.png']);
+  }
+
   // A first submission can confirm every sellable option on the saved version once.
   const stockDraft=await saveProductWorkspace(f.db,{...photoCtx,requestId:'starting-stock-draft',now:++clock},photoInput);
   const mediaIds:string[]=[];

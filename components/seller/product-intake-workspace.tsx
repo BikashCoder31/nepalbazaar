@@ -34,6 +34,7 @@ import {VariantEditor} from './variant-editor';
 import {PriceProfitPreview} from './price-profit-preview';
 import {ProductIntakePreview} from './product-intake-preview';
 import {ProductIntakePhotoPreview} from './product-intake-photo-preview';
+import {ProductIntakeVideoPreview} from './product-intake-video-preview';
 import {ProductGiftOccasions} from './product-gift-occasions';
 import { draftOfferPrices, guidedStockCount, isPackSize, offerCount } from '@/lib/products/guided-offers';
 import { optionDetailNames, renameSizeGuideEntries } from '@/lib/products/guided-product-details';
@@ -43,16 +44,17 @@ import {ProductHelpRequest} from './product-help-request';
 import {useProductIntake,type ProductWorkspace} from './use-product-intake';
 import {detailText,productDetailGroups,type CategoryDetailModel,type ProductDetailKey} from '@/lib/products/category-fields';
 import type {IntakeSnapshot} from '@/lib/products/intake-workspace';
+import {maximumProductSubmissionBytes,productFileIssue,productFileSize,productMediaLimitIssue,productUploadMessage} from '@/lib/products/intake-media-limits';
 import {PackedProductWeightInput} from './packed-weight-input';
 import type { DeliveryRates } from '@/lib/checkout/delivery-rates';
 
 type Choice={id:string;nameEn:string};
-type UploadJob={requestId:string;file:File;cover:boolean;draftId:string|null;state:'waiting'|'uploading'|'ready'|'failed';message:string;mediaId?:string;replaces?:string};
+type UploadJob={requestId:string;file:File;cover:boolean;draftId:string|null;state:'waiting'|'uploading'|'ready'|'failed'|'invalid';message:string;mediaId?:string;replaces?:string;kind?:'photo'|'video'};
 const inputClass='min-h-11 min-w-0 w-full rounded-lg border border-[#D7C4A9] bg-white px-3 py-2';
 const buttonClass='min-h-11 rounded-lg border border-[#D7C4A9] px-4 py-2 text-sm font-semibold disabled:opacity-50';
 const panelClass='min-w-0 space-y-4 rounded-[0.9rem] border border-[#E4DACA] bg-white p-4 sm:p-5';
 const isPhoto = (file: { mimeType: string }) => file.mimeType.startsWith('image/');
-function removeOrReplacePhoto(draft: IntakeSnapshot, id: string, replacement: string | null): IntakeSnapshot {
+function removeOrReplaceMedia(draft: IntakeSnapshot, id: string, replacement: string | null): IntakeSnapshot {
   const attached = draft.mediaIds.includes(id);
   return {
     ...draft,
@@ -102,6 +104,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  const categories=refreshedCategories??initialCategories;
  const categoryListRequest=useRef<AbortController|null>(null);
  const editor=useProductIntake(initial,actorId??initial?.actorId,guided),[step,setStep]=useState(()=>initialProductStep(initial,initialCategoryModel,guided)),[requestedField,setRequestedField]=useState<{key:ProductDetailKey;token:number}|null>(null),[category,setCategory]=useState(initialCategoryModel),[categoryMessage,setCategoryMessage]=useState(''),[selectedOffer,setSelectedOffer]=useState(initialOfferId??initial?.offers.offers[0]?.id??''),[photoOffer,setPhotoOffer]=useState<string|null>(null),[uploads,setUploads]=useState<UploadJob[]>([]),[help,setHelp]=useState<ProductWorkspace|null>(null),[message,setMessage]=useState(''),[operating,setOperating]=useState(false),[pendingAction,setPendingAction]=useState<Record<string,unknown>|null>(null);
+ const [skippedPhotos,setSkippedPhotos]=useState<string[]>([]);
  const [stepError,setStepError]=useState<string|null>(null);
  const [addedOccasions,setAddedOccasions]=useState<GiftOccasion[]>([]);
  const guidedHeading=useRef<HTMLHeadingElement>(null);
@@ -109,7 +112,15 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  const replacementPhotoInput=useRef<HTMLInputElement>(null);
  const replacementTarget=useRef<string|null>(null);
  const coverIntent=useRef<string|null>(null),uploading=useRef(new Set<string>()),actionFlight=useRef(false),helpSection=useRef<HTMLDivElement>(null),photosSection=useRef<HTMLElement>(null),offersSection=useRef<HTMLDivElement>(null);
- const draft=editor.draft,offer=draft.offers.offers.find(row=>row.id===selectedOffer)??draft.offers.offers.find(row=>row.included)??draft.offers.offers[0],serverUploads=editor.saved?.uploads??[];
+ const draft=editor.draft,offer=draft.offers.offers.find(row=>row.id===selectedOffer)??draft.offers.offers.find(row=>row.included)??draft.offers.offers[0];
+ // A confirmed upload may arrive before the refreshed list. Keep that video visible in the meantime.
+ const serverUploads=[...(editor.saved?.uploads??[])];
+ for(const job of uploads){
+  if(job.kind==='video'&&job.state==='ready'&&job.mediaId&&draft.mediaIds.includes(job.mediaId)&&!serverUploads.some(file=>file.id===job.mediaId)){
+   serverUploads.push({id:job.mediaId,mimeType:job.file.type,sizeBytes:job.file.size,originalName:job.file.name,
+    requestId:job.requestId,state:'ready',completedAt:null});
+  }
+ }
  const selectedCategory=categories.find(choice=>choice.id===draft.categoryId);
  const examples=productEntryExamples(selectedCategory?.nameEn);
  const descriptionExample=categoryProductDescriptionExample(selectedCategory?.nameEn)
@@ -120,12 +131,27 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  const checks=readinessChecks(draft,categoryModel,editor.saved,!editor.dirty);
  const photos=photoCount(draft,serverUploads);
  const uploadingPhotos=uploads.some(job=>job.file.type.startsWith('image/')&&['waiting','uploading'].includes(job.state));
- const removedPhotos=new Set(draft.removedMediaIds);
+ const removedMedia=new Set(draft.removedMediaIds);
+ const attachedFiles=serverUploads.filter(file=>file.state==='ready'&&draft.mediaIds.includes(file.id));
+ const attachedBytes=attachedFiles.reduce((total,file)=>total+file.sizeBytes,0);
+ const attachedVideos=attachedFiles.filter(file=>file.mimeType==='video/mp4').length;
+ const videoPending=uploads.some(job=>job.kind==='video'&&['waiting','uploading'].includes(job.state));
+ const videoRetry=uploads.some(job=>job.kind==='video'&&job.state==='failed'&&(!job.replaces||!removedMedia.has(job.replaces)));
+ const uploadProblems=uploads.filter(job=>job.state==='invalid'&&(!job.replaces||!removedMedia.has(job.replaces)));
+ const firstInvalid=uploadProblems[0];
+ const mediaProblem=editor.mediaError??(firstInvalid?`${firstInvalid.file.name} — ${firstInvalid.message}`:null);
+ const videoError=uploadProblems.find(job=>job.kind==='video');
  const photoFiles=new Map(uploads.flatMap(job=>job.mediaId&&job.state==='ready'?[[job.mediaId,job.file] as const]:[]));
 
  const stepIssues=guided?groupProductStepIssues(productReadinessIssues(draft,categoryModel,editor.saved,!editor.dirty),photos,draft.offers,
   { categoryStatus: draftCategoryStatus, returnEligibility: detailText(draft.answers, 'returnEligible'),
     delivery:{mode:detailText(draft.answers,'madeToOrder'),days:detailText(draft.answers,'preparationDays')} }):[];
+ if(guided){
+  if(mediaProblem)stepIssues[0].unshift({field:'coverImage',code:'invalid',reason:mediaProblem});
+  if(stepIssues[2].some(issue=>issue.field==='price'&&issue.offerId)){
+   stepIssues[2]=stepIssues[2].filter(issue=>issue.field!=='price'||issue.offerId||!['missing','invalid'].includes(issue.code));
+  }
+ }
  const requiredFields=requiredGuidedProductFields(categoryModel,draft.answers);
  const readyToSend=stepIssues.every(issues=>issues.length===0);
  const sellingPaisa=offer?offerMoney(offer.price):null;
@@ -226,7 +252,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   return ()=>{categoryListRequest.current?.abort();window.removeEventListener('focus',refreshCategories);};
  },[refreshCategories,studio]);
  function showPhotos(offerId?:string){setPhotoOffer(offerId??null);if(guided)moveGuided(0);else setStep(1);requestAnimationFrame(()=>photosSection.current?.scrollIntoView({block:'start'}));}
- function showOffers(){if(guided)moveGuided(2);else setStep(0);requestAnimationFrame(()=>{
+ function showOffers(){if(guided){moveGuided(2,{field:'price',reason:'',offerId:photoOffer??undefined});return;}setStep(0);requestAnimationFrame(()=>{
   const field=studio?document.getElementById('studio-offer-price'):null;
   if(field){field.scrollIntoView({block:'center'});field.focus({preventScroll:true});}
   else offersSection.current?.scrollIntoView({block:'start',behavior:'smooth'});
@@ -282,22 +308,25 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  }
  function moveGuided(next: number, issue?: { field: string; reason: string; offerId?: string; optionId?: string }) {
   setStep(next);
-  setStepError(issue?.reason??null);
+  const fixMedia=next===0&&!!mediaProblem&&issue?.reason===mediaProblem;
+  setStepError(fixMedia?null:issue?.reason??null);
   const field=issue?.field;
   if(field&&next===3&&productDetailGroups.some(group=>group.fields.some(detail=>detail.key===field))){
    setRequestedField(old=>({key:field as ProductDetailKey,token:(old?.token??0)+1}));
    return;
   }
   requestAnimationFrame(()=>{
-   const controls: Record<string,string>={...primaryDetailInputs,coverImage:'guided-add-photos',categoryId:'intake-categoryId',
+   const controls: Record<string,string>={...primaryDetailInputs,coverImage:fixMedia?'guided-media-error':'guided-add-photos',categoryId:'intake-categoryId',
     price:'studio-offer-price',offers:'studio-offer-price',compareAtPrice:'studio-offer-compareAt',inventoryQuantity:'studio-offer-stockIntent',
     materials:'studio-materials',countryOfOrigin:'studio-countryOfOrigin',size:'studio-size',careInstructions:'studio-careInstructions',
     preparationDays:'studio-preparationDays',returnEligible:'studio-returnEligible',condition:'studio-condition',packageSize:'studio-packageSize',occasionIds:'studio-occasionIds',
     packQuantity:'studio-packQuantity',unitContents:'studio-unitContents'};
    const option=issue?.optionId&&draft.offers.axes.find(axis=>axis.id===issue.optionId);
    const packField=field==='packQuantity',stockField=field==='inventoryQuantity';
-   const offerId=issue?.offerId??((packField||stockField)?draft.offers.offers.find(row=>row.included)?.id:undefined);
+   const priceField=field==='price'||field==='compareAtPrice'||(field==='offers'&&!issue?.offerId);
+   const offerId=issue?.offerId??((packField||stockField||priceField)?draft.offers.offers.find(row=>row.included)?.id:undefined);
    const offerControl=offerId&&guidedOfferControlId(offerId,stockField?'stockIntent'
+    :priceField?(field==='compareAtPrice'?'compareAt':'price')
     :packField||(option&&isPackSize(option))?'unitsPerOffer':option?`option-${option.id}`:'card');
    const control=field?document.getElementById(offerControl||controls[field]||'intake-'+field):null;
    const disclosure=control?.closest('details');
@@ -325,12 +354,32 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   await runAction({action:'proposal',requestId:crypto.randomUUID(),expectedRevision:String(work.case.revision),caseId:work.case.caseId,proposalId:proposal.id,expectedDraftRevision:String(work.revision),decision},decision==='accept');
  }
  async function upload(job:UploadJob){
+  if(job.kind){
+   const proposed=job.replaces&&job.kind==='video'
+    ?productMediaLimitIssue([...attachedFiles.filter(file=>file.id!==job.replaces),{sizeBytes:job.file.size,mimeType:job.file.type}])
+    :null;
+   const issue=productFileIssue(job.file,job.kind)??(proposed?'With this replacement, '+proposed.message.charAt(0).toLowerCase()+proposed.message.slice(1):null);
+   if(issue){setUploads(rows=>rows.map(row=>row.requestId===job.requestId?{...row,state:'invalid',message:issue}:row));return;}
+  }
   if(uploading.current.has(job.requestId))return;uploading.current.add(job.requestId);setUploads(rows=>rows.map(row=>row.requestId===job.requestId?{...row,state:'uploading',message:'Uploading…'}:row));
   try{const work=job.draftId?editor.getCurrent().saved:await editor.flush();if(!work)throw new Error('Save the private draft first; the selected file is retained for retry.');const draftId=job.draftId??work.id;setUploads(rows=>rows.map(row=>row.requestId===job.requestId?{...row,draftId}:row));
-   const body=new FormData();body.set('draftId',draftId);body.set('requestId',job.requestId);body.set('file',job.file);const response=await fetch('/api/seller/product-intakes/media',{method:'POST',body}),result=await response.json() as {id:string;error?:string};if(!response.ok){if([401,403].includes(response.status))editor.denyAccess();throw new Error(result.error??'Upload not confirmed. Retry the same selected file.');}
+   const body=new FormData();body.set('draftId',draftId);body.set('requestId',job.requestId);body.set('file',job.file);
+   const response=await fetch('/api/seller/product-intakes/media',{method:'POST',body});
+   const result=await response.json().catch(()=>null) as {id?:string;error?:string}|null;
+   if(!response.ok||!result?.id){
+    if([401,403].includes(response.status))editor.denyAccess();
+    const reason=result?.error??'We could not confirm this upload. Retry the same file.';
+    const help=productUploadMessage(reason);
+    if(job.kind&&response.status===400&&help!==reason){
+     setUploads(rows=>rows.map(row=>row.requestId===job.requestId?{...row,state:'invalid',message:help}:row));
+     return;
+    }
+    throw new Error(help);
+   }
+   const mediaId=result.id;
    editor.change(old=>job.replaces
-    ? removeOrReplacePhoto(old,job.replaces,result.id)
-    : {...old,mediaIds:coverIntent.current===job.requestId?[result.id,...old.mediaIds.filter(id=>id!==result.id)]:[...old.mediaIds.filter(id=>id!==result.id),result.id]});
+    ? removeOrReplaceMedia(old,job.replaces,mediaId)
+    : {...old,mediaIds:coverIntent.current===job.requestId?[mediaId,...old.mediaIds.filter(id=>id!==mediaId)]:[...old.mediaIds.filter(id=>id!==mediaId),mediaId]});
    await editor.refresh();
    setUploads(rows=>rows.map(row=>row.requestId===job.requestId?{...row,mediaId:result.id,state:'ready',message:'Uploaded; saving its draft attachment.'}:row));
   }catch(error){setUploads(rows=>rows.map(row=>row.requestId===job.requestId?{...row,state:'failed',message:error instanceof Error?error.message:'Upload not confirmed. The selected file is retained.'}:row));}
@@ -339,22 +388,37 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  function selectFiles(files:FileList|null,cover:boolean,photosOnly=false){
   if(!files?.length||photosOnly&&uploadingPhotos)return;
   if(guided)setStepError(null);
-  const selected=Array.from(files).filter(file=>!photosOnly||file.type.startsWith('image/'));
-  const pendingPhotos=uploads.filter(job=>job.file.type.startsWith('image/')&&['waiting','uploading'].includes(job.state)).length;
-  const remaining=guided?Math.max(0,8-photos-pendingPhotos):selected.length;
-  const chosen=photosOnly?selected.slice(0,remaining):selected;
-  if(photosOnly&&chosen.length<selected.length)setStepError(remaining?'Only the first '+remaining+' selected photos will be added. You can attach up to 8.':'You have 8 photos. Replace or remove a photo to add another.');
+  const selected=Array.from(files);
+  const remaining=Math.max(0,8-photos);
+  const chosen:File[]=[],invalid:UploadJob[]=[],skipped:string[]=[];
+  for(const file of selected){
+   const message=photosOnly?productFileIssue(file,'photo'):null;
+   if(message)invalid.push({requestId:crypto.randomUUID(),file,cover:false,draftId:editor.saved?.id??null,kind:'photo',state:'invalid',message});
+   else if(photosOnly&&chosen.length>=remaining)skipped.push(file.name);
+   else chosen.push(file);
+  }
+  if(photosOnly)setSkippedPhotos(skipped);
+  if(skipped.length)setStepError(remaining?'Only the first '+remaining+' selected photos will be added. You can attach up to 8.':'You have 8 photos. Replace or remove a photo to add another.');
+  if(invalid.length)setUploads(rows=>[...rows,...invalid]);
   if(!chosen.length)return;
-  const jobs=chosen.map((file,index):UploadJob=>({requestId:crypto.randomUUID(),file,cover:cover&&index===0,draftId:editor.saved?.id??null,state:'waiting',message:'Selected; not uploaded yet'}));
+  const jobs=chosen.map((file,index):UploadJob=>({requestId:crypto.randomUUID(),file,cover:cover&&index===0,draftId:editor.saved?.id??null,kind:guided?photosOnly?'photo':'video':undefined,state:'waiting',message:'Selected; not uploaded yet'}));
   if(cover)coverIntent.current=jobs[0].requestId;
   setUploads(old=>[...old,...jobs]);
   void (async()=>{for(const job of jobs)await upload(job);})();
  }
- function replacePhoto(id:string,file:File|undefined){
+ function correctFile(job:UploadJob,file?:File){
+  if(!file||job.state!=='invalid'||(job.replaces&&!editor.getCurrent().draft.mediaIds.includes(job.replaces)&&job.kind==='video'))return;
+  if(job.kind==='video'?(videoPending||!job.replaces&&attachedVideos>0):(!job.replaces&&(photos>=8||uploadingPhotos)))return;
+  const next:UploadJob={...job,file,requestId:crypto.randomUUID(),state:'waiting',message:'Checking file…'};
+  if(coverIntent.current===job.requestId)coverIntent.current=next.requestId;
+  setUploads(rows=>rows.map(row=>row.requestId===job.requestId?next:row));
+  void upload(next);
+ }
+ function replaceFile(id:string,file:File|undefined,kind:'photo'|'video'){
   if(!file||!editor.saved)return;
   if(guided)setStepError(null);
   const job:UploadJob={requestId:crypto.randomUUID(),file,cover:false,draftId:editor.saved.id,
-    replaces:id,state:'waiting',message:'Selected; not uploaded yet'};
+    replaces:id,kind:guided?kind:undefined,state:'waiting',message:'Selected; not uploaded yet'};
   setUploads(rows=>[...rows,job]);
   void upload(job);
  }
@@ -382,11 +446,12 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  const merchandiseOccasions=[...occasions,...addedOccasions.filter(added=>!occasions.some(item=>item.id===added.id))];
  const occasionNames=merchandiseOccasions.filter(item=>selectedOccasions.includes(item.id)).map(item=>item.nameEn);
  const summaryPrice=redesigned?customerPrice:sellingPaisa;
+ const choiceCount=draft.offers.offers.filter(row=>row.included).length;
  const summaryReceives=redesigned?guidedPrices?.youReceive:estimate?.state==='estimated'?estimate.afterFeePaisa:null;
  const summaries=[
-  photos ? `${photos} ${photos===1?'photo':'photos'} attached` : 'No photos added',
+  (photos ? `${photos} ${photos===1?'photo':'photos'} attached` : 'No photos added')+(attachedVideos?` · ${attachedVideos} ${attachedVideos===1?'video':'videos'}`:''),
   [detailText(draft.answers,'nameEn'),selectedCategory?.nameEn,...occasionNames].filter(Boolean).join(' · ')||'Product name, category and description',
-  [summaryPrice!==null?sellerMoney(summaryPrice):null,offer?.stockIntent?`${offer.stockIntent} in this draft`:null,
+  choiceCount>1?`${choiceCount} choices · Each has its own price and stock details`:[summaryPrice!==null?sellerMoney(summaryPrice):null,offer?.stockIntent?`${offer.stockIntent} in this draft`:null,
     summaryReceives!=null?`you receive ${sellerMoney(summaryReceives)} per sale`:null].filter(Boolean).join(' · ')||'Price and stock still to add',
   [detailText(draft.answers,'materials'),detailText(draft.answers,'size'),detailText(draft.answers,'countryOfOrigin'),
    preparation?`${preparation} ${preparation==='1'?'day':'days'} to send`:null].filter(Boolean).join(' · ')||'Materials, size and delivery',
@@ -395,7 +460,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  const checkSummaries=[
   summaries[0],
   [summaries[1],returnEligibility==='yes'?'Returnable':returnEligibility==='no'?'Non-returnable':null].filter(Boolean).join(' · '),
-  [guidedPrices?.yourPrice!=null?`Your price ${sellerMoney(guidedPrices.yourPrice)}`:null,
+  choiceCount>1?summaries[2]:[guidedPrices?.yourPrice!=null?`Your price ${sellerMoney(guidedPrices.yourPrice)}`:null,
    guidedPrices?.customerPays!=null?`Customer pays ${sellerMoney(guidedPrices.customerPays)}`:null,
    guidedPrices?.youReceive!=null?`You receive ${sellerMoney(guidedPrices.youReceive)}`:null,
    draftStock!==null?`${draftStock} in this draft`:null].filter(Boolean).join(' · ')||summaries[2],
@@ -414,7 +479,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
    </li>)}
  </ul>;
  const offerEditor=<div ref={offersSection} className="scroll-mt-24"><VariantEditor value={draft.offers} onChange={value=>{if(value.offers.length>draft.offers.offers.length)setSelectedOffer(value.offers.at(-1)!.id);editor.change(old=>({...old,offers:value}));}} onHelp={guided?undefined:()=>void openHelp()} onPhoto={showPhotos} studio={studio}/></div>;
- const visibleUploads=serverUploads.filter(file=>!removedPhotos.has(file.id));
+ const visibleUploads=serverUploads.filter(file=>!removedMedia.has(file.id));
  const files = guided ? visibleUploads.sort((a,b)=>{
    const aOrder=draft.mediaIds.indexOf(a.id),bOrder=draft.mediaIds.indexOf(b.id);
    return (aOrder<0?Number.MAX_SAFE_INTEGER:aOrder)-(bOrder<0?Number.MAX_SAFE_INTEGER:bOrder);
@@ -556,6 +621,23 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
     {photoExamples}
   </details>)}
   {guided?<p className="text-sm font-medium" aria-live="polite">{photos} of 8 photos attached</p>:null}
+  {guided&&mediaProblem?<div id="guided-media-error" tabIndex={-1} role="alert" className="scroll-mt-24 rounded-xl border border-[#A8232E] bg-white p-3 text-sm text-[#A8232E]">
+   <p className="font-semibold">{editor.mediaError??'Check the marked files below. Choose another file or leave it out.'}</p>
+   {editor.mediaError&&<p>Keep this page open until your draft is saved.</p>}
+  </div>:null}
+  {skippedPhotos.length>0&&<p role="alert" className="wrap-anywhere text-sm text-[#A8232E]">These files did not fit in the 8 photo limit. Replace a photo to use one of them. {skippedPhotos.join(', ')}</p>}
+  {uploadProblems.map(job=>{
+   const full=job.kind==='video'?(!job.replaces&&attachedVideos>0)||videoPending:!job.replaces&&(photos>=8||uploadingPhotos);
+   return <div key={job.requestId} className="min-w-0 space-y-2 rounded-xl border border-[#A8232E] p-3 text-sm">
+    <div role="alert" className="text-[#A8232E]"><p className="font-bold wrap-anywhere">{job.file.name} · {productFileSize(job.file.size)}</p>
+     <p>{job.message}</p></div>
+    {job.replaces&&<p>Your original {job.kind} is still here.</p>}
+    {full?<p>{job.kind==='video'?'You can keep one video. Remove the current video to choose another.':uploadingPhotos?'Wait for the other photos to finish uploading.':'You have 8 photos. Remove a photo to make room.'}</p>:
+     <label className="grid min-w-0 gap-1">Choose another file<input type="file" accept={job.kind==='video'?'video/mp4':'image/jpeg,image/png,image/webp'}
+      className={inputClass} onChange={event=>{correctFile(job,event.target.files?.[0]);event.target.value='';}}/></label>}
+    <button type="button" className="min-h-11 font-semibold underline" onClick={()=>setUploads(rows=>rows.filter(row=>row.requestId!==job.requestId))}>Leave out</button>
+   </div>;
+  })}
   {studio&&guided?null:studio?<div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3">
     <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[#D7C4A9] bg-[#FAF7F1] px-2 py-3 text-center text-sm font-semibold focus-within:ring-2 focus-within:ring-[#14213D]">
       <Upload className="size-5 text-[#A8232E]" aria-hidden="true" /> Add photos
@@ -570,9 +652,9 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   <label className="grid gap-2 text-sm">Cover photo<input type="file" accept="image/jpeg,image/png,image/webp" className={inputClass} onChange={event=>{selectFiles(event.target.files,true);event.target.value='';}}/></label><label className="grid gap-2 text-sm">Additional product photos<input type="file" multiple accept="image/jpeg,image/png,image/webp" className={inputClass} onChange={event=>{selectFiles(event.target.files,false);event.target.value='';}}/></label><label className="grid gap-2 text-sm">Product video<input type="file" accept="video/mp4" className={inputClass} onChange={event=>{selectFiles(event.target.files,false);event.target.value='';}}/><span className="text-muted-foreground">One MP4, up to 20 MB and 60 seconds. Keep attached product media within 47 MB.</span></label>
   </>}
   {(uploads.some(job=>job.state==='waiting'||job.state==='uploading')||serverUploads.some(file=>file.state==='uploading'))&&<output className="block text-sm">Some uploads are not confirmed yet. Saved draft entries remain available; an upload must finish before its attachment can be saved.</output>}
-  {uploads.filter(job=>(!guided||job.state!=='ready')&&(!job.replaces||!removedPhotos.has(job.replaces))&&!serverUploads.some(file=>file.requestId===job.requestId&&removedPhotos.has(file.id))).map(job=><div key={job.requestId} className="rounded-lg border p-3 text-sm"><p className="break-all font-medium">{job.file.name}</p><p>{job.state==='ready'?'Upload completed. Its attachment is saved when the workspace status says Saved.':job.message}</p>{job.state==='failed'&&<div className="mt-2 space-y-2"><button type="button" className="min-h-11 underline" onClick={()=>void upload(job)}>Retry this file</button><label className="grid gap-2">Choose original file again<input type="file" accept="image/jpeg,image/png,image/webp,video/mp4" onChange={event=>{const file=event.target.files?.[0];if(!file)return;const retry={...job,file};setUploads(rows=>rows.map(row=>row.requestId===job.requestId?retry:row));void upload(retry);event.target.value='';}}/></label></div>}</div>)}
+  {uploads.filter(job=>job.state!=='invalid'&&(!guided||job.state!=='ready')&&(!job.replaces||!removedMedia.has(job.replaces))&&!serverUploads.some(file=>file.requestId===job.requestId&&removedMedia.has(file.id))).map(job=><div key={job.requestId} role={job.state==='failed'?'alert':undefined} className={'rounded-lg border p-3 text-sm '+(job.state==='failed'?'border-[#A8232E] text-[#A8232E]':'')}><p className="break-all font-medium">{job.file.name}</p><p>{job.state==='ready'?'Upload completed. Its attachment is saved when the workspace status says Saved.':job.message}</p>{job.state==='failed'&&<div className="mt-2 space-y-2"><button type="button" className="min-h-11 underline" onClick={()=>void upload(job)}>Retry this file</button><label className="grid gap-2">Choose original file again<input type="file" accept="image/jpeg,image/png,image/webp,video/mp4" onChange={event=>{const file=event.target.files?.[0];if(!file)return;const retry={...job,file};setUploads(rows=>rows.map(row=>row.requestId===job.requestId?retry:row));void upload(retry);event.target.value='';}}/></label></div>}</div>)}
   <div className={guided?'grid grid-cols-2 gap-2 xl:grid-cols-4':'grid gap-3 sm:grid-cols-2'}>
-   {files.map(file=>{
+   {files.filter(file=>!guided||isPhoto(file)||file.state!=='ready').map(file=>{
     const attached=draft.mediaIds.includes(file.id),cover=attachedPhotos[0]===file.id,index=attachedPhotos.indexOf(file.id);
     const photo=isPhoto(file);
     const replacing=uploads.some(job=>job.replaces===file.id&&['waiting','uploading'].includes(job.state));
@@ -580,7 +662,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
     const ready=file.state==='ready';
     const editingBlocked=replacing||operating||!!pendingAction;
     const replace=()=>{replacementTarget.current=file.id;replacementPhotoInput.current?.click();};
-    const remove=()=>{editor.change(old=>removeOrReplacePhoto(old,file.id,null));if(guided)setStepError(null);};
+    const remove=()=>{editor.change(old=>removeOrReplaceMedia(old,file.id,null));if(guided)setStepError(null);};
     const attach=()=>editor.change(old=>({...old,mediaIds:[...old.mediaIds,file.id]}));
     const setCover=()=>{
      coverIntent.current=null;
@@ -592,6 +674,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
      setPhotoOffer(null);showOffers();
     };
     if(guided&&ready&&photo)return <GuidedProductPhoto key={file.id} id={file.id} name={file.originalName}
+      sizeLabel={attached&&attachedBytes>maximumProductSubmissionBytes?productFileSize(file.sizeBytes):undefined}
       localFile={photoFiles.get(file.id)} position={index>=0?{index,count:attachedPhotos.length}:null}
       replacing={replacing} editingBlocked={editingBlocked} attachingBlocked={addingBlocked||editingBlocked}
       onMove={direction=>movePhoto(file.id,direction)} onCover={setCover} onReplace={replace} onRemove={remove}
@@ -641,13 +724,42 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   <input ref={replacementPhotoInput} type="file" accept="image/jpeg,image/png,image/webp" hidden
    aria-label="Replacement photo file" onChange={event=>{
     const id=replacementTarget.current;replacementTarget.current=null;
-    if(id)replacePhoto(id,event.currentTarget.files?.[0]);event.currentTarget.value='';
+    if(id)replaceFile(id,event.currentTarget.files?.[0],'photo');event.currentTarget.value='';
    }}/>
   {guided?<><div className="flex gap-2 rounded-xl bg-[#E2E8F4] p-3.5 text-sm text-[#284779]">
     <Lightbulb className="mt-0.5 size-4 shrink-0" aria-hidden="true" /><p><strong>Photos that sell:</strong> use daylight and a plain background. Include a close-up and a photo that shows the size. JPG, PNG or WebP up to 5 MB each.</p>
-  </div><details className="rounded-xl border px-3"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">Add a video<ProductFieldStatus /></summary>
-    <label className="grid gap-2 pb-3 text-sm">Product video<input type="file" accept="video/mp4" className={inputClass} onChange={event=>{selectFiles(event.target.files,false);event.target.value='';}}/><span className="text-muted-foreground">One MP4, up to 20 MB and 60 seconds. Keep attached product media within 47 MB.</span></label>
-  </details></>:null}
+  </div>
+  {files.filter(file=>file.state==='ready'&&!isPhoto(file)).map(file=>{
+    const attached=draft.mediaIds.includes(file.id);
+    const replacing=uploads.some(job=>job.replaces===file.id&&['waiting','uploading'].includes(job.state));
+    const editingBlocked=replacing||operating||!!pendingAction;
+    const remove=()=>{editor.change(old=>removeOrReplaceMedia(old,file.id,null));setStepError(null);};
+    const attach=()=>editor.change(old=>({...old,mediaIds:[...old.mediaIds,file.id]}));
+    return <fieldset key={file.id} aria-label={'Video: '+file.originalName}
+      className={'col-span-full min-w-0 space-y-2 rounded-xl border p-3 text-sm '+(attached&&attachedVideos>1?'border-[#A8232E]':'border-[#E4DACA]')}>
+      <legend className="font-semibold">Product video</legend>
+      {attached&&<ProductIntakeVideoPreview id={file.id} name={file.originalName} file={photoFiles.get(file.id)} />}
+      {attached&&<output className="block font-semibold text-[#236548]">{replacing?'Uploading a new video…':'Video uploaded'}</output>}
+      <p className="wrap-anywhere">{file.originalName} · {productFileSize(file.sizeBytes)}</p>
+      {attached?<>{attachedVideos>1?<p className="text-[#A8232E]">You can keep one video. Remove the extra video.</p>:
+       <p>{editor.saved?.mediaIds.includes(file.id)?'Saved with this draft.':'Wait for your draft to save before leaving.'}</p>}
+       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {attachedVideos===1&&!videoError&&!videoRetry&&<label className={buttonClass+' inline-flex cursor-pointer items-center font-semibold focus-within:ring-2 focus-within:ring-[#14213D]'}>
+         Change video<input type="file" className="sr-only" accept="video/mp4" disabled={editingBlocked||videoPending}
+          onChange={event=>{replaceFile(file.id,event.currentTarget.files?.[0],'video');event.currentTarget.value='';}}/>
+        </label>}
+        <button type="button" className="min-h-11 font-semibold text-[#A8232E] underline disabled:opacity-50" disabled={editingBlocked}
+         onClick={remove}>Remove from this draft</button>
+       </div>
+      </>:<><p>Left out of this draft</p>
+       {!attachedVideos&&!videoPending&&!videoError&&!videoRetry&&<button type="button" disabled={editingBlocked} className="min-h-11 font-semibold underline" onClick={attach}>Add to this draft</button>}</>}
+    </fieldset>;
+   })}
+  {attachedVideos>0||videoError||videoRetry?null:videoPending?<p className="text-sm">Uploading your video…</p>:
+   <details className="rounded-xl border px-3"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">Add a video<ProductFieldStatus /></summary>
+    <label className="grid gap-2 pb-3 text-sm">Product video<input type="file" accept="video/mp4" className={inputClass} onChange={event=>{selectFiles(event.target.files,false);event.target.value='';}}/><span className="text-muted-foreground">One MP4, up to 20 MB and 60 seconds.</span></label>
+   </details>}
+  <p className="text-sm text-[#46536F]">Photos and video together · {productFileSize(attachedBytes)} of {productFileSize(maximumProductSubmissionBytes)}</p></>:null}
   </section>
   <section hidden={guided?step!==3:!studio&&step!==1} className={studio?panelClass+' order-4':'space-y-5'} aria-label="Product details">
   {guided?<><h2 ref={step===3?guidedHeading:undefined} tabIndex={-1} className="text-lg font-bold">Details &amp; delivery</h2>
@@ -717,6 +829,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
     busy={editor.busy||operating||!!pendingAction||!!editor.comparison} hasSaved={!!editor.saved}
     onHelp={()=>void openHelp()} onCompare={()=>void editor.compare()}/>:null}
   {guided?<GuidedBottomBar confirmStock={!!firstCounts} step={step} busy={operating||!!pendingAction||!!editor.comparison} sent={step===4&&sent} canSend={readyToSend&&(!firstProduct||!editor.dirty&&!editor.busy&&!editor.pendingSave)} saved={!!editor.saved&&!editor.dirty&&!editor.pendingSave}
+    onFixMedia={mediaProblem?()=>moveGuided(0,{field:'coverImage',reason:mediaProblem}):undefined} mediaBlocksSave={!!editor.mediaError}
     status={editor.status} error={stepError} missing={redesigned?(stepIssues[step]?.length??stepIssues.flat().length):undefined}
     onBack={()=>moveGuided(step-1)} onNext={nextGuided} onSave={()=>void editor.flush()}/>:null}
   {!studio?<div className="flex flex-wrap items-center justify-between gap-3 border-t pt-5"><button type="button" className={buttonClass} disabled={editor.busy||operating||!!pendingAction} onClick={()=>void openHelp()}>Get help with this product</button><div className="flex gap-2">{step>0&&<button type="button" className={buttonClass} onClick={()=>setStep(step-1)}>Back</button>}{step<2&&<button type="button" className={buttonClass} onClick={()=>setStep(step+1)}>Continue</button>}</div></div>:null}

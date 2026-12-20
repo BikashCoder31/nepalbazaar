@@ -12,7 +12,7 @@ import {initialStockPlan,offerPublicationIssues,retainOfferMatrix,validateOfferM
 import {offerGuard} from './offer-support';
 import type {ProductPublication} from './publication-contract';
 import type {ProductPriceRevisionInput} from './price-revision';
-import {maximumProductSubmissionBytes} from './submission';
+import {isProductImageType,productMediaLimitIssue,type ProductMediaLimitIssue} from './intake-media-limits';
 import {operationalBusinessNotificationStatements} from '../operations/business-notifications';
 import { isPackedWeightGrams, packedWeightRange } from '../shipping/packed-weight';
 import { packedWeightSchemaAvailable } from '../shipping/packed-weight-storage';
@@ -27,8 +27,26 @@ function privateReview(raw:unknown):IntakeSnapshot['privateReview']{
  if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.entries(raw).some(([key,value])=>!['originEvidenceReference','licenceReference','note'].includes(key)||typeof value!=='string'||value.length>4000))throw new CategoryContractError('Keep only supported product-review notes here. Private pricing uses its separate owner controls.',400);return structuredClone(raw) as IntakeSnapshot['privateReview'];
 }
 function retainedMediaIds(raw:unknown){if(!Array.isArray(raw)||raw.length>500||new Set(raw).size!==raw.length||raw.some(id=>typeof id!=='string'||!/^[A-Za-z0-9_-]{1,160}$/.test(id)))throw new CategoryContractError('Choose the completed uploads for this private draft.',400);return [...raw] as string[];}
+export class ProductMediaLimitError extends CategoryContractError {
+ constructor(readonly issue:ProductMediaLimitIssue){super(issue.message,413);}
+}
 export async function mediaGuard(db:D1Database,draftId:string,ownerId:string,ids:readonly string[]){
- const statements:D1PreparedStatement[]=[];let bytes=0,videos=0;for(const id of ids){const predicate="EXISTS(SELECT 1 FROM product_intake_media WHERE id=? AND draft_id=? AND owner_id=? AND state='ready')",values=[id,draftId,ownerId],media=await db.prepare("SELECT size_bytes AS size,mime_type AS mime FROM product_intake_media WHERE id=? AND draft_id=? AND owner_id=? AND state='ready'").bind(...values).first<{size:number;mime:string}>();if(!media||!['image/jpeg','image/png','image/webp','video/mp4'].includes(media.mime))throw new CategoryContractError('This file is not a supported completed upload belonging to the same private draft.',403);bytes+=media.size;if(media.mime==='video/mp4')videos++;if(bytes>maximumProductSubmissionBytes||videos>1)throw new CategoryContractError('Keep the existing product media size limit and one product video.',413);statements.push(...offerGuard(db,predicate,values));}return statements;
+ const statements:D1PreparedStatement[]=[];
+ const files:{sizeBytes:number;mimeType:string}[]=[];
+ const predicate="EXISTS(SELECT 1 FROM product_intake_media WHERE id=? AND draft_id=? AND owner_id=? AND state='ready')";
+ for(const id of ids){
+  const values=[id,draftId,ownerId];
+  const media=await db.prepare("SELECT size_bytes AS size,mime_type AS mime FROM product_intake_media WHERE id=? AND draft_id=? AND owner_id=? AND state='ready'")
+   .bind(...values).first<{size:number;mime:string}>();
+  const sizeBytes=Number(media?.size);
+  if(!media||!Number.isSafeInteger(sizeBytes)||sizeBytes<=0||!(isProductImageType(media.mime)||media.mime==='video/mp4'))
+   throw new CategoryContractError('This file is not a supported completed upload belonging to the same private draft.',403);
+  files.push({sizeBytes,mimeType:media.mime});
+  statements.push(...offerGuard(db,predicate,values));
+ }
+ const issue=productMediaLimitIssue(files);
+ if(issue)throw new ProductMediaLimitError(issue);
+ return statements;
 }
 export {getProductIntakeReview,proposeProductIntakeChanges,confirmProductIntakeProposal,triageProductIntake} from './intake-assistance';
 async function readiness(db:D1Database,snapshot:IntakeSnapshot,draftId:string,ownerId:string){

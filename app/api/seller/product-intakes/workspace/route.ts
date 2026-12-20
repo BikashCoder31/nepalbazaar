@@ -4,7 +4,7 @@ import {requireDatabase} from '@/lib/db/d1';
 import {readBoundedJsonObject} from '@/lib/http/form-json-body';
 import {isTrustedMutationRequest} from '@/lib/http/request-security';
 import {CategoryContractError,getCategoryDetailGroups} from '@/lib/products/category-contracts';
-import {confirmProductIntakeProposal,getProductWorkspace,saveProductWorkspace,submitProductIntake} from '@/lib/products/intake-workspace';
+import {confirmProductIntakeProposal,getProductWorkspace,ProductMediaLimitError,saveProductWorkspace,submitProductIntake} from '@/lib/products/intake-workspace';
 import {copySellerIntakeProduct} from '@/lib/products/intake-starter';
 import {listActiveCategories} from '@/lib/db/repositories/products';
 import {closedIntakeFields,intakeCommand,intakeFailure,intakeId,intakeQuery,intakeReply,intakeActor} from '@/lib/products/intake-http';
@@ -40,7 +40,14 @@ export async function POST(request:Request){
  if(body.action==='save'){
   closedIntakeFields(body,['action','requestId','expectedRevision','draftId','categoryId','answers','offers','mediaIds','privateReview','formContext','packedWeightGrams','removedMediaIds']);
   if(!(body.draftId===null||intakeId(body.draftId))||!(body.categoryId===null||typeof body.categoryId==='string'&&body.categoryId.length<=160)||!Array.isArray(body.mediaIds))throw new CategoryContractError('Use the saved draft and supported category/media references.',400);
-  return intakeReply(await saveProductWorkspace(db,ctx,{draftId:body.draftId,sellerId:owner.sellerId,categoryId:body.categoryId,answers:body.answers,offers:body.offers,mediaIds:body.mediaIds as string[],privateReview:body.privateReview,...(body.removedMediaIds!==undefined?{removedMediaIds:body.removedMediaIds}:{}),...(body.formContext!==undefined?{formContext:body.formContext}:{}),...(body.packedWeightGrams!==undefined?{packedWeightGrams:body.packedWeightGrams}:{})}));
+  try{
+   return intakeReply(await saveProductWorkspace(db,ctx,{draftId:body.draftId,sellerId:owner.sellerId,categoryId:body.categoryId,answers:body.answers,offers:body.offers,mediaIds:body.mediaIds as string[],privateReview:body.privateReview,...(body.removedMediaIds!==undefined?{removedMediaIds:body.removedMediaIds}:{}),...(body.formContext!==undefined?{formContext:body.formContext}:{}),...(body.packedWeightGrams!==undefined?{packedWeightGrams:body.packedWeightGrams}:{})}));
+  }catch(error){
+   // Only this attachment check is known to have rejected the draft before its write batch.
+   if(error instanceof ProductMediaLimitError)
+    return intakeReply({error:error.message,code:error.issue.code,phase:'rejected_before_write'},error.status);
+   throw error;
+  }
  }
  if(body.action==='send'){
   closedIntakeFields(body,['action','requestId','expectedRevision','draftId','versionId','intent','note','replaceVersionId','expectedCaseRevision','expectedCaseId','confirmInitialStock']);

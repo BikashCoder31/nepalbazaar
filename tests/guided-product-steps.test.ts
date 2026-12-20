@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { groupProductStepIssues, firstProductStep } from '../lib/products/guided-product-steps';
 import { addOfferAxis, addOfferValueNames, applyColourSizeChoices, draftOfferPrices, newGuidedOffer, planColourSizeChoices, renameOfferValue } from '../lib/products/guided-offers';
-import { validateOfferMatrix, type OfferMatrix } from '../lib/products/offer-contracts';
+import { offerPriceErrors, offerPublicationIssues, validateOfferMatrix, type OfferMatrix } from '../lib/products/offer-contracts';
 
 const stock = (...counts: string[]): OfferMatrix => ({ axes: [], offers: counts.map(stockIntent => ({ ...newGuidedOffer(), stockIntent })) });
 
@@ -56,6 +56,50 @@ void test('an incomplete choice says which size is missing and identifies its fi
     offerId: matrix.offers[0].id, optionId: 'size',
   });
 });
+void test('price checks point to each affected choice and leave a valid first price alone', () => {
+  const values = ['Red', 'Blue', 'Cream', 'Green'].map(label => ({ label, id: label.toLowerCase() }));
+  const matrix: OfferMatrix = {
+    axes: [{ id: 'colour', label: 'Colour', values }],
+    offers: values.map(({ id }) => ({ ...newGuidedOffer(), id, selection: { colour: id }, price: '1250', compareAt: '1500', stockIntent: '8' })),
+  };
+  const [first, removed, missing, comparison] = matrix.offers;
+  removed.included = false;
+  removed.price = '';
+  missing.price = '';
+  comparison.compareAt = '1250.00';
+  const checked = validateOfferMatrix(matrix);
+  assert.equal(checked.publishable, false);
+  assert.deepEqual(offerPriceErrors(first), {});
+  assert.deepEqual(offerPriceErrors(removed), {});
+  assert.deepEqual(groupProductStepIssues(offerPublicationIssues(checked), 3, matrix)[2], [
+    { field: 'price', code: 'missing', offerId: missing.id, reason: 'Choice 3 (Cream). Enter a selling price.' },
+    { field: 'compareAtPrice', code: 'invalid', offerId: comparison.id,
+      reason: 'Choice 4 (Green). Price before discount must be higher than your selling price.' },
+  ]);
+  missing.price = '1250';
+  comparison.compareAt = '';
+  assert.equal(validateOfferMatrix(matrix).publishable, true);
+  assert.equal(first.price, '1250');
+  assert.equal(first.compareAt, '1500');
+});
+
+void test('both price fields keep strict money checks and explain how to fix invalid entries', () => {
+  for (const invalid of ['0', '-4', '1,250', '1250 ', '1.234', '12.', '1e3', String(Number.MAX_SAFE_INTEGER + 1)]) {
+    const offer = { ...newGuidedOffer(), price: invalid, compareAt: invalid };
+    const checked = validateOfferMatrix({ axes: [], offers: [offer] });
+    const errors = offerPriceErrors(offer);
+    assert.equal(checked.publishable, false);
+    assert.match(errors.price ?? '', /selling price above 0/);
+    assert.match(errors.compareAt ?? '', /price before discount.*leave it blank/);
+    assert.deepEqual(offerPublicationIssues(checked), [
+      { field: 'price', code: 'invalid', offerId: offer.id, reason: `Choice 1. ${errors.price}` },
+      { field: 'compareAtPrice', code: 'invalid', offerId: offer.id, reason: `Choice 1. ${errors.compareAt}` },
+    ]);
+    assert.equal(checked.matrix.offers[0].price, invalid);
+    assert.equal(checked.matrix.offers[0].compareAt, invalid);
+  }
+});
+
 void test('draft offer previews use the current selling fee before acceptance', () => {
   const terms = { route: 'registered' as const, versionId: 'test-terms', basisPoints: 1200, effectiveAt: 0, observedAt: 0, accepted: true };
   assert.deepEqual(draftOfferPrices('399', 'yes', true, terms), { yourPrice: 39900, customerPays: 43900, sellingFee: 4788, youReceive: 35112 });

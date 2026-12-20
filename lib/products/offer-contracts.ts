@@ -22,6 +22,18 @@ export function initialStockPlan(matrix:OfferMatrix) {
 }
 export class OfferError extends Error {constructor(message:string,readonly status=409){super(message);}}
 export function offerMoney(raw:string):number|null{if(!/^\d+(?:\.\d{1,2})?$/.test(raw))return null;const [whole,fraction='']=raw.split('.');const value=Number(whole+fraction.padEnd(2,'0'));return Number.isSafeInteger(value)&&value>0?value:null;}
+export function offerPriceErrors(offer:Pick<OfferDraft,'included'|'price'|'compareAt'>){
+ const errors:{price?:string;compareAt?:string}={};
+ if(!offer.included)return errors;
+ const price=offerMoney(offer.price);
+ if(price===null)errors.price=offer.price===''?'Enter a selling price.':'Enter a selling price above 0, like 850 or 850.50. Leave out spaces and commas.';
+ if(offer.compareAt!==''){
+  const comparison=offerMoney(offer.compareAt);
+  if(comparison===null)errors.compareAt='Enter a price before discount above 0, like 950 or 950.50, or leave it blank.';
+  else if(price!==null&&comparison<=price)errors.compareAt='Price before discount must be higher than your selling price.';
+ }
+ return errors;
+}
 const normalized=(value:string)=>value.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('en');
 const identity=(value:unknown)=>validOfferId(value);
 export const validOfferId=(value:unknown):value is string=>typeof value==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/.test(value);
@@ -40,6 +52,7 @@ export function validateOfferMatrix(raw:unknown){
  if(matrix.axes.length>maximumOfferOptionTypes)issues.push('Use at most three option types. All entries are retained for help.');if(included.length<1||included.length>100)issues.push('Choose between one and 100 included offers; paused, browse-only and zero-stock offers still count.');
  for(const axis of matrix.axes){if(!isOfferLabel(axis.label)||axisIds.has(axis.id)||axisLabels.has(normalized(axis.label)))issues.push('Each option type needs a distinct meaningful name and identity.');axisIds.add(axis.id);axisLabels.add(normalized(axis.label));const ids=new Set<string>(),labels=new Set<string>();for(const value of axis.values){if(!isOfferLabel(value.label)||ids.has(value.id)||labels.has(normalized(value.label)))issues.push('Equivalent option values cannot create separate stock pools.');ids.add(value.id);labels.add(normalized(value.label));}}
  let selectionIssue:ReadinessIssue|undefined;
+ const priceIssues:ReadinessIssue[]=[];
  const ids=new Set<string>(),combinations=new Set<string>();
  for(const [index,offer] of matrix.offers.entries()){
   if(!offer.included)continue;
@@ -57,18 +70,25 @@ export function validateOfferMatrix(raw:unknown){
   const key=values.map(value=>normalized(value?.label??'')).join('\u001f');
   if(combinations.has(key))issues.push('Equivalent combinations cannot create a second stock pool.');
   combinations.add(key);
-  const price=offerMoney(offer.price),comparison=offer.compareAt===''?null:offerMoney(offer.compareAt);
-  if(price===null||offer.compareAt!==''&&(comparison===null||comparison<=price))issues.push('Each offer needs a valid positive selling price and a higher original price when stated.');
+  const errors=offerPriceErrors(offer);
+  for(const part of ['price','compareAt'] as const){
+   if(!errors[part])continue;
+   const name=offerChoiceName(values.flatMap(value=>value?.label?[value.label]:[]),index);
+   const reason=`${name}. ${errors[part]}`;
+   priceIssues.push({field:part==='price'?'price':'compareAtPrice',reason,code:offer[part]===''?'missing':'invalid',offerId:offer.id});
+   issues.push(reason);
+  }
   if(offer.sku!==''&&(!isOfferLabel(offer.sku)||offer.sku.length>80)||!isOfferLabel(offer.stockFamilyKey)||!['piece','gram','millilitre'].includes(offer.baseUnit)||!/^\d+$/.test(offer.unitsPerOffer)||!Number.isSafeInteger(Number(offer.unitsPerOffer))||Number(offer.unitsPerOffer)<1)issues.push('Each offer needs an exact physical unit/pack meaning and a valid seller stock code when stated.');
  }
- return {matrix,includedCount:included.length,publishable:issues.length===0,issues:[...new Set(issues)],selectionIssue};
+ return {matrix,includedCount:included.length,publishable:issues.length===0,issues:[...new Set(issues)],selectionIssue,priceIssues};
 }
 export function offerChoiceName(labels:readonly string[],index:number){
  const details=labels.filter(Boolean).join(' · ');
  return `Choice ${index+1}${details?` (${details})`:''}`;
 }
 export function offerPublicationIssues(checked:ReturnType<typeof validateOfferMatrix>):ReadinessIssue[]{
- return checked.issues.map(reason=>checked.selectionIssue?.reason===reason
-  ?checked.selectionIssue:{field:'offers',reason,code:'invalid'});
+ const byReason=new Map(checked.priceIssues.map(issue=>[issue.reason,issue]));
+ if(checked.selectionIssue)byReason.set(checked.selectionIssue.reason,checked.selectionIssue);
+ return checked.issues.map(reason=>byReason.get(reason)??{field:'offers',reason,code:'invalid'});
 }
 export function physicalOfferIdentity(offer:OfferDraft){return JSON.stringify({selection:Object.fromEntries(Object.entries(offer.selection).sort(([a],[b])=>a.localeCompare(b))),stockFamilyKey:offer.stockFamilyKey,baseUnit:offer.baseUnit,unitsPerOffer:Number(offer.unitsPerOffer)});}

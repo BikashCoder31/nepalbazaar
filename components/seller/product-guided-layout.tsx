@@ -166,7 +166,9 @@ export function GuidedReadiness({ complete, issues, onChange }: {
   </section>;
 }
 
-export function GuidedBottomBar({ step, busy, sent, canSend, saved, status, error, missing, onBack, onNext, onSave, confirmStock }: {
+export function GuidedBottomBar({ step, busy, sent, canSend, saved, status, error, missing, onBack, onNext, onSave, confirmStock, onFixMedia, mediaBlocksSave }: {
+  onFixMedia?: () => void;
+  mediaBlocksSave?: boolean;
   confirmStock?: boolean;
   step: number;
   busy: boolean;
@@ -185,11 +187,14 @@ export function GuidedBottomBar({ step, busy, sent, canSend, saved, status, erro
     {error ? <p role="alert" className="text-sm font-medium text-[#A8232E]">{error}</p> : null}
     <div className="flex flex-wrap items-center gap-2.5">
       {step > 0 ? <button className={secondary} type="button" onClick={onBack} disabled={busy}>Back</button> : null}
-      {!sent&&<button className="min-h-11 px-2 text-sm font-semibold underline underline-offset-2 disabled:opacity-50" type="button" onClick={onSave} disabled={busy}>Save draft</button>}
-      <output className="order-last basis-full text-xs leading-relaxed text-[#46536F] lg:order-none lg:flex-1 lg:basis-auto">
+      {!sent&&!mediaBlocksSave&&<button className="min-h-11 px-2 text-sm font-semibold underline underline-offset-2 disabled:opacity-50" type="button" onClick={onSave} disabled={busy}>Save draft</button>}
+      {onFixMedia&&!sent?<div className="text-sm font-medium text-[#A8232E]">
+        {mediaBlocksSave&&<span role="alert">Draft not saved. </span>}
+        <button type="button" onClick={onFixMedia} className="min-h-11 font-semibold underline underline-offset-2">Fix photos or video</button>
+      </div>:<output className="order-last basis-full text-xs leading-relaxed text-[#46536F] lg:order-none lg:flex-1 lg:basis-auto">
         {sent ? 'Submission recorded.' : !saved ? status : missing === undefined ? 'Saved. You can leave and finish later from Products › Drafts.'
           : missing ? `${missing} ${missing === 1 ? 'detail' : 'details'} still needed. You can continue.` : final ? 'All 4 parts are ready.' : 'Everything on this step is done.'}
-      </output>
+      </output>}
       <button type="button" disabled={busy || sent || (final && !canSend)} onClick={onNext}
         className={`inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3.5 text-center text-sm font-semibold text-white disabled:opacity-50 lg:flex-none ${final ? 'bg-[#A8232E] hover:bg-[#8D1D27]' : 'bg-[#14213D] hover:bg-[#293A5B]'}`}>
         {final ? <Check className="size-4 shrink-0" aria-hidden="true" /> : null}
