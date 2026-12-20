@@ -246,10 +246,12 @@ void test('a customer complaint reaches the correct review, then a first-review 
     assert.match(details,/Missing care instructions/);
     assert.match(details,/View order and delivery/);
     assert.ok(details.includes('/admin/orders/'+f.orderId+'?returnTo='));
-    assert.ok(details.includes('Respond to this complaint'));
-    for (const secondary of ['Form answer history','Plan a follow-up','Case history','Customer contact']) {
+    const replyHeading='Reply to the customer';
+    assert.ok(details.includes(replyHeading));
+    assert.ok(details.includes('Complaint form answer history'));
+    for (const secondary of ['Saved answers','Plan a follow-up or ask for details','Case history','Contact details and who is helping']) {
       assert.ok(details.includes(secondary));
-      assert.ok(details.indexOf('Respond to this complaint') < details.indexOf(secondary));
+      assert.ok(details.indexOf(replyHeading) < details.indexOf(secondary));
     }
     await updateComplaintAsAdmin(f.database,{complaintId:intake.id,actorId:'owner',actorRole:'super_admin',
       action:'investigate',note:'Private note about the seller call.',
@@ -268,7 +270,7 @@ void test('a customer complaint reaches the correct review, then a first-review 
         VALUES('support-only','["support.manage"]',1,'owner',1);`);
     state.subject='support-only';
     const supportOnly=JSON.stringify(await complaint(record(intake.id)));
-    assert.match(supportOnly,/Respond to this complaint/);
+    assert.ok(supportOnly.includes(replyHeading));
     assert.doesNotMatch(supportOnly,/View order and delivery|\/admin\/orders\//);
     state.subject='owner';
     const itemId=String(f.sqlite.prepare('SELECT id FROM order_items').get()!.id);

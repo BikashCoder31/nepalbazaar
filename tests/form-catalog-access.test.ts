@@ -370,19 +370,19 @@ void test('privacy controls expose explicit actions only for an assigned approve
     id: 'access-owner', status: 'approved', requestType: 'access',
     assignedToCurrentStaff: true, canDecide: false,
   }));
-  assert.match(eligibleAccess, /Export form answers/);
-  assert.doesNotMatch(eligibleAccess, /Erase profile answers/);
+  assert.match(eligibleAccess, /Download form answers/);
+  assert.doesNotMatch(eligibleAccess, /Delete profile answers/);
   const unassigned = renderToStaticMarkup(createElement(PrivacyActions, {
     id: 'access-owner', status: 'approved', requestType: 'access',
     assignedToCurrentStaff: false, canDecide: true,
   }));
-  assert.doesNotMatch(unassigned, /Export form answers|Erase profile answers/);
+  assert.doesNotMatch(unassigned, /Download form answers|Delete profile answers/);
   const eligibleDeletion = renderToStaticMarkup(createElement(PrivacyActions, {
     id: 'delete-owner', status: 'approved', requestType: 'deletion',
     assignedToCurrentStaff: true, canDecide: true,
   }));
-  assert.match(eligibleDeletion, /Erase profile answers/);
-  assert.match(eligibleDeletion, /Linked seller, delivery, order, and case records remain/);
+  assert.match(eligibleDeletion, /Delete profile answers/);
+  assert.match(eligibleDeletion, /Seller, delivery, order and case records stay in place/);
 });
 
 void test('mounted access export can start a fresh attempt after an audited-ID conflict', async () => {
@@ -423,7 +423,7 @@ void test('mounted access export can start a fresh attempt after an audited-ID c
     });
     await page.goto('https://privacy.test/');
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
-    const button = page.getByRole('button', { name: 'Export form answers' });
+    const button = page.getByRole('button', { name: 'Download form answers' });
     await button.click();
     await page.getByRole('alert').getByText(/already used/).waitFor();
     const repeatedConflict = page.waitForResponse((response: { url(): string }) => response.url().endsWith('/api/admin/privacy/access-owner'));
@@ -431,7 +431,7 @@ void test('mounted access export can start a fresh attempt after an audited-ID c
     await repeatedConflict;
     assert.equal(requestIds.length, 2);
     assert.equal(requestIds[1], requestIds[0], 'a generic conflict keeps the uncertain request ID');
-    const reset = page.getByRole('button', { name: 'Start a new export attempt' });
+    const reset = page.getByRole('button', { name: 'Start a new download attempt' });
     await page.evaluate(() => { window.confirm = () => false; });
     await reset.click();
     assert.equal(requestIds.length, 2, 'canceling the duplicate-risk reset sends no request');
@@ -441,7 +441,7 @@ void test('mounted access export can start a fresh attempt after an audited-ID c
     await button.click();
     const download = await downloadReady;
     assert.equal(download.suggestedFilename(), 'form-answers-access-owner.json');
-    await page.getByText('Form-answer export prepared. Request status is unchanged.').waitFor();
+    await page.getByText('File prepared. Check your downloads. The request is still open.').waitFor();
     assert.equal(requestIds.length, 3);
     assert.notEqual(requestIds[0], requestIds[2]);
   } finally { await page.close(); await browser.close(); }
