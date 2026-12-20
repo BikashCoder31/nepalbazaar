@@ -1,3 +1,4 @@
+import {bankQrAvailable} from '../payments/staging-bank-transfer-qr';
 import {getCart} from '../db/repositories/cart';
 import {getVerifiedCompanyReceivingAccount} from '../payments/company-accounts';
 import {fonepayStorageReady, type FonepayTarget} from '../payments/fonepay-checkout-orders';
@@ -6,6 +7,7 @@ import {deliveryTestCart} from './delivery-test';
 export interface CheckoutPaymentCapabilities{
  readonly cod:boolean;
  readonly manual_bank:boolean;
+ readonly bankQr?:boolean;
  readonly fonepay?:boolean;
  readonly fonepayLimit?:number;
  readonly fonepayPilot?:boolean;
@@ -19,7 +21,7 @@ const unavailable=(state:CheckoutPaymentCapabilities['state']):CheckoutPaymentCa
  * Native checkout still rechecks contacts, prices, stock, holds, terms and bank source atomically.
  * An unavailable new-order method does not invalidate an already committed exact request replay.
  */
-export async function readCheckoutPaymentCapabilities(db:D1Database,input:{cartHash:string|null;now?:number;customerId?:string;fonepay?:FonepayTarget|null}):Promise<CheckoutPaymentCapabilities>{
+export async function readCheckoutPaymentCapabilities(db:D1Database,input:{cartHash:string|null;now?:number;customerId?:string;fonepay?:FonepayTarget|null;bankMedia?:{APP_ORIGIN?:string;MEDIA?:Pick<R2Bucket,'get'>}}):Promise<CheckoutPaymentCapabilities>{
  if(!input.cartHash)return unavailable('empty');
  let cart;try{cart=await getCart(db,input.cartHash,input.customerId);}catch{return unavailable('unknown');}
  if(!cart.items.length)return unavailable('empty');
@@ -40,8 +42,13 @@ export async function readCheckoutPaymentCapabilities(db:D1Database,input:{cartH
   supported('SELECT i.account_version_id,w.strict_cutoff_at,c.order_id,a.receipt_use_id FROM company_payment_instructions i LEFT JOIN manual_payment_cutoffs w ON 1=0 LEFT JOIN manual_payment_claims c ON 1=0 LEFT JOIN manual_payment_allocations a ON 1=0 WHERE 1=0'),
   eligibleForFonepay ? fonepayStorageReady(db) : false,
  ]);
- let manual_bank=false;
- if(bankSchema)try{manual_bank=Boolean(await getVerifiedCompanyReceivingAccount(db,input.now??Date.now()));}catch{ /* Unknown account state cannot enable bank instructions. */ }
- return{cod,manual_bank,...(fonepay ? {fonepay,fonepayLimit:input.fonepay!.maxAmountPaisa,fonepayPilot:!input.fonepay!.publicCheckout,
+ let manual_bank=false,bankQr=false;
+ if(bankSchema)try{
+  const account=await getVerifiedCompanyReceivingAccount(db,input.now??Date.now());
+  manual_bank=Boolean(account);
+  if(account && input.bankMedia)
+   bankQr=await bankQrAvailable(input.bankMedia.APP_ORIGIN,input.bankMedia.MEDIA,account.accountVersionId);
+ }catch{ /* No verified account means no bank instructions. Missing images still allow a transfer. */ }
+ return{cod,manual_bank,...(bankQr ? {bankQr:true} : {}),...(fonepay ? {fonepay,fonepayLimit:input.fonepay!.maxAmountPaisa,fonepayPilot:!input.fonepay!.publicCheckout,
   ...(input.fonepay!.stagingUntil ? {fonepayStaging:true} : {})} : {}),state:cod||manual_bank||fonepay?'ready':'unknown'};
 }

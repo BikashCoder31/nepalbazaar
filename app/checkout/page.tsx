@@ -29,7 +29,10 @@ export default async function CheckoutPage() {
   const cartHash=cartToken?await hashOpaqueToken(cartToken):null;
   const database=requireDatabase(env as unknown as {DB?:D1Database});
   const [deliveryRates, customer] = await Promise.all([getDeliveryRates(database), getCustomerUser()]);
-  const paymentCapabilities=await readCheckoutPaymentCapabilities(database,{cartHash,customerId:customer?.userId,fonepay:checkoutFonepay(database,customer?.userId)});
+  const paymentCapabilities=await readCheckoutPaymentCapabilities(database,{
+    cartHash,customerId:customer?.userId,fonepay:checkoutFonepay(database,customer?.userId),
+    bankMedia:env as unknown as {APP_ORIGIN?:string;MEDIA?:R2Bucket},
+  });
   const contactStatus=customer?await getContactVerificationStatus(database,customer):null;
   const contactPolicy=resolveCheckoutContactPolicy((env as unknown as {CHECKOUT_CONTACT_POLICY?:string}).CHECKOUT_CONTACT_POLICY);
   const wallet = customer

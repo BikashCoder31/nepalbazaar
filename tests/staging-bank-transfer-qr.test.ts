@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PNG } from 'pngjs';
-import { readBankTransferQrs } from '../lib/payments/staging-bank-transfer-qr';
+import { bankQrAvailable, readBankTransferQrs } from '../lib/payments/staging-bank-transfer-qr';
 
 const stagingOrigin = 'https://staging.hastabazaar.com';
 const productionOrigin = 'https://hastabazaar.com';
@@ -74,4 +74,15 @@ void test('loads both manual posters for the payable production order and skips 
 void test('keeps the normal bank instructions usable when the staged upload is incomplete', async () => {
   const { bucket } = mediaFixture('nepalpay.png');
   assert.deepEqual(await readBankTransferQrs(stagingOrigin, bucket, order), []);
+});
+
+void test('checkout advertises QR only for the complete verified account image set', async () => {
+  const id = order.instruction.accountVersionId;
+  const {bucket,keys} = mediaFixture();
+  assert.equal(await bankQrAvailable(productionOrigin,bucket,'../other'),false);
+  assert.equal(await bankQrAvailable('https://untrusted.example',bucket,id),false);
+  assert.deepEqual(keys,[]);
+  assert.equal(await bankQrAvailable(productionOrigin,bucket,id),true);
+  assert.equal(await bankQrAvailable(stagingOrigin,mediaFixture('fonepay.png').bucket,id),false);
+  assert.equal(await bankQrAvailable(productionOrigin,undefined,id),false);
 });

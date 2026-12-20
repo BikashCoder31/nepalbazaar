@@ -40,7 +40,13 @@ for(const width of [0,360,390,1280,375,1290]) void test(width===390?'public Fone
   }
   const database=requireDatabase(env as unknown as {DB:D1Database});
   const api=await import('../app/api/checkout/route'),cartApi=await import('../app/api/cart/route'),forms=await import('../app/api/forms/[formId]/route'),contacts=await import('../app/api/account/contact-verification/route');
-  const boot=async()=>{const actor=globalThis.publicCheckoutActor!,user=f.sqlite.prepare('SELECT display_name,phone FROM users WHERE id=?').get(actor.userId)!;return{ncmQuotesEnabled:courier,cartScope:await hashOpaqueToken(currentCartToken),paymentCapabilities:await readCheckoutPaymentCapabilities(database,{customerId:actor.userId,fonepay:checkoutFonepay(database,actor.userId),cartHash:await hashOpaqueToken(currentCartToken)}),policyContext:f.policyContext,serviceFee:await getPlatformServiceFee(f.db),deliveryRates:f.rates,customerId:actor.userId,customerEmail:actor.email,customerPhone:user.phone,customerDisplayName:user.display_name,contactStatus:await getContactVerificationStatus(f.db,actor),savedAddresses:await listCustomerAddresses(f.db,actor.userId)};};
+  const boot=async()=>{const actor=globalThis.publicCheckoutActor!,user=f.sqlite.prepare('SELECT display_name,phone FROM users WHERE id=?').get(actor.userId)!;return{ncmQuotesEnabled:courier,cartScope:await hashOpaqueToken(currentCartToken),paymentCapabilities:await readCheckoutPaymentCapabilities(database,{customerId:actor.userId,fonepay:checkoutFonepay(database,actor.userId),cartHash:await hashOpaqueToken(currentCartToken),
+    bankMedia:width ? {APP_ORIGIN:'https://staging.hastabazaar.com',MEDIA:{
+      async get(){
+        const bytes=Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c020000000b4944415478da6364f80f00010501012718e3660000000049454e44ae426082','hex');
+        return {size:bytes.length,httpMetadata:{contentType:'image/png'},body:new Response(Uint8Array.from(bytes)).body};
+      },
+    } as unknown as R2Bucket}:undefined}),policyContext:f.policyContext,serviceFee:await getPlatformServiceFee(f.db),deliveryRates:f.rates,customerId:actor.userId,customerEmail:actor.email,customerPhone:user.phone,customerDisplayName:user.display_name,contactStatus:await getContactVerificationStatus(f.db,actor),savedAddresses:await listCustomerAddresses(f.db,actor.userId)};};
   const code=(await build({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`import React from'react';import{createRoot}from'react-dom/client';import{CheckoutForm}from'./components/commerce/checkout-form';const root=createRoot(document.getElementById('root'));function render(props){root.render(<main className='shell py-8'><CheckoutForm {...props}/></main>)}window.refreshCheckout=async()=>render(await(await fetch('/fixture-boot')).json());render(window.__CHECKOUT_BOOT__);`},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'framework-navigation-only',setup(b){stubFixtureLink(b);stubFixtureImage(b);b.onResolve({filter:/^next\/navigation$/},()=>({path:'navigation',namespace:'fixture'}));b.onLoad({filter:/.*/,namespace:'fixture'},()=>({loader:'js',contents:'export function useRouter(){return{refresh(){}}}'}));}}]})).outputFiles[0].text;
   const css=(await postcss([tailwind()]).process((await readFile('app/globals.css','utf8')).replace("@import 'tailwindcss';","@import 'tailwindcss' source(none);\n@source '../components/commerce/checkout-form.tsx';\n@source '../components/commerce/checkout-steps.tsx';\n@source '../app/account/fonepay/[orderNumber]/page.tsx';\n@source '../components/account/contact-verification.tsx';\n@source '../components/forms';\n@source inline('shell py-8');"),{from:resolve('app/globals.css')})).css;
   await mkdir('.test-artifacts/t31',{recursive:true});
@@ -81,6 +87,18 @@ for(const width of [0,360,390,1280,375,1290]) void test(width===390?'public Fone
    });
    const page=await context.newPage();page.setDefaultTimeout(width?20000:7500);page.on('pageerror',(error:Error)=>errors.push(error.message));await page.goto(origin+'/checkout');
    await openCheckoutPayment(page);
+   if(width && !courier){
+     for(const name of ['Cash on delivery','Manual bank QR or transfer','Fonepay']){
+       const radio=page.getByRole('radio',{name,exact:true});
+       assert.ok(await radio.isVisible(),name);
+       assert.ok(await radio.isEnabled(),name);
+       await radio.check();
+     }
+     assert.ok(await page.getByText(/Place your order to see the bank QR/).isVisible());
+     assert.equal(await page.locator('img[src^="data:image/png;base64,"]').count(),0);
+     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
+     await page.screenshot({path:'.test-artifacts/t31/payment-methods-'+width+'.png',fullPage:true});
+   }
    if(courier){
      const summary=page.locator('aside');
      await summary.getByText(/2 delivery fees even when all parcels go to the same address/).waitFor();

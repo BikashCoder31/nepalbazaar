@@ -182,6 +182,7 @@ function ScopedCheckoutForm({
   const [cart, setCart] = useState<CartData | null>(null);
   const [paymentMethod,setPaymentMethod]=useState<CheckoutPaymentMethod>(paymentCapabilities.cod ? 'cod' :
     paymentCapabilities.manual_bank ? 'manual_bank' : paymentCapabilities.fonepay ? 'fonepay' : 'cod');
+  const bankLabel = paymentCapabilities.bankQr ? 'Manual bank QR or transfer' : 'Manual bank transfer';
   const placeOrderLabel = paymentCapabilities.deliveryTest && !paymentCapabilities.fonepay ? 'Order unavailable' :
     paymentMethod === 'fonepay' ? 'Continue to Fonepay' : paymentMethod === 'manual_bank' ? 'Place bank-transfer order' : 'Place COD order';
   const [useWallet, setUseWallet] = useState(false);
@@ -933,10 +934,12 @@ function ScopedCheckoutForm({
                   </label>
                 ) : null}
                 {paymentCapabilities.manual_bank ? (
-                  <label htmlFor="checkout-pay-bank" aria-label="Manual bank transfer" className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border bg-white p-3.5 ${paymentMethod === 'manual_bank' ? 'border-[#14213d] ring-1 ring-[#14213d]' : 'border-[#d5c1a5]'}`}>
-                    <input className="mt-1 size-4 shrink-0 accent-[#14213d]" type="radio" name="paymentMethod" id="checkout-pay-bank" aria-label="Manual bank transfer" value="manual_bank" checked={paymentMethod === 'manual_bank'} onChange={() => setPaymentMethod('manual_bank')} disabled={submitting} />
-                    <span><span className="flex items-center gap-2 font-semibold"><Landmark className="size-4" aria-hidden="true" />Bank transfer</span>
-                      <span className="mt-1 block text-sm leading-relaxed text-[#465573]">Transfer the total and report the payment within one hour to keep your order open for verification.</span></span>
+                  <label htmlFor="checkout-pay-bank" aria-label={bankLabel} className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border bg-white p-3.5 ${paymentMethod === 'manual_bank' ? 'border-[#14213d] ring-1 ring-[#14213d]' : 'border-[#d5c1a5]'}`}>
+                    <input className="mt-1 size-4 shrink-0 accent-[#14213d]" type="radio" name="paymentMethod" id="checkout-pay-bank" aria-label={bankLabel} value="manual_bank" checked={paymentMethod === 'manual_bank'} onChange={() => setPaymentMethod('manual_bank')} disabled={submitting} />
+                    <span><span className="flex items-center gap-2 font-semibold"><Landmark className="size-4" aria-hidden="true" />{bankLabel}</span>
+                      <span className="mt-1 block text-sm leading-relaxed text-[#465573]">{paymentCapabilities.bankQr
+                        ? 'Place your order to see the bank QR and account details. Pay once, then report your payment within one hour. Our team will check it.'
+                        : 'Place your order to see the bank details. Transfer the total and report your payment within one hour. Our team will check it.'}</span></span>
                   </label>
                 ) : null}
                 {paymentCapabilities.fonepay ? (

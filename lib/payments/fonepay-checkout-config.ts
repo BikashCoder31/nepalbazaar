@@ -39,13 +39,14 @@ export function readMerchant(environment: Record<string, string | undefined>, ex
       environment.HASTABAZAAR_PAYMENT_MODE === 'simulated') return null;
   const staging = mode === 'staging-restricted' || mode === 'staging-status';
   const deliveryTest = mode === 'restricted-delivery';
+  const staffPickup = mode === 'public-manual';
   const restricted = mode === 'restricted' || staging || deliveryTest;
   const stagingUntil = staging ? stagingDeadline(environment) : null;
   if (staging) {
     if (!stagingUntil) return null;
   } else if (environment.APP_ORIGIN !== 'https://hastabazaar.com' ||
       environment.FONEPAY_STAGING_APPROVED_ORIGIN || environment.FONEPAY_STAGING_STARTED_AT ||
-      (!restricted && mode !== 'public' && mode !== 'off')) return null;
+      (!restricted && !staffPickup && mode !== 'public' && mode !== 'off')) return null;
   const paused = mode === 'off' || mode === 'staging-status' || (stagingUntil !== null && Date.now() >= stagingUntil);
   if (paused && !existing) return null;
   const {
@@ -56,8 +57,11 @@ export function readMerchant(environment: Record<string, string | undefined>, ex
   } = environment;
   const maxAmountPaisa = Number(amountLimit);
   const deliverySellerId = environment.FONEPAY_CHECKOUT_TEST_SELLER_ID;
-  if (deliveryTest && (
-      ![deliverySellerId, buyerId, productId].every(id => /^[a-zA-Z0-9:_-]{1,100}$/.test(id ?? '')) ||
+  // Require a clean switch out of the test. Release verified orders for packing
+  // while leaving each pickup request to Dispatch.
+  if (staffPickup && (buyerId || productId || deliverySellerId)) return null;
+  if (deliveryTest && ![deliverySellerId, buyerId, productId].every(id => /^[a-zA-Z0-9:_-]{1,100}$/.test(id ?? ''))) return null;
+  if ((deliveryTest || staffPickup) && (
       environment.FONEPAY_AUTO_RELEASE !== 'on' || environment.NCM_AUTO_BOOK_STAFF_ID ||
       environment.NCM_DEMO_API_TOKEN || !environment.NCM_API_TOKEN ||
       !/^https:\/\/portal\.nepalcanmove\.com\/?$/.test(environment.NCM_API_BASE_URL ?? '') ||

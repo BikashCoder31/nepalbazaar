@@ -5,8 +5,8 @@ import { automaticPickupActor, ncmApiConfiguration } from '../../lib/shipping/ne
 const args = process.argv.slice(2);
 const mode = args.length === 1 ? args[0] : '';
 if (mode === '--help') {
-  console.log('Usage: node check-order-settings.mjs --restricted | --restricted-delivery | --staging-restricted | --staging-status | --public');
-} else if (!['--restricted', '--restricted-delivery', '--staging-restricted', '--staging-status', '--public'].includes(mode)) {
+  console.log('Usage: node check-order-settings.mjs --restricted | --restricted-delivery | --staging-restricted | --staging-status | --public | --public-manual');
+} else if (!['--restricted', '--restricted-delivery', '--staging-restricted', '--staging-status', '--public', '--public-manual'].includes(mode)) {
   console.error('Choose a restricted pilot, staging status check or public checkout check.');
   process.exitCode = 1;
 } else {
@@ -24,7 +24,7 @@ if (mode === '--help') {
       issues.push('Check the Fonepay signing key, its location, file permissions and passphrase.');
     }
   }
-  const pilot = mode !== '--public';
+  const pilot = mode !== '--public' && mode !== '--public-manual';
   const keys = [env.ORDER_EMAIL_JOB_SECRET];
   if (mode === '--restricted-delivery') {
     if (!merchant?.deliverySellerId || !merchant.autoRelease || merchant.publicCheckout ||
@@ -39,7 +39,7 @@ if (mode === '--help') {
       issues.push('Automatic release of verified payments is off.');
     if (!ncmApiConfiguration(env) || env.HASTABAZAAR_RUNTIME_ENV !== 'production' || env.NCM_DEMO_API_TOKEN)
       issues.push('Check the Nepal Can Move live API address and token. Remove demo settings.');
-    else if (!automaticPickupActor(env))
+    else if (mode === '--public' && !automaticPickupActor(env))
       issues.push('Set the staff account for automatic pickup.');
     keys.push(env.NCM_WEBHOOK_KEY);
   }
@@ -58,6 +58,8 @@ if (mode === '--help') {
       ? 'Test settings passed offline. Check the buyer, item, shop and delivery price. Staff must request pickup.'
       : mode.startsWith('--staging-')
       ? 'Private staging settings passed offline. No payment was made. Keep the order on hold.'
+      : mode === '--public-manual'
+      ? 'Public payment settings passed the offline check. Staff must book each pickup. Check rates and pickup branches before launch.'
       : pilot
       ? 'Fonepay pilot settings passed the offline check. Keep the parcel on hold and verify the payment privately.'
       : 'Order settings passed the offline check. Still verify provider access, staff permissions, pickup branches and scheduled runs.');

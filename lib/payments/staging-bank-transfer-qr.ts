@@ -30,11 +30,22 @@ export async function readBankTransferQrs(
 ): Promise<BankTransferQr[]> {
   const { accountVersionId, requiresAccountReview } = order.instruction;
   const waiting = order.state === 'awaiting_payment' || order.state === 'partially_paid';
-  if (!origin || !permittedOrigins.has(origin) || !bucket || !waiting || order.now >= order.cutoffAt ||
-      order.remainingPaisa <= 0 || requiresAccountReview || !/^[a-zA-Z0-9_-]{1,160}$/.test(accountVersionId)) {
-    return [];
-  }
+  if (!waiting || order.now >= order.cutoffAt || order.remainingPaisa <= 0 || requiresAccountReview) return [];
+  return loadPosters(origin, bucket, accountVersionId);
+}
 
+// Only send a yes/no answer to checkout. Keep the images behind the order's
+// own payment checks and look them up again against its saved account.
+export async function bankQrAvailable(
+  origin: string | undefined, bucket: Pick<R2Bucket, 'get'> | undefined, accountVersionId: string,
+): Promise<boolean> {
+  return (await loadPosters(origin, bucket, accountVersionId)).length === posters.length;
+}
+
+async function loadPosters(
+  origin: string | undefined, bucket: Pick<R2Bucket, 'get'> | undefined, accountVersionId: string,
+): Promise<BankTransferQr[]> {
+  if (!origin || !permittedOrigins.has(origin) || !bucket || !/^[a-zA-Z0-9_-]{1,160}$/.test(accountVersionId)) return [];
   try {
     const codes = await Promise.all(posters.map(async ({ name, fileName }) => {
       const image = await bucket.get(`private/company-bank-qr/${accountVersionId}/${fileName}`);
