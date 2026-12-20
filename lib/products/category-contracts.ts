@@ -1,8 +1,9 @@
+import {removedTaxonomySql} from '../catalog/taxonomy';
 import {giftOccasionIssue,productGiftOccasionIds} from './gift-occasion-policy';
 import {staffMutationGuard} from '../db/repositories/staff-mutation-guard';
 import {commandReceipt,type CommandContext} from '../workflows/contracts';
 import {operationalBusinessNotificationStatements} from '../operations/business-notifications';
-import {productDetailGroups,productDetailKeys,evaluateCategoryReadiness,type CategoryContract,type CategoryDetailModel,type CategoryRule,type ProductDetailAnswers} from './category-fields';
+import {basicCategoryChecks,productDetailGroups,productDetailKeys,evaluateCategoryReadiness,type CategoryContract,type CategoryDetailModel,type CategoryRule,type ProductDetailAnswers} from './category-fields';
 export {evaluateCategoryReadiness} from './category-fields';
 export class CategoryContractError extends Error {constructor(message:string,readonly status=409){super(message);}}
 class CategoryAuthorityError extends CategoryContractError {constructor(message:string){super(message,403);}}
@@ -32,14 +33,99 @@ export async function readCategoryReviewSubmission(db: D1Database, caseId: strin
  const detail=receipt?JSON.parse(receipt.detail) as {intent?:string;categoryReviewPending?:boolean}|null:null;
  return detail?.intent==='review'&&detail.categoryReviewPending===true?receipt:null;
 }
+// A receipt for this exact, fixed default is the Super Admin's standing decision.
+// The catalog editor cannot supply policy fields when adding a category.
+const basicAction = 'category.basic.enabled';
+const basicSubject = 'standard-products-v1';
+export const basicCategoryAuthorizationSql = `EXISTS(
+  SELECT 1 FROM audit_logs approval WHERE approval.action='category.basic.enabled'
+    AND approval.subject_type='category_defaults' AND approval.subject_id='standard-products-v1'
+    AND approval.command_key IS NOT NULL AND approval.command_digest IS NOT NULL
+    AND approval.command_result_json IS NOT NULL
+)`;
+
+export async function basicCategoryChecksEnabled(db: D1Database) {
+  const row = await db.prepare(`SELECT CASE WHEN ${basicCategoryAuthorizationSql} THEN 1 ELSE 0 END AS enabled`)
+    .first<{enabled:number}>();
+  return Number(row?.enabled) === 1;
+}
+
+// The caller must guard permission and category creation or the exact missing set
+// in the same transaction. Inserts only. Existing versions can never be replaced.
+export function initialBasicCategoryStatements(db: D1Database, categoryId: string, actorId: string,
+  now: number, reason: string): D1PreparedStatement[] {
+  const version = crypto.randomUUID();
+  return [
+    db.prepare(`INSERT INTO category_template_versions
+      (id,category_id,version,contract_json,created_by,created_at,reason) VALUES(?,?,?,?,?,?,?)`)
+      .bind(version,categoryId,1,JSON.stringify(basicCategoryChecks()),actorId,now,text(reason,10,1000)),
+    db.prepare(`INSERT INTO category_template_states
+      (category_id,version_id,revision,last_event_id,updated_by,updated_at) VALUES(?,?,?,?,?,?)`)
+      .bind(categoryId,version,0,version,actorId,now),
+  ];
+}
+
+const missingCategory = `NOT ${removedTaxonomySql('category','c.id')}
+  AND NOT EXISTS(SELECT 1 FROM category_template_states head WHERE head.category_id=c.id)`;
+const categoryListChanged = 'The category list changed. Refresh the page and check the names again.';
+
+export async function applyBasicCategoryChecks(db: D1Database, context: CommandContext,
+  input: {categoryIds: string[]; reason: string}) {
+  const authority = await staffMutationGuard(db,context.actorId,'catalog.manage',CategoryAuthorityError,'super_admin');
+  const reason = text(input.reason,10,1000);
+  if (context.expectedRevision !== null || !Array.isArray(input.categoryIds) ||
+      input.categoryIds.some(id=>typeof id!=='string'||!/^[A-Za-z0-9_-]{1,160}$/.test(id)) ||
+      new Set(input.categoryIds).size !== input.categoryIds.length)
+    throw new CategoryContractError('Refresh the category list and check the names again.',400);
+  const ids = [...input.categoryIds].sort();
+  const source = {action:basicAction,subjectType:'category_defaults',subjectId:basicSubject,auditReason:reason};
+  const receiptFor = async () => {
+    try { return await commandReceipt(db,context,source,{ids,reason}); }
+    catch (error) {
+      if (error instanceof Error && error.message.startsWith('Request reference was already used'))
+        throw new CategoryContractError('This request was used for another change. Refresh the page first.');
+      throw error;
+    }
+  };
+  const receipt = await receiptFor();
+  if (receipt.replayed) return receipt.result as {applied:number;future:true};
+  const {results} = await db.prepare(`SELECT c.id,c.updated_at AS updatedAt,
+    EXISTS(SELECT 1 FROM category_template_versions v WHERE v.category_id=c.id) AS hasHistory
+    FROM categories c WHERE ${missingCategory}`).all<{id:string;updatedAt:number;hasHistory:number}>();
+  const expected = new Set(ids);
+  if (results.length !== ids.length || results.some(row=>!expected.has(row.id)))
+    throw new CategoryContractError(categoryListChanged);
+  if (results.some(row=>Number(row.hasHistory)!==0))
+    throw new CategoryContractError('A category has saved rules without a current version. Ask support to check its history first.');
+  const result = {applied:ids.length,future:true as const};
+  const checks = guard(db,`(SELECT COUNT(*) FROM categories c WHERE ${missingCategory})=?`,[ids.length]);
+  const writes: D1PreparedStatement[] = [];
+  for (const row of results) {
+    checks.push(...guard(db,`EXISTS(SELECT 1 FROM categories c WHERE c.id=? AND c.updated_at=?
+      AND ${missingCategory} AND NOT EXISTS(SELECT 1 FROM category_template_versions v WHERE v.category_id=c.id))`,
+      [row.id,row.updatedAt]));
+    writes.push(...initialBasicCategoryStatements(db,row.id,context.actorId,context.now,reason));
+  }
+  try {
+    // One receipt for this setup. No product actions or mail per category.
+    await db.batch([...authority.statements,...checks,...writes,receipt.insert(result)]);
+  } catch (error) {
+    const retry = await receiptFor();
+    if (retry.replayed) return retry.result as typeof result;
+    if (/constraint|conflict|duplicate/i.test(String(error))) throw new CategoryContractError(categoryListChanged);
+    throw new CategoryContractError('We could not confirm the change. Try the same request again.',503);
+  }
+  return result;
+}
+
 export async function publishCategoryContract(db:D1Database,context:CommandContext,input:{categoryId:string;contract:unknown;reason:string}){
  const authority=await staffMutationGuard(db,context.actorId,'catalog.manage',CategoryAuthorityError,'super_admin'),contract=parseCategoryContract(input.contract),reason=text(input.reason,10,1000);
  const payload={...input,contract,reason},source={action:'category.contract.published',subjectType:'category',subjectId:input.categoryId},receipt=await commandReceipt(db,context,source,payload);
  if(receipt.replayed)return receipt.result as {versionId:string;revision:number};
- const category=await db.prepare('SELECT id,updated_at AS updatedAt FROM categories WHERE id=?').bind(input.categoryId).first<{id:string;updatedAt:number}>();if(!category)throw new CategoryContractError('Create the actual category before reviewing its contract.');
+ const category=await db.prepare(`SELECT id,updated_at AS updatedAt FROM categories c WHERE c.id=? AND NOT ${removedTaxonomySql('category','c.id')}`).bind(input.categoryId).first<{id:string;updatedAt:number}>();if(!category)throw new CategoryContractError('Create the actual category before reviewing its contract.');
  const current=await db.prepare('SELECT revision FROM category_template_states WHERE category_id=?').bind(input.categoryId).first<{revision:number}>();if(context.expectedRevision!==(current?String(current.revision):null))throw new CategoryContractError('The category contract changed. Compare the current version before publishing.');
  const versionId=crypto.randomUUID(),revision=(current?.revision??-1)+1;
- try{await db.batch([...authority.statements,...guard(db,'EXISTS(SELECT 1 FROM categories WHERE id=? AND updated_at=?)',[category.id,category.updatedAt]),...guard(db,current?'EXISTS(SELECT 1 FROM category_template_states WHERE category_id=? AND revision=?)':'NOT EXISTS(SELECT 1 FROM category_template_states WHERE category_id=?)',current?[category.id,current.revision]:[category.id]),
+ try{await db.batch([...authority.statements,...guard(db,`EXISTS(SELECT 1 FROM categories c WHERE c.id=? AND c.updated_at=? AND NOT ${removedTaxonomySql('category','c.id')})`,[category.id,category.updatedAt]),...guard(db,current?'EXISTS(SELECT 1 FROM category_template_states WHERE category_id=? AND revision=?)':'NOT EXISTS(SELECT 1 FROM category_template_states WHERE category_id=?)',current?[category.id,current.revision]:[category.id]),
   db.prepare('INSERT INTO category_template_versions(id,category_id,version,contract_json,created_by,created_at,reason) VALUES(?,?,?,?,?,?,?)').bind(versionId,category.id,revision+1,JSON.stringify(contract),context.actorId,context.now,reason),
   current?db.prepare('UPDATE category_template_states SET version_id=?,revision=?,last_event_id=?,updated_by=?,updated_at=? WHERE category_id=?').bind(versionId,revision,versionId,context.actorId,context.now,category.id):db.prepare('INSERT INTO category_template_states(category_id,version_id,revision,last_event_id,updated_by,updated_at) VALUES(?,?,?,?,?,?)').bind(category.id,versionId,revision,versionId,context.actorId,context.now),
   ...await operationalBusinessNotificationStatements(db,{kind:'category.policy',sourceId:category.id,eventId:versionId,actorId:context.actorId,now:context.now,status:'published'}),receipt.insert({versionId,revision})]);}

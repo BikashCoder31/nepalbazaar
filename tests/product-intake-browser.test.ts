@@ -667,7 +667,7 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
 
   const blockedReview={actorId:'reviewer',requestId:'category-review-before-policy',expectedRevision:String(submittedCase.revision),now:++clock};
   const triageInput={caseId:submittedCase.caseId,versionId:submittedCase.versionId,outcome:'reviewing' as const,sellerMessage:'Continue reviewing the original product submission.'};
-  await assert.rejects(triageProductIntake(f.db,blockedReview,triageInput),/reviewed category contract/);
+  await assert.rejects(triageProductIntake(f.db,blockedReview,triageInput),/A Super Admin needs to check this category/);
   await publishCategoryContract(f.db,{actorId:'reviewer',requestId:'late-gifting-policy',expectedRevision:null,now:++clock},
    {categoryId:'late-gifting',contract:generic,reason:'Review the active fictional category for the original seller submission'});
   await owner.reload();

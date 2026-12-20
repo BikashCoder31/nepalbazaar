@@ -7,7 +7,10 @@ import { requireStaffPage } from '@/lib/auth/staff';
 import { requireDatabase } from '@/lib/db/d1';
 import { listManagedTaxonomy } from '@/lib/db/repositories/catalog-admin';
 import { CategoryPolicyManager } from '@/components/admin/category-policy-manager';
-import { getCategoryContractWorkspace } from '@/lib/products/category-contracts';
+import {
+  basicCategoryChecksEnabled,
+  getCategoryContractWorkspace,
+} from '@/lib/products/category-contracts';
 
 export default async function AdminCatalogPage({
   searchParams,
@@ -69,6 +72,9 @@ export default async function AdminCatalogPage({
   }
 
   // Read all current versions in one query. A failed lookup must never look like a new category.
+  const basicChecksEnabled = await basicCategoryChecksEnabled(db).catch(
+    () => false,
+  );
   const reviewedCategoryIds = superAdmin
     ? await db
         .prepare(`SELECT category_id AS id FROM category_template_states`)
@@ -84,6 +90,7 @@ export default async function AdminCatalogPage({
       <CatalogManager
         {...taxonomy}
         reviewedCategoryIds={reviewedCategoryIds}
+        basicChecksEnabled={basicChecksEnabled}
         initialTab={params?.view === 'occasions' ? 'occasions' : 'categories'}
         canManageParents={superAdmin}
       />

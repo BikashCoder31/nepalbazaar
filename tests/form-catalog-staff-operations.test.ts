@@ -152,7 +152,7 @@ function fixture(fields: unknown[] = [{ id: 'context_note', key: 'context_note',
     if (statement.trim()) sqlite.exec(statement);
   // Keep the isolated legacy-operation fixture on the actual retained source
   // contracts; classification must still reject a linked publication workspace.
-  for (const migration of ['0092_product_intake_workspace.sql', '0093_product_publication_versions.sql', '0151_form_health_records.sql'])
+  for (const migration of ['0087_category_contracts_intake.sql', '0092_product_intake_workspace.sql', '0093_product_publication_versions.sql', '0151_form_health_records.sql'])
     for (const statement of readFileSync(`drizzle/${migration}`, 'utf8').split('--> statement-breakpoint'))
       if (statement.trim()) sqlite.exec(statement);
   for (const formId of ['staff.catalog', 'staff.product-classification', 'staff.exception-work', 'staff.invoice-adjustment', 'staff.managed-maker-activation', 'staff.parcel-control'])
@@ -666,7 +666,7 @@ void test('parcel route validates published fields without accepting protected c
   } finally { sqlite.close(); }
 });
 
-void test('taxonomy saves one contextual answer on the exact new entry and exact replay', async () => {
+void test('taxonomy saves one contextual answer and standard checks on the exact new category and replay', async () => {
   const { sqlite, database } = fixture();
   try {
     const options = { kind: 'category' as const, actorId: 'admin', input: { slug: 'new-category', nameEn: 'New Category', nameNe: 'New Category', isActive: true, sortOrder: 10 }, requestId: 'catalog-one', now: 100, form: answer('staff.catalog', 'catalog-one') };
@@ -674,6 +674,13 @@ void test('taxonomy saves one contextual answer on the exact new entry and exact
     const row = sqlite.prepare(`SELECT form_id AS formId,request_id AS requestId,subject_type AS subjectType,subject_id AS subjectId,actor_id AS actorId FROM form_answer_sets`).get() as Record<string, unknown>;
     assert.deepEqual({ ...row }, { formId: 'staff.catalog', requestId: 'catalog-one', subjectType: 'category', subjectId: id, actorId: 'admin' });
     assert.equal(await saveTaxonomy(database, options), id);
+    const policy = sqlite.prepare(`SELECT v.version, v.created_by, s.revision, s.last_event_id=v.id AS linked
+      FROM category_template_versions v JOIN category_template_states s ON s.version_id=v.id
+      WHERE v.category_id=? AND s.category_id=v.category_id`).get(id);
+    assert.deepEqual({ ...policy }, { version: 1, created_by: 'admin', revision: 0, linked: 1 });
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM category_template_versions').get()?.n, 1);
+    assert.equal(sqlite.prepare(`SELECT json_extract(next_json, '$.basicCategoryChecks') AS applied
+      FROM audit_logs WHERE action='catalog.category.created' AND subject_id=?`).get(id)?.applied, 1);
     assert.equal((sqlite.prepare('SELECT COUNT(*) AS count FROM form_answer_sets').get() as { count: number }).count, 1);
     await assert.rejects(saveTaxonomy(database, { ...options, input: { ...options.input, nameEn: 'Changed' } }));
     await assert.rejects(saveTaxonomy(database, { ...options, actorId: 'different' }));
@@ -738,6 +745,7 @@ void test('legacy catalogue retries without configured answers retain their prio
     const taxonomy = { kind: 'category' as const, actorId: 'admin', input: { slug: 'legacy', nameEn: 'Legacy', nameNe: 'Legacy', isActive: true, sortOrder: 2 }, requestId: 'legacy-one', now: 100 };
     const id = await saveTaxonomy(database, taxonomy);
     assert.equal(await saveTaxonomy(database, taxonomy), id);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM category_template_versions').get()?.n, 0);
     const classification = { productId: 'product-one', categoryId: 'existing', occasionIds: ['festival'], actorId: 'admin', requestId: 'legacy-classify', now: 100 };
     await classifyProduct(database, classification);
     await classifyProduct(database, classification);
@@ -797,6 +805,7 @@ void test('staff catalogue routes validate published context and protect domain 
     const row = sqlite.prepare('SELECT name_en, name_ne FROM categories WHERE id=?').get(id);
     assert.equal(row?.name_en, 'Renamed Entry');
     assert.equal(row?.name_ne, savedNepaliName);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM category_template_versions WHERE category_id=?').get(id)?.n, 1);
     const classification = await PUT(request('/api/admin/products/product-one/classification', {
       categoryId: 'existing', occasionIds: ['festival'], idempotencyKey: 'class-route-one',
       formVersion: 1, customAnswers: [{fieldId:'context_note',value:'Reviewed product classification'}],
@@ -884,6 +893,8 @@ void test('catalogue publication between route validation and batch commit retur
     assert.equal(response.status, 409);
     assert.equal((await response.json() as { code?: string }).code, 'stale_version');
     assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM categories WHERE slug='race-entry'").get() as { n: number }).n, 0);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM category_template_versions').get()?.n, 0);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM category_template_states').get()?.n, 0);
     assert.equal((sqlite.prepare("SELECT COUNT(*) AS n FROM form_answer_sets WHERE request_id='catalog-race-one'").get() as { n: number }).n, 0);
   } finally { sqlite.close(); }
 });

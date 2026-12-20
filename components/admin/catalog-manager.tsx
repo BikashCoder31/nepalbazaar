@@ -4,6 +4,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { ArrowUpRight, ImagePlus, Plus, X } from 'lucide-react';
 import { taskTime } from '@/lib/admin/task-time';
+import { BasicCheckPreview } from '@/components/admin/category-policy-manager';
 import { CategoryImageEditor } from '@/components/admin/category-image-editor';
 import { categoryImage } from '@/lib/catalog/category-presentation';
 import { occasionImage } from '@/lib/catalog/occasion-presentation';
@@ -52,6 +53,7 @@ export function CatalogManager({
   initialTab = 'categories',
   canManageParents = false,
   reviewedCategoryIds,
+  basicChecksEnabled = false,
 }: {
   categories: readonly ManagedTaxonomyRow[];
   occasions: readonly ManagedTaxonomyRow[];
@@ -59,6 +61,7 @@ export function CatalogManager({
   initialTab?: 'categories' | 'occasions';
   canManageParents?: boolean;
   reviewedCategoryIds?: readonly string[];
+  basicChecksEnabled?: boolean;
 }) {
   return (
     <Tabs defaultValue={initialTab} className="mt-6 gap-4">
@@ -79,12 +82,13 @@ export function CatalogManager({
           Gift occasions ({occasions.length})
         </TabsTrigger>
       </TabsList>
-      <TabsContent value="categories">
+      <TabsContent value="categories" keepMounted>
         <TaxonomySection
           kind="category"
           title="Categories"
           rows={categories}
           reviewedCategoryIds={reviewedCategoryIds}
+          basicChecksEnabled={basicChecksEnabled}
           imagesAvailable
           isSuperAdmin={canManageParents}
         />
@@ -101,6 +105,193 @@ export function CatalogManager({
     </Tabs>
   );
 }
+function CategoryDefaults({
+  rows,
+  reviewed,
+  enabled,
+  onApplied,
+}: {
+  rows: readonly ManagedTaxonomyRow[];
+  reviewed: ReadonlySet<string>;
+  enabled: boolean;
+  onApplied: () => void;
+}) {
+  const [reason, setReason] = useState('');
+  const [status, setStatus] = useState<
+    'ready' | 'saving' | 'retry' | 'conflict' | 'done'
+  >('ready');
+  const [message, setMessage] = useState('');
+  const pending = useRef<string | null>(null);
+  const missing = rows.filter((row) => !reviewed.has(row.id));
+  const existing = rows.filter((row) => reviewed.has(row.id));
+  const canSubmit =
+    reason.trim().length >= 10 &&
+    reason.length <= 1000 &&
+    !/[<>\p{Cc}]/u.test(reason);
+  if (status === 'done' || (!missing.length && enabled)) return null;
+
+  async function applyChecks() {
+    if (!canSubmit || (status !== 'ready' && status !== 'retry')) return;
+    // Keep the exact approved list, decision and request ID if an acknowledgement is lost.
+    pending.current ??= JSON.stringify({
+      action: 'apply_basic',
+      categoryIds: missing.map((row) => row.id).sort(),
+      reason: reason.trim(),
+      requestId: crypto.randomUUID(),
+    });
+    setStatus('saving');
+    setMessage('');
+    try {
+      const response = await fetch('/api/admin/category-contracts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: pending.current,
+      });
+      const result = (await response.json().catch(() => null)) as {
+        applied?: number;
+        future?: boolean;
+        error?: string;
+      } | null;
+      if (response.status === 409) {
+        setStatus('conflict');
+        setMessage(
+          result?.error ||
+            'The category list or rules changed. Refresh and review the latest list before confirming.',
+        );
+        return;
+      }
+      if (
+        !response.ok &&
+        response.status < 500 &&
+        ![408, 429].includes(response.status)
+      ) {
+        pending.current = null;
+        setStatus('ready');
+        setMessage(
+          result?.error ||
+            'We couldn’t save the checks. Check your access and reason, then try again.',
+        );
+        return;
+      }
+      if (
+        !response.ok ||
+        result?.applied !== missing.length ||
+        result.future !== true
+      )
+        throw new Error();
+    } catch {
+      setStatus('retry');
+      setMessage(
+        'We couldn’t confirm the save. Retry the same request to check it safely.',
+      );
+      return;
+    }
+    setStatus('done');
+    onApplied();
+  }
+  return (
+    <details
+      id="basic-category-checks"
+      className="mb-4 scroll-mt-28 rounded-xl border px-4 text-sm leading-5 [overflow-wrap:anywhere]"
+    >
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold">
+        {missing.length
+          ? 'Review basic checks for ' +
+            missing.length +
+            (missing.length === 1 ? ' category' : ' categories')
+          : 'Use basic checks for all future categories'}
+      </summary>
+      <div className="space-y-4 pb-4">
+        <BasicCheckPreview />
+        {missing.length > 0 && (
+          <div>
+            <p className="font-semibold">Categories getting basic checks</p>
+            <p>
+              Filters do not limit this list. Hidden categories stay hidden.
+            </p>
+            <ul className="mt-2 max-h-52 divide-y overflow-y-auto rounded-lg border px-3">
+              {missing.map((row) => (
+                <li key={row.id} className="py-2">
+                  {row.nameEn} · {row.isActive ? 'Active' : 'Hidden'}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {existing.length > 0 && (
+          <details>
+            <summary className="min-h-11 cursor-pointer py-2 font-semibold">
+              Keeping existing rules ({existing.length})
+            </summary>
+            <p>Extra details and proof requirements stay in place.</p>
+            <ul className="mt-1 max-h-40 list-inside list-disc overflow-y-auto">
+              {existing.map((row) => (
+                <li key={row.id}>{row.nameEn}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+        <p>
+          <strong>Future categories</strong> added by any authorized staff
+          member {enabled ? 'will keep using' : 'will automatically use'} these
+          checks. Seller and product approvals are still required.
+        </p>
+        <label className="block">
+          <span className="font-semibold">
+            Why do these checks fit the categories?
+          </span>
+          <span className="block">
+            Write at least 10 characters on one line for the review history.
+          </span>
+          <input
+            type="text"
+            aria-label="Reason for applying basic checks"
+            value={reason}
+            disabled={status !== 'ready'}
+            onChange={(event) => setReason(event.target.value)}
+            minLength={10}
+            maxLength={1000}
+            required
+            className="mt-2 block min-h-11 w-full rounded border p-3"
+          />
+        </label>
+        {reason && !canSubmit && (
+          <p role="alert">
+            Use at least 10 characters. Leave out angle brackets.
+          </p>
+        )}
+        {message && <p role="alert">{message}</p>}
+        {status === 'conflict' ? (
+          <button
+            type="button"
+            className="admin-button min-h-11"
+            onClick={() => window.location.reload()}
+          >
+            Refresh categories
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="admin-primary min-h-11 rounded-lg px-4 py-2 font-semibold text-white disabled:opacity-60"
+            disabled={!canSubmit || status === 'saving'}
+            onClick={() => void applyChecks()}
+          >
+            {status === 'saving'
+              ? 'Saving…'
+              : status === 'retry'
+                ? 'Retry the same request'
+                : !missing.length
+                  ? 'Use basic checks for future categories'
+                  : enabled
+                    ? 'Apply basic checks to the listed categories'
+                    : 'Apply basic checks to listed and future categories'}
+          </button>
+        )}
+      </div>
+    </details>
+  );
+}
+
 function TaxonomySection({
   kind,
   title,
@@ -108,6 +299,7 @@ function TaxonomySection({
   imagesAvailable,
   isSuperAdmin,
   reviewedCategoryIds,
+  basicChecksEnabled = false,
 }: {
   kind: 'category' | 'occasion';
   title: string;
@@ -115,13 +307,14 @@ function TaxonomySection({
   imagesAvailable: boolean;
   isSuperAdmin: boolean;
   reviewedCategoryIds?: readonly string[];
+  basicChecksEnabled?: boolean;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const reviewed = reviewedCategoryIds && new Set(reviewedCategoryIds);
   const needsRules = (row: ManagedTaxonomyRow) =>
-    Boolean(row.isActive && reviewed && !reviewed.has(row.id));
+    Boolean(reviewed && !reviewed.has(row.id));
   const [imageOnly, setImageOnly] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const preview = useRef<HTMLDialogElement>(null);
@@ -136,8 +329,6 @@ function TaxonomySection({
   const [editing, setEditing] = useState<ManagedTaxonomyRow | null>(null);
   const [newMode, setNewMode] = useState(false);
   const [message, setMessage] = useState('');
-  const [savedId, setSavedId] = useState<string | null>(null);
-  const needsSetup = rows.find((row) => row.id === savedId && needsRules(row));
   const [imageDraft, setImageDraft] = useState<string | null | undefined>(
     undefined,
   );
@@ -210,7 +401,6 @@ function TaxonomySection({
           'The response could not be verified. Retry with the same request.',
         );
       setSavedRows(rows);
-      setSavedId(!remove && !imageOnly ? result.id : null);
       if (newMode) {
         setQuery('');
         setFilter('all');
@@ -321,11 +511,14 @@ function TaxonomySection({
           <option value="hidden">
             Hidden ({rows.length - visible.length})
           </option>
-          {kind === 'category' && isSuperAdmin && reviewed && (
-            <option value="rules">
-              Needs rules ({rows.filter(needsRules).length})
-            </option>
-          )}
+          {kind === 'category' &&
+            isSuperAdmin &&
+            reviewed &&
+            (rows.some(needsRules) || filter === 'rules') && (
+              <option value="rules">
+                Pending ({rows.filter(needsRules).length})
+              </option>
+            )}
         </select>
         <Button
           className="admin-primary min-h-11"
@@ -378,9 +571,9 @@ function TaxonomySection({
         )}
         {kind === 'category' && (
           <p>
-            {isSuperAdmin
-              ? 'Choose “Set up rules” once per category to tell sellers what each listing needs.'
-              : 'A Super Admin sets the rules for each category before staff can publish new listings.'}
+            {basicChecksEnabled || isSuperAdmin
+              ? 'Categories you add get basic checks automatically. A Super Admin can add extra rules if needed.'
+              : 'Ask a Super Admin to turn on basic checks for all categories before staff publish new listings.'}
           </p>
         )}
         {kind === 'category' && isSuperAdmin && !reviewed && (
@@ -390,6 +583,24 @@ function TaxonomySection({
           </p>
         )}
       </div>
+      {kind === 'category' && isSuperAdmin && reviewed && (
+        <CategoryDefaults
+          key={JSON.stringify([
+            basicChecksEnabled,
+            rows.map((row) => [row.id, row.updatedAt, reviewed.has(row.id)]),
+          ])}
+          rows={rows}
+          reviewed={reviewed}
+          enabled={basicChecksEnabled}
+          onApplied={() => {
+            if (filter === 'rules') setFilter('all');
+            setMessage(
+              'Basic checks are on for all current and future categories. Existing rules stayed in place.',
+            );
+            router.refresh();
+          }}
+        />
+      )}
       <dialog
         className="admin-tools-picker"
         ref={preview}
@@ -448,14 +659,6 @@ function TaxonomySection({
           {refreshing
             ? 'Catalogue entry saved. Refreshing entries...'
             : message}
-          {!refreshing && needsSetup && isSuperAdmin && (
-            <Link
-              href={rulesLink(needsSetup.id)}
-              className="section-link ml-2 inline-flex min-h-11 items-center font-semibold"
-            >
-              Set up rules for {needsSetup.nameEn}
-            </Link>
-          )}
         </output>
       ) : null}
       <dialog
@@ -672,7 +875,9 @@ function TaxonomySection({
                     : 'If you hide this occasion, buyers and sellers lose this choice. Saved product links stay on file.'}
                   {kind === 'category' &&
                     newMode &&
-                    ' After saving, a Super Admin can set the rules for this category.'}
+                    (isSuperAdmin || basicChecksEnabled
+                      ? ' Basic checks apply automatically.'
+                      : ' A Super Admin can apply basic checks to all categories together.')}
                 </p>
                 <p className="text-muted-foreground sm:col-span-2">
                   {editing?.isFallback
@@ -849,6 +1054,12 @@ function TaxonomySection({
                   {' · '}
                   {row.usageCount}{' '}
                   {row.usageCount === 1 ? 'product' : 'products'}
+                  {needsRules(row) && (
+                    <strong className="text-amber-900">
+                      {' '}
+                      · Awaiting checks
+                    </strong>
+                  )}
                   {!row.isActive && (
                     <strong className="text-amber-900">
                       {' '}
@@ -867,19 +1078,11 @@ function TaxonomySection({
                   isSuperAdmin &&
                   Boolean(row.isActive) && (
                     <Link
-                      className={
-                        needsRules(row)
-                          ? 'inline-flex min-h-11 items-center rounded-lg bg-amber-50 px-3 text-sm font-semibold text-amber-950 underline underline-offset-4'
-                          : 'section-link inline-flex min-h-11 items-center text-sm font-semibold'
-                      }
+                      className="section-link inline-flex min-h-11 items-center text-sm font-semibold"
                       href={rulesLink(row.id)}
-                      aria-label={
-                        (needsRules(row)
-                          ? 'Set up rules for '
-                          : 'Review rules for ') + row.nameEn
-                      }
+                      aria-label={'Review rules for ' + row.nameEn}
                     >
-                      {needsRules(row) ? 'Set up rules' : 'Review rules'}
+                      Review rules
                     </Link>
                   )}
                 {imagesAvailable && (

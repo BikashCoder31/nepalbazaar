@@ -70,7 +70,7 @@ void test('a registered seller can submit the same version after asking for help
     assert.equal(desk?.href,'/admin/products/intakes/'+sent.caseId);
     const staff = {actorId:'reviewer', requestId:'basket-blocked', expectedRevision:String(sent.revision), now:f.now+7};
     const start = {caseId:sent.caseId,versionId:sent.versionId,outcome:'reviewing' as const,sellerMessage:'We are reviewing the details you sent.'};
-    await assert.rejects(triageProductIntake(f.db,staff,start),/reviewed category contract/);
+    await assert.rejects(triageProductIntake(f.db,staff,start),/A Super Admin needs to check this category/);
     assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM products').get()?.n,0);
     await publishCategoryContract(f.db,{...staff,expectedRevision:null,requestId:'basket-policy',now:f.now+8},{
       categoryId:'unmapped',contract:publicationCategory.contract,reason:'Approved the requirements for the fictional basket category.',

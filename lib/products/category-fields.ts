@@ -20,6 +20,9 @@ export const productDetailGroups=definitions.map(([id,label,fields])=>({id,label
 export const productDetailKeys=new Set<string>(productDetailGroups.flatMap(group=>group.fields.map(field=>field.key)));
 export interface CategoryRule {field:ProductDetailKey;reason:string;when?:{field:ProductDetailKey;equals:string};}
 export interface CategoryContract {recommendedGroups:readonly DetailGroupId[];publicationRules:readonly CategoryRule[];orderingRules:readonly CategoryRule[];eligibilityRequirements:readonly string[];labels:Partial<Record<ProductDetailKey,string>>;}
+export function basicCategoryChecks():CategoryContract {
+ return {recommendedGroups:[],publicationRules:[],orderingRules:[],eligibilityRequirements:[],labels:{}};
+}
 export interface CategoryDetailModel {categoryId:string|null;name:string|null;parentId:string|null;status:'unknown'|'unmapped'|'disabled'|'available';versionId:string|null;revision:number|null;contract:CategoryContract|null;groups:{id:DetailGroupId;label:string;recommended:boolean;fields:{key:ProductDetailKey;label:string;intakeRequired:false}[]}[];}
 export type ReadinessIssue={field:string;reason:string;offerId?:string;optionId?:string;code:'missing'|'invalid'|'outside_scope'|'policy'|'eligibility'};
 export const detailText=(answers:ProductDetailAnswers,key:ProductDetailKey)=>{const value=answers[key];return typeof value==='string'?value.trim():Array.isArray(value)?value.join(', ').trim():'';};
@@ -38,7 +41,7 @@ export function productDateRange(answers: ProductDetailAnswers) {
 export function evaluateCategoryReadiness(model:CategoryDetailModel,answers:ProductDetailAnswers,confirmedEligibility:readonly string[]=[]){
  const publication:ReadinessIssue[]=[],ordering:ReadinessIssue[]=[];
  const add=(rows:ReadinessIssue[],field:string,reason:string,code:ReadinessIssue['code']='missing')=>{if(!rows.some(row=>row.field===field&&row.code===code))rows.push({field,reason,code});};
- if(model.status!=='available')add(publication,'categoryId',model.status==='disabled'?'This category is not enabled for new offers. Request an eligible mapping.':'A reviewed category contract is needed; keep this draft and request category help.','policy');
+ if(model.status!=='available')add(publication,'categoryId',model.status==='disabled'?'This category is hidden. Choose a category shown in the shop.':model.status==='unmapped'?'A Super Admin needs to check this category before staff can approve the product.':'Choose a category for your product.','policy');
  const occasionsIssue=giftOccasionIssue(answers.occasionIds);if(occasionsIssue)add(publication,'occasionIds',occasionsIssue,'invalid');
  for(const [field,reason] of [['nameEn','Identify the actual product.'],['descriptionEn','Describe what the customer receives.'],['coverImage','Provide at least one accurate usable cover.'],['unitContents','Identify what one purchase contains.']] as const)if(!detailText(answers,field))add(publication,field,reason);
  const condition=detailText(answers,'condition');if(!condition)add(publication,'condition','Establish that these are unused new goods.');else if(condition!=='new')add(publication,'condition','Used, renewed, refurbished, open-box and display/demo goods are outside this version.','outside_scope');

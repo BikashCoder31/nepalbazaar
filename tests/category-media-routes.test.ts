@@ -245,6 +245,9 @@ for (const width of [390,1366]) void test('catalog image, name and visibility ed
   const { listActiveCategories, listActiveOccasions, listPublicDiscoveryCategories } = await import('../lib/db/repositories/products');
   const { readDiscoveryOccasions } = await import('../lib/catalog/taxonomy-discovery');
   const { POST } = await import('../app/api/admin/catalog/route');
+  const policy = await import('../app/api/admin/category-contracts/route');
+  const {basicCategoryChecksEnabled,getCategoryDetailGroups,publishCategoryContract} = await import('../lib/products/category-contracts');
+  const {basicCategoryChecks} = await import('../lib/products/category-fields');
   const uploads = {
     category: await import('../app/api/admin/catalog/category-media/route'),
     occasion: await import('../app/api/admin/catalog/occasion-media/route'),
@@ -254,13 +257,24 @@ for (const width of [390,1366]) void test('catalog image, name and visibility ed
   try {
     declareOccasionImageFixtureStorage(f.sqlite);
     f.sqlite.exec("INSERT INTO occasions(id,slug,name_en,is_active,sort_order,created_at,updated_at) VALUES ('gift','festival','Festival',1,10,1,1)");
+    f.sqlite.exec("INSERT INTO categories(id,slug,name_en,is_active,sort_order,created_at,updated_at) VALUES ('hidden','hidden','Hidden baskets',0,40,1,1),('reviewed','reviewed','Reviewed goods',1,55,1,1)");
+    const preserved={...basicCategoryChecks(),eligibilityRequirements:['origin_evidence'],publicationRules:[{field:'materials',reason:'Buyers need the fabric type.'}]};
+    await publishCategoryContract(f.db,{actorId:'staff-one',expectedRevision:null,requestId:'fictional-review-check',now:Date.now()},
+      {categoryId:'reviewed',contract:preserved,reason:'A fictional category requiring existing evidence.'});
+    const readRows = async () => ({
+      ...await listManagedTaxonomy(f.db),
+      reviewedCategoryIds:f.sqlite.prepare('SELECT category_id AS id FROM category_template_states').all().map(row=>String(row.id)),
+      basicChecksEnabled:await basicCategoryChecksEnabled(f.db),
+    });
+    const requests:string[]=[];
+    let dropFirstSuccess=true;
     const bundle = await build({
       stdin: { loader: 'tsx', resolveDir: process.cwd(), contents: `
         import React from 'react';
         import {createRoot} from 'react-dom/client';
         import {CatalogManager} from './components/admin/catalog-manager';
         const root=createRoot(document.getElementById('root'));
-        window.render = data => root.render(<CatalogManager {...data} canManageParents reviewedCategoryIds={[]}/>);
+        window.render = data => root.render(<CatalogManager canManageParents {...data}/>);
       ` },
       bundle: true, write: false, platform: 'browser', format: 'iife',
       define: { 'process.env.NODE_ENV': '"production"' },
@@ -281,29 +295,83 @@ for (const width of [390,1366]) void test('catalog image, name and visibility ed
       const request = route.request();
       const {pathname} = new URL(request.url());
       if(pathname === '/') return route.fulfill({contentType:'text/html',body:'<div id="root"></div>'});
-      if(pathname === '/rows') return route.fulfill({json:await listManagedTaxonomy(f.db)});
+      if(pathname === '/rows') return route.fulfill({json:await readRows()});
       if(request.method() !== 'POST') return route.abort();
-      const target = pathname === '/api/admin/catalog' ? POST
+      const bulk=pathname==='/api/admin/category-contracts';
+      if(bulk)requests.push(request.postData()!);
+      const target = bulk ? policy.POST : pathname === '/api/admin/catalog' ? POST
         : pathname === '/api/admin/catalog/category-media' ? uploads.category.POST
         : pathname === '/api/admin/catalog/occasion-media' ? uploads.occasion.POST : null;
       if (!target) return route.abort();
       const response = await target(new Request(request.url(), {method:'POST', headers:{
         origin:'https://category.test','content-type':request.headers()['content-type'],
       },body:new Uint8Array(request.postDataBuffer()!)}));
+      if(bulk&&response.ok&&dropFirstSuccess){
+        dropFirstSuccess=false;
+        return route.fulfill({status:503,json:{error:'Fictional lost response'}});
+      }
       await route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});
     });
     await page.goto('https://category.test/');
     await page.addScriptTag({content:bundle.outputFiles[0].text});
-    const initial = await listManagedTaxonomy(f.db);
-    await page.evaluate(rows => (window as unknown as {render:(data:typeof rows)=>void}).render(rows), initial);
+    const initial = await readRows();
+    const mount=(data:typeof initial & {canManageParents?:boolean}) =>
+      page.evaluate(rows => (window as unknown as {render:(data:typeof rows)=>void}).render(rows),data);
+    const bulk=page.locator('#basic-category-checks');
+    const reason=bulk.getByLabel('Reason for applying basic checks');
+    const review='The basic checks cover all these fictional products.';
+    await mount({...initial,canManageParents:false});
+    await page.getByRole('button',{name:'Edit Food'}).waitFor();
+    assert.equal(await bulk.count(),0);
+
+    // Even if no rows appear missing, future defaults still need authorization.
+    // This stale preview must fail as one unit when the server checks the actual list.
+    await mount({...initial,reviewedCategoryIds:initial.categories.map(row=>row.id)});
+    await bulk.getByText('Use basic checks for all future categories').click();
+    await reason.fill(review);
+    await bulk.getByRole('button',{name:'Use basic checks for future categories'}).click();
+    await bulk.getByRole('button',{name:'Refresh categories'}).waitFor();
+    assert.deepEqual(JSON.parse(requests[0]).categoryIds,[]);
+    assert.deepEqual((await readRows()).reviewedCategoryIds,initial.reviewedCategoryIds);
+    assert.equal(await basicCategoryChecksEnabled(f.db),false);
+    await mount(initial);
+    await page.getByLabel('Show categories').selectOption('hidden');
+    await bulk.getByText(/Review basic checks for/).click();
+    await bulk.getByText('Food · Active').waitFor();
+    await bulk.getByText('Hidden baskets · Hidden').waitFor();
+    await bulk.getByText(/Keeping existing rules/).click();
+    await bulk.getByText('Reviewed goods',{exact:true}).waitFor();
+    const apply=bulk.getByRole('button',{name:'Apply basic checks to listed and future categories'});
+    await reason.fill('too short');
+    assert.equal(await apply.isDisabled(),true);
+    await reason.fill(review);
+    await apply.click();
+    await bulk.getByRole('button',{name:'Retry the same request'}).waitFor();
+    assert.equal(await reason.isDisabled(),true);
+    await bulk.getByText('Hidden baskets · Hidden').waitFor();
+    await page.getByRole('tab',{name:/Gift occasions/}).click();
+    await page.getByRole('tab',{name:/Categories/}).click();
+    await bulk.getByRole('button',{name:'Retry the same request'}).click();
+    await bulk.waitFor({state:'detached'});
+    await page.getByText('Basic checks are on for all current and future categories. Existing rules stayed in place.').waitFor();
+    assert.equal(requests.length,3);
+    assert.equal(requests[1],requests[2]);
+    const expected=initial.categories.filter(row=>!initial.reviewedCategoryIds.includes(row.id)).map(row=>row.id).sort();
+    assert.deepEqual(JSON.parse(requests[1]).categoryIds,expected);
+    assert.equal(JSON.parse(requests[1]).reason,review);
+    assert.deepEqual((await getCategoryDetailGroups(f.db,'reviewed')).contract,preserved);
+    assert.deepEqual((await getCategoryDetailGroups(f.db,'food')).contract,basicCategoryChecks());
+    assert.equal((await getCategoryDetailGroups(f.db,'hidden')).status,'disabled');
+    assert.equal(await basicCategoryChecksEnabled(f.db),true);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='category.basic.enabled'").get()?.n,1);
+    await page.getByLabel('Show categories').selectOption('all');
     for(const [kind,original,name] of [['category','Food','Local food'],['occasion','Festival','Gift festival']] as const){
       if(kind === 'occasion') await page.getByRole('tab',{name:/Gift occasions/}).click();
       const button = (name:string) => page.getByRole('button',{name,exact:true});
       const filter = page.getByLabel('Show '+(kind==='category'?'categories':'gift occasions'),{exact:true});
       if(kind==='category'){
-        await filter.selectOption('rules');
-        assert.equal(await page.getByRole('link',{name:'Set up rules for Food'}).getAttribute('href'),'/admin/catalog?category=food#category-policy');
-        await filter.selectOption('all');
+        assert.equal(await page.getByRole('link',{name:'Review rules for Food'}).getAttribute('href'),'/admin/catalog?category=food#category-policy');
+        assert.equal(await page.getByText('Set up rules',{exact:true}).count(),0);
       }
       const change = (title:string) => button((kind==='category' && title===original ? 'Add image for ' : 'Change image for ')+title);
       await change(original).click();
@@ -347,8 +415,8 @@ for (const width of [390,1366]) void test('catalog image, name and visibility ed
       const sellerChoices = () => kind==='category'?listActiveCategories(f.db):listActiveOccasions(f.db);
       await setVisible(false);
       await filter.selectOption('hidden');
-      await page.getByText(/Hidden from shop and seller form/).waitFor();
-      assert.equal(await page.getByRole('link',{name:'Set up rules for '+name}).count(),0);
+      await page.getByRole('tabpanel').locator('.catalog-entry').filter({hasText:name}).getByText(/Hidden from shop and seller form/).waitFor();
+      assert.equal(await page.getByRole('link',{name:'Review rules for '+name}).count(),0);
       const otherIds = choices.slice(1).map(row=>row.id);
       assert.deepEqual((await sellerChoices()).map(row=>row.id),otherIds);
       const shop = kind==='category'?await listPublicDiscoveryCategories(f.db):(await readDiscoveryOccasions(f.db)).entries;
@@ -371,7 +439,19 @@ for (const width of [390,1366]) void test('catalog image, name and visibility ed
       await page.keyboard.press('Escape');
       await editor.waitFor({state:'hidden'});
     }
-    assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM form_answer_sets WHERE form_id='staff.catalog'").get()?.n,8);
+    await page.getByRole('tab',{name:/Categories/}).click();
+    await page.getByRole('button',{name:'Add category'}).click();
+    const add=page.getByRole('dialog');
+    await add.getByLabel('English name').fill('Future textiles');
+    await add.getByLabel(/Shop link/).fill('future-textiles');
+    await add.getByRole('button',{name:'Save entry'}).click();
+    await page.getByRole('link',{name:'Review rules for Future textiles'}).waitFor();
+    const created=(await listActiveCategories(f.db)).find(row=>row.slug==='future-textiles');
+    assert.ok(created);
+    assert.deepEqual((await getCategoryDetailGroups(f.db,created.id)).contract,basicCategoryChecks());
+    assert.equal(await bulk.count(),0);
+    assert.equal(requests.length,3);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM form_answer_sets WHERE form_id='staff.catalog'").get()?.n,9);
     assert.deepEqual(errors,[]);
   } finally { await browser.close(); f.dispose(); }
 });

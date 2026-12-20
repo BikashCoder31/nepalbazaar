@@ -2,6 +2,7 @@
 import { useId, useRef, useState } from 'react';
 import type { getCategoryContractWorkspace } from '@/lib/products/category-contracts';
 import {
+  basicCategoryChecks,
   productDetailGroups,
   type CategoryContract,
   type CategoryRule,
@@ -9,13 +10,21 @@ import {
 } from '@/lib/products/category-fields';
 type Workspace = Awaited<ReturnType<typeof getCategoryContractWorkspace>>;
 
-const empty = (): CategoryContract => ({
-  recommendedGroups: [],
-  publicationRules: [],
-  orderingRules: [],
-  eligibilityRequirements: [],
-  labels: {},
-});
+export function BasicCheckPreview() {
+  return (
+    <div className="rounded-xl bg-muted/60 p-4 text-sm leading-6">
+      <h3 className="font-semibold">Basic checks for every product</h3>
+      <p>
+        Sellers give the name, category, description, price, photo, pack
+        contents and number of pieces. Items must be new.
+      </p>
+      <p className="mt-2">
+        Staff still review each product. Buyers can order only when the shop can
+        accept orders and stock is confirmed.
+      </p>
+    </div>
+  );
+}
 const fields = productDetailGroups.flatMap((group) => group.fields);
 function RuleRows({
   rules,
@@ -183,7 +192,7 @@ export function CategoryPolicyManager({
   const formId = useId();
   const [workspace, setWorkspace] = useState(initial);
   const [contract, setContract] = useState(() =>
-    structuredClone(initial?.model.contract ?? empty()),
+    structuredClone(initial?.model.contract ?? basicCategoryChecks()),
   );
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false),
@@ -222,7 +231,9 @@ export function CategoryPolicyManager({
       )
         throw new Error();
       setWorkspace(body);
-      setContract(structuredClone(body.model.contract ?? empty()));
+      setContract(
+        structuredClone(body.model.contract ?? basicCategoryChecks()),
+      );
       setReason('');
       setStale(false);
       if (published)
@@ -330,8 +341,8 @@ export function CategoryPolicyManager({
             >
               <p className="text-sm leading-6">
                 {model.status === 'unmapped'
-                  ? 'Sellers can submit products now. A Super Admin sets the checks once before staff can publish them.'
-                  : 'These rules are in place. Changes apply to the whole category.'}{' '}
+                  ? 'A Super Admin can apply basic checks to all categories from the category list, or review this one here. Sellers can already send products for review.'
+                  : 'Basic checks are in place. Only change these rules if this category needs extra details.'}{' '}
                 <span className="block text-muted-foreground">
                   {workspace.productCount}{' '}
                   {workspace.productCount === 1 ? 'product' : 'products'} ·{' '}
@@ -343,19 +354,7 @@ export function CategoryPolicyManager({
                 disabled={busy || uncertain || stale}
                 className="min-w-0 space-y-4"
               >
-                <div className="rounded-xl bg-muted/60 p-4 text-sm leading-6">
-                  <h3 className="font-semibold">
-                    Basic checks for every product
-                  </h3>
-                  <p>
-                    Sellers give the name, category, description, price, photo,
-                    pack contents and number of pieces. Items must be new.
-                  </p>
-                  <p className="mt-2">
-                    Staff still review each product. Buyers can order only when
-                    the shop can accept orders and stock is confirmed.
-                  </p>
-                </div>
+                <BasicCheckPreview />
                 {contract.eligibilityRequirements.length > 0 && (
                   <p className="text-sm">
                     <strong>Proof still required</strong> ·{' '}

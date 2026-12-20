@@ -1,4 +1,9 @@
 import { maximumProductGiftOccasions } from '../../products/gift-occasion-policy';
+import {
+  basicCategoryAuthorizationSql,
+  basicCategoryChecksEnabled,
+  initialBasicCategoryStatements,
+} from '../../products/category-contracts';
 import { categoryOrderSql, fallbackCategorySql, removedTaxonomySql, taxonomyRemovalAction, type TaxonomyKind } from '../../catalog/taxonomy';
 import { buildFormAnswerInsert } from './form-answers';
 import { staffMutationGuard } from './staff-mutation-guard';
@@ -205,6 +210,12 @@ export async function saveTaxonomy(
     throw new CatalogManagementConflictError(
       `${options.kind === 'category' ? 'Category' : 'Occasion'} not found.`,
     );
+  // The server supplies the fixed initial checks. Delegated staff cannot choose
+  // policy fields, and a standing authorization change must abort a stale save.
+  const newCategory = !existing && options.kind === 'category' && !!options.form;
+  const delegated = newCategory && authority?.role === 'admin';
+  const basicCategoryChecks = newCategory && (authority?.role === 'super_admin' ||
+    (delegated && await basicCategoryChecksEnabled(database)));
   const canEditEntry = `id=? AND NOT ${removedTaxonomySql(options.kind, table + '.id')}`;
   if (existing && !await database.prepare(`SELECT 1 FROM ${table} WHERE ${canEditEntry}`).bind(id).first()) {
     throw new CatalogManagementConflictError(`This ${label.toLowerCase()} was removed from the catalogue.`);
@@ -245,6 +256,8 @@ export async function saveTaxonomy(
     await database.batch([
       ...(authority?.statements ?? []),
       ...(parentAuthority?.statements??[]),...parentGuards,
+      ...(delegated ? catalogBatchGuard(database,
+        basicCategoryChecks ? basicCategoryAuthorizationSql : `NOT (${basicCategoryAuthorizationSql})`, []) : []),
       ...(options.form && existing ? catalogBatchGuard(database,
         `EXISTS(SELECT 1 FROM ${table} WHERE ${canEditEntry})`, [id]) : []),
       // A photo-only edit also carries the previous display fields. Never overwrite a newer edit.
@@ -301,6 +314,8 @@ export async function saveTaxonomy(
                 options.now,
                 options.now,
               ),
+      ...(basicCategoryChecks ? initialBasicCategoryStatements(database, id, options.actorId,
+        options.now, 'Apply the standard product checks when creating this category.') : []),
       ...(imageChange && options.input.imageId !== null ? [database.prepare(`UPDATE ${media} SET ${parent}=? WHERE id=? AND ${parent} IS NULL`)
         .bind(id, options.input.imageId!)] : []),
       ...(imageChange ? [database.prepare(`INSERT INTO ${assignments}(${parent},media_id,updated_by,updated_at)
@@ -318,7 +333,9 @@ export async function saveTaxonomy(
           options.kind,
           id,
           imageChange && existing ? JSON.stringify({ imageId: previousImageId }) : null,
-          JSON.stringify({...input,...(parentChange?{parentId:options.input.parentId}:{}),...(options.form?{...(imageChange?{imageId:options.input.imageId}:{}),catalogDigest}:{})}),
+          JSON.stringify({...input,...(parentChange?{parentId:options.input.parentId}:{}),
+            ...(basicCategoryChecks ? {basicCategoryChecks: true} : {}),
+            ...(options.form?{...(imageChange?{imageId:options.input.imageId}:{}),catalogDigest}:{})}),
           options.requestId,
           options.now,
         ),
@@ -328,6 +345,9 @@ export async function saveTaxonomy(
         answers: options.form.answers, now: options.now })] : []),
     ]);
   } catch (error) {
+    if (delegated && error instanceof Error && /constraint/i.test(error.message) &&
+        (await basicCategoryChecksEnabled(database)) !== basicCategoryChecks)
+      throw new CatalogManagementConflictError('The category checks changed. Refresh the catalogue and save this category again.');
     if ((imageChange || options.expectedUpdatedAt !== undefined) && error instanceof Error && /constraint/i.test(error.message))
       throw new CatalogManagementConflictError(`${label} details or image changed. Refresh the entry before saving.`);
     if (error instanceof Error && error.message.includes('UNIQUE constraint'))

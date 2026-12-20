@@ -659,11 +659,10 @@ void test('full refund retains promo consumption and restores only wallet spend'
       /Cash refund: NPR\s*70\.00/,
     );
     assert.match(views.customer, /Promo savings/);
-    assert.match(
-      views.admin.replace(/<[^>]*>/g, ''),
-      /Cash to refundNPR\s*70\.00/,
-    );
-    assert.match(views.admin, /Promo savings \(not refundable\)/);
+    const refundRecord = views.admin.replace(/<[^>]*>/g, '');
+    assert.match(refundRecord, /Cash amountNPR\s*70\.00/);
+    assert.match(refundRecord, /Shopping creditNPR\s*20\.00/);
+    assert.match(refundRecord, /Promo savings left outNPR\s*10\.00/);
     const after = await f.db
       .prepare(
         'SELECT used_count AS usedCount,spent_paisa AS spentPaisa FROM promo_campaigns WHERE id=?',
