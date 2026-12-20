@@ -107,14 +107,21 @@ function ProductIntakeReviewBody({initial,category,categories,sellerName,onRecor
     </>:<p>A staff member with product review access can now continue in Review products.</p>}
   </section>;
   const detailsFields=(work.categoryModel??category).groups.flatMap(group=>group.fields);
-  const issueReason=(issue:(typeof issues)[number])=>issue.field==='categoryId'
-   ?(model.categoryId?'This category is unavailable. Suggest a category that fits the item.':'Choose a category that fits the item, or ask the seller which one fits.')
-   :issue.reason;
+  const issueReason=(issue:(typeof issues)[number])=>{
+   if(issue.field==='categoryId')return model.categoryId?'This category is unavailable. Suggest a category that fits the item.':'Choose a category that fits the item, or ask the seller which one fits.';
+   if(issue.field==='coverImage'&&issue.code==='missing')return 'Ask the seller to upload a clear photo of the product and choose it as the main photo.';
+   if(issue.field==='offers'&&issue.reason==='Choose an offer image from this draft’s attached completed photos.')
+    return 'A product option uses a photo that is no longer attached. Choose a photo from this product or ask the seller to upload it again.';
+   if(issue.field==='unitContents'&&issue.code==='missing')return 'List what the buyer gets when they buy one set.';
+   if(issue.field==='packQuantity')return 'Enter the number of pieces in one set. Use a whole number, starting at 1.';
+   return issue.reason;
+  };
   const selectedOffer=draft.offers.offers.find(row=>row.included);
   const setAnswer=(key:ProductDetailKey,value:string)=>setDraft(old=>({...old,answers:{...old.answers,[key]:value}}));
-  const openResponse=(question:boolean)=>{
+  const openQuestion=(suggestion='')=>{
+   if(suggestion&&!sellerMessage.trim())setSellerMessage(suggestion);
    if(questionSection.current)questionSection.current.open=true;
-   if(question)questionInput.current?.focus();
+   questionInput.current?.focus();
   };
   const openDetails=()=>{
    if(detailsSection.current)detailsSection.current.open=true;
@@ -190,13 +197,13 @@ function ProductIntakeReviewBody({initial,category,categories,sellerName,onRecor
       if(issue.field==='categoryId'){
        input=<select className={inputStyle} value={draft.categoryId??''} onChange={event=>setDraft(old=>({...old,categoryId:event.target.value||null}))}><option value="">Select a category</option>{categories.map(item=><option key={item.id} value={item.id}>{item.nameEn}</option>)}{draft.categoryId&&!categories.some(item=>item.id===draft.categoryId)&&<option value={draft.categoryId}>Saved category needs review</option>}</select>;
       }else if(issue.field==='coverImage'||issue.field==='occasionIds'){
-       input=<button type="button" className={button+' text-sm'} onClick={()=>openResponse(true)}>{issue.field==='coverImage'?'Ask for a photo':'Ask about occasions'}</button>;
+       input=<button type="button" className={button+' text-sm'} onClick={()=>openQuestion(issue.field==='coverImage'?'Could you upload a clear photo of the product and choose it as the main photo?':'Which gift occasions would you suggest for this product?')}>{issue.field==='coverImage'?'Ask for a photo':'Ask about occasions'}</button>;
       }else if(issue.field==='price'&&selectedOffer){
        input=<input className={inputStyle} inputMode="decimal" value={selectedOffer.price} onChange={event=>setDraft(old=>({...old,offers:{...old.offers,offers:old.offers.offers.map(row=>row.id===selectedOffer.id?{...row,price:event.target.value}:row)}}))}/>;
       }else if(issue.field==='publicBase'){
-       input=<button type="button" className={button+' text-sm'} onClick={()=>openResponse(true)}>Ask seller to compare</button>;
+       input=<button type="button" className={button+' text-sm'} onClick={()=>openQuestion('Could you compare your changes with the latest listing and confirm which details to use?')}>Ask seller to compare</button>;
       }else if(!field||['price','compareAtPrice','inventoryQuantity','sellerSku'].includes(issue.field)){
-       input=<button type="button" className={button+' text-sm'} onClick={openDetails}>Open offer details</button>;
+       input=<button type="button" className={button+' text-sm'} onClick={openDetails}>Check product options</button>;
       }else if(field.key==='condition'||yesNoFields.has(field.key)){
        const value=detailText(draft.answers,field.key);
        const choices=field.key==='condition'?[['new','Unused new goods']]:[['yes','Yes'],['no','No']];
@@ -225,6 +232,7 @@ function ProductIntakeReviewBody({initial,category,categories,sellerName,onRecor
    </details>
    <details ref={questionSection} className="[&:not([open])]:hidden">
     <summary className="sr-only">Question for the seller</summary>
+    <p className="mb-2 text-sm">Check the question and edit it if needed. Sending it asks the seller to reply before you continue.</p>
     <label className="grid gap-2 text-sm font-semibold">Question for the seller (at least 4 characters)<textarea ref={questionInput} rows={3} maxLength={4000} value={sellerMessage} onChange={event=>setSellerMessage(event.target.value)} disabled={!canRespond} className="min-h-11 w-full rounded-[10px] border border-[#D3C5AD] p-3 font-normal"/></label>
     <button type="button" className={button+' mt-2 border-[#D3C5AD] text-sm font-semibold'} disabled={!canRespond||sellerMessage.trim().length<4} onClick={()=>triage('needs_information')}>Send question</button>
    </details>
@@ -234,7 +242,7 @@ function ProductIntakeReviewBody({initial,category,categories,sellerName,onRecor
      if(sourceSection.current)sourceSection.current.open=true;
      sourceInput.current?.focus();
     }}>{work.activeProposalId?'Replace my edits and send to the seller':'Send my edits to the seller'}</button>
-    <button type="button" className={button+' border-[#D3C5AD] text-sm font-semibold hover:bg-[#F7F3EC]'} disabled={!canRespond} onClick={()=>openResponse(true)}>Ask the seller a question</button>
+    <button type="button" className={button+' border-[#D3C5AD] text-sm font-semibold hover:bg-[#F7F3EC]'} disabled={!canRespond} onClick={()=>openQuestion()}>Ask the seller a question</button>
    </div>
    </>}
    {outcome}

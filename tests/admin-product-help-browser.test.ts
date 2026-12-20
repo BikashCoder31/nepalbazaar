@@ -125,6 +125,15 @@ void test('staff see the right category, who can set its rules and the next step
       await page.getByText('Describe what the customer receives.',{exact:true}).waitFor();
       assert.equal(await rules.count(),0);
       await ask.waitFor();
+      await page.getByText(/Ask the seller to upload a clear photo/).waitFor();
+      const photo=page.getByRole('button',{name:'Ask for a photo'});
+      await photo.click();
+      const question=page.getByLabel(/Question for the seller/);
+      assert.match(await question.inputValue(),/clear photo/);
+      await question.fill('Could you show the back of the item too?');
+      await photo.click();
+      assert.equal(await question.inputValue(),'Could you show the back of the item too?');
+      assert.deepEqual(writes,['triage']);
       await widths();
     }finally{await browser.close();}
   }finally{f.dispose();}
