@@ -99,8 +99,15 @@ void test('homepage craft guide has a named heading and responsive descriptive p
   assert.ok(section.includes(`<h2 id="${headingId}"`));
   assert.match(section, /src="\/homepage\/maker-hands-hero\.webp"/);
   assert.match(section, /alt="[^"]*Hands[^"]*terracotta[^"]*"/i);
-  assert.equal((section.match(/data-media-frame="cover"/g) ?? []).length, 5);
-  assert.equal((section.match(/data-media-mode="cover"/g) ?? []).length, 5);
+  const cards = section.match(/<figure\b[\s\S]*?<\/figure>/g) ?? [];
+  assert.equal(cards.length, 5);
+  for (const card of cards) {
+    // Each card reserves a slot for the animation and one for the deferred photo.
+    assert.match(card, /<div\b[^>]*data-media-frame="cover"/);
+    assert.match(card, /<span\b[^>]*data-media-frame="cover"/);
+    assert.match(card, /<noscript><img\b[^>]*data-media-mode="cover"/);
+    assert.equal((card.match(/<img\b/g) ?? []).length, 1);
+  }
 });
 
 void test('homepage keeps the footer CTA and surrounding customer care sections intact', async () => {

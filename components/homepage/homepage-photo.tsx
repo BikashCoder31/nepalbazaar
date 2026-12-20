@@ -1,8 +1,9 @@
 'use client';
 
 import Image from 'next/image';
-import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { homepageHeroStaticAssets } from '@/lib/homepage/hero-static-assets';
+import { mediaFrameClass, mediaObjectClass } from '@/lib/media/responsive-media';
 
 const artwork = homepageHeroStaticAssets();
 
@@ -19,9 +20,17 @@ function displayedArtwork(src: string) {
   }
 }
 
-type PhotoProps = ComponentProps<typeof Image> & { src: string; active?: boolean };
+type PhotoProps = {
+  src: string;
+  active?: boolean;
+  alt: string;
+  sizes: string;
+  className: string;
+  fill: true;
+  'data-media-mode': 'cover';
+};
 
-export function HomepagePhoto({ src, active = true, ...props }: PhotoProps) {
+export function HomepagePhoto({ src, active = true, alt, sizes, className }: PhotoProps) {
   const marker = useRef<HTMLSpanElement>(null);
   const [photo, setPhoto] = useState<{ original: string; displayed: string }>();
   const ready = photo?.original === src;
@@ -43,14 +52,19 @@ export function HomepagePhoto({ src, active = true, ...props }: PhotoProps) {
     return () => observer.disconnect();
   }, [active, ready, src]);
 
-  if (!ready) return (
-    <>
-      <span aria-hidden="true" className="absolute inset-0" ref={marker} />
-      <noscript><Image {...props} src={src} loading="lazy" /></noscript>
-    </>
+  const shared = ready && photo.displayed !== src;
+  return (
+    <span ref={marker} data-media-frame="cover" className={mediaFrameClass('cover', 'block aspect-square h-full w-full')}>
+      {ready ? (
+        <Image src={photo.displayed} alt={alt} fill sizes={sizes} data-media-mode="cover"
+          className={mediaObjectClass('cover', className)} loading="lazy" unoptimized={shared}
+          onError={shared ? () => setPhoto({ original: src, displayed: src }) : undefined} />
+      ) : (
+        <noscript>
+          <Image src={src} alt={alt} fill sizes={sizes} data-media-mode="cover"
+            className={mediaObjectClass('cover', className)} loading="lazy" />
+        </noscript>
+      )}
+    </span>
   );
-
-  const shared = photo.displayed !== src;
-  return <Image {...props} src={photo.displayed} loading="lazy" unoptimized={shared}
-    onError={shared ? () => setPhoto({ original: src, displayed: src }) : undefined} />;
 }
