@@ -1,6 +1,6 @@
 'use client';
 
-import Image from 'next/image';
+import { HomepagePhoto } from './homepage-photo';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -90,7 +90,11 @@ export function HomepageOccasionCarousel({
     [slides],
   );
   const [api, setApi] = useState<CarouselApi>();
-  const [current, setCurrent] = useState(0);
+  const initialIndex = Math.max(
+    0,
+    enabledSlides.findIndex((slide) => slide.id === initialSlideId),
+  );
+  const [current, setCurrent] = useState(initialIndex);
   const [announcement, setAnnouncement] = useState('');
   const {
     reset: resetAutoplay,
@@ -99,10 +103,6 @@ export function HomepageOccasionCarousel({
   } = useSliderAutoplay(api, enabledSlides.length, false, {
     manualHoldMs: 12_000, pauseOnPointerFocus: false,
   });
-  const initialIndex = Math.max(
-    0,
-    enabledSlides.findIndex((slide) => slide.id === initialSlideId),
-  );
 
   useEffect(() => {
     if (!api) return;
@@ -231,7 +231,8 @@ export function HomepageOccasionCarousel({
                         data-theme={card.theme}
                       >
                         <span data-media-frame="cover" className={mediaFrameClass('cover', `aspect-square ${styles.photo}`)}>
-                          <Image
+                          <HomepagePhoto
+                            active={index === current}
                             src={occasionCardPhoto(card.destination)}
                             alt=""
                             data-media-mode="cover"

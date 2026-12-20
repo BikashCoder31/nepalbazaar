@@ -4,7 +4,7 @@ import { ParallaxImage } from './parallax-image';
 
 import Link from 'next/link';
 import { Banknote, CircleHelp, RotateCcw, ShieldCheck } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { companySloganParts } from '@/lib/content/company-details';
 import { useSliderAutoplay } from '@/lib/homepage/slider-autoplay';
@@ -52,6 +52,14 @@ const shortLabels: Record<string, string> = {
   'hero-meaningful-gifts': 'Gifting',
 };
 
+// Native lazy loading can fetch adjacent (inert) stories. Mount a photo or
+// video only on selection, then keep the outgoing frame for the slide animation.
+function OpenedHeroMedia({ active, children }: { active: boolean; children: ReactNode }) {
+  const [opened, setOpened] = useState(active);
+  if (active && !opened) setOpened(true);
+  return active || opened ? children : null;
+}
+
 export function HomepageHeroCarousel({
   slides,
   returnDays,
@@ -71,6 +79,7 @@ export function HomepageHeroCarousel({
   const [current, setCurrent] = useState(0);
   const [announcement, setAnnouncement] = useState('');
   const hero = useRef<HTMLElement>(null);
+  const [offscreen, setOffscreen] = useState(false);
   const videos = useRef(new Map<number, HTMLVideoElement>());
   const [playingVideo, setPlayingVideo] = useState<number | null>(null);
   const {
@@ -79,12 +88,19 @@ export function HomepageHeroCarousel({
     paused,
     progress,
     interactionProps,
-  } = useSliderAutoplay(api, enabledSlides.length, playingVideo !== null, {
+  } = useSliderAutoplay(api, enabledSlides.length, offscreen || playingVideo !== null, {
     delayMs: heroAdvanceDelayMs(enabledSlides[current]?.mediaType ?? 'image', enabledSlides[current]?.durationSeconds),
     manualHoldMs: 12_000,
     pauseOnPointerFocus: false,
     trackProgress: true,
   });
+
+  useEffect(() => {
+    if (!hero.current || !window.IntersectionObserver) return;
+    const observer = new IntersectionObserver(([entry]) => setOffscreen(!entry.isIntersecting));
+    observer.observe(hero.current);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!api) return;
@@ -223,47 +239,56 @@ export function HomepageHeroCarousel({
                           'homepage-hero-frame',
                         )}
                       >
-                        {isNativeSellerRegistrationSlide(slide) ? (
-                          <SellerRegistrationPanel />
-                        ) : slide.mediaType === 'image' ? (
-                          <ParallaxImage kind="hero" enabled={index === current}>
-                            {/* eslint-disable-next-line @next/next/no-img-element -- effective media uses an authorization-aware dynamic route. */}
-                            <img
+                        <OpenedHeroMedia
+                          key={JSON.stringify([slide.mediaType, slide.mediaId, slide.posterMediaId])}
+                          active={index === current || isNativeSellerRegistrationSlide(slide)}
+                        >
+                          {isNativeSellerRegistrationSlide(slide) ? (
+                            <SellerRegistrationPanel />
+                          ) : slide.mediaType === 'image' ? (
+                            <ParallaxImage kind="hero" enabled={index === current}>
+                              {/* eslint-disable-next-line @next/next/no-img-element -- effective media uses an authorization-aware dynamic route. */}
+                              <img
+                                data-media-mode="cover"
+                                src={mediaUrl}
+                                alt={slide.imageAlt ?? ''}
+                                className={heroMediaClass}
+                                loading={index === 0 ? 'eager' : 'lazy'}
+                                fetchPriority={index === 0 ? 'high' : 'auto'}
+                                onLoad={index === 0 ? undefined : event => {
+                                  event.currentTarget.classList.add(styles.reveal);
+                                }}
+                              />
+                            </ParallaxImage>
+                          ) : (
+                            <video
                               data-media-mode="cover"
+                              ref={(element) => {
+                                if (element) videos.current.set(index, element);
+                                else videos.current.delete(index);
+                              }}
                               src={mediaUrl}
-                              alt={slide.imageAlt ?? ''}
+                              poster={posterUrl}
+                              controls
+                              onPlay={() => setPlayingVideo(index)}
+                              onPause={() =>
+                                setPlayingVideo((playing) =>
+                                  playing === index ? null : playing,
+                                )
+                              }
+                              onEnded={() =>
+                                setPlayingVideo((playing) =>
+                                  playing === index ? null : playing,
+                                )
+                              }
+                              muted
+                              playsInline
+                              preload={index === current ? 'metadata' : 'none'}
+                              aria-label={slide.videoDescription ?? undefined}
                               className={heroMediaClass}
-                              loading={index === 0 ? 'eager' : 'lazy'}
                             />
-                          </ParallaxImage>
-                        ) : (
-                          <video
-                            data-media-mode="cover"
-                            ref={(element) => {
-                              if (element) videos.current.set(index, element);
-                              else videos.current.delete(index);
-                            }}
-                            src={mediaUrl}
-                            poster={posterUrl}
-                            controls
-                            onPlay={() => setPlayingVideo(index)}
-                            onPause={() =>
-                              setPlayingVideo((playing) =>
-                                playing === index ? null : playing,
-                              )
-                            }
-                            onEnded={() =>
-                              setPlayingVideo((playing) =>
-                                playing === index ? null : playing,
-                              )
-                            }
-                            muted
-                            playsInline
-                            preload={index === current ? 'metadata' : 'none'}
-                            aria-label={slide.videoDescription ?? undefined}
-                            className={heroMediaClass}
-                          />
-                        )}
+                          )}
+                        </OpenedHeroMedia>
                         {slide.campaign && slide.mediaType === 'image' ? (
                           <Link href={slide.primaryActionHref} tabIndex={-1} aria-hidden="true" className="absolute inset-0 z-[3]" />
                         ) : null}

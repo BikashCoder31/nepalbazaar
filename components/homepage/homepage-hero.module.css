@@ -77,6 +77,15 @@
 .hero :global(.homepage-hero-frame):has(form) { height: auto; }
 .hero :global(.homepage-hero-media) { filter: none; }
 
+@keyframes reveal-photo {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .reveal { animation: reveal-photo 180ms ease-out; }
+}
+
 .hero :global(.homepage-hero-image-note) {
   position: absolute;
   inset: clamp(1rem, 5vw, 2.75rem) auto auto var(--hero-gutter);

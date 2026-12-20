@@ -33,9 +33,16 @@ void test('native seller panel replaces artwork without fetching seller media an
   assert.match(first, /Admin review/);
   assert.match(first, /Approval required/);
   assert.doesNotMatch(first, /<img\b|<video\b|AI-generated|workbench|\/api\/homepage\/hero-media/);
-  assert.equal((html.match(/<img\b/g) ?? []).length, 3);
+  assert.doesNotMatch(html, /<img\b|<video\b|\/api\/homepage\/hero-media\//);
   for (const id of ['system-nepal-craft-hero', 'system-maker-hands-hero', 'system-meaningful-gifts-hero']) {
-    assert.match(html, new RegExp('/api/homepage/hero-media/' + id));
+    const reordered = slides.map(slide => slide.mediaId === id ? { ...slide, position: 0 } : slide);
+    const opening = renderToStaticMarkup(createElement(renderedModule.exports.HomepageHeroCarousel, { slides: reordered }));
+    const photos = opening.match(/<img\b[^>]*>/g) ?? [];
+    assert.equal(photos.length, 1);
+    assert.match(photos[0], new RegExp('/api/homepage/hero-media/' + id));
+    assert.match(photos[0], /loading="eager"/);
+    assert.match(photos[0], /fetchpriority="high"/i);
+    assert.match(opening, /data-seller-registration-panel/);
   }
   assert.match(first, /href="\/sell#seller-application"/);
 });

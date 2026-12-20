@@ -19,11 +19,12 @@ import { SiteHeader } from '@/components/layout/site-header';
 import { CustomerActingChip } from '@/components/storefront/customer-acting-chip';
 import { getCustomerReadContext } from '@/lib/auth/customer';
 import { categoryImage } from '@/lib/catalog/category-presentation';
+import { readStorefrontSections } from '@/lib/catalog/storefront-reads';
 import { companyPublicContacts } from '@/lib/content/company-details';
 import { requireDatabase } from '@/lib/db/d1';
 import { PublicCatalogueRequest } from '@/lib/products/public-catalogue-query';
 import { getEffectiveBusinessSetting } from '@/lib/db/repositories/business-settings';
-import { listWishlist } from '@/lib/db/repositories/customers';
+import { listSavedProductIds } from '@/lib/db/repositories/customers';
 import { getPublishedLoyaltyTerms } from '@/lib/db/repositories/loyalty';
 import {
   listActiveHomepagePromotions,
@@ -113,25 +114,26 @@ async function readHomepage(database: D1Database) {
   const now = Date.now();
   const catalogue = new PublicCatalogueRequest(database, now);
   const [
-    promoted, latestProducts, topProducts, activePromotions, categories, occasions, heroSlides,
-    occasionSlides, makers, loyalty, { customer, authenticated },
-  ] = await Promise.all([
-    listHomepagePromotedProducts(database, now, undefined, catalogue),
-    listHomepageLatestProducts(database, undefined, catalogue),
-    listHomepageTopProducts(database, { now, limit: 5 }, catalogue),
-    listActiveHomepagePromotions(database, now, catalogue),
-    listPublicDiscoveryCategories(database),
-    listActiveOccasions(database),
-    resolveHomepageHero(database, now),
-    resolveHomepageOccasions(database, now),
-    listHomepageMakers(database, now),
-    getPublishedLoyaltyTerms(database, now),
-    getCustomerReadContext(),
+    latestProducts, heroSlides, categories, makers, promoted, occasions, topProducts,
+    occasionSlides, activePromotions, loyalty, { customer, authenticated },
+  ] = await readStorefrontSections([
+    () => listHomepageLatestProducts(database, undefined, catalogue),
+    () => resolveHomepageHero(database, now),
+    () => listPublicDiscoveryCategories(database),
+    () => listHomepageMakers(database, now),
+    () => listHomepagePromotedProducts(database, now, undefined, catalogue),
+    () => listActiveOccasions(database),
+    () => listHomepageTopProducts(database, { now, limit: 5 }, catalogue),
+    () => resolveHomepageOccasions(database, now),
+    () => listActiveHomepagePromotions(database, now, catalogue),
+    () => getPublishedLoyaltyTerms(database, now),
+    () => getCustomerReadContext(),
   ]);
 
-  const [[actions, wishlist], banners] = await Promise.all([
-    customer ? Promise.all([readAccountYourTurn(database, customer), listWishlist(database, customer.userId, catalogue)]) : [null, []] as const,
-    visibleHomepageBanners(database, heroSlides, categories, now, slide => slide.campaign?.placement !== 'category', catalogue)
+  const [actions, savedIds, banners] = await readStorefrontSections([
+    async () => customer ? readAccountYourTurn(database, customer) : null,
+    async () => customer ? listSavedProductIds(database, customer.userId, latestProducts.map(item => item.id)) : [],
+    () => visibleHomepageBanners(database, heroSlides, categories, now, slide => slide.campaign?.placement !== 'category', catalogue)
       .catch(() => []),
   ]);
   const heroBannerIds = new Set(banners.filter(slide => slide.campaign?.placement === 'hero').map(slide => slide.id));
@@ -140,7 +142,7 @@ async function readHomepage(database: D1Database) {
     promoted, latestProducts, topProducts, activePromotions, categories, occasions,
     heroSlides: carouselSlides.some(slide => slide.enabled) ? carouselSlides : CURRENT_HERO_RECOVERY_SLIDES,
     banners: banners.filter(slide => slide.campaign?.placement === 'below-hero'),
-    occasionSlides, makers, loyalty, customer, authenticated, actions, wishlist,
+    occasionSlides, makers, loyalty, customer, authenticated, actions, savedIds,
   };
 }
 
@@ -148,7 +150,7 @@ export default async function Home() {
   const database = requireDatabase(env as unknown as { DB?: D1Database });
   const {
     promoted, latestProducts, topProducts, activePromotions, categories, occasions, heroSlides,
-    occasionSlides, makers, loyalty, customer, authenticated, actions, wishlist, banners,
+    occasionSlides, makers, loyalty, customer, authenticated, actions, savedIds, banners,
   } = await readHomepage(database);
   const featuredCategories = categories.slice(0, homepageCategoryLimit);
   const needsCustomer = actions ? actions.questions.length + actions.banks.length + actions.cases.length : 0;
@@ -253,7 +255,7 @@ export default async function Home() {
           </section>
         ) : null}
 
-        <HomepageNewArrivals products={latestProducts} savedIds={wishlist.map(item => item.id)} signInHref={signInHref} />
+        <HomepageNewArrivals products={latestProducts} savedIds={savedIds} signInHref={signInHref} />
 
         {rankedProducts.length ? (
           <section id="top-products" aria-labelledby="popular-heading" className={styles.section + ' ' + styles.white + ' scroll-mt-44'}>

@@ -19,9 +19,16 @@ function fixtureAssets() {
       import React from 'react';import {createRoot} from 'react-dom/client';
       import {HomepageHeroCarousel} from './components/homepage/homepage-hero-carousel';
       import {CraftDetails} from './components/homepage/craft-details';
+      import {HomepageOccasionCarousel} from './components/homepage/homepage-occasion-carousel';
+      import {INITIAL_HOMEPAGE_OCCASION_SLIDES} from './lib/homepage/occasion-slides';
       import {INITIAL_HOMEPAGE_HERO_SLIDES,SELLER_REGISTRATION_HERO_SLIDE} from './lib/homepage/hero-slides';
-      const slides=[INITIAL_HOMEPAGE_HERO_SLIDES[0],{...INITIAL_HOMEPAGE_HERO_SLIDES[1],mediaType:'video'}, {...SELLER_REGISTRATION_HERO_SLIDE,position:3}];
-      createRoot(document.getElementById('root')).render(<><HomepageHeroCarousel slides={slides}/><div style={{height:900}}/><CraftDetails/><div style={{height:900}}/></>);
+      const gallery=location.search==='?gallery';
+      const slides=gallery ? [...INITIAL_HOMEPAGE_HERO_SLIDES,
+        {...INITIAL_HOMEPAGE_HERO_SLIDES[1],id:'unpublished',mediaId:'unpublished',enabled:false}] :
+        [INITIAL_HOMEPAGE_HERO_SLIDES[0],{...INITIAL_HOMEPAGE_HERO_SLIDES[1],mediaType:'video',posterMediaId:'video-poster'}, {...SELLER_REGISTRATION_HERO_SLIDE,position:3}];
+      createRoot(document.getElementById('root')).render(<><HomepageHeroCarousel slides={slides}/><div style={{height:900}}/>
+        {gallery?<HomepageOccasionCarousel slides={INITIAL_HOMEPAGE_OCCASION_SLIDES}/>:null}
+        <CraftDetails/><div style={{height:900}}/></>);
     `,
       },
       bundle: true,
@@ -42,7 +49,7 @@ function fixtureAssets() {
             b.onLoad({ filter: /.*/, namespace: "motion-shell" }, (args) => ({
               contents:
                 args.path === "next/image"
-                  ? 'import React from "react";export default function Image({fill,priority,...props}){return React.createElement("img",props)}'
+                  ? 'import React from "react";export default function Image({fill,priority,unoptimized,...props}){return React.createElement("img",props)}'
                   : 'import React from "react";export default function Link(props){return React.createElement("a",props)}',
               loader: "js",
               resolveDir: process.cwd(),
@@ -71,6 +78,7 @@ function fixtureAssets() {
 async function mounted(
   width = 1440,
   reducedMotion: "reduce" | "no-preference" = "no-preference",
+  gallery = false,
 ) {
   const { chromium } = (await import(
     process.env.PLAYWRIGHT_MODULE ?? "playwright"
@@ -85,9 +93,16 @@ async function mounted(
     const page = await browser.newPage({
       viewport: { width, height: 900 },
       reducedMotion,
+      offline: true,
+      serviceWorkers: "block",
+      hasTouch: width < 768,
     });
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
+    const photos: string[] = [];
+    page.on("request", request => {
+      if (request.resourceType() === "image") photos.push(new URL(request.url()).pathname);
+    });
     const { js, css } = await fixtureAssets();
     await page.route("**/*", (route) =>
       route.fulfill(
@@ -95,6 +110,7 @@ async function mounted(
           ? {
               status: 200,
               contentType: "image/svg+xml",
+              headers: { "Cache-Control": "no-store" },
               body: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><rect width="1000" height="1000" fill="#b68c5a"/><path d="M0 250H1000M0 500H1000M0 750H1000" stroke="#fff" stroke-width="20"/></svg>',
             }
           : {
@@ -104,13 +120,14 @@ async function mounted(
             },
       ),
     );
-    await page.goto("https://homepage-motion.test/");
+    await page.goto("https://homepage-motion.test/" + (gallery ? "?gallery" : ""));
     await page.addScriptTag({ content: js });
     await page.locator("#craft-details-heading").waitFor();
     // Hover preserves the existing carousel's own pause behavior during geometry checks.
     await page.mouse.move(width / 2, 100);
     return {
       page,
+      photos,
       close: async () => {
         await browser.close();
         assert.deepEqual(errors, []);
@@ -298,6 +315,8 @@ void test("video controls and the native seller-registration panel remain outsid
           .querySelector('[data-homepage-parallax="hero"]')
           ?.getAttribute("data-parallax-active") === "true",
     );
+    assert.equal(await h.page.locator("video").count(), 0);
+    assert.ok(!h.photos.some(src => src.includes("video-poster")));
     await h.page.locator("[data-slider-dots] button").nth(1).click();
     await h.page.waitForFunction(
       () =>
@@ -317,6 +336,7 @@ void test("video controls and the native seller-registration panel remain outsid
     );
     assert.equal(await video.count(), 1);
     assert.equal(await video.getAttribute("controls"), "");
+    assert.equal(await video.getAttribute("poster"), "/api/homepage/hero-media/video-poster");
     assert.equal(
       await video.locator("xpath=ancestor::*[@data-homepage-parallax]").count(),
       0,
@@ -346,3 +366,56 @@ void test("video controls and the native seller-registration panel remain outsid
     await h.close();
   }
 });
+
+for (const width of [375, 1440])
+  void test(`only selected stories load and shared photos transfer once at ${width}px`, async () => {
+    const h = await mounted(width, width === 375 ? "reduce" : "no-preference", true);
+    try {
+      const { page, photos } = h;
+      const hero = page.locator(".homepage-hero-carousel");
+      const controls = hero.locator("[data-slider-dots] button");
+      const active = hero.locator('[data-slot="carousel-item"]:not([inert]) img');
+      const assets = ["nepal-craft", "maker-hands", "meaningful-gifts"]
+        .map(name => "/api/homepage/hero-media/system-" + name + "-hero");
+      const loaded = async (index: number) => {
+        await page.waitForFunction(src => {
+          const image = document.querySelector<HTMLImageElement>('.homepage-hero-carousel [data-slot="carousel-item"]:not([inert]) img');
+          return image?.getAttribute("src") === src && image.complete && image.naturalWidth > 0;
+        }, assets[index]);
+      };
+      await loaded(0);
+      assert.equal(await controls.count(), 3);
+      assert.equal(await active.getAttribute("fetchpriority"), "high");
+      assert.equal(await hero.locator("img").count(), 1);
+      assert.equal(await page.locator("#occasions img, #craft-guide img").count(), 0);
+      assert.deepEqual(photos, [assets[0]]);
+      const height = await hero.evaluate(node => node.getBoundingClientRect().height);
+      for (const index of [1, 2, 0, 2]) {
+        const control = controls.nth(index);
+        if (width === 375) await control.tap();
+        else await control.click();
+        await loaded(index);
+        assert.ok(Math.abs((await hero.evaluate(node => node.getBoundingClientRect().height)) - height) < 1);
+        if (index === 1) {
+          assert.deepEqual(photos, assets.slice(0, 2));
+          const motion = await active.evaluate(img => getComputedStyle(img).animationName);
+          assert.equal(motion === "none", width === 375);
+        }
+      }
+      assert.deepEqual(photos, assets);
+      await page.locator("#occasions").scrollIntoViewIfNeeded();
+      await page.locator('#occasions [data-slot="carousel-item"]:not([inert]) img').first().waitFor({state:"attached"});
+      await page.locator('#occasions [data-slider-dots] button').nth(1).click();
+      await page.locator('#occasions [data-slot="carousel-item"]:not([inert]) img').first().waitFor({state:"attached"});
+      for (const label of ["Lokta paper", "Terracotta"]) {
+        const tile = page.locator("#craft-guide figure").filter({ hasText: label });
+        await tile.scrollIntoViewIfNeeded();
+        await tile.locator("img").waitFor({state:"attached"});
+        await tile.locator("img").evaluate((img: HTMLImageElement) => img.decode());
+      }
+      assert.deepEqual(photos.filter(src => src.includes("hero")), assets);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    } finally {
+      await h.close();
+    }
+  });

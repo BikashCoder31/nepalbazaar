@@ -1,3 +1,4 @@
+import { readStorefrontSections } from '../catalog/storefront-reads';
 import { getEffectiveBusinessSetting } from '../db/repositories/business-settings';
 import { countPublishedProducts, type PublicCatalogueFilters } from '../db/repositories/products';
 import { PublicCatalogueRequest } from '../products/public-catalogue-query';
@@ -34,7 +35,7 @@ export async function visibleHomepageBanners(
   request = new PublicCatalogueRequest(database, now),
 ): Promise<HomepageHeroSlides> {
   const possible = activeHomepageBanners(slides, now).filter(predicate);
-  const available = await Promise.all(possible.map(slide => homepageBannerHasDestination(database, slide, categories, request)));
+  const available = await readStorefrontSections(possible.map(slide => () => homepageBannerHasDestination(database, slide, categories, request)));
   return possible.filter((_, index) => available[index]);
 }
 

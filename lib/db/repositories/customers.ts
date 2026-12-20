@@ -473,6 +473,20 @@ export async function updateCustomerProfile(database: D1Database, options: { use
   }
 }
 
+/** The homepage only needs hearts for the visible new arrivals, never the entire wishlist. */
+export async function listSavedProductIds(database: D1Database, userId: string, productIds: readonly string[]): Promise<string[]> {
+  const ids = [...new Set(productIds.filter(id => id.trim()))];
+  if (!userId.trim() || !ids.length) return [];
+  if (ids.length > 24) throw new RangeError('Check up to 24 homepage products at a time.');
+  const saved = await database.prepare(
+    `SELECT products.id FROM wishlist_items
+     INNER JOIN products ON products.id = wishlist_items.product_id
+     WHERE wishlist_items.user_id = ? AND wishlist_items.product_id IN (${ids.map(() => '?').join(',')})
+       AND ${publicProductVisibility()}`,
+  ).bind(userId, ...ids).all<{ id: string }>();
+  return saved.results.map(item => item.id);
+}
+
 export async function listWishlist(database: D1Database, userId: string, request = new PublicCatalogueRequest(database)): Promise<readonly WishlistProductRow[]> {
   const catalogue = await request.read(database);
   const result = await database.prepare(

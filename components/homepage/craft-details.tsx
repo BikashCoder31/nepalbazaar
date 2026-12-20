@@ -1,4 +1,4 @@
-import Image from 'next/image';
+import { HomepagePhoto } from './homepage-photo';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { mediaFrameClass, mediaObjectClass } from '@/lib/media/responsive-media';
@@ -66,7 +66,7 @@ export function CraftDetails() {
               <div data-media-frame="cover" className={mediaFrameClass('cover', cn(styles.photo,
                 index === 0 ? 'aspect-square lg:aspect-auto lg:min-h-72' : 'aspect-video lg:aspect-[2/1]'))}>
                 <ParallaxImage kind="maker" maxOffset={12} enabled={index === 0}>
-                  <Image data-media-mode="cover" src={image} alt={alt} fill sizes="(min-width: 1024px) 34vw, (min-width: 640px) 45vw, calc(100vw - 32px)"
+                  <HomepagePhoto data-media-mode="cover" src={image} alt={alt} fill sizes="(min-width: 1024px) 34vw, (min-width: 640px) 45vw, calc(100vw - 32px)"
                     className={mediaObjectClass('cover')} />
                 </ParallaxImage>
               </div>

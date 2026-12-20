@@ -26,14 +26,15 @@ export async function listHomepageMakers(db: D1Database, now: number) {
     LIMIT 4
   `).all<{ id: string; productImageId: string | null }>();
 
-  const entries = await Promise.all(results.map(async ({ id, productImageId }) => {
+  const entries = [];
+  for (const { id, productImageId } of results) {
     const [profile, extras] = await Promise.all([
       getPublicMakerProfile(db, id),
       getReviewedPublicProfileExtras(db, id, now),
     ]);
-    if (!profile?.tradingName) return null;
+    if (!profile?.tradingName) continue;
     const workshopPhoto = extras?.media.find(file => file.kind === 'profile_image');
-    return {
+    entries.push({
       ...profile,
       experience: extras?.craftExperience[0],
       image: workshopPhoto ? {
@@ -43,7 +44,7 @@ export async function listHomepageMakers(db: D1Database, now: number) {
         src: '/api/product-media/' + encodeURIComponent(productImageId),
         alt: `A product from ${profile.tradingName}`,
       } : null,
-    };
-  }));
-  return entries.filter(entry => entry !== null);
+    });
+  }
+  return entries;
 }

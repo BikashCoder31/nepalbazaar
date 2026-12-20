@@ -46,50 +46,150 @@ export async function productForBuyer<T extends {id:string} & PublicOfferProduct
    purchasable:true,inventoryQuantity:1,pricePaisa:set.display.pricePaisa};
 }
 
+type OfferHead = {
+  sellerId: string;
+  versionId: string;
+  publicVersionId: string | null;
+  matrix: string;
+  publicJson: string | null;
+  returnEligible: number;
+  pricingApproved: number;
+  eligible: number;
+};
+type OfferRow = {
+  id: string;
+  offer: string;
+  sku: string;
+  available: number | null;
+  paused: number | null;
+  reconfirm: number | null;
+  confirmedAt: number | null;
+};
+type OfferMedia = { id: string };
+type OfferProof = {
+  offerId: string;
+  decision: string;
+  physicalIdentity: string;
+  sellingPaisa: number;
+  compareAtPaisa: number;
+};
+
+// Single-product reads and catalogue lists must select and validate the same sources.
+function headProjection(now: number, mode: PricingMode) {
+  const pricingSource = mode ? variantPricingPublishedOfferSql('p.id', 'h.current_version_id') : '0';
+  return `p.seller_id AS sellerId,h.current_version_id AS versionId,pub.current_version_id AS publicVersionId,
+ pub_dec.public_json AS publicJson,v.matrix_json AS matrix,p.return_eligible AS returnEligible,
+ CASE WHEN ${pricingSource} THEN 1 ELSE 0 END AS pricingApproved,CASE WHEN ${publicProductEligibility('p', now)} THEN 1 ELSE 0 END AS eligible
+ FROM products p JOIN product_offer_heads h ON h.product_id=p.id JOIN product_offer_versions v ON v.id=h.current_version_id
+ LEFT JOIN product_publication_heads pub ON pub.product_id=p.id LEFT JOIN product_publication_decisions pub_dec ON pub_dec.id=pub.current_publication_id`;
+}
+const currentProjection = `c.offer_id AS id,c.offer_json AS offer,i.platform_sku AS sku,s.available,s.paused,s.needs_reconfirmation AS reconfirm,s.confirmed_at AS confirmedAt
+   FROM product_offer_current c JOIN product_offer_heads h ON h.product_id=c.product_id AND h.current_version_id=c.version_id
+   JOIN product_offer_identities i ON i.id=c.offer_id AND i.product_id=c.product_id LEFT JOIN offer_stock s ON s.offer_id=c.offer_id`;
+const proofProjection = `r.offer_id AS offerId,r.decision,r.physical_json AS physicalIdentity,r.selling_paisa AS sellingPaisa,r.compare_paisa AS compareAtPaisa
+   FROM product_price_reference_reviews r`;
+const currentMedia = `${currentProductMediaSql()} AND mime_type IN ('image/jpeg','image/png','image/webp')`;
+const latestProof = `NOT EXISTS(SELECT 1 FROM product_price_reference_reviews newer WHERE newer.product_id=r.product_id AND newer.offer_id=r.offer_id AND newer.version_id=r.version_id AND newer.review_revision>r.review_revision)`;
+const currentHeadFrom = `FROM products p JOIN product_offer_heads h ON h.product_id=p.id LEFT JOIN product_publication_heads pub ON pub.product_id=p.id`;
+
 // Direct reads (including the cart) always check pricing independently.
 // A catalogue row uses the policy that already priced and sorted that row.
-async function readPublicOfferSet(db:D1Database,productId:string,now:number,mode:PricingMode,expectedPublicVersionId?:string|null,orderingAllowed?:boolean,company?:CompanyOffer):Promise<PublicOfferSet|null>{
- const pricingSource=mode?variantPricingPublishedOfferSql('p.id','h.current_version_id'):'0';
- const head=await db.prepare(`SELECT p.seller_id AS sellerId,h.current_version_id AS versionId,pub.current_version_id AS publicVersionId,
- pub_dec.public_json AS publicJson,v.matrix_json AS matrix,p.return_eligible AS returnEligible,
- CASE WHEN ${pricingSource} THEN 1 ELSE 0 END AS pricingApproved,CASE WHEN ${publicProductEligibility('p',now)} THEN 1 ELSE 0 END AS eligible
- FROM products p JOIN product_offer_heads h ON h.product_id=p.id JOIN product_offer_versions v ON v.id=h.current_version_id
- LEFT JOIN product_publication_heads pub ON pub.product_id=p.id LEFT JOIN product_publication_decisions pub_dec ON pub_dec.id=pub.current_publication_id WHERE p.id=? AND ${publicProductVisibility('p',now)}`)
- .bind(productId).first<{sellerId:string;versionId:string;publicVersionId:string|null;matrix:string;publicJson:string|null;returnEligible:number;pricingApproved:number;eligible:number}>();
- if(!head||expectedPublicVersionId!==undefined&&head.publicVersionId!==expectedPublicVersionId)return null;
- if(company && company.versionId!==head.versionId)return null;
+async function readPublicOfferSet(
+  db: D1Database,
+  productId: string,
+  now: number,
+  mode: PricingMode,
+  expectedPublicVersionId?: string | null,
+  orderingAllowed?: boolean,
+  company?: CompanyOffer,
+): Promise<PublicOfferSet | null> {
+  const head = await db
+    .prepare(`SELECT ${headProjection(now, mode)} WHERE p.id=? AND ${publicProductVisibility('p', now)}`)
+    .bind(productId)
+    .first<OfferHead>();
+  if (!head || (expectedPublicVersionId !== undefined && head.publicVersionId !== expectedPublicVersionId))
+    return null;
+  if (company && company.versionId !== head.versionId) return null;
+  const [current, media, proofs, readiness] = await Promise.all([
+    db
+      .prepare(`SELECT ${currentProjection}
+   WHERE c.product_id=? AND c.version_id=? ORDER BY c.offer_id`)
+      .bind(productId, head.versionId)
+      .all<OfferRow>(),
+    db
+      .prepare(
+        `SELECT id FROM product_media WHERE product_id=? AND ${currentMedia} ORDER BY ${currentProductMediaOrder()},id`,
+      )
+      .bind(productId)
+      .all<OfferMedia>(),
+    db
+      .prepare(`SELECT ${proofProjection} WHERE r.product_id=? AND r.seller_id=? AND r.version_id=?
+   AND ${latestProof}`)
+      .bind(productId, head.sellerId, head.versionId)
+      .all<OfferProof>(),
+    orderingAllowed === undefined
+      ? getSellerReadiness(db, head.sellerId, now)
+      : Promise.resolve({ newOrders: orderingAllowed }),
+  ]);
+
+  const choices = publicChoices(
+    head,
+    current.results,
+    media.results,
+    proofs.results,
+    readiness.newOrders,
+    mode,
+    company,
+  );
+  // A concurrent publication/withdrawal cannot pair an old product with a new offer/media set.
+  const check = currentHeadCheck(productId, head);
+  if (
+    !(await db
+      .prepare(`SELECT 1 ${currentHeadFrom} WHERE ${check.sql} AND ${publicProductVisibility('p', now)}`)
+      .bind(...check.values)
+      .first())
+  )
+    return null;
+  return publicSet(productId, head, choices, company);
+}
+
+function currentHeadCheck(productId: string, head: OfferHead) {
+  const pricingApproved = Number(head.pricingApproved) === 1;
+  return {
+    sql: `p.id=? AND h.current_version_id=? AND COALESCE(pub.current_version_id,'')=? ${pricingApproved ? 'AND p.return_eligible=?' : ''}`,
+    values: [
+      productId,
+      head.versionId,
+      head.publicVersionId ?? '',
+      ...(pricingApproved ? [head.returnEligible] : []),
+    ],
+  };
+}
+
+function publicChoices(head:OfferHead,current:OfferRow[],media:OfferMedia[],proofs:OfferProof[],
+  orderingAllowed:boolean,mode:PricingMode,company?:CompanyOffer){
  const pricingApproved=Number(head.pricingApproved)===1;
- const [current,media,proofs,readiness]=await Promise.all([
-  db.prepare(`SELECT c.offer_id AS id,c.offer_json AS offer,i.platform_sku AS sku,s.available,s.paused,s.needs_reconfirmation AS reconfirm,s.confirmed_at AS confirmedAt
-   FROM product_offer_current c JOIN product_offer_heads h ON h.product_id=c.product_id AND h.current_version_id=c.version_id
-   JOIN product_offer_identities i ON i.id=c.offer_id AND i.product_id=c.product_id LEFT JOIN offer_stock s ON s.offer_id=c.offer_id
-   WHERE c.product_id=? AND c.version_id=? ORDER BY c.offer_id`).bind(productId,head.versionId).all<{id:string;offer:string;sku:string;available:number|null;paused:number|null;reconfirm:number|null;confirmedAt:number|null}>(),
-  db.prepare(`SELECT id FROM product_media WHERE product_id=? AND ${currentProductMediaSql()} AND mime_type IN ('image/jpeg','image/png','image/webp') ORDER BY ${currentProductMediaOrder()},id`).bind(productId).all<{id:string}>(),
-  db.prepare(`SELECT r.offer_id AS offerId,r.decision,r.physical_json AS physicalIdentity,r.selling_paisa AS sellingPaisa,r.compare_paisa AS compareAtPaisa
-   FROM product_price_reference_reviews r WHERE r.product_id=? AND r.seller_id=? AND r.version_id=?
-   AND NOT EXISTS(SELECT 1 FROM product_price_reference_reviews newer WHERE newer.product_id=r.product_id AND newer.offer_id=r.offer_id AND newer.version_id=r.version_id AND newer.review_revision>r.review_revision)`)
-   .bind(productId,head.sellerId,head.versionId).all<{offerId:string;decision:string;physicalIdentity:string;sellingPaisa:number;compareAtPaisa:number}>(),
-  orderingAllowed===undefined?getSellerReadiness(db,head.sellerId,now):Promise.resolve({newOrders:orderingAllowed})
- ]);
- const matrix=JSON.parse(head.matrix) as OfferMatrix,allowedMedia=new Set(media.results.map(row=>row.id));
- const offers=current.results.map(row=>{
+ const matrix=JSON.parse(head.matrix) as OfferMatrix,allowedMedia=new Set(media.map(row=>row.id));
+ const offers=current.map(row=>{
   const offer=JSON.parse(row.offer) as OfferDraft,sellerBasePaisa=offerMoney(offer.price),compare=offerMoney(offer.compareAt);
   if(offer.id!==row.id||!offer.included||sellerBasePaisa===null)throw new Error('The published offer needs source reconciliation.');
   const selection=matrix.axes.map(axis=>{const value=axis.values.find(value=>value.id===offer.selection[axis.id]);if(!value)throw new Error('The published option identity is unavailable.');return {axisId:axis.id,valueId:value.id,name:axis.label,value:value.label};});
   const pricing=pricingApproved?priceApprovedVariant(sellerBasePaisa,Number(head.returnEligible)===1,mode):null;
   const pricePaisa=pricing?.customerUnitPaisa??sellerBasePaisa;
   // The review supports the recorded price pair. Savings depend on the customer price.
-  const proof=proofs.results.find(proof=>proof.offerId===row.id),preview=publicPricePreview({offerId:row.id,versionId:head.versionId,physicalIdentity:physicalOfferIdentity(offer),sellingPaisa:sellerBasePaisa,compareAtPaisa:compare,reference:proof?{...proof,versionId:head.versionId,approved:proof.decision==='approved'}:null});
+  const proof=proofs.find(proof=>proof.offerId===row.id),preview=publicPricePreview({offerId:row.id,versionId:head.versionId,physicalIdentity:physicalOfferIdentity(offer),sellingPaisa:sellerBasePaisa,compareAtPaisa:compare,reference:proof?{...proof,versionId:head.versionId,approved:proof.decision==='approved'}:null});
   const compareAtPricePaisa=preview.compareAtPaisa!==null&&preview.compareAtPaisa>pricePaisa?preview.compareAtPaisa:null;
   const allowed=company ? row.id===company.offerId && pricingApproved && sellerBasePaisa===COMPANY_SALE_PRICE.sellerBasePaisa && pricePaisa===COMPANY_SALE_PRICE.customerUnitPaisa
-    : Boolean(head.eligible)&&readiness.newOrders;
+    : Boolean(head.eligible)&&orderingAllowed;
   const eligible=allowed&&!offer.browseOnly&&row.paused===0&&row.reconfirm===0&&row.confirmedAt!==null;
   const available=company ? Math.min(row.available??0,1) : row.available??0,orderable=eligible&&available>0;
-  return {id:row.id,versionId:head.versionId,sku:row.sku,selection,pricePaisa,compareAtPricePaisa,...(pricing?{pricingRuleVersion:pricing.ruleVersion}:{}),mediaId:offer.mediaId&&allowedMedia.has(offer.mediaId)?offer.mediaId:media.results[0]?.id??null,available,orderable,availability:orderable?'available':eligible?'out_of_stock':'unavailable_to_order',baseUnit:offer.baseUnit,unitsPerOffer:Number(offer.unitsPerOffer)} satisfies PublicOffer;
+  return {id:row.id,versionId:head.versionId,sku:row.sku,selection,pricePaisa,compareAtPricePaisa,...(pricing?{pricingRuleVersion:pricing.ruleVersion}:{}),mediaId:offer.mediaId&&allowedMedia.has(offer.mediaId)?offer.mediaId:media[0]?.id??null,available,orderable,availability:orderable?'available':eligible?'out_of_stock':'unavailable_to_order',baseUnit:offer.baseUnit,unitsPerOffer:Number(offer.unitsPerOffer)} satisfies PublicOffer;
  });
- // A concurrent publication/withdrawal cannot pair an old product with a new offer/media set.
- const pricingGuard=pricingApproved?'AND p.return_eligible=?':'';
- if(!await db.prepare(`SELECT 1 FROM products p JOIN product_offer_heads h ON h.product_id=p.id LEFT JOIN product_publication_heads pub ON pub.product_id=p.id WHERE p.id=? AND h.current_version_id=? AND COALESCE(pub.current_version_id,'')=? ${pricingGuard} AND ${publicProductVisibility('p',now)}`).bind(productId,head.versionId,head.publicVersionId??'',...(pricingApproved?[head.returnEligible]:[])).first())return null;
+
+ return {matrix,offers};
+}
+
+function publicSet(productId:string,head:OfferHead,{matrix,offers}:ReturnType<typeof publicChoices>,company?:CompanyOffer):PublicOfferSet {
  const axes=matrix.axes.map(axis=>({...axis,values:axis.values.filter(value=>offers.some(offer=>offer.selection.some(selected=>selected.axisId===axis.id&&selected.valueId===value.id)))}));
  const rawDetails=head.publicJson?JSON.parse(head.publicJson).details??{}:{},omittedFields=new Set(['condition','inventoryQuantity','price','compareAtPrice','coverImage','occasionIds','sellerSku','originEvidenceReference','licenceReference']);
  const details=Object.fromEntries([...productDetailKeys].filter(key=>!omittedFields.has(key)).flatMap(key=>typeof rawDetails[key]==='string'||Array.isArray(rawDetails[key])&&rawDetails[key].every((value:unknown)=>typeof value==='string')?[[key,rawDetails[key]]]:[])) as ProductDetailAnswers;
@@ -106,12 +206,152 @@ export function publicOfferQueryColumns(query:CatalogueQuery,product='products')
  (SELECT current_version_id FROM product_publication_heads WHERE product_id=${product}.id) AS sourcePublicVersionId,
  CASE WHEN ${query.orderingAllowed(product)} THEN 1 ELSE 0 END AS sourceOrderingAllowed`;
 }
-export async function attachPublicOfferRows<T extends {id:string;pricePaisa:number|null;purchasable?:boolean|number;inventoryQuantity?:number;compareAtPricePaisa?:number|null}&PublicOfferQueryFields>(db:D1Database,rows:readonly T[],catalogue:CatalogueQuery){
- const projected=await Promise.all(rows.map(async row=>{
-  const {offerMapped,sourcePublicVersionId,sourceOrderingAllowed,...publicRow}=row;
-  const offerSet=offerMapped?await readPublicOfferSet(db,row.id,catalogue.now,catalogue.pricingMode,sourcePublicVersionId,Boolean(sourceOrderingAllowed)):null;
-  if(offerMapped&&!offerSet)return null;
-  return {...publicRow,purchasable:offerSet?offerSet.orderable:Number(row.purchasable)===1,
-   ...(offerSet?{offerSet,pricePaisa:offerSet.display.pricePaisa,compareAtPricePaisa:offerSet.display.compareAtPricePaisa,priceFrom:offerSet.display.from,maximumPricePaisa:offerSet.display.maximumPricePaisa,inventoryQuantity:offerSet.offers.filter(offer=>offer.orderable).reduce((total,offer)=>total+offer.available,0)}:{offerSet:null,priceFrom:false,maximumPricePaisa:row.pricePaisa})};
- }));return projected.filter((row):row is NonNullable<typeof row>=>row!==null);
+
+// One shop page per group. Even the longest final check uses at most 80
+// parameters. Larger lists run one group at a time to bound pool pressure.
+const offerBatchSize = 20;
+type CatalogueSource = PublicOfferQueryFields & { id: string };
+type ByProduct<T> = T & { productId: string };
+
+function groupByProduct<T extends { productId: string }>(rows: readonly T[]) {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const group = groups.get(row.productId);
+    if (group) group.push(row);
+    else groups.set(row.productId, [row]);
+  }
+  return groups;
+}
+
+function matchesPublication(row: CatalogueSource, head: OfferHead) {
+  return row.sourcePublicVersionId === undefined || row.sourcePublicVersionId === head.publicVersionId;
+}
+
+async function readOfferBatch(
+  db: D1Database,
+  rows: readonly CatalogueSource[],
+  catalogue: CatalogueQuery,
+): Promise<(PublicOfferSet | null)[]> {
+  const { now, pricingMode } = catalogue;
+  if (rows.length === 1) {
+    const [row] = rows;
+    return [
+      await readPublicOfferSet(
+        db,
+        row.id,
+        now,
+        pricingMode,
+        row.sourcePublicVersionId,
+        Boolean(row.sourceOrderingAllowed),
+      ),
+    ];
+  }
+
+  const ids = [...new Set(rows.map((row) => row.id))];
+  const { results } = await db
+    .prepare(`
+    SELECT p.id AS productId, ${headProjection(now, pricingMode)}
+    WHERE p.id IN (${ids.map(() => '?').join(',')}) AND ${publicProductVisibility('p', now)}
+  `)
+    .bind(...ids)
+    .all<ByProduct<OfferHead>>();
+  const heads = results.filter((head) =>
+    rows.some((row) => row.id === head.productId && matchesPublication(row, head)),
+  );
+  if (!heads.length) return rows.map(() => null);
+
+  // Bind each product to its own exact version and seller. In particular a
+  // reference from another shop or a superseded version must never match.
+  const [current, media, proofs] = await Promise.all([
+    db
+      .prepare(`SELECT c.product_id AS productId, ${currentProjection}
+      WHERE ${heads.map(() => '(c.product_id=? AND c.version_id=?)').join(' OR ')}
+      ORDER BY c.product_id,c.offer_id`)
+      .bind(...heads.flatMap((head) => [head.productId, head.versionId]))
+      .all<ByProduct<OfferRow>>(),
+    db
+      .prepare(`SELECT product_id AS productId,id FROM product_media
+      WHERE product_id IN (${heads.map(() => '?').join(',')}) AND ${currentMedia}
+      ORDER BY product_id,${currentProductMediaOrder()},id`)
+      .bind(...heads.map((head) => head.productId))
+      .all<ByProduct<OfferMedia>>(),
+    db
+      .prepare(`SELECT r.product_id AS productId, ${proofProjection}
+      WHERE (${heads.map(() => '(r.product_id=? AND r.seller_id=? AND r.version_id=?)').join(' OR ')})
+      AND ${latestProof}`)
+      .bind(...heads.flatMap((head) => [head.productId, head.sellerId, head.versionId]))
+      .all<ByProduct<OfferProof>>(),
+  ]);
+
+  const byId = new Map(heads.map((head) => [head.productId, head]));
+  const choices = groupByProduct(current.results);
+  const photos = groupByProduct(media.results);
+  const reviews = groupByProduct(proofs.results);
+  // The same product can occur in more than one promotion. Preserve row order
+  // and evaluate the original publication and permission for each occurrence.
+  const projected = rows.map((row) => {
+    const head = byId.get(row.id);
+    if (!head || !matchesPublication(row, head)) return null;
+    return publicChoices(
+      head,
+      choices.get(row.id) ?? [],
+      photos.get(row.id) ?? [],
+      reviews.get(row.id) ?? [],
+      Boolean(row.sourceOrderingAllowed),
+      pricingMode,
+    );
+  });
+
+  const checks = heads.map((head) => currentHeadCheck(head.productId, head));
+  const stillCurrent = await db
+    .prepare(`SELECT p.id ${currentHeadFrom}
+    WHERE (${checks.map((check) => '(' + check.sql + ')').join(' OR ')})
+    AND ${publicProductVisibility('p', now)}`)
+    .bind(...checks.flatMap((check) => check.values))
+    .all<{ id: string }>();
+  const confirmed = new Set(stillCurrent.results.map((row) => row.id));
+  return rows.map((row, index) => {
+    const offers = projected[index];
+    const head = byId.get(row.id);
+    return offers && head && confirmed.has(row.id) ? publicSet(row.id, head, offers) : null;
+  });
+}
+
+export async function attachPublicOfferRows<
+  T extends {
+    id: string;
+    pricePaisa: number | null;
+    purchasable?: boolean | number;
+    inventoryQuantity?: number;
+    compareAtPricePaisa?: number | null;
+  } & PublicOfferQueryFields,
+>(db: D1Database, rows: readonly T[], catalogue: CatalogueQuery) {
+  const mapped = rows.filter((row) => row.offerMapped);
+  const sets: (PublicOfferSet | null)[] = [];
+  for (let index = 0; index < mapped.length; index += offerBatchSize) {
+    sets.push(...(await readOfferBatch(db, mapped.slice(index, index + offerBatchSize), catalogue)));
+  }
+  let next = 0;
+  const projected = rows.map((row) => {
+    const { offerMapped, sourcePublicVersionId: _version, sourceOrderingAllowed: _permission, ...publicRow } = row;
+    const offerSet = offerMapped ? sets[next++] : null;
+    if (offerMapped && !offerSet) return null;
+    return {
+      ...publicRow,
+      purchasable: offerSet ? offerSet.orderable : Number(row.purchasable) === 1,
+      ...(offerSet
+        ? {
+            offerSet,
+            pricePaisa: offerSet.display.pricePaisa,
+            compareAtPricePaisa: offerSet.display.compareAtPricePaisa,
+            priceFrom: offerSet.display.from,
+            maximumPricePaisa: offerSet.display.maximumPricePaisa,
+            inventoryQuantity: offerSet.offers
+              .filter((offer) => offer.orderable)
+              .reduce((total, offer) => total + offer.available, 0),
+          }
+        : { offerSet: null, priceFrom: false, maximumPricePaisa: row.pricePaisa }),
+    };
+  });
+  return projected.filter((row): row is NonNullable<typeof row> => row !== null);
 }

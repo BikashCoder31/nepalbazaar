@@ -23,12 +23,8 @@ import { inspectPricingSchema } from '../operations/pricing-schema-readiness.mjs
 import { VARIANT_PRICING_CAPABILITY } from '../products/variant-pricing';
 import releaseManifest from '../../deployment/babal/release-manifest.json';
 
-import mysql, {
-  type Pool,
-  type PoolConnection,
-  type ResultSetHeader,
-  type RowDataPacket,
-} from 'mysql2/promise';
+import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { createMariaDbPool, type MariaDbPool as Pool } from './mariadb-pool';
 
 type SqlValue = string | number | boolean | null | ArrayBuffer | Uint8Array;
 type Executor = Pool | PoolConnection;
@@ -59,7 +55,7 @@ function databasePool(): Pool {
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
     throw new Error('DB_PORT must be a valid TCP port.');
   }
-  pool = mysql.createPool({
+  pool = createMariaDbPool({
     host: requiredEnvironment('DB_HOST'),
     port,
     database: requiredEnvironment('DB_NAME'),
@@ -68,11 +64,10 @@ function databasePool(): Pool {
     charset: 'utf8mb4',
     // D1 returns JSON as TEXT; keep financial receipts exact for repository parsing.
     jsonStrings: true,
-    connectionLimit: Math.max(1, Number(process.env.DB_POOL_SIZE ?? '4')),
     decimalNumbers: true,
     enableKeepAlive: true,
     keepAliveInitialDelay: 0,
-  });
+  }, process.env.DB_POOL_SIZE);
   return pool;
 }
 
