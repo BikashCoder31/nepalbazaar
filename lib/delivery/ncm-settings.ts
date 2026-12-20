@@ -1,3 +1,4 @@
+import { normalizeDistrict } from '../checkout/nepal-address';
 import { staffMutationGuard } from '../db/repositories/staff-mutation-guard';
 import { createNcmClient, ncmApiConfiguration, ncmConnectionFingerprint, ncmDeliveryTypes,
   type NcmBranch, type NcmDeliveryType } from '../shipping/nepal-can-move';
@@ -62,9 +63,14 @@ export async function readNcmSettings(db: D1Database, partnerId: string): Promis
 
 export function suggestNcmBranch(branches: NcmBranch[], address: {district: string; municipality: string; locality?: string}) {
   const normalize = (value: string) => value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
-  const district = normalize(address.district);
+  // Use checkout's aliases only for districts. Unknown names still need an exact match.
+  const districtKey = (value: string) => {
+    const key = normalize(value);
+    return normalizeDistrict(key) ?? key;
+  };
+  const district = districtKey(address.district);
   if (!district) return null;
-  const sameDistrict = branches.filter(branch => normalize(branch.district) === district);
+  const sameDistrict = branches.filter(branch => districtKey(branch.district) === district);
   const areaNames = [address.municipality, address.locality ?? ''].map(normalize).filter(Boolean);
   const area = sameDistrict.filter(branch => branch.areas.some(name => areaNames.includes(normalize(name))));
   if (area.length === 1) return area[0].name;

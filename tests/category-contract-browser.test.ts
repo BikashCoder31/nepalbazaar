@@ -65,7 +65,7 @@ void test('category policy exact retry and discoverable optional detail groups p
    await policy.getByText('Extra details (optional)',{exact:true}).click();
    await policy.getByRole('checkbox',{name:'Materials and origin',exact:true}).check();await policy.getByLabel('Why do these checks fit this category?',{exact:true}).fill('Publish the reviewed fictional category while keeping seller intake optional');
    await policy.getByRole('button',{name:'Publish category rules',exact:true}).click();await policy.getByText('Fictional lost policy acknowledgement',{exact:true}).waitFor();assert.equal(await policy.getByLabel('Why do these checks fit this category?',{exact:true}).count(),1,JSON.stringify(await policy.locator('label').allTextContents()));assert.equal(await policy.getByLabel('Why do these checks fit this category?',{exact:true}).isDisabled(),true);
-   await policy.getByRole('button',{name:'Retry the same request',exact:true}).click();await policy.getByText('Rules published. You can now return to the product review.',{exact:true}).waitFor();assert.equal(bodies[0],bodies[1]);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM category_template_versions WHERE category_id=?').get(categoryId)?.n,1);
+   await policy.getByRole('button',{name:'Retry the same request',exact:true}).click();await policy.getByText('Rules published. Staff can now review products in this category.',{exact:true}).waitFor();assert.equal(bodies[0],bodies[1]);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM category_template_versions WHERE category_id=?').get(categoryId)?.n,1);
    // Deep links open only the requested category. Never default to another category's rules.
    await page.setViewportSize({width:375,height:812});
    const newId=await saveTaxonomy(f.db,{kind:'category',actorId:'reviewer',requestId:'create-basic-category',now:f.now,input:{
@@ -80,7 +80,7 @@ void test('category policy exact retry and discoverable optional detail groups p
    const reason=policy.getByLabel('Why do these checks fit this category?');
    await reason.fill('The basic checks cover these fictional baskets.');
    await basic.click();
-   await policy.getByText('Rules published. You can now return to the product review.').waitFor();
+   await policy.getByText('Rules published. Staff can now review products in this category.').waitFor();
    assert.deepEqual((await getCategoryContractWorkspace(f.db,newId)).model.contract,policyBody.contract);
    // A second reviewer publishes a requirement while our editor is open.
    const changed={
@@ -102,7 +102,7 @@ void test('category policy exact retry and discoverable optional detail groups p
    await contents.check();
    await reason.fill('The suggestion clarifies the number of pieces.');
    await policy.getByRole('button',{name:'Publish category rules'}).click();
-   await policy.getByText('Rules published. You can now return to the product review.').waitFor();
+   await policy.getByText('Rules published. Staff can now review products in this category.').waitFor();
    const current=await getCategoryContractWorkspace(f.db,newId);
    assert.equal(current.history.length,3);
    assert.deepEqual(current.model.contract,{...changed,recommendedGroups:['contents']});

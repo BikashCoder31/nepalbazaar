@@ -3,6 +3,7 @@ import test from 'node:test';
 import { ncmRateFixture } from './helpers/ncm-rate-fixture';
 import { reviewedRoutes } from './helpers/ncm-demo-checkout-fixture';
 import { ncmRateCheckout } from '../lib/delivery/ncm-checkout';
+import { suggestNcmBranch } from '../lib/delivery/ncm-settings';
 import { cancellationPreview, cancelSelectedParcels } from '../lib/cancellation/repository';
 import { getOrderReceipt } from '../lib/db/repositories/orders';
 import { getOperationsOrderDetail, getSellerOrderDetail } from '../lib/db/repositories/fulfillment';
@@ -10,6 +11,48 @@ import { bookReadyNcmParcels } from '../lib/delivery/automatic-ncm';
 import { confirmFirstCodReview, getFirstCodReview } from '../lib/orders/first-cod-review';
 import { prepareSellerParcels } from '../lib/operations/parcels';
 import { explainShopDelivery } from '../lib/checkout/delivery-presentation';
+
+void test('NCM district aliases work in both directions without guessing across districts or unclear branches', () => {
+  const address = { district: 'TANAHU', municipality: 'Test town' };
+  const branch = { name: 'A', district: 'Tanahun', areas: ['Test town'] };
+  assert.equal(suggestNcmBranch([branch], address), 'A');
+  assert.equal(suggestNcmBranch([branch], { ...address, district: 'Kapilvastu' }), null);
+  assert.equal(suggestNcmBranch([branch, { ...branch, name: 'B', district: 'TANAHU' }], address), null);
+  const unknown = { ...branch, district: 'Unknown district' };
+  assert.equal(suggestNcmBranch([unknown], { ...address, district: ' UNKNOWN DISTRICT ' }), 'A');
+  assert.equal(suggestNcmBranch([unknown], { ...address, district: 'Unknown' }), null);
+});
+
+void test('NCM quotes Tanahun and Kapilvastu using the courier spelling and refuses ambiguous or mismatched routes before rates', async t => {
+  const f = await ncmRateFixture(t);
+  const { env } = await import('cloudflare:workers');
+  const service = ncmRateCheckout(env)!;
+  const branches = [
+    { name: 'FIXTURE-A', district: 'TANAHU', areas: ['Test town'] },
+    { name: 'FIXTURE-B', district: 'KAPILBASTU', areas: ['Test town'] },
+  ];
+  const save = f.sqlite.prepare("UPDATE ncm_partner_settings SET branches_json=? WHERE partner_id='ncm'");
+  save.run(JSON.stringify(branches));
+  const destinations: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    assert.equal(url.origin, f.options.NCM_API_BASE_URL);
+    assert.equal(url.pathname, '/api/v1/shipping-rate');
+    assert.equal(init?.method, 'GET');
+    destinations.push(url.searchParams.get('destination')!);
+    return Response.json({charge:'170.05'});
+  };
+  const quote = (district: string) => service.quote(f.db, ['registered'], { district, municipality: 'Test town', locality: 'Test street' });
+  for (const [district, branch] of [['Tanahun','FIXTURE-A'], ['Kapilvastu','FIXTURE-B']]) {
+    const result = await quote(district);
+    assert.equal(result.deliveryPaisa, 17005);
+    assert.equal(result.snapshot.shipments[0].destinationBranch, branch);
+  }
+  await assert.rejects(quote('Kaski'), /district, town and tole/);
+  save.run(JSON.stringify([...branches, { ...branches[0], name: 'FIXTURE-C', district: 'Tanahun' }]));
+  await assert.rejects(quote('Tanahun'), /district, town and tole/);
+  assert.deepEqual(destinations, ['FIXTURE-A', 'FIXTURE-B']);
+});
 
 void test('two NCM pickups share one destination and keep separate fees on the receipt, COD parcels and partial cancellation', async t => {
   const f = await ncmRateFixture(t);

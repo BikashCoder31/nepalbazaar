@@ -227,7 +227,7 @@ export function CategoryPolicyManager({
       setStale(false);
       if (published)
         setMessage(
-          'Rules published. You can now return to the product review.',
+          'Rules published. Staff can now review products in this category.',
         );
     } catch {
       setMessage(
