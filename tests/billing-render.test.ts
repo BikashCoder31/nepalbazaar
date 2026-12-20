@@ -72,3 +72,43 @@ void test('a commercial invoice labels payment at issue and leaves the current r
   assert.match(html, /Unpaid when this invoice was issued/);
   assert.doesNotMatch(html, /Status: Unpaid|Due: On delivery/);
 });
+
+void test('the summary shows one ward number per address without changing the saved order', () => {
+  const snapshot = billingPreviewSnapshot('company', 1000);
+  const billing = snapshot.billing!;
+  billing.company.address = 'Sample City, Ward 11, Sample District';
+  billing.billingAddress!.locality = 'Ward Street, Ward 11';
+  billing.deliveryAddress.locality = 'Market Lane,11 Sample City';
+  const saved = structuredClone(snapshot);
+  const render = () => renderToStaticMarkup(createElement(ApprovedBillingDocument, {
+    snapshot, kind: 'order_statement', documentNumber: 'sample',
+  }));
+  const html = render();
+  assert.match(html, /Sample City, 11, Sample District/);
+  assert.match(html, /Ward Street, 11<\/p>/);
+  assert.match(html, /Market Lane, 11 Sample City<\/p>/);
+  assert.doesNotMatch(html, /Ward 11/);
+  assert.deepEqual(snapshot, saved);
+  billing.deliveryAddress.locality = 'Market Lane, 112';
+  assert.match(render(), /Market Lane, 112, 11<\/p>/);
+});
+
+void test('the summary places the current payment next to the order and never guesses what is due', () => {
+  const snapshot = billingPreviewSnapshot('company', 1000);
+  snapshot.paymentMethod = 'Fonepay';
+  snapshot.paymentStatus = 'pending';
+  const render = (paymentLabel?: string) => renderToStaticMarkup(createElement(ApprovedBillingDocument, {
+    snapshot, kind: 'order_statement', documentNumber: 'sample', paymentLabel,
+  }));
+  for (const label of [undefined, 'Paid', 'No payment due', 'Refunded', 'Pending']) {
+    const html = render(label);
+    const details = html.match(/<div class="bill-references">(.+?)<\/div>/)?.[1] ?? '';
+    assert.match(details, /Order placed \(NPT\)/);
+    assert.match(details, /Payment mode: Fonepay/);
+    assert.doesNotMatch(html, /bill-payment|Unpaid|on delivery/i);
+    if (label) assert.ok(details.includes('Order payment status: ' + label));
+    else assert.doesNotMatch(html, /Order payment status:/);
+  }
+  snapshot.paymentMethod = 'Cash on delivery';
+  assert.match(render('Due on delivery'), /Order payment status: Due on delivery/);
+});

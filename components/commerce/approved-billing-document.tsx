@@ -11,8 +11,8 @@ const styles=`
 .bill-header{display:grid;grid-template-columns:64px minmax(0,1fr) 190px;gap:14px;align-items:start;border-bottom:1px solid #aaa;padding-bottom:14px}
 .bill-logo{width:64px;height:64px;object-fit:contain}.bill-company h2{font-size:17px;font-weight:700;margin:0 0 5px}.bill-company p{margin:3px 0;overflow-wrap:anywhere}
 .bill-barcode{width:190px;max-width:100%;text-align:center}.bill-barcode svg{width:100%;height:48px}.bill-barcode p{font-size:10px;margin:3px 0 0}
-.bill-title{font-size:19px;font-weight:700;margin:18px 0 15px}.bill-references{display:grid;grid-template-columns:1.2fr 1fr;gap:8px 22px;border-bottom:1px solid #aaa;padding-bottom:14px}.bill-references p{margin:0;overflow-wrap:anywhere}
-.bill-payment{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:13px 0}.bill-addresses{display:grid;grid-template-columns:1fr 1fr;border:1px solid #aaa;margin:8px 0 16px}.bill-addresses section{padding:12px;min-width:0}.bill-addresses section+section{border-left:1px solid #aaa}.bill-addresses h3{font-size:13px;font-weight:700;margin:0 0 8px}.bill-addresses p{margin:4px 0;overflow-wrap:anywhere}
+.bill-title{font-size:19px;font-weight:700;margin:18px 0 15px}.bill-references{display:grid;grid-template-columns:1.2fr 1fr;gap:8px 22px;padding-bottom:6px}.bill-references p{margin:0;overflow-wrap:anywhere}
+.bill-addresses{display:grid;grid-template-columns:1fr 1fr;border:1px solid #aaa;margin:8px 0 16px}.bill-addresses section{padding:12px;min-width:0}.bill-addresses section+section{border-left:1px solid #aaa}.bill-addresses h3{font-size:13px;font-weight:700;margin:0 0 8px}.bill-addresses p{margin:4px 0;overflow-wrap:anywhere}
 .bill-sellers{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:15px}.bill-sellers p{margin:3px 0;overflow-wrap:anywhere}
 .bill-scroll{overflow-x:auto;max-width:100%}.bill-table{width:100%;min-width:670px;table-layout:fixed;border-collapse:collapse;font-size:10px}.bill-table th,.bill-table td{border:1px solid #aaa;padding:7px 5px;vertical-align:top;overflow-wrap:anywhere}.bill-table th{text-align:left;font-weight:700}.bill-table .bill-number{text-align:right;font-variant-numeric:tabular-nums}.bill-table td p{margin:3px 0}.bill-table strong{font-size:11px}.bill-ref{font-size:9px}
 .bill-price-note{font-size:10px;margin:8px 0}.bill-summary{display:grid;grid-template-columns:1fr 270px;gap:22px;margin-top:18px;break-inside:avoid}.bill-summary p{margin:4px 0}.bill-summary dl{margin:0}.bill-summary dl div{display:flex;justify-content:space-between;gap:18px;margin:6px 0}.bill-summary dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}.bill-total{border-top:1px solid #aaa;padding-top:9px;font-weight:700;font-size:14px}.bill-authorization{margin:24px 0 0 auto;width:200px;min-height:115px;text-align:right;break-inside:avoid}.bill-stamp{display:block;width:136px;height:auto;margin:0 auto 8px}.bill-authorization p{border-top:1px solid #aaa;padding-top:6px;font-size:11px}.bill-channel{display:flex;align-items:center;gap:12px;margin-top:25px;font-size:11px}.bill-channel img{width:45px;height:45px;object-fit:contain}
@@ -105,8 +105,18 @@ function BillField({ label, children, numeric }: { label: string; children: Reac
   </td>;
 }
 
-function Address({address}:{address?:NepalAddress}) {
-  return address?<><p>{address.locality}{address.ward?`, Ward ${address.ward}`:''}</p><p>{address.municipality}, {address.district}</p><p>{address.province}, Nepal</p></>:null;
+// Format a copy for display only. A customer may already have typed the ward in the locality.
+function receiptAddress(line: string) {
+  return line.replace(/(^|,\s*)Ward\s+(?=\d+\s*(?:,|$))/gi, '$1');
+}
+
+function Address({ address, compact }: { address?: NepalAddress; compact: boolean }) {
+  if (!address) return null;
+  const ward = address.ward?.trim();
+  const locality = compact ? receiptAddress(address.locality).replace(/,(?=\d)/g, ', ') : address.locality;
+  const hasWard = compact && locality.split(',').some(part => part.trim().split(/\s+/)[0] === ward);
+  return <><p>{locality}{ward && !hasWard ? `, ${compact ? '' : 'Ward '}${ward}` : ''}</p>
+    <p>{address.municipality}, {address.district}</p><p>{address.province}, Nepal</p></>;
 }
 export function ApprovedBillingDocument({snapshot,kind,documentNumber,group,stampSource,notice,paymentLabel}:{
   snapshot:OrderDocumentSnapshot;kind:'order_statement'|'payment_receipt'|'commercial_invoice';documentNumber:string;group?:ReceiptGroup;stampSource?:string;notice?:string;paymentLabel?:string;
@@ -161,7 +171,7 @@ export function ApprovedBillingDocument({snapshot,kind,documentNumber,group,stam
     </dl></>:<>
     <header className="bill-header">
       {company?<img data-media-mode="contain" className="bill-logo object-contain" src="/brand/hastabazaar-logo-lockup-640.png" alt="Hastabazaar" width={64} height={64}/>:<span/>}
-      <div className="bill-company"><h2>{issuer.legalName}</h2><p>{issuer.address}</p><p>PAN: {issuer.pan}</p>
+      <div className="bill-company"><h2>{issuer.legalName}</h2><p>{kind === 'commercial_invoice' ? issuer.address : receiptAddress(issuer.address)}</p><p>PAN: {issuer.pan}</p>
         {company?<p>billing@hastabazaar.com | www.hastabazaar.com</p>:issuer.storeName?<p>Store: {issuer.storeName}</p>:null}</div>
       {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An inline vector barcode needs its accessible image role. */}
       {barcode?<div className="bill-barcode" data-order-barcode><svg viewBox={`0 0 ${barcode.width} 62`} aria-label={`Barcode ${snapshot.orderNumber}`} role="img" shapeRendering="crispEdges">
@@ -170,16 +180,22 @@ export function ApprovedBillingDocument({snapshot,kind,documentNumber,group,stam
     <h1 className="bill-title">{kind==='commercial_invoice'?'Invoice Number':receipt?'RECEIPT':billing.shopInvoices?'ORDER SUMMARY':'ORDER INVOICE'}</h1>
     {notice?<output className="block"><strong>{notice}</strong></output>:null}
     {group?.scope==='order_charges'?<p>Delivery and platform service charges for this order.</p>:null}
-    <div className="bill-references"><p>{receipt?'Bill no.:':'Order confirmation no.:'} {number}</p><p>Date: {documentDate(snapshot.issuedAt)}</p>
-      {receipt?<><p>Order no.: {snapshot.orderNumber}</p><span/><p>Related Order Invoice: {snapshot.orderNumber}</p></>:<p>Order placed (NPT): {documentDate(snapshot.issuedAt)}, {documentTime(snapshot.issuedAt)}</p>}</div>
-    <div className="bill-payment"><p>Payment mode: {snapshot.paymentMethod}</p>
-      {paymentLabel && kind !== 'payment_receipt' ? <p>Order payment status: {paymentLabel}</p> : kind === 'commercial_invoice' ? (
-        <p>{snapshot.paymentStatus === 'paid' ? 'Paid when this invoice was issued' : 'Unpaid when this invoice was issued'}</p>
-      ) : <p>Status: {snapshot.paymentStatus==='paid'?'Paid':'Unpaid'}</p>}{!paymentLabel&&!receipt&&snapshot.paymentStatus!=='paid'?<p>Due: On delivery</p>:null}</div>
+    <div className="bill-references">
+      <p>{receipt ? 'Bill no.:' : 'Order confirmation no.:'} {number}</p>
+      {receipt ? <>
+        <p>Date: {documentDate(snapshot.issuedAt)}</p>
+        <p>Order no.: {snapshot.orderNumber}</p><p>Related Order Invoice: {snapshot.orderNumber}</p>
+      </> : <p>Order placed (NPT): {documentDate(snapshot.issuedAt)}, {documentTime(snapshot.issuedAt)}</p>}
+      <p>Payment mode: {snapshot.paymentMethod}</p>
+      {kind === 'payment_receipt' ? <p>Status: {snapshot.paymentStatus === 'paid' ? 'Paid' : 'Unpaid'}</p>
+        : paymentLabel ? <p>Order payment status: {paymentLabel}</p>
+        : kind === 'commercial_invoice' ? <p>{snapshot.paymentStatus === 'paid' ? 'Paid when this invoice was issued' : 'Unpaid when this invoice was issued'}</p>
+        : null}
+    </div>
     </>}
-    <div className="bill-addresses"><section><h3>BILL TO</h3><p><strong>{billing.customer.name||billing.customer.email}</strong></p><Address address={billing.billingAddress}/><p>Customer phone: {billing.customer.phone}</p></section>
-      <section><h3>DELIVER TO</h3><p><strong>{billing.deliveryAddress.recipientName}</strong></p><Address address={billing.deliveryAddress}/>{billing.deliveryAddress.landmark?<p>Landmark: {billing.deliveryAddress.landmark}</p>:null}<p>Customer phone (delivery): {billing.deliveryAddress.phone}</p></section></div>
-    {!receipt&&sellers.length?<div className="bill-sellers">{sellers.map(seller=><section key={seller.reference}><strong>Legal seller: {seller.legalName}</strong><p>Business PAN: {seller.pan}</p><p>{seller.address}</p></section>)}</div>:null}
+    <div className="bill-addresses"><section><h3>BILL TO</h3><p><strong>{billing.customer.name||billing.customer.email}</strong></p><Address address={billing.billingAddress} compact={kind !== 'commercial_invoice'}/><p>Customer phone: {billing.customer.phone}</p></section>
+      <section><h3>DELIVER TO</h3><p><strong>{billing.deliveryAddress.recipientName}</strong></p><Address address={billing.deliveryAddress} compact={kind !== 'commercial_invoice'}/>{billing.deliveryAddress.landmark?<p>Landmark: {billing.deliveryAddress.landmark}</p>:null}<p>Customer phone (delivery): {billing.deliveryAddress.phone}</p></section></div>
+    {!receipt&&sellers.length?<div className="bill-sellers">{sellers.map(seller=><section key={seller.reference}><strong>Legal seller: {seller.legalName}</strong><p>Business PAN: {seller.pan}</p><p>{receiptAddress(seller.address)}</p></section>)}</div>:null}
     <div className="bill-scroll"><table className="bill-table"><colgroup>{(receipt?['5%','53%','7%','7%','14%','14%']:['5%','27%','11%','11%','10%','5%','10%','10%','11%']).map((width,index)=><col key={index} style={{width}}/>)}</colgroup>
       <thead><tr>{(receipt?['S.N.',invoice?'Item and details':'Description / supplier','Qty','Unit','Rate (NPR)','Amount (NPR)']:['S.N.','Product / shop','Platform SKU','Seller SKU','Selected option','Qty','List price (NPR)','Unit price* (NPR)','Amount (NPR)']).map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
       <tbody>{items.map((item,index)=><tr key={item.orderItemId??`${item.sku}-${index}`}>
