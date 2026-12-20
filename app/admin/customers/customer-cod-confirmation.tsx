@@ -10,7 +10,7 @@ import { ACTOR_INTENT_HEADER } from '@/lib/http/actor-intent';
 
 export function CustomerCodConfirmationChip({ enabled }: { enabled: boolean }) {
   return <span className="inline-flex w-fit rounded-full border border-[#D3C5AD] px-2.5 py-1 text-xs font-semibold text-[#46536F]">
-    Call to confirm: {enabled ? 'On' : 'Off'}
+    Call to confirm · {enabled ? 'On' : 'Off'}
   </span>;
 }
 
@@ -28,7 +28,7 @@ export function CustomerCodConfirmation({ actorId, customerId, enabled, suggeste
   const [busy, setBusy] = useState(false);
   const [locked, setLocked] = useState(false);
   const [error, setError] = useState('');
-  const label = enabled ? 'Turn off call to confirm' : 'Turn on call to confirm';
+  const label = enabled ? 'Turn off extra calls' : 'Require a call';
 
   async function save() {
     if (!actorId || busy || reason.trim().length < 8) return;
@@ -48,7 +48,7 @@ export function CustomerCodConfirmation({ actorId, customerId, enabled, suggeste
           attempt.current = null;
           setLocked(false);
         }
-        throw new Error(result?.error || 'The change could not be confirmed. Retry the same request.');
+        throw new Error(result?.error || 'We could not confirm the change. Choose Retry saving to check again.');
       }
       attempt.current = null;
       setLocked(false);
@@ -56,7 +56,7 @@ export function CustomerCodConfirmation({ actorId, customerId, enabled, suggeste
       setReason('');
       router.refresh();
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'The change could not be confirmed.');
+      setError(error instanceof Error ? error.message : 'We could not confirm the change. Choose Retry saving to check again.');
     } finally {
       setBusy(false);
     }
@@ -65,6 +65,10 @@ export function CustomerCodConfirmation({ actorId, customerId, enabled, suggeste
   return (
     <div id="customer-cod-confirmation" className="min-w-0 scroll-mt-24 space-y-2 rounded-xl border border-[#E4DACA] p-3">
       <h3 className="font-semibold">Call to confirm cash-on-delivery orders</h3>
+      <p className="text-sm text-muted-foreground">
+        {enabled ? 'Staff must call before packing each new cash order for this customer.' : 'The usual checks apply to this customer’s cash orders.'}
+        {!actorId && ' Only a Super Admin can change this setting.'}
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         <CustomerCodConfirmationChip enabled={enabled} />
         {actorId ? (
@@ -72,12 +76,21 @@ export function CustomerCodConfirmation({ actorId, customerId, enabled, suggeste
             <DialogTrigger render={<Button variant={suggested ? 'default' : 'outline'} className="min-h-11 whitespace-normal" />}>{label}</DialogTrigger>
             <DialogContent showCloseButton={false}>
               <DialogTitle>{label}?</DialogTitle>
-              <DialogDescription>This changes how future cash-on-delivery orders are handled.</DialogDescription>
+              <DialogDescription>{enabled
+                ? 'Future cash orders will follow the usual checks. Some may still need a call.'
+                : 'Staff will need to call this customer before packing each new cash order.'} Existing orders stay the same.</DialogDescription>
               <div className="space-y-2">
                 <Label htmlFor={inputId}>Reason for this change</Label>
-                <Textarea id={inputId} value={reason} required minLength={8} maxLength={300}
+                <p id={inputId + '-hint'} className="text-sm text-muted-foreground">Give a reason in 8 to 300 characters to save this change.</p>
+                <Textarea id={inputId} aria-describedby={inputId + '-hint'} value={reason} required minLength={8} maxLength={300}
                   disabled={locked} onChange={event => setReason(event.target.value)} />
               </div>
+              {!busy && reason.trim().length < 8 && (
+                <button type="button" className="min-h-11 text-left text-sm font-semibold text-primary underline"
+                  onClick={() => document.getElementById(inputId)?.focus()}>
+                  Write at least 8 characters for your reason
+                </button>
+              )}
               {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
               <DialogFooter>
                 <Button variant="outline" type="button" disabled={busy} className="min-h-11" onClick={() => setOpen(false)}>Go back</Button>

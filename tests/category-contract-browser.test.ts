@@ -50,9 +50,9 @@ void test('category policy exact retry and discoverable optional detail groups p
   globalThis.categoryOwnerActor='foreign';assert.equal((await draftApi.GET(new Request(origin+draftPath+'?draftId='+saved.id))).status,403);globalThis.categoryOwnerActor='registered-owner';
   assert.equal((await draftApi.POST(request(draftPath,{...draftBody,actorId:'reviewer'}))).status,400);
   const workspace=await getCategoryContractWorkspace(f.db,categoryId);
-  const bundle=await build({stdin:{sourcefile:'category-browser.tsx',resolveDir:process.cwd(),loader:'tsx',contents:`import React,{useState}from'react';import{createRoot}from'react-dom/client';import{CategoryPolicyManager}from'./components/admin/category-policy-manager';import{CategoryDetailGroups}from'./components/seller/category-detail-groups';function App(){const[answers,setAnswers]=useState({}),[message,setMessage]=useState('');return <><CategoryPolicyManager categories={[{id:${JSON.stringify(categoryId)},nameEn:'Fictional Category'}]} initial={${JSON.stringify(workspace)}}/><form aria-label="Private intake fixture" onSubmit={async event=>{event.preventDefault();const response=await fetch('${draftPath}',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({draftId:${JSON.stringify(saved.id)},categoryId:${JSON.stringify(categoryId)},answers,requestId:'browser-intake-save',expectedRevision:'0'})});setMessage(response.ok?'Private draft saved':(await response.json()).error)}}><CategoryDetailGroups model={${JSON.stringify(workspace.model)}} answers={answers} onChange={(field,value)=>setAnswers(previous=>({...previous,[field]:value}))} onHelp={()=>setMessage('Product help context selected')}/><button>Save incomplete private details</button><p role="status">{message}</p></form></>};createRoot(document.getElementById('root')!).render(<App/>);`},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'}});
+  const bundle=await build({stdin:{sourcefile:'category-browser.tsx',resolveDir:process.cwd(),loader:'tsx',contents:`import React,{useState}from'react';import{createRoot}from'react-dom/client';import{CategoryPolicyManager}from'./components/admin/category-policy-manager';import{CategoryDetailGroups}from'./components/seller/category-detail-groups';function App({review}){const[answers,setAnswers]=useState({}),[message,setMessage]=useState('');return <><CategoryPolicyManager key={review.model.categoryId} requestedId={review.model.categoryId} initial={review}/><form aria-label="Private intake fixture" onSubmit={async event=>{event.preventDefault();const response=await fetch('${draftPath}',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({draftId:${JSON.stringify(saved.id)},categoryId:${JSON.stringify(categoryId)},answers,requestId:'browser-intake-save',expectedRevision:'0'})});setMessage(response.ok?'Private draft saved':(await response.json()).error)}}><CategoryDetailGroups model={${JSON.stringify(workspace.model)}} answers={answers} onChange={(field,value)=>setAnswers(previous=>({...previous,[field]:value}))} onHelp={()=>setMessage('Product help context selected')}/><button>Save incomplete private details</button><p role="status">{message}</p></form></>};const root=createRoot(document.getElementById('root'));window.review=review=>root.render(<App review={review}/>);window.review(${JSON.stringify(workspace)});`},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'}});
   const {chromium}=await import(process.env.PLAYWRIGHT_MODULE??'playwright');
-  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH??'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
   try{const page=await browser.newPage(),bodies:string[]=[];
    await page.route('**/*',async(route:{request():{url():string;postData():string|null;method():string};fulfill(response:unknown):Promise<void>;abort():Promise<void>})=>{
     const incoming=route.request(),url=new URL(incoming.url());if(url.origin!==origin)return route.abort();
@@ -61,9 +61,56 @@ void test('category policy exact retry and discoverable optional detail groups p
     if(url.pathname===draftPath){const result=await draftApi.POST(request(draftPath,JSON.parse(incoming.postData()!)));return route.fulfill({status:result.status,contentType:'application/json',body:await result.text()});}return route.abort();
    });
    await page.goto(origin+'/admin/catalog');await page.addScriptTag({content:bundle.outputFiles[0].text});
-   const policy=page.locator('#category-policy');await policy.getByRole('checkbox',{name:'Materials and origin',exact:true}).check();await policy.getByLabel('Policy review reason',{exact:true}).fill('Publish the reviewed fictional category while keeping seller intake optional');
-   await policy.getByRole('button',{name:'Publish reviewed category requirements',exact:true}).click();await policy.getByText('Fictional lost policy acknowledgement',{exact:true}).waitFor();assert.equal(await policy.getByLabel('Policy review reason',{exact:true}).count(),1,JSON.stringify(await policy.locator('label').allTextContents()));assert.equal(await policy.getByLabel('Policy review reason',{exact:true}).isDisabled(),true);
-   await policy.getByRole('button',{name:'Retry the same policy publication',exact:true}).click();await policy.getByText('Reviewed category requirements published. Existing answers and product history are retained.',{exact:true}).waitFor();assert.equal(bodies[0],bodies[1]);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM category_template_versions WHERE category_id=?').get(categoryId)?.n,1);
+   const policy=page.locator('#category-policy');
+   await policy.getByText('Extra details (optional)',{exact:true}).click();
+   await policy.getByRole('checkbox',{name:'Materials and origin',exact:true}).check();await policy.getByLabel('Why do these checks fit this category?',{exact:true}).fill('Publish the reviewed fictional category while keeping seller intake optional');
+   await policy.getByRole('button',{name:'Publish category rules',exact:true}).click();await policy.getByText('Fictional lost policy acknowledgement',{exact:true}).waitFor();assert.equal(await policy.getByLabel('Why do these checks fit this category?',{exact:true}).count(),1,JSON.stringify(await policy.locator('label').allTextContents()));assert.equal(await policy.getByLabel('Why do these checks fit this category?',{exact:true}).isDisabled(),true);
+   await policy.getByRole('button',{name:'Retry the same request',exact:true}).click();await policy.getByText('Rules published. You can now return to the product review.',{exact:true}).waitFor();assert.equal(bodies[0],bodies[1]);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM category_template_versions WHERE category_id=?').get(categoryId)?.n,1);
+   // Deep links open only the requested category. Never default to another category's rules.
+   await page.setViewportSize({width:375,height:812});
+   const newId=await saveTaxonomy(f.db,{kind:'category',actorId:'reviewer',requestId:'create-basic-category',now:f.now,input:{
+     nameEn:'Fictional basketry',slug:'fictional-basketry',nameNe:'',isActive:true,sortOrder:103,
+   }});
+   const newCategory=await getCategoryContractWorkspace(f.db,newId);
+   await page.evaluate((review:typeof newCategory)=>(window as unknown as {review:(value:typeof newCategory)=>void}).review(review),newCategory);
+   await policy.getByRole('heading',{name:'Fictional basketry'}).waitFor();
+   const basic=policy.getByRole('button',{name:'Publish basic checks'});
+   assert.equal(await basic.isDisabled(),true);
+   assert.equal(await policy.getByRole('checkbox').count(),0);
+   const reason=policy.getByLabel('Why do these checks fit this category?');
+   await reason.fill('The basic checks cover these fictional baskets.');
+   await basic.click();
+   await policy.getByText('Rules published. You can now return to the product review.').waitFor();
+   assert.deepEqual((await getCategoryContractWorkspace(f.db,newId)).model.contract,policyBody.contract);
+   // A second reviewer publishes a requirement while our editor is open.
+   const changed={
+     ...policyBody.contract, labels:{materials:'What it is made of'}, eligibilityRequirements:['source_proof'],
+     publicationRules:[{field:'materials',reason:'Buyers need to know the material.'}],
+     orderingRules:[{field:'dimensions',reason:'Customers need the size before ordering.'}],
+   };
+   const conflict=await policyApi.POST(request(policyPath,{...policyBody,categoryId:newId,requestId:'concurrent-editor',expectedRevision:'0',contract:changed}));
+   assert.equal(conflict.status,200);
+   await policy.getByText('Extra details (optional)',{exact:true}).click();
+   const contents=policy.getByRole('checkbox',{name:'What one purchase contains'});
+   await contents.check();
+   await reason.fill('The suggestion helps buyers understand packing.');
+   await policy.getByRole('button',{name:'Publish category rules'}).click();
+   await policy.getByRole('button',{name:'Discard edits and reload rules'}).click();
+   await policy.getByText('Proof still required').waitFor();
+   assert.equal(await contents.isChecked(),false);
+   assert.equal(await policy.getByRole('button',{name:'Publish category rules'}).count(),0);
+   await contents.check();
+   await reason.fill('The suggestion clarifies the number of pieces.');
+   await policy.getByRole('button',{name:'Publish category rules'}).click();
+   await policy.getByText('Rules published. You can now return to the product review.').waitFor();
+   const current=await getCategoryContractWorkspace(f.db,newId);
+   assert.equal(current.history.length,3);
+   assert.deepEqual(current.model.contract,{...changed,recommendedGroups:['contents']});
+   const sellerWorkspace=await import('../app/api/seller/product-intakes/workspace/route');
+   const choice=await sellerWorkspace.GET(new Request(origin+'/api/seller/product-intakes/workspace?categoryId='+newId));
+   const sellerModel=await choice.json() as typeof current.model;
+   assert.equal(sellerModel.status,'available');
+   assert.equal(sellerModel.groups.find(group=>group.id==='contents')?.recommended,true);
    const intake=page.getByRole('form',{name:'Private intake fixture'});await intake.getByText('Materials and origin',{exact:true}).click();await intake.getByLabel('Materials',{exact:true}).fill('Cotton');await intake.getByLabel('Find a product detail').fill('warranty');assert.equal(await intake.getByLabel('Is a warranty offered?',{exact:true}).inputValue(),'');
    await intake.getByLabel('Find a product detail').fill('no-such-detail');await intake.getByText('No supported detail matches this search. Your saved entries remain intact.',{exact:true}).waitFor();await intake.getByLabel('Find a product detail').fill('');
    await intake.getByText('Price and draft availability',{exact:true}).click();await intake.getByLabel('Selling price (NPR)',{exact:true}).fill('12.');

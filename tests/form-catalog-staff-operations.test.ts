@@ -1152,7 +1152,7 @@ void test('mounted staff marketplace, parcel, and payout forms send published co
     assert.deepEqual(payoutSubmission.body.customAnswers, [{ fieldId: 'context_note', value: 'Reviewed payout request evidence' }]);
     const privacy=page.locator('form[data-form-id="staff.privacy-action"]');
     assert.equal(await privacy.count(),1);
-    await privacy.getByLabel('Investigation or decision note').fill('Investigate account evidence');
+    await privacy.getByLabel('Note for this request').fill('Investigate account evidence');
     await privacy.getByLabel('Staff context').fill('Verified account request');
     const privacyResponse=page.waitForResponse('https://staff-catalog.test/api/admin/privacy/privacy-one');
     await privacy.getByRole('button',{name:'Save decision'}).click();

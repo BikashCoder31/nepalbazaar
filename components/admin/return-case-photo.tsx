@@ -17,7 +17,7 @@ export function ReturnCasePhoto({ label, src, alt }: { label: string; src?: stri
       ) : (
         <div className="grid size-full place-content-center justify-items-center gap-2 px-4 text-center text-sm text-muted-foreground">
           <ImageIcon aria-hidden="true" className="size-6" />
-          {src ? 'Photo unavailable' : 'No photo available'}
+          {src ? <button type="button" onClick={()=>setFailedSource(undefined)} className="min-h-11 underline">Photo did not load. Try again</button> : 'No photo was saved.'}
         </div>
       )}
     </figure>

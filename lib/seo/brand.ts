@@ -1,6 +1,26 @@
 import { companyDetails, companyPublicContacts } from '@/lib/content/company-details';
 import { PUBLIC_ORIGIN } from './discovery';
 
+export function storefrontPreview(path: '/' | '/shop', title: string, description: string) {
+  const image = {
+    url: PUBLIC_ORIGIN + '/brand/hastabazaar-mark-512.png',
+    width: 512,
+    height: 512,
+    alt: companyDetails.brandName,
+  };
+  return {
+    openGraph: {
+      title,
+      description,
+      url: PUBLIC_ORIGIN + path,
+      siteName: companyDetails.brandName,
+      type: 'website' as const,
+      images: [image],
+    },
+    twitter: { card: 'summary' as const, title, description, images: [image] },
+  };
+}
+
 export const brandStructuredData = {
   '@context': 'https://schema.org',
   '@graph': [

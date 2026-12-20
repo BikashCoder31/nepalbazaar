@@ -151,7 +151,7 @@ void test('staff catalogue, exception, payout, privacy and both rider sites requ
             await form.getByLabel('Next action *').fill('Call the customer and review evidence');
             await form.getByLabel('Report details and evidence references *').fill('Fictional failed delivery evidence reviewed');
           } else if (target.mode === 'payout') await form.getByLabel('Review note').fill('Fictional seller payout decision');
-          else if (target.mode === 'privacy') await form.getByLabel('Investigation or decision note').fill('Fictional data rights investigation');
+          else if (target.mode === 'privacy') await form.getByLabel('Note for this request').fill('Fictional data rights investigation');
           else if (target.mode === 'rider') await form.getByLabel('Reason / next action *').fill('Fictional rider evidence reviewed');
           return form;
         };
@@ -183,7 +183,8 @@ void test('staff catalogue, exception, payout, privacy and both rider sites requ
         await fourthResponse;
         assert.notEqual(bodies[3].requestId ?? bodies[3].idempotencyKey, first, `${target.mode}: confirmed reset`);
         const uncertain = String(bodies[3].requestId ?? bodies[3].idempotencyKey);
-        await page.getByText(/response could not be verified/i).waitFor({ timeout: 5000 });
+        const unconfirmed = target.mode === 'privacy' ? /we could not confirm the change/i : /response could not be verified/i;
+        await page.getByText(unconfirmed).waitFor({ timeout: 5000 });
         assert.ok((await page.evaluate(() => Object.values(sessionStorage))).includes(uncertain),
           `${target.mode}: ambiguous 2xx must keep the same attempt`);
         const fifthResponse=page.waitForResponse((response: {url():string}) => new URL(response.url()).pathname === target.path);

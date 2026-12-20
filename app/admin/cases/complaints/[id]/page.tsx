@@ -58,7 +58,7 @@ export default async function AdminComplaintPage({
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <ReviewBackLink returnTo={returnTo} actorId={staff.id}/>
         <span className="rounded-full bg-secondary px-3 py-1.5 text-sm font-semibold first-letter:uppercase">
-          {item.status === 'waiting_customer' ? 'Waiting for customer' : item.status.replaceAll('_', ' ')}
+          {complaintStatus(item.status)}
         </span>
       </header>
       <div>
@@ -76,10 +76,13 @@ export default async function AdminComplaintPage({
           </div>
           <div className="space-y-1 rounded-xl bg-secondary/60 p-3 text-sm">
             <p className="font-semibold">Order {item.orderNumber}{order && ' · '+orderStage(order.status)}</p>
-            <p>{item.productName || 'Whole order or service'}{item.sellerName && ' · '+item.sellerName}</p>
+            <p>{item.productName || 'About the whole order'}{item.sellerName && ' · '+item.sellerName}</p>
             {order && <Link className="section-link inline-flex min-h-11 items-center underline"
               href={withAdminReturnTo('/admin/orders/'+encodeURIComponent(order.id),detailHref)}>View order and delivery</Link>}
           </div>
+          {order?.status === 'cancelled' && !done && <p className="text-sm leading-6">
+            This order was cancelled. Check the order before you reply. If the customer paid, check the refund status too.
+          </p>}
           {item.sellerResponse && <div>
             <h3 className="font-semibold">Seller’s reply</h3>
             <p className="mt-1 whitespace-pre-wrap text-sm leading-6">{item.sellerResponse}</p>
@@ -93,11 +96,11 @@ export default async function AdminComplaintPage({
             <strong>{done ? 'Resolution' : 'Previous resolution'}</strong>
             <p className="mt-1 whitespace-pre-wrap">{item.resolution}</p>
           </div>}
-          {firstReviewDue != null && <p className="text-sm font-semibold">Review by {taskTime(firstReviewDue)}</p>}
-          {promised != null && <p className="text-sm font-semibold">Next update promised by {taskTime(promised)}</p>}
+          {firstReviewDue != null && <p className="text-sm font-semibold">First reply due {taskTime(firstReviewDue)}</p>}
+          {promised != null && <p className="text-sm font-semibold">Next update due {taskTime(promised)}</p>}
         </section>
         <section className={panel} aria-label="Handle this complaint">
-          <h2 className="mb-3 text-lg font-semibold">{done ? 'Case decision' : 'Respond to this complaint'}</h2>
+          <h2 className="mb-3 text-lg font-semibold">{done ? 'What happens next' : 'Reply to the customer'}</h2>
           <ComplaintCaseActions actorId={staff.id} id={item.id} status={item.status} />
         </section>
       </div>
@@ -106,7 +109,7 @@ export default async function AdminComplaintPage({
         <AftercareFollowupActions sourceType="complaint" source={followup} actorId={staff.id}/>
       </details>}
       <details className={panel}>
-        <summary className={summary}>Customer contact and case details</summary>
+        <summary className={summary}>Contact details and who is helping</summary>
         <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-2">
           <Detail label="Customer email">{item.customerEmail}</Detail>
           <Detail label="Customer phone">{item.customerPhone}</Detail>
@@ -116,13 +119,13 @@ export default async function AdminComplaintPage({
           <Detail label="Seller response">{item.sellerResponse || 'No response'}</Detail>
         </dl>
       </details>
-      <details className={panel}>
+      <details id="complaint-history" className={panel+' scroll-mt-28'}>
         <summary className={summary}>Case history ({item.events.length})</summary>
         <ol className="mt-4 space-y-4">
           {item.events.slice().reverse().map(event =>
             <li key={event.id} className="border-l-2 border-primary/30 pl-4">
               <p className="text-xs font-semibold uppercase text-primary">
-                {event.toStatus.replaceAll('_', ' ')} · {event.actorType.replaceAll('_', ' ')} · {taskTime(event.createdAt)}
+                {complaintStatus(event.toStatus)} · {event.actorType.replaceAll('_', ' ')} · {taskTime(event.createdAt)}
               </p>
               <p className="mt-2 whitespace-pre-wrap text-sm">{event.publicMessageEn}</p>
               {event.internalNote && ['admin','super_admin'].includes(event.actorType) &&
@@ -133,20 +136,26 @@ export default async function AdminComplaintPage({
         </ol>
       </details>
       <details open={Boolean(query?.historyKind || after)} className={panel+' space-y-3'} aria-label="Complaint form answer history">
-        <summary className={summary}>Form answer history</summary>
-        <StaffFormHistoryLinks returnTo={detailHref} entries={[{kind:'complaint-case-action',subjectId:id,label:'Staff decision answers'}]} />
+        <summary className={summary}>Saved answers</summary>
+        <StaffFormHistoryLinks returnTo={detailHref} entries={[{kind:'complaint-case-action',subjectId:id,label:'Staff answers'}]} />
         <nav className="flex flex-wrap gap-x-4 text-sm">
           <Link className="inline-flex min-h-11 items-center underline" href={withAdminReturnTo(`/admin/cases/complaints/${encodeURIComponent(id)}`,returnTo)}>Customer request</Link>
           <Link className="inline-flex min-h-11 items-center underline" href={withAdminReturnTo(`/admin/cases/complaints/${encodeURIComponent(id)}?historyKind=seller`,returnTo)}>Seller response</Link>
         </nav>
         {history.answers.length ? history.answers.map((answer) => <AnswerDetails key={answer.id} answer={answer} />)
-          : <p>No saved answers for this action.</p>}
+          : <p>No answers saved yet.</p>}
         {history.nextCursor ? <Link className="underline" href={
           withAdminReturnTo(`/admin/cases/complaints/${encodeURIComponent(id)}?historyKind=${kind}&historyAt=${history.nextCursor.createdAt}&historyId=${encodeURIComponent(history.nextCursor.id)}`,returnTo)
         }>Next 50 answers</Link> : null}
       </details>
     </div>
   );
+}
+function complaintStatus(status: string) {
+  if (status === 'waiting_customer') return 'Waiting for the customer';
+  if (status === 'investigating') return 'Under review';
+  if (status === 'escalated') return 'Sent to Super Admin';
+  return status.replaceAll('_', ' ');
 }
 function Detail({
   label,

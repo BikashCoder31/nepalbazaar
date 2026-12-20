@@ -17,7 +17,7 @@ const notFound = () =>
 type HeroBindings = { DB?: D1Database; MEDIA?: R2Bucket };
 
 export async function GET(
-  request: Request,
+  _request: Request,
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
   try {
@@ -30,7 +30,8 @@ export async function GET(
     );
     if (!media) return notFound();
     const staticPath = homepageHeroStaticAssetPath(media);
-    if (staticPath) return Response.redirect(new URL(staticPath, request.url), 307);
+    // A relative URL keeps the browser's HTTPS scheme after host TLS termination.
+    if (staticPath) return new Response(null, { status: 307, headers: { Location: staticPath } });
     const object = await requireMediaBucket(bindings).get(media.objectKey);
     if (!object) return notFound();
     return new Response(object.body, {

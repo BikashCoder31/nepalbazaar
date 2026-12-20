@@ -8,7 +8,7 @@ import {currentProductMediaSql,currentProductMediaOrder} from '../../products/pu
 import { publicProductName } from '@/lib/products/truthful-presentation';
 import {publicProfileFieldSql} from '@/lib/sellers/public-profile-sql';
 import { payableOrderTotalSql } from './platform-service-fee';
-import {normalizeProvince,normalizeDistrict,districtBelongsToProvince,validWard} from '@/lib/checkout/nepal-address';
+import {normalizeProvince,normalizeDistrict,districtBelongsToProvince,validWard,wardNumberError} from '@/lib/checkout/nepal-address';
 import {normalizeNepalMobile} from '@/lib/auth/nepal-phone';
 import { publicProductVisibility } from '@/lib/products/eligibility';
 import {parseLocation} from '@/lib/delivery/validation';
@@ -167,14 +167,30 @@ export async function listCustomerAddresses(database: D1Database, userId: string
 
 function normalizedAddress(input: CustomerAddressInput): CustomerAddressInput {
   const normalized = Object.fromEntries(Object.entries(input).map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value])) as unknown as CustomerAddressInput;
-  const required = [normalized.label, normalized.recipientName, normalized.phone, normalized.province, normalized.district, normalized.municipality, normalized.locality];
-  if (required.some((value) => !value || value.length > 120)) throw new CustomerDataConflictError('Complete every required address field using 120 characters or fewer.');
-  if (!/^(?:\+?977)?9[678]\d{8}$/.test(normalized.phone.replace(/[\s-]/g, ''))) throw new CustomerDataConflictError('Enter a valid Nepal mobile number.');
-  if (!districtBelongsToProvince(normalized.district,normalized.province)) throw new CustomerDataConflictError('Choose a district in your selected province, including East or West where needed.');
-  if (!validWard(normalized.ward)) throw new CustomerDataConflictError('Ward must be a number from 1–99.');
+  const required = {
+    label: 'an address label such as Home', recipientName: 'the recipient’s name',
+    phone: 'the recipient’s phone number', province: 'a province', district: 'a district',
+    municipality: 'a municipality or rural municipality', locality: 'a street, tole or locality',
+  } as const;
+  for (const field of Object.keys(required) as (keyof typeof required)[]) {
+    const value = normalized[field];
+    if (typeof value !== 'string' || !value || value.length > 120) {
+      throw new FormValidationError('invalid_answer', `Enter ${required[field]} in 120 characters or fewer.`, field);
+    }
+  }
+  if (!/^(?:\+?977)?9[678]\d{8}$/.test(normalized.phone.replace(/[\s-]/g, ''))) {
+    throw new FormValidationError('invalid_answer', 'Enter a 10-digit Nepal mobile number starting with 96, 97 or 98. You can include +977.', 'phone');
+  }
+  if (!normalizeProvince(normalized.province)) {
+    throw new FormValidationError('invalid_answer', 'Choose a province from the list.', 'province');
+  }
+  if (!districtBelongsToProvince(normalized.district, normalized.province)) {
+    throw new FormValidationError('invalid_answer', 'Choose a district in the selected province or change the province.', 'district');
+  }
+  if (!validWard(normalized.ward)) throw new FormValidationError('invalid_answer', wardNumberError, 'ward');
   normalized.province=normalizeProvince(normalized.province)!;normalized.district=normalizeDistrict(normalized.district)!;
   if(normalized.ward) normalized.ward=String(Number(normalized.ward));
-  try { normalized.location=parseLocation(input.location); } catch { throw new CustomerDataConflictError('Invalid delivery map pin.'); }
+  try { normalized.location=parseLocation(input.location); } catch { throw new FormValidationError('invalid_answer', 'Choose the delivery entrance on the map or remove the pin.', 'location'); }
   return normalized;
 }
 

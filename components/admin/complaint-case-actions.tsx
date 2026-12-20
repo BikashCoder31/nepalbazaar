@@ -18,28 +18,28 @@ import type { ComplaintAdminAction } from '@/lib/db/repositories/complaints';
 const choices: Record<ComplaintAdminAction, {label: string; help: string; button: string}> = {
   investigate: {
     label: 'Reply to customer',
-    help: 'Share an update. The complaint stays under review.',
+    help: 'Tell the customer what you checked and what happens next. This keeps the complaint open.',
     button: 'Send reply',
   },
   request_customer: {
     label: 'Ask the customer a question',
-    help: 'The customer can reply in their order. The case will wait for their answer.',
+    help: 'Ask for the detail you need. The customer can answer on their order page.',
     button: 'Send question',
   },
   resolve: {
     label: 'Mark as resolved',
-    help: 'Explain what fixed the problem. This only updates the complaint. No money moves and delivery stays the same.',
+    help: 'Explain how you solved the problem. This marks the complaint as resolved. It does not refund money or change delivery.',
     button: 'Send reply and resolve',
   },
   assign_to_me: {
     label: 'Assign to me',
-    help: 'You will own the next step. This sends an update and leaves the case open.',
+    help: 'Your name will appear on this complaint. Tell the customer when you will follow up.',
     button: 'Send update and assign to me',
   },
   escalate: {
     label: 'Ask Super Admin to review',
     help: 'Tell the customer why a Super Admin needs to review this complaint.',
-    button: 'Send update and escalate',
+    button: 'Send reply and ask Super Admin',
   },
   close: {
     label: 'Close resolved complaint',
@@ -92,30 +92,47 @@ function ScopedComplaintCaseActions({
   const [failedAttemptKey, setFailedAttemptKey] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [invalidField, setInvalidField] = useState('');
+  const errorRef = useRef<HTMLDivElement>(null);
+  function focusField(field: string) {
+    const form = formRef.current;
+    if (!form || !isCurrent()) return;
+    const input = form.elements.namedItem(field);
+    if (input instanceof HTMLElement) {
+      input.focus();
+      input.scrollIntoView({block:'center'});
+    } else if (!field || !focusConfiguredField(form, field)) {
+      errorRef.current?.focus();
+    }
+  }
   const [accessDenied,setAccessDenied]=useState(false);
-  if(accessDenied)return <section role="alert" className="space-y-3 rounded border p-4"><p>The current account or case access changed. Private complaint fields are hidden.</p><Button type="button" onClick={()=>window.location.reload()}>Reload current case</Button></section>;
+  if(accessDenied)return <section role="alert" className="space-y-3 rounded border p-4"><p>The current account or case access changed. Sign in again to view this complaint.</p><Button type="button" onClick={()=>window.location.reload()}>Open complaint again</Button></section>;
   if (!action) return <output className="block text-sm text-muted-foreground">
     {status === 'closed' ? 'This complaint is closed. You can still read its history.' : 'Refresh to check the current case status.'}
   </output>;
   const choice = choices[action];
-  const missing = messageEn.trim().length < 8 ? 'customer message'
-    : action === 'resolve' && !useReply && resolutionEn.trim().length < 8 ? 'resolution'
-    : note.trim().length < 8 ? 'internal case note' : null;
+  const missing = messageEn.trim().length < 8 ? {name:'publicMessageEn',label:'customer message'}
+    : action === 'resolve' && !useReply && resolutionEn.trim().length < 8 ? {name:'resolutionEn',label:'how you solved it'}
+    : note.trim().length < 8 ? {name:'note',label:'private staff note'} : null;
+  const attempt = sessionAttemptKey('staff.complaint-case-action', JSON.stringify([actorId,id,action]));
+  const retrying = failedAttemptKey === attempt;
+  const uncertain = 'We could not confirm your reply. Check the case history. If your message is missing, try again with the same text.';
   async function submit() {
     if(!isCurrent() || pending || missing)return;
     if (!catalog.canSubmit || !catalog.config || !formRef.current) {
-      setError(catalog.message || 'Complaint form configuration is unavailable.');
+      setError(catalog.message || 'We could not load this form. Refresh the page and try again.');
       return;
     }
     setPending(true);
     setError('');
-    setFailedAttemptKey(null);
+    setInvalidField('');
+    let field = '';
     let attemptKey: string | null = null;
     try {
       const builtIns = ['action', 'note', 'publicMessageEn', 'publicMessageNe',
         'resolutionEn', 'resolutionNe', 'idempotencyKey', 'formVersion'];
       const configured = readConfiguredSubmission(formRef.current, catalog.config, builtIns);
-      attemptKey = sessionAttemptKey('staff.complaint-case-action', JSON.stringify([actorId,id,action]));
+      attemptKey = attempt;
       const requestId = getOrCreateSessionAttempt(attemptKey);
       const resolution = action === 'resolve' ? (useReply ? messageEn : resolutionEn) : undefined;
       const response = await fetch(
@@ -140,15 +157,15 @@ function ScopedComplaintCaseActions({
       if(!isCurrent())return;
       if(response.status===401||response.status===403){setNote('');setMessageEn('');setResolutionEn('');formRef.current?.reset();setAccessDenied(true);router.refresh();throw new Error('The current account or case access changed. Reopen this original record.');}
       if (result?.code === 'stale_version') catalog.handleSubmissionResponse(response, result.code);
-      if (!response.ok && result?.fieldId && formRef.current) {
-        const fieldId = result.fieldId;
-        requestAnimationFrame(() => {
-          if (isCurrent() && formRef.current) focusConfiguredField(formRef.current, fieldId);
-        });
+      if (!response.ok) {
+        field = result?.fieldId || '';
+        if (field === 'resolutionEn' && useReply) field = 'publicMessageEn';
+        throw new Error(result?.code === 'stale_version'
+          ? 'This form changed. Check the case history before you load the new form.'
+          : result?.error || uncertain);
       }
-      if (!response.ok)
-        throw new Error(result?.error || 'Complaint could not be updated.');
-      if (result?.ok !== true) throw new Error('The complaint action could not be confirmed. Retry the same attempt.');
+      if (result?.ok !== true) throw new Error(uncertain);
+      setFailedAttemptKey(null);
       clearSessionAttempt(attemptKey);
       setMessageEn('');
       setNote('');
@@ -160,27 +177,28 @@ function ScopedComplaintCaseActions({
       router.refresh();
     } catch (cause) {
       if(!isCurrent())return;
-      setFailedAttemptKey(attemptKey);
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'Complaint could not be updated.',
-      );
+      setFailedAttemptKey(field ? null : attemptKey);
+      setInvalidField(field);
+      setError(cause instanceof Error && !(cause instanceof TypeError) ? cause.message : uncertain);
+      requestAnimationFrame(() => focusField(field));
     } finally {
       if(isCurrent())setPending(false);
     }
   }
   return (
     <form ref={formRef} data-form-id="staff.complaint-case-action" className="min-w-0 space-y-3"
-      onChange={() => setSaved(false)}
+      onChange={() => {
+        setSaved(false);
+        if (invalidField) { setError(''); setInvalidField(''); }
+      }}
       onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       {saved && <output className="block rounded-lg bg-emerald-50 p-3 text-sm text-emerald-950">
-        Update saved. The customer can read your message in their order.
+        Update saved. The customer can read your reply on the order page.
       </output>}
       <fieldset disabled={pending} className="min-w-0 space-y-3">
         <div className="space-y-2">
           <Label htmlFor={actionId}>What do you want to do?</Label>
-          <select id={actionId} aria-describedby={actionId+'-effect'}
+          <select name="action" id={actionId} aria-describedby={actionId+'-effect'}
             value={action} onChange={(event) => setSelected(event.target.value as ComplaintAdminAction)}
             className="min-h-11 w-full min-w-0 rounded-lg border bg-background px-3 text-sm font-semibold"
           >
@@ -188,14 +206,14 @@ function ScopedComplaintCaseActions({
           </select>
           <p id={actionId+'-effect'} className="text-sm leading-6 text-muted-foreground">
             {action === 'investigate' && status === 'waiting_customer'
-              ? 'This resumes the review. The customer will no longer see a request for their reply.'
+              ? 'This puts the complaint back in review. The customer will no longer see a request to reply.'
               : action === 'investigate' && status === 'open'
-                ? 'Send an update to start the review. If you need more details, you can then choose “Ask the customer a question”.'
+                ? 'Send an update to keep this complaint open. If you have fixed it, choose “Mark as resolved” above.'
                 : choice.help}
           </p>
         </div>
-        <Field label="Customer message" hint="The customer and any seller linked to this complaint can read this." tone="customer">
-          <Textarea value={messageEn} required onChange={(event) => setMessageEn(event.target.value)}
+        <Field label="Customer message" hint="The customer and any seller on this complaint can read your reply." tone="customer">
+          <Textarea name="publicMessageEn" aria-invalid={invalidField==='publicMessageEn'} value={messageEn} required onChange={(event) => setMessageEn(event.target.value)}
             placeholder={action === 'resolve' ? 'Explain how you solved the problem.' :
               action === 'request_customer' ? 'What do you need the customer to tell you?' : 'What did you find? What happens next?'}
             minLength={8} maxLength={1000} className="min-h-24 bg-white" />
@@ -203,43 +221,56 @@ function ScopedComplaintCaseActions({
         {action === 'resolve' && <>
           <label className="flex min-h-11 items-center gap-2 text-sm">
             <input type="checkbox" checked={useReply} onChange={event=>setUseReply(event.target.checked)} />
-            Use this customer message as the resolution
+            Use my reply to explain how I solved it
           </label>
-          {!useReply && <Field label="Resolution" hint="The customer and any linked seller can read this too." tone="customer">
-            <Textarea value={resolutionEn} required onChange={(event)=>setResolutionEn(event.target.value)}
+          {!useReply && <Field label="How you solved it" hint="The customer and any linked seller can read this too." tone="customer">
+            <Textarea name="resolutionEn" aria-invalid={invalidField==='resolutionEn'} value={resolutionEn} required onChange={(event)=>setResolutionEn(event.target.value)}
               minLength={8} maxLength={1000} className="bg-white" />
           </Field>}
         </>}
-        <Field label="Internal case note" hint="Private. Only staff can read this." tone="private">
-          <Textarea value={note} required onChange={(event)=>setNote(event.target.value)}
-            placeholder="What did you check or decide?" minLength={8} maxLength={2000} className="bg-white" />
+        <Field label="Private staff note" hint="Only staff can read this. Say what you checked or decided." tone="private">
+          <Textarea name="note" aria-invalid={invalidField==='note'} value={note} required onChange={(event)=>setNote(event.target.value)}
+            placeholder="Add a note for the next person helping." minLength={8} maxLength={2000} className="bg-white" />
         </Field>
         {catalog.config ? <ConfiguredFields config={catalog.config} baseKeys={['action', 'note',
           'publicMessageEn', 'publicMessageNe', 'resolutionEn', 'resolutionNe',
           'idempotencyKey', 'formVersion']} /> : null}
       </fieldset>
       {catalog.message ? <p role="alert" className="text-sm text-destructive">{catalog.message}</p> : null}
-      {error ? (
-        <p role="alert" className="text-sm font-medium text-destructive">
-          {error}
-        </p>
-      ) : null}
-      {failedAttemptKey ? <Button type="button" variant="outline" disabled={pending}
-        onClick={() => {
-          if (!window.confirm('This case action may already have succeeded. Check its latest history before starting a new attempt, which could duplicate the action. Continue?')) return;
-          clearSessionAttempt(failedAttemptKey);
-          if (catalog.status === 'stale') catalog.refresh();
-          setFailedAttemptKey(null);
-          setError('New attempt ready. Review the latest case history before submitting again.');
-        }}>Start a new attempt</Button> : null}
-      <p id={actionId+'-required'} className="text-sm text-muted-foreground" aria-live="polite">
-        {missing ? 'Write at least 8 characters in the '+missing+'.' :
-          !catalog.canSubmit ? 'Wait for this form to load before sending.' : 'Check the customer message before sending.'}
-      </p>
+      {error && <div role="alert" tabIndex={-1} ref={errorRef} className="scroll-mt-28 rounded-lg bg-red-50 p-3 text-sm text-red-900">
+        <p>{error}</p>
+        {retrying && <button className="min-h-11 font-semibold underline" type="button" onClick={() => {
+          const history = document.getElementById('complaint-history');
+          if (history instanceof HTMLDetailsElement) {
+            history.open = true;
+            history.querySelector('summary')?.focus();
+            history.scrollIntoView({block:'start'});
+          }
+          router.refresh();
+        }}>Check case history</button>}
+      </div>}
+      <div id={actionId+'-required'} className="text-sm text-muted-foreground" aria-live="polite">
+        {missing ? <button type="button" className="min-h-11 text-left underline" onClick={()=>focusField(missing.name)}>
+          Write at least 8 characters in “{missing.label}”.
+        </button> : !catalog.canSubmit ? (catalog.status === 'loading' ? 'Loading the form…' :
+          'Check the form message above before you send your reply.') : null}
+      </div>
       <Button size="workspace" variant="workspace-primary" type="submit" className="w-full"
         aria-describedby={actionId+'-required'} disabled={pending || !catalog.canSubmit || Boolean(missing)}>
         {pending ? 'Saving…' : choice.button}
       </Button>
+      {retrying && <details open={catalog.status === 'stale'}>
+        <summary className="min-h-11 cursor-pointer content-center text-sm font-medium">Need to change your reply?</summary>
+        <p className="text-sm">Check the case history first. If your reply is there, you are done. To retry the same reply, use the send button above.</p>
+        <Button type="button" variant="outline" disabled={pending} onClick={() => {
+          if (!window.confirm('Did you check the case history? Sending a new reply could send the same message twice. Start again?')) return;
+          clearSessionAttempt(attempt);
+          if (catalog.status === 'stale') catalog.refresh();
+          setFailedAttemptKey(null);
+          setError('');
+          requestAnimationFrame(()=>focusField('publicMessageEn'));
+        }}>{catalog.status === 'stale' ? 'Load the new form' : 'Start a different reply'}</Button>
+      </details>}
       <details>
         <summary className="min-h-11 cursor-pointer content-center text-sm font-medium">Help with this form</summary>
         <FormGuide formId="staff.complaint-case-action" />

@@ -67,18 +67,20 @@ export async function POST(
     const requestId =
       typeof body.idempotencyKey === 'string' ? body.idempotencyKey : '';
     if (!actions.includes(action))
-      return json({ error: 'Select a valid complaint action.' }, 400);
-    if (note.length < 8 || note.length > 2_000)
-      return json({ error: 'Add a case note of 8–2,000 characters.' }, 400);
+      return json({ error: 'Choose what you want to do.', fieldId: 'action' }, 400);
     if (publicMessageEn.length < 8 || publicMessageEn.length > 1_000)
       return json(
-        { error: 'Add a clear customer message of 8–1,000 characters.' },
+        { error: 'Write a customer message of 8–1,000 characters.', fieldId: 'publicMessageEn' },
         400,
       );
+    if (action === 'resolve' && (!resolutionEn || resolutionEn.length < 8 || resolutionEn.length > 1_000))
+      return json({ error: 'Write a resolution of 8–1,000 characters.', fieldId: 'resolutionEn' }, 400);
+    if (note.length < 8 || note.length > 2_000)
+      return json({ error: 'Write an internal case note of 8–2,000 characters.', fieldId: 'note' }, 400);
     if (requestId.length < 8 || requestId.length > 100)
-      return json({ error: 'The request identifier is invalid.' }, 400);
+      return json({ error: 'Start a new attempt and send your reply again.' }, 400);
     if (body.sourceFormId !== 'staff.complaint-case-action')
-      return json({ error: 'Complaint form source does not match this action.' }, 400);
+      return json({ error: 'Reopen this complaint to load the correct form.' }, 400);
     const database = requireDatabase(env as unknown as { DB?: D1Database });
     db = database;
     const form = await validateSellerFormSubmission(database, 'staff.complaint-case-action',
@@ -116,7 +118,11 @@ export async function POST(
       return json({ error: error.message, fieldId: error.fieldId }, 400);
     if (error instanceof SyntaxError)
       return json({ error: 'Invalid request.' }, 400);
-    console.error('Complaint update failed', error);
-    return json({ error: 'The complaint could not be updated.' }, 500);
+    // Driver errors can include the full SQL statement and private message text.
+    const errno = error && typeof error === 'object' && 'errno' in error ? error.errno : undefined;
+    console.error('Complaint update failed', { errno: Number.isInteger(errno) ? errno : undefined });
+    return json({
+      error: 'We could not confirm your reply. Check the case history. If your message is missing, try again with the same text.',
+    }, 500);
   }
 }

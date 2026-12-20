@@ -54,6 +54,34 @@ void test('actual address editor preserves owned sources, exact retries, late ac
   });
   await page.goto('https://address.test');await page.addScriptTag({content:bundle.outputFiles[0].text});
   const render=async(actor:string)=>{fixture.actorId=actor;const rows=await listCustomerAddresses(f.db,actor);await page.evaluate(({actor,rows}:{actor:string;rows:readonly CustomerAddressRow[]})=>window.renderAddressActor(actor,rows),{actor,rows});await page.locator(`main[data-actor="${actor}"]`).waitFor();};
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({width,height:844});
+    await page.getByRole('button',{name:/^Edit /}).click();
+    const save = page.getByRole('button',{name:'Save address',exact:true});
+    const ward = width === 390 ? '6' : '5';
+    await page.locator('input[name="ward"]').fill(ward);
+    for (const [field, invalid, valid] of [['phone','123','9812345678'],['district','Parsa','Morang']]) {
+      const input = page.locator('input[name="'+field+'"]');
+      await input.fill(invalid);
+      await save.click();
+      await page.locator('input[name="'+field+'"]:focus[aria-invalid="true"]').waitFor();
+      assert.ok((await input.getAttribute('aria-describedby'))?.split(' ').includes('address-'+field+'-error'));
+      assert.ok(await page.locator('#address-'+field+'-error').isVisible());
+      assert.equal(await page.locator('input[name="ward"]').inputValue(),ward);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await input.fill(valid);
+    }
+    await save.click();
+    await page.locator('input[name="phone"]').waitFor({state:'detached'});
+    assert.equal(await page.getByRole('button',{name:'Check saved result'}).count(),0);
+    assert.equal((await listCustomerAddresses(f.db,'customer'))[0].ward,ward);
+    const replay = await address.PATCH(new Request('https://address.test/api/account/addresses/'+initial[0].id,{
+      method:'PATCH',headers:{origin:'https://address.test','content-type':'application/json','X-Hastabazaar-Actor':'customer'},
+      body:writes.at(-1)!.body,
+    }),{params:Promise.resolve({id:initial[0].id})});
+    assert.deepEqual(await replay.json(),{ok:true,id:initial[0].id});
+    await render('customer');
+  }
   await page.getByRole('button',{name:/^Edit /}).click();await page.locator('input[name="recipientName"]').fill('PRIVATE-A-UNSAVED-RECIPIENT');fixture.actorId='foreign';
   const denied=page.waitForResponse((r:BrowserResponse)=>r.request().method()==='PATCH');await page.getByRole('button',{name:'Save address',exact:true}).click();assert.equal((await denied).status(),403);await page.getByText(/Account access changed/).waitFor();assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE-A-HOME|PRIVATE-A-LOCALITY|PRIVATE-A-RECIPIENT/);assert.equal(f.sqlite.prepare('SELECT recipient_name AS name FROM addresses WHERE id=?').get(initial[0].id)!.name,'PRIVATE-A-RECIPIENT');
   await render('foreign');await page.getByRole('button',{name:'Add address',exact:false}).click();

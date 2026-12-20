@@ -3,7 +3,7 @@ import {ReviewBackLink} from '@/components/admin/review-back-link';
 import {safeAdminReturnTo,withAdminReturnTo} from '@/lib/admin/return-context';
 import {AftercareFollowupActions} from '@/components/admin/aftercare-followup-actions';
 import {ReturnHandlingActions} from '@/components/admin/return-handling-actions';
-import {ReturnPhysicalSummary} from '@/components/commerce/return-physical-summary';
+import {customerRequestReason} from '@/components/commerce/customer-request-presentation';
 import {OrderOfferDetails} from '@/components/commerce/order-offer-details';
 import { StaffFormHistoryLinks } from '@/components/admin/staff-form-history-links';
 import { can } from '@/lib/marketplace/permissions';
@@ -89,6 +89,14 @@ export default async function AdminReturnCasePage({
     authorizeFormAnswerRead(db, { id: staff.id, role: staff.role }, answer)));
   if (allowed.some((value) => !value)) notFound();
   const hasSupportAccess = can(staff, 'support.manage');
+  const canManageParcels = Boolean(item.handling && can(staff, 'order.manage'));
+  const canReview = can(staff, 'refund.approve.standard');
+  const canFollowUp = Boolean(item.staffFollowup && (hasSupportAccess || can(staff, 'order.manage')));
+  const closed = ['rejected', 'resolved'].includes(item.status);
+  const physical = item.physical;
+  const delivered = physical?.shipments.filter(shipment=>shipment.state==='delivered' && shipment.quantity===item.quantity);
+  const instructions = physical?.instructions;
+  const decisionDue = ['requested','under_investigation','needs_customer_changes','pending_high_value_approval'].includes(item.status);
   const filter = caseQueueFilter(query?.view ?? (['rejected', 'resolved'].includes(item.status) ? 'closed' : undefined));
   const [queue, photo] = await Promise.all([
     hasSupportAccess ? readCareQueue(db,filter,query?.sort==='oldest',Number(query?.page)).catch(() => null) : null,
@@ -105,39 +113,49 @@ export default async function AdminReturnCasePage({
       <div className={hasSupportAccess ? 'grid min-w-0 items-start gap-7 xl:grid-cols-[minmax(12rem,16rem)_minmax(0,1fr)]' : 'min-w-0'}>
         {queue ? <ReturnCaseQueue queue={queue} actorId={staff.id} filter={filter} selected={id} /> :
           hasSupportAccess ? <p className="text-sm text-muted-foreground"><Link className="underline" href="/admin/cases">Open the case list</Link></p> : null}
-        <article className="min-w-0 space-y-5">
+        <article className="min-w-0 space-y-5 wrap-anywhere">
       <div className="flex flex-wrap justify-between gap-4">
         <div>
           <p className="text-sm text-muted-foreground">{item.sellerName} · Requested {activityTime.format(item.requestedAt)}</p>
-          <h2 className="mt-1 font-heading text-2xl first-letter:uppercase md:text-3xl">{item.reason.replaceAll('_', ' ')}</h2>
+          <h2 className="mt-1 font-heading text-2xl first-letter:uppercase md:text-3xl">{customerRequestReason(item.reason)}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Return {item.referenceNumber} · Order {item.orderNumber} · {item.productName}
           </p>
         </div>
         <Status value={item.status} />
       </div>
+      <div className="space-y-1 rounded-xl bg-muted/50 px-4 py-3 text-sm">
+        <p className="font-semibold">The customer asked for {item.requestedResolution==='refund'?'a refund':item.requestedResolution==='replacement'?'a replacement':item.requestedResolution.replaceAll('_',' ')} · {item.quantity} {item.quantity===1?'item':'items'}</p>
+        {closed ? <p>This request is closed. You can still read the history.</p> :
+          <nav aria-label="Return steps" className="flex flex-wrap items-center gap-x-5 font-semibold underline underline-offset-4">
+            <a href="#return-decision" className="inline-flex min-h-11 items-center">{decisionDue ? "Review request" : "Check the next step"}</a>
+            {canManageParcels && <a href="#return-handling" className="inline-flex min-h-11 items-center">Return and replacement</a>}
+            {canFollowUp && <a href="#return-update" className="inline-flex min-h-11 items-center">Plan an update</a>}
+            {item.refundId && <a href="#refund-record" className="inline-flex min-h-11 items-center">Check refund</a>}
+          </nav>}
+      </div>
       <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(18.5rem,1fr)]">
         <div className="min-w-0 space-y-4">
-          <div className="grid gap-3 xl:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Account label="Customer said" response={item.detail} />
+            <Account label="Seller said" response={item.sellerResponse} empty="The seller has not replied yet." />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
             <ReturnCasePhoto label={photo && !photo.historical ? 'Current listing photo' : 'Listing photo'} src={photo?.src} alt={photo?.historical ? 'Listing photo from the original order' : 'Current listing photo'} />
             <ReturnCasePhoto label={customerPhoto ? 'Customer’s photo · ' + activityTime.format(customerPhoto.createdAt) : 'Customer’s photo'}
               src={customerPhoto ? '/api/return-evidence/' + encodeURIComponent(customerPhoto.id) : undefined} alt="Photo sent by the customer" />
           </div>
-          <div className="grid gap-3 xl:grid-cols-2">
-            <Account label="Customer said" response={item.detail} />
-            <Account label="Seller said" response={item.sellerResponse} empty="No seller response yet." />
-          </div>
-          <section aria-label="Case activity">
-            <h3 className="font-semibold">Activity</h3>
+          <details aria-label="Case activity" className="rounded-xl border bg-card px-4 pb-2">
+            <summary className="min-h-11 cursor-pointer content-center font-semibold">Case history ({item.events.length})</summary>
             {item.events.length ? <ol className="mt-2 space-y-2 text-sm">
               {[...item.events].reverse().map(event => <li key={event.id} className="leading-6">
                 <span className="font-semibold capitalize">{event.actorType.replaceAll('_', ' ')}</span>{' '}
                 {event.publicMessageEn} <span className="text-muted-foreground">· {activityTime.format(event.createdAt)}</span>
               </li>)}
             </ol> : <p className="mt-2 text-sm text-muted-foreground">No activity recorded.</p>}
-          </section>
+          </details>
         </div>
-        <section className="min-w-0 rounded-xl border bg-card p-4 md:p-5" aria-label="Return decision">
+        <section id="return-decision" className="min-w-0 scroll-mt-24 rounded-xl border bg-card p-4 md:p-5" aria-label="Return decision">
           <ReturnCaseActions
             actorId={staff.id}
             id={item.id}
@@ -145,7 +163,15 @@ export default async function AdminReturnCasePage({
             outcome={item.resolutionOutcome}
             refundStatus={item.refundStatus}
             role={staff.role}
-            canApproveStandard={can(staff, 'refund.approve.standard')}
+            canApproveStandard={canReview}
+            canManageParcels={canManageParcels}
+            changeOfMind={item.reason==='change_of_mind'}
+            handling={canReview && item.handling ? {
+              inspected: item.handling.state.inspectedQuantity, waived: item.handling.state.waivedQuantity,
+              restocked: item.handling.state.restockedQuantity,
+              deliveredReference: delivered?.length===1 && canManageParcels ? delivered[0].carrierReference : undefined,
+              delivered: Boolean(delivered?.length),
+            } : null}
             companyOwned={Boolean(item.companyOwned)}
             quantity={item.quantity}
             deliveryEntitlement={item.deliveryEntitlement}
@@ -154,56 +180,66 @@ export default async function AdminReturnCasePage({
           />
         </section>
       </div>
-      {can(staff,'refund.approve.standard')&&item.refundStatus?<Link className="mt-4 block underline" href={withAdminReturnTo('/admin/payments/refunds?case='+encodeURIComponent(item.id),detailHref)}>Review original refund funding and actual payment</Link>:null}
+      {can(staff,'refund.approve.standard')&&item.refundStatus?<Link className="mt-4 block underline" href={withAdminReturnTo('/admin/payments/refunds?case='+encodeURIComponent(item.id),detailHref)}>Check the refund and payment history</Link>:null}
       <StaffFormHistoryLinks returnTo={detailHref} entries={[{kind:'return-case-action',subjectId:id,label:'Staff decision answers'}]} />
       <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(18.5rem,1fr)]">
         <div className="min-w-0 space-y-6">
           {courierReview && (courierReview.expenses.length > 0 || courierReview.needsPricingReconciliation) ? <section className="space-y-3 rounded-2xl border bg-card p-6" aria-label="Courier costs already recorded">
-            <h2 className="font-heading text-2xl">Recorded courier expenses</h2>
-            {courierReview.needsPricingReconciliation ? <p>The saved buyer price needs reconciliation. Review the courier invoices separately.</p> : null}
-            <p>These shipment costs are separate from the original delivery amount paid by the customer. Review the contract and evidence before assigning any seller liability.</p>
+            <h2 className="font-heading text-2xl">Courier costs</h2>
+            {courierReview.needsPricingReconciliation ? <p>Ask a Super Admin to check the saved customer price against the original order.</p> : null}
+            <p>These are the courier’s charges. Check the agreement and proof before charging a seller.</p>
             {courierReview.expenses.length > 0 ? <ul className="space-y-2">{courierReview.expenses.map(expense=><li key={expense.id}>
-              {expense.direction==='outbound'?'Outbound':'Return'} · {formatPaisaExact(expense.amountPaisa)} · Evidence: {expense.evidenceReference}
-              {expense.claimReference?` · Carrier claim: ${expense.claimReference}`:null}
+              {expense.direction==='outbound'?'Delivery':'Return'} · {formatPaisaExact(expense.amountPaisa)} · Proof {expense.evidenceReference}
+              {expense.claimReference?` · Courier claim ${expense.claimReference}`:null}
             </li>)}</ul> : null}
           </section>:null}
-          <section className="space-y-4 rounded-2xl border bg-card p-6" aria-label="Return form answer history">
-            <h2 className="font-heading text-2xl">Form answer history</h2>
-            <nav className="flex gap-4 text-sm"><Link className="underline" href={withAdminReturnTo(`/admin/cases/returns/${encodeURIComponent(id)}`,returnTo)}>Customer request</Link>
+          <details className="space-y-3 rounded-xl border bg-card px-4 py-2" open={Boolean(query?.historyKind || after)}>
+            <summary className="min-h-11 cursor-pointer content-center font-semibold">Saved customer and seller answers</summary>
+            <nav className="flex flex-wrap gap-4 text-sm"><Link className="underline" href={withAdminReturnTo(`/admin/cases/returns/${encodeURIComponent(id)}?historyKind=customer`,returnTo)}>Customer request</Link>
               <Link className="underline" href={withAdminReturnTo(`/admin/cases/returns/${encodeURIComponent(id)}?historyKind=seller`,returnTo)}>Seller response</Link></nav>
             {history.answers.length ? history.answers.map((answer) => <AnswerDetails key={answer.id} answer={answer} />)
               : <p>No saved answers for this action.</p>}
             {history.nextCursor ? <Link className="underline" href={
               withAdminReturnTo(`/admin/cases/returns/${encodeURIComponent(id)}?historyKind=${kind}&historyAt=${history.nextCursor.createdAt}&historyId=${encodeURIComponent(history.nextCursor.id)}`,returnTo)
             }>Next 50 answers</Link> : null}
-          </section>
-          <section className="rounded-2xl border bg-card p-6">
-            <h2 className="font-heading text-2xl">Request and eligibility</h2>
+          </details>
+          <section className="rounded-xl border bg-card p-4">
+            <h2 className="text-xl font-semibold">Order and return details</h2>
             <OrderOfferDetails offer={item.offerSnapshot}/>
-            <ReturnPhysicalSummary value={item.physical}/>
+            {physical?.phase==='unreconciled' && <p className="mt-2 text-sm">Ask a Super Admin to check the missing return records before making any stock changes.</p>}
+            {physical && !canManageParcels && <p className="mt-2 text-sm">Received {physical.receivedQuantity} of {physical.quantity} · Checked {physical.inspectedQuantity}{physical.waivedQuantity ? ' · Customer can keep '+physical.waivedQuantity : ''}</p>}
+            {instructions && <div className="mt-3 space-y-1 rounded-lg bg-muted p-3 text-sm leading-6">
+              <p className="font-semibold">Saved return instructions{instructions.reference ? " · " + instructions.reference : ""}</p>
+              <p>{instructions.method} · {instructions.fundedBy==='buyer'?'Customer pays':'Hastabazaar pays'}</p>
+              <p>Send to {instructions.destination}</p>
+              <p>{instructions.packaging}</p>
+              {physical?.handoffDueAt && <p>Planned handover by {activityTime.format(physical.handoffDueAt)}. The case stays open if pickup is late.</p>}
+            </div>}
+            {physical?.arrangement && <p className="mt-2 text-sm">Agreed pickup time {activityTime.format(physical.arrangement.availabilityAt)} · {physical.arrangement.remainingQuantity} remaining</p>}
+            {physical?.shipments.map(shipment=><p className="mt-2 text-sm" key={shipment.id}>Replacement {shipment.state.replaceAll('_',' ')} · {shipment.quantity} {shipment.quantity===1?'item':'items'} · Due {activityTime.format(shipment.promisedAt)}{shipment.deliveredAt?' · Delivered '+activityTime.format(shipment.deliveredAt):''}</p>)}
             <dl className="mt-5 grid gap-5 text-sm sm:grid-cols-2 lg:grid-cols-3">
-              <Detail label="Reason">{item.reason.replaceAll('_', ' ')}</Detail>
-              <Detail label="Resolution requested">
-                {item.requestedResolution}
+              <Detail label="Reason">{customerRequestReason(item.reason)}</Detail>
+              <Detail label="Customer wants">
+                {item.requestedResolution.replaceAll('_',' ')}
               </Detail>
               <Detail label="Quantity">
                 {item.quantity} of {item.itemQuantity}
               </Detail>
-              <Detail label="Automated eligibility">
-                {item.eligibilityDecision}
+              <Detail label="First check">
+                {item.eligibilityDecision.replaceAll('_',' ')}
               </Detail>
-              <Detail label="Original seal reported intact">
-                {item.originalSealIntact ? 'Yes — verify during review' : 'No'}
+              <Detail label="Customer says seal is unbroken">
+                {item.originalSealIntact ? 'Yes, check the seal' : 'No'}
               </Detail>
               {item.pricingEntitlement?.kind === 'ready' ? (
                 <>
-                  <Detail label="Saved refundable item amount">{formatPaisaExact(item.pricingEntitlement.itemPaisa)}</Detail>
-                  <Detail label={item.pricingEntitlement.canRetainVoluntaryDelivery ? "Original delivery share" : "Applicable original delivery refund"}>{formatPaisaExact(item.pricingEntitlement.deliveryPaisa)}</Detail>
+                  <Detail label="Item refund">{formatPaisaExact(item.pricingEntitlement.itemPaisa)}</Detail>
+                  <Detail label={item.pricingEntitlement.canRetainVoluntaryDelivery ? "Delivery fee for these items" : "Delivery refund"}>{formatPaisaExact(item.pricingEntitlement.deliveryPaisa)}</Detail>
                 </>
               ) : item.pricingEntitlement?.kind === 'needs_reconciliation' ? (
-                <Detail label="Buyer refund amounts">Original amounts need reconciliation.</Detail>
+                <Detail label="Refund amount">Ask a Super Admin to check the original prices.</Detail>
               ) : <Detail label="Item value">{money(item.lineTotalPaisa || 0)}</Detail>}
-              <Detail label="Original delivery charge (order snapshot)">
+              <Detail label="Delivery fee on the original order">
                 {money(item.deliveryChargePaisa || 0)}
               </Detail>
             </dl>
@@ -212,7 +248,7 @@ export default async function AdminReturnCasePage({
             </p>
           </section>
           <section className="rounded-2xl border bg-card p-6">
-            <h2 className="font-heading text-2xl">Customer, seller and evidence</h2>
+            <h2 className="font-heading text-2xl">Contact and files</h2>
             <div className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
               <Detail label="Customer contact">
                 <span className="normal-case">
@@ -224,7 +260,7 @@ export default async function AdminReturnCasePage({
             </div>
             <h3 className="mt-6 flex items-center gap-2 font-semibold">
               <Paperclip className="size-4 text-primary" />
-              Private evidence
+              Private files
             </h3>
             {item.evidence.length ? (
               <ul className="mt-3 space-y-2">
@@ -244,33 +280,31 @@ export default async function AdminReturnCasePage({
               </ul>
             ) : (
               <p className="mt-3 text-sm text-muted-foreground">
-                No files supplied. Review the available customer, seller and carrier evidence. Missing optional photos alone cannot establish fault or justify rejecting the claim.
+                No files were sent. Check what the customer, seller and courier said. Photos are optional. A missing photo alone is no reason to decline a request.
               </p>
             )}
           </section>
         </div>
         <aside className="min-w-0 space-y-6">
-          {item.handling&&can(staff,'order.manage')||item.staffFollowup&&(can(staff,'support.manage')||can(staff,'order.manage')) ? (
-          <section className="rounded-2xl border bg-card p-6">
-            <h2 className="font-heading text-2xl">Return handling and follow-up</h2>
-            <div className="mt-5">
-              {item.handling&&can(staff,'order.manage')?<ReturnHandlingActions workspace={item.handling} actorId={staff.id} superAdmin={staff.role==='super_admin'}/>:null}
-              {item.staffFollowup&&(can(staff,'support.manage')||can(staff,'order.manage'))?<AftercareFollowupActions sourceType='return_request' source={item.staffFollowup} actorId={staff.id}/>:null}
-            </div>
-          </section>
-          ) : null}
+          {item.handling && canManageParcels ? <details open={!decisionDue && !closed} className="min-w-0 rounded-xl border bg-card px-4 py-2">
+            <summary className="min-h-11 cursor-pointer content-center font-semibold">{closed?'Items and replacements':'Record a return step'}</summary>
+            <ReturnHandlingActions workspace={item.handling} actorId={staff.id} superAdmin={staff.role==='super_admin'} currentInstructions={instructions}/>
+          </details> : null}
+          {item.staffFollowup && canFollowUp ? <div id="return-update" className="scroll-mt-24">
+            <AftercareFollowupActions sourceType="return_request" source={item.staffFollowup} actorId={staff.id}/>
+          </div> : null}
           {item.refundId ? (
-            <section className="rounded-2xl border bg-card p-6">
-              <h2 className="font-heading text-2xl">Refund record</h2>
+            <section id="refund-record" className="scroll-mt-24 rounded-xl border bg-card p-4">
+              <h2 className="text-xl font-semibold">Refund record</h2>
               <dl className="mt-4 space-y-3 text-sm">
                 <div className="flex justify-between">
-                  <dt>Cash to refund</dt>
+                  <dt>Cash amount</dt>
                   <dd>{money(item.refundCashPaisa ?? 0)}</dd>
                 </div>
-                <div className="flex justify-between"><dt>Shopping credit to restore</dt><dd>{money(item.refundWalletPaisa || 0)}</dd></div>
-                <div className="flex justify-between"><dt>Referral discount (not refundable)</dt><dd>{money(item.refundDiscountPaisa || 0)}</dd></div>
-                <div className="flex justify-between"><dt>Promo savings (not refundable)</dt><dd>{money(item.refundPromoPaisa || 0)}</dd></div>
-                <p className="text-xs leading-5 text-muted-foreground">Refund only the cash amount shown. Shopping credit is restored automatically when this refund is completed. For a credit-only refund, use an internal completion reference.</p>
+                <div className="flex justify-between"><dt>Shopping credit</dt><dd>{money(item.refundWalletPaisa || 0)}</dd></div>
+                <div className="flex justify-between"><dt>Referral discount left out</dt><dd>{money(item.refundDiscountPaisa || 0)}</dd></div>
+                <div className="flex justify-between"><dt>Promo savings left out</dt><dd>{money(item.refundPromoPaisa || 0)}</dd></div>
+
                 <div className="flex justify-between">
                   <dt>Status</dt>
                   <dd className="capitalize">
@@ -286,6 +320,10 @@ export default async function AdminReturnCasePage({
                   <dd>{item.refundProviderReference || '—'}</dd>
                 </div>
               </dl>
+              <p className="mt-3 text-sm leading-6 text-muted-foreground">{item.refundProgress?.message ?? item.refundPaymentProgress?.message ?? (
+                item.refundStatus==='paid' ? 'This refund is marked paid. Do not send it again.' :
+                'Check the payment history before sending any money. Shopping credit returns automatically when the refund is complete.'
+              )}</p>
             </section>
           ) : null}
         </aside>
@@ -309,10 +347,14 @@ function money(paisa: number) {
     currency: 'NPR',
   }).format(paisa / 100);
 }
+const returnStatus:Record<string,string> = {
+  requested:'New return', under_investigation:'Under review', needs_customer_changes:'Waiting for customer',
+  pending_high_value_approval:'Needs Super Admin approval', in_transit:'On the way', rejected:'Declined',
+};
 function Status({ value }: { value: string }) {
   return (
     <span className="h-fit rounded-full bg-secondary px-2.5 py-1 text-xs font-semibold capitalize">
-      {value.replaceAll('_', ' ')}
+      {returnStatus[value] ?? value.replaceAll('_', ' ')}
     </span>
   );
 }

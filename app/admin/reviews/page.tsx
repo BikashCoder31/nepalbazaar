@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic';
 const readTime = () => Date.now();
 const reviewViews = [
   ['all', 'All active reviews'],
-  ['pending', 'Customer posts to check'],
+  ['pending', 'Reviews to check'],
   ['replies', 'Seller replies to check'],
   ['published', 'Published'],
 ] as const;
@@ -58,12 +58,11 @@ export default async function AdminReviewsPage({ searchParams }: {
     <div>
       <AdminPageTitle><h1 className="section-title">Customer reviews and seller replies</h1></AdminPageTitle>
       <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">
-        Review customer text and every photo before publishing. Approve honest
-        positive and negative experiences equally. Remove private information,
-        abuse, spam or unrelated content. Every decision is recorded.
+        Read the text and check every photo. Treat praise and criticism the same.
+        Reject or hide private details, abuse, spam and unrelated posts. We save each decision.
       </p>
-      <StaffFormHistoryLinks entries={[{kind:'review-moderation',label:'Review decision answers'},
-        {kind:'reply-moderation',label:'Reply decision answers'}]} />
+      <StaffFormHistoryLinks entries={[{kind:'review-moderation',label:'Past review decisions'},
+        {kind:'reply-moderation',label:'Past reply decisions'}]} />
       <nav aria-label="Filter reviews" className="mt-5 flex flex-wrap gap-2">
         {reviewViews.map(([value, label]) => (
           <Link key={value} href={reviewHref(value)} aria-current={view === value ? 'page' : undefined}
@@ -78,22 +77,22 @@ export default async function AdminReviewsPage({ searchParams }: {
           return (
             <article
               key={review.id}
-              className="min-w-0 rounded-2xl border bg-card p-5"
+              className="min-w-0 rounded-2xl border bg-card p-5 wrap-anywhere"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 wrap-anywhere">
                 <p className="font-semibold">{review.productName}</p>
                 <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold capitalize">
-                  {review.status}
+                  {review.status === 'pending' ? 'Needs review' : review.status}
                 </span>
               </div>
               <p className="mt-3 text-sm">
-                {review.rating} / 5 · Verified purchase
+                {review.rating} out of 5 · Verified purchase
                 <span className="mt-1 block text-xs text-muted-foreground">{received(review.createdAt, review.status)}</span>
               </p>
               {review.title ? (
                 <h2 className="mt-3 font-semibold">{review.title}</h2>
               ) : null}
-              <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">
+              <p className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm leading-6 text-muted-foreground">
                 {review.body}
               </p>
               {answers[index].map((answer) => <div key={answer.id} className="mt-4"><AnswerDetails answer={answer} /></div>)}
@@ -101,7 +100,7 @@ export default async function AdminReviewsPage({ searchParams }: {
                 photos={extras.photos.filter((p) => p.reviewId === review.id)}
               />
               <p className="mt-3 text-xs">
-                {review.customerName} · {review.orderNumber}
+                {review.customerName} · Order {review.orderNumber}
               </p>
               <ReviewModerationActions id={review.id} status={review.status} />
               {reply ? (
@@ -110,10 +109,10 @@ export default async function AdminReviewsPage({ searchParams }: {
                     Seller reply · {reply.sellerName}
                   </h3>
                   <p className="mt-2 text-xs capitalize">
-                    {reply.status} · Version {reply.version}
+                    {reply.status === 'pending' ? 'Needs review' : reply.status} · Version {reply.version}
                     <span className="mt-1 block text-xs normal-case text-muted-foreground">{received(reply.createdAt, reply.status)}</span>
                   </p>
-                  <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6">
+                  <p className="mt-3 whitespace-pre-wrap wrap-anywhere text-sm leading-6">
                     {reply.body}
                   </p>
                   <ReviewModerationActions
@@ -130,6 +129,7 @@ export default async function AdminReviewsPage({ searchParams }: {
       {!reviews.length ? (
         <p className="mt-6 rounded-2xl border border-dashed p-10 text-center text-muted-foreground">
           No reviews in this list.
+          {(view !== 'all' || page > 1) && <Link className="section-link ml-2 inline-flex min-h-11 items-center" href="/admin/reviews">See all active reviews</Link>}
         </p>
       ) : null}
       {(page > 1 || records.length > pageSize) && (

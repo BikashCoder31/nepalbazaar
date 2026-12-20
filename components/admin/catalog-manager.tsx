@@ -42,34 +42,39 @@ const catalogBaseKeys = [
   'expectedParentId',
 ];
 
+const rulesLink = (id: string) =>
+  '/admin/catalog?category=' + encodeURIComponent(id) + '#category-policy';
+
 export function CatalogManager({
   categories,
   occasions,
   occasionImagesAvailable,
   initialTab = 'categories',
   canManageParents = false,
+  reviewedCategoryIds,
 }: {
   categories: readonly ManagedTaxonomyRow[];
   occasions: readonly ManagedTaxonomyRow[];
   occasionImagesAvailable: boolean;
   initialTab?: 'categories' | 'occasions';
   canManageParents?: boolean;
+  reviewedCategoryIds?: readonly string[];
 }) {
   return (
     <Tabs defaultValue={initialTab} className="mt-6 gap-4">
       <TabsList
-        className="h-auto min-h-12 max-w-full flex-wrap"
+        className="h-auto min-h-12 w-full max-w-sm flex-wrap"
         aria-label="Catalogue taxonomy"
       >
         <TabsTrigger
           value="categories"
-          className="min-w-0 whitespace-normal px-4 max-md:min-h-11"
+          className="min-w-0 whitespace-normal px-2 max-md:min-h-11"
         >
           Categories ({categories.length})
         </TabsTrigger>
         <TabsTrigger
           value="occasions"
-          className="min-w-0 whitespace-normal px-4 max-md:min-h-11"
+          className="min-w-0 whitespace-normal px-2 max-md:min-h-11"
         >
           Gift occasions ({occasions.length})
         </TabsTrigger>
@@ -79,6 +84,7 @@ export function CatalogManager({
           kind="category"
           title="Categories"
           rows={categories}
+          reviewedCategoryIds={reviewedCategoryIds}
           imagesAvailable
           isSuperAdmin={canManageParents}
         />
@@ -101,15 +107,21 @@ function TaxonomySection({
   rows,
   imagesAvailable,
   isSuperAdmin,
+  reviewedCategoryIds,
 }: {
   kind: 'category' | 'occasion';
   title: string;
   rows: readonly ManagedTaxonomyRow[];
   imagesAvailable: boolean;
   isSuperAdmin: boolean;
+  reviewedCategoryIds?: readonly string[];
 }) {
   const router = useRouter();
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
+  const reviewed = reviewedCategoryIds && new Set(reviewedCategoryIds);
+  const needsRules = (row: ManagedTaxonomyRow) =>
+    Boolean(row.isActive && reviewed && !reviewed.has(row.id));
   const [imageOnly, setImageOnly] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const preview = useRef<HTMLDialogElement>(null);
@@ -124,6 +136,8 @@ function TaxonomySection({
   const [editing, setEditing] = useState<ManagedTaxonomyRow | null>(null);
   const [newMode, setNewMode] = useState(false);
   const [message, setMessage] = useState('');
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const needsSetup = rows.find((row) => row.id === savedId && needsRules(row));
   const [imageDraft, setImageDraft] = useState<string | null | undefined>(
     undefined,
   );
@@ -187,11 +201,20 @@ function TaxonomySection({
           catalog.handleSubmissionResponse(response, result.code);
         throw new Error(result?.error || 'Catalogue entry could not be saved.');
       }
-      if (typeof result?.id !== 'string' || !result.id || (editing && editing.id !== result.id))
+      if (
+        typeof result?.id !== 'string' ||
+        !result.id ||
+        (editing && editing.id !== result.id)
+      )
         throw new Error(
           'The response could not be verified. Retry with the same request.',
         );
       setSavedRows(rows);
+      setSavedId(!remove && !imageOnly ? result.id : null);
+      if (newMode) {
+        setQuery('');
+        setFilter('all');
+      }
       clearSessionAttempt(attemptKey);
       setRetryPending(false);
       setImageDraft(undefined);
@@ -200,7 +223,9 @@ function TaxonomySection({
       setMessage(
         remove
           ? `${entryLabel} removed from the catalogue.`
-          : imageOnly ? 'Image saved.' : 'Catalogue entry saved.',
+          : imageOnly
+            ? 'Image saved.'
+            : 'Catalogue entry saved.',
       );
       router.refresh();
     } catch (cause) {
@@ -254,24 +279,56 @@ function TaxonomySection({
   }
   const term = query.trim().toLowerCase();
   const visible = rows.filter((row) => row.isActive);
-  const matches = (row: ManagedTaxonomyRow) => !term || [row.nameEn, row.slug].some(text => text.toLowerCase().includes(term));
+  const matches = (row: ManagedTaxonomyRow) =>
+    (filter === 'hidden'
+      ? !row.isActive
+      : filter === 'rules'
+        ? needsRules(row)
+        : true) &&
+    (!term ||
+      [row.nameEn, row.slug].some((text) => text.toLowerCase().includes(term)));
+  const savedPhoto =
+    editing &&
+    (kind === 'category'
+      ? categoryImage(editing)?.src
+      : occasionImage(editing));
   const editorTitle = editing
-    ? (imageOnly ? 'Change image for ' : 'Edit ') + editing.nameEn
+    ? (imageOnly
+        ? savedPhoto
+          ? 'Change image for '
+          : 'Add image for '
+        : 'Edit ') + editing.nameEn
     : 'Add ' + kind;
   return (
     <section className="admin-catalog rounded-2xl border bg-card p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h2 className="font-heading text-2xl">{title}</h2>
+        <h2 className="font-heading text-2xl max-sm:sr-only">{title}</h2>
         <input
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="min-h-11 min-w-0 rounded-lg border px-3 sm:ml-auto"
+          className="min-h-11 min-w-0 rounded-lg border px-3 max-sm:w-full sm:ml-auto"
           aria-label={'Find a name in ' + title}
           placeholder="Find a name"
         />
+        <select
+          aria-label={'Show ' + title.toLowerCase()}
+          className="min-h-11 min-w-0 rounded-lg border px-3 text-sm"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+        >
+          <option value="all">All ({rows.length})</option>
+          <option value="hidden">
+            Hidden ({rows.length - visible.length})
+          </option>
+          {kind === 'category' && isSuperAdmin && reviewed && (
+            <option value="rules">
+              Needs rules ({rows.filter(needsRules).length})
+            </option>
+          )}
+        </select>
         <Button
-          className="admin-primary"
+          className="admin-primary min-h-11"
           disabled={pending || imageBusy || refreshing}
           onClick={() => edit(null)}
         >
@@ -299,13 +356,38 @@ function TaxonomySection({
             {label}
           </button>
         ))}
-        {kind === 'category' && isSuperAdmin && (
-          <a href="#category-policy">Product rules</a>
-        )}
         {isSuperAdmin && (
           <Link href={`/admin/staff-form-history?kind=catalog-${kind}`}>
             View form history
           </Link>
+        )}
+      </div>
+      <div className="mb-3 space-y-2 rounded-xl bg-muted/60 p-3 text-sm leading-5">
+        <p>
+          <strong>Hidden</strong>
+          {kind === 'category'
+            ? ' categories leave the seller form and the shop, along with their products.'
+            : ' occasions leave the seller form and shop filters. Products stay visible.'}{' '}
+          Choose Edit to show them again.
+        </p>
+        {imagesAvailable && (
+          <p>
+            No saved or default picture? Choose <strong>Add image</strong>.
+            Pictures are optional.
+          </p>
+        )}
+        {kind === 'category' && (
+          <p>
+            {isSuperAdmin
+              ? 'Choose “Set up rules” once per category to tell sellers what each listing needs.'
+              : 'A Super Admin sets the rules for each category before staff can publish new listings.'}
+          </p>
+        )}
+        {kind === 'category' && isSuperAdmin && !reviewed && (
+          <p role="alert">
+            We couldn’t check which rules are ready. Open the rules for a
+            category to check it.
+          </p>
         )}
       </div>
       <dialog
@@ -357,7 +439,8 @@ function TaxonomySection({
       </dialog>
       {!imagesAvailable ? (
         <p className="mt-2 text-sm text-muted-foreground">
-          Occasion images will be available after the database update.
+          Ask the site team to update image storage. Then you can add pictures
+          to gift occasions.
         </p>
       ) : null}
       {message && !active ? (
@@ -365,6 +448,14 @@ function TaxonomySection({
           {refreshing
             ? 'Catalogue entry saved. Refreshing entries...'
             : message}
+          {!refreshing && needsSetup && isSuperAdmin && (
+            <Link
+              href={rulesLink(needsSetup.id)}
+              className="section-link ml-2 inline-flex min-h-11 items-center font-semibold"
+            >
+              Set up rules for {needsSetup.nameEn}
+            </Link>
+          )}
         </output>
       ) : null}
       <dialog
@@ -470,7 +561,7 @@ function TaxonomySection({
             }}
             className="space-y-4 p-3"
           >
-            <FormGuide formId="staff.catalog" />
+            {!imageOnly && <FormGuide formId="staff.catalog" />}
 
             {message && (
               <p role="alert" className="text-destructive">
@@ -575,6 +666,14 @@ function TaxonomySection({
                   />
                   Show in the shop and seller form
                 </label>
+                <p className="text-sm text-muted-foreground sm:col-span-2">
+                  {kind === 'category'
+                    ? 'If you hide this category, its products leave the shop. Saved products and past orders stay on file.'
+                    : 'If you hide this occasion, buyers and sellers lose this choice. Saved product links stay on file.'}
+                  {kind === 'category' &&
+                    newMode &&
+                    ' After saving, a Super Admin can set the rules for this category.'}
+                </p>
                 <p className="text-muted-foreground sm:col-span-2">
                   {editing?.isFallback
                     ? 'Others stays at the end of the list.'
@@ -612,6 +711,13 @@ function TaxonomySection({
                   {error}
                 </p>
               ) : null}
+              {imageOnly && imageDraft === undefined && (
+                <p className="text-sm text-muted-foreground sm:col-span-2">
+                  {imageBusy
+                    ? 'Wait for the upload to finish.'
+                    : 'Choose a picture above to save an image change.'}
+                </p>
+              )}
               <div className="flex flex-wrap gap-2 sm:col-span-2">
                 <Button
                   className="max-md:min-h-11"
@@ -727,7 +833,10 @@ function TaxonomySection({
                   className="size-14 rounded-xl object-cover"
                 />
               ) : (
-                <span className="text-xs text-muted-foreground">No image</span>
+                <span className="grid size-14 place-items-center rounded-xl border border-dashed bg-muted/50 text-muted-foreground">
+                  <ImagePlus size={22} aria-hidden />
+                  <span className="sr-only">No image</span>
+                </span>
               )}
               <div className="min-w-0 [overflow-wrap:anywhere]">
                 <h3 className="text-base font-semibold">{row.nameEn}</h3>
@@ -741,7 +850,10 @@ function TaxonomySection({
                   {row.usageCount}{' '}
                   {row.usageCount === 1 ? 'product' : 'products'}
                   {!row.isActive && (
-                    <strong className="text-amber-900"> · Hidden</strong>
+                    <strong className="text-amber-900">
+                      {' '}
+                      · Hidden from shop and seller form
+                    </strong>
                   )}
                 </p>
                 {row.updatedAt != null && (
@@ -750,17 +862,38 @@ function TaxonomySection({
                   </p>
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+                {kind === 'category' &&
+                  isSuperAdmin &&
+                  Boolean(row.isActive) && (
+                    <Link
+                      className={
+                        needsRules(row)
+                          ? 'inline-flex min-h-11 items-center rounded-lg bg-amber-50 px-3 text-sm font-semibold text-amber-950 underline underline-offset-4'
+                          : 'section-link inline-flex min-h-11 items-center text-sm font-semibold'
+                      }
+                      href={rulesLink(row.id)}
+                      aria-label={
+                        (needsRules(row)
+                          ? 'Set up rules for '
+                          : 'Review rules for ') + row.nameEn
+                      }
+                    >
+                      {needsRules(row) ? 'Set up rules' : 'Review rules'}
+                    </Link>
+                  )}
                 {imagesAvailable && (
                   <button
                     type="button"
                     className="section-link inline-flex min-h-11 items-center gap-2 font-semibold"
-                    aria-label={'Change image for ' + row.nameEn}
+                    aria-label={
+                      (image ? 'Change image for ' : 'Add image for ') +
+                      row.nameEn
+                    }
                     onClick={() => edit(row, true)}
                     disabled={pending || imageBusy || refreshing}
                   >
-                    <ImagePlus aria-hidden size={17} />
-                    Change image
+                    {image ? 'Change image' : 'Add image'}
                   </button>
                 )}
                 <button
@@ -778,8 +911,8 @@ function TaxonomySection({
         })}
         {!rows.some(matches) && (
           <output className="block py-5 text-muted-foreground">
-            {term
-              ? 'No matches. Try another name.'
+            {term || filter !== 'all'
+              ? 'No matches. Try another name or choose All.'
               : 'No entries yet. Add the first ' + kind + ' above.'}
           </output>
         )}

@@ -14,6 +14,7 @@ import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 import { loadShopQueryConfig, parseShopQueryCriteria, queryFieldPresentation } from '@/lib/catalog/shop-query';
 import { companyPublicContacts } from '@/lib/content/company-details';
+import { storefrontPreview } from '@/lib/seo/brand';
 import { requireDatabase } from '@/lib/db/d1';
 import { PublicCatalogueRequest } from '@/lib/products/public-catalogue-query';
 import {
@@ -31,12 +32,14 @@ import { mediaFrameClass, mediaObjectClass, mediaSizes } from '@/lib/media/respo
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<Record<string, unknown>> }): Promise<Metadata> {
+  const description = 'Browse gifts and everyday finds from marketplace sellers. Read each listing for materials, origin and seller details.';
   const filtered = Object.keys(await searchParams).length > 0;
   return {
     alternates: { canonical: 'https://hastabazaar.com/shop' },
     robots: { index: !filtered, follow: true },
     title: 'Shop products',
-    description: 'Browse gifts and everyday finds from marketplace sellers. Read each listing for materials, origin and seller details.',
+    description,
+    ...storefrontPreview('/shop', 'Shop products · Hastabazaar', description),
   };
 }
 

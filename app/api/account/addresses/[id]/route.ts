@@ -26,12 +26,12 @@ export async function PATCH(request: Request, context: Context): Promise<Respons
     const db = requireDatabase(env as unknown as { DB?: D1Database });
     const replay = await customerAddressRequestStatus(db, { userId: customer.userId, addressId: id, input: body.address,
       requestId: body.idempotencyKey, formVersion: body.formVersion!, customAnswers: body.customAnswers });
-    if (replay.status === 'same') return Response.json({ ok: true });
+    if (replay.status === 'same') return Response.json({ ok: true, id });
     if (replay.status === 'conflict') throw new CustomerDataConflictError('This request ID was already used for different address values.');
     const form = await validateAddressFormSubmission(db, body.address, body.formVersion!, body.customAnswers);
     await saveCustomerAddress(db, { userId: customer.userId, addressId: id, input: body.address,
       requestId: body.idempotencyKey, now: Date.now(), form });
-    return Response.json({ ok: true });
+    return Response.json({ ok: true, id });
   } catch (error) {
     if ((error instanceof CustomerAuthorizationError || error instanceof CustomerScopeError)) return Response.json({ error: error.message,code:error instanceof CustomerAuthorizationError?'access_denied_before_write':'outcome_unconfirmed' }, { status: error.status });
     if (error instanceof BodyTooLargeError) return Response.json({ error: 'Address submission is too large.' }, { status: 413 });

@@ -23,8 +23,8 @@ void test('physical handling browser recovers a committed action after lost ackn
    builder.onLoad({filter:/.*/,namespace:'fixture'},({path})=>({contents:path==='navigation'?"export function useRouter(){return{refresh(){window.dispatchEvent(new Event('fixture-refresh'))}}}":`export function usePublishedFormConfig(){return{config:${JSON.stringify(config)},canSubmit:true,message:null,handleSubmissionResponse(){}}}`,loader:'js'}));
   }}]})).outputFiles[0].text;
   const {chromium}=await import(process.env.PLAYWRIGHT_MODULE??'playwright');
-  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH??'C:/Program Files/Google/Chrome/Application/chrome.exe'});try{
-   const context=await browser.newContext(),origin='https://physical-return-browser.test';let posts=0;
+  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});try{
+   const context=await browser.newContext({viewport:{width:375,height:812}}),origin='https://physical-return-browser.test';let posts=0;
    await context.route('**/*',async(route:{request():{url():string;postData():string|null;method():string};fulfill(value:unknown):Promise<void>;abort():Promise<void>})=>{
     const incoming=route.request(),url=new URL(incoming.url());if(url.origin!==origin)return route.abort();
     if(url.pathname==='/case')return route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><html><body><div id="root"></div></body></html>'});
@@ -35,12 +35,16 @@ void test('physical handling browser recovers a committed action after lost ackn
     return route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});
    });
    const page=await context.newPage();await page.goto(origin+'/case');await page.addScriptTag({content:code});
-   await page.getByLabel('Exact approved receiving destination',{exact:true}).fill('Fictional approved Kathmandu receiving location');await page.getByLabel('Company-funded return method',{exact:true}).fill('Company-arranged collection');await page.getByLabel('Safe packaging and handling instructions',{exact:true}).fill('Keep the damaged goods wrapped safely for collection.');await page.getByRole('checkbox').check();
-   await page.getByLabel('Retained evidence reference',{exact:true}).fill('FICTIONAL-PRIVATE-SOURCE');await page.getByLabel('Factual customer update',{exact:true}).fill('The company-funded return instructions are now available.');await page.getByLabel('Private staff evidence and reasoning',{exact:true}).fill('Private fictional warehouse confirmation; this must not enter browser storage.');
-   await page.getByRole('button',{name:'Record this action',exact:true}).click();await page.getByText('Fictional lost acknowledgement',{exact:true}).waitFor();
+   const step=page.getByRole('combobox').first(),save=page.getByRole('button',{name:'Save this step',exact:true});
+   await step.selectOption('inspect');await page.getByText('Record the items you received first.',{exact:true}).waitFor();
+   assert.equal(await save.isDisabled(),true);assert.equal(posts,0);await page.getByText('Record the items you received first.',{exact:true}).click();assert.equal(await step.evaluate((el:HTMLElement)=>el===document.activeElement),true);
+   await step.selectOption('instructions');await save.click();assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('name')),'destination');assert.equal(posts,0);
+   await page.getByLabel('Where should the item go?',{exact:true}).fill('Fictional approved Kathmandu receiving location');await page.getByLabel('How should the customer send it?',{exact:true}).fill('Company-arranged collection');await page.getByLabel('How should the customer pack it safely?',{exact:true}).fill('Keep the damaged goods wrapped safely for collection.');await page.getByRole('checkbox').check();
+   await page.getByLabel('Proof reference',{exact:true}).fill('FICTIONAL-PRIVATE-SOURCE');await page.getByLabel('Customer message',{exact:true}).fill('The company-funded return instructions are now available.');await page.getByLabel('Private note',{exact:true}).fill('Private fictional warehouse confirmation; this must not enter browser storage.');
+   await page.getByRole('button',{name:'Save this step',exact:true}).click();await page.getByText('Fictional lost acknowledgement',{exact:true}).waitFor();
    const stored=await page.evaluate(()=>Object.values(sessionStorage));assert.equal(stored.length,1);assert.match(stored[0],/^[0-9a-f-]{36}$/i);
-   await page.reload();await page.addScriptTag({content:code});await page.getByRole('button',{name:'Check saved action outcome',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Record this action',exact:true}).isDisabled(),true);
-   await page.getByRole('button',{name:'Check saved action outcome',exact:true}).click();await page.getByText('The original action was recorded. Current case facts have been refreshed.',{exact:true}).waitFor();
+   await page.reload();await page.addScriptTag({content:code});await page.getByRole('button',{name:'Check what was saved',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Save this step',exact:true}).isDisabled(),true);
+   await page.getByRole('button',{name:'Check what was saved',exact:true}).click();await page.getByText('Your change was saved. The case is up to date.',{exact:true}).waitFor();
    assert.equal(posts,1);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM return_handling_events WHERE case_id=?').get(f.caseId)!.n,1);assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM form_answer_sets WHERE subject_id=? AND form_id='staff.return-case-action'").get(f.caseId)!.n,1);
   }finally{await browser.close();}
  }finally{await f.dispose();}

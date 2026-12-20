@@ -25,12 +25,12 @@ function parseCursor(value: string | undefined): { createdAt: number; id: string
 }
 
 function deliveryLabel(job: FeedbackDeliveryJob, now: number): string {
-  if (job.status === 'sent') return 'Accepted by the mail service';
-  if (job.status === 'sending') return 'This message may have been sent. Check the support inbox before sending again.';
-  if (isFeedbackDeliveryExhausted(job, now)) return 'Not sent. No more attempts are available.';
-  if (job.status === 'failed') return 'Not sent. Use the same request ID for any retry.';
-  if (job.status === 'leased') return 'Delivery attempt in progress';
-  return 'Pending delivery to support';
+  if (job.status === 'sent') return 'The email service accepted a copy for the support inbox.';
+  if (job.status === 'sending') return 'A copy may have been sent. Check the support inbox before trying again.';
+  if (isFeedbackDeliveryExhausted(job, now)) return 'Copy not sent. The retry limit was reached. You can still reply from the support inbox.';
+  if (job.status === 'failed') return 'Copy not sent. If support tries again, use the same request ID under Email details.';
+  if (job.status === 'leased') return 'Delivery attempt in progress. Wait before trying again.';
+  return 'A copy is queued for the support inbox.';
 }
 
 function createdTime(createdAt: number): string | null {
@@ -59,9 +59,9 @@ export default async function AdminFeedbackPage({ searchParams }: {
       <AdminPageTitle><h1 className="section-title">Messages and feedback</h1></AdminPageTitle>
       {staff.role === 'super_admin' && can(staff, 'business_settings.manage') && <Link className="section-link inline-flex min-h-11 items-center" href="/admin/forms">Edit forms</Link>}
     </div>
-    <p>Reply from the support mailbox using the customer’s email address. Keep staff notes and extra form answers private.</p>
-    <FeedbackFilters key={feedbackHref(filters)} filters={filters} />
-    {invalid ? <p role="alert">Check the source or date range, then apply the filters again.</p> :
+    <p>Copy the customer’s email address and reply from the support inbox. Keep staff notes and extra answers private.</p>
+    <FeedbackFilters key={feedbackHref(filters)} filters={filters} invalid={invalid} />
+    {invalid ? null :
       entries.length ? <section className="divide-y rounded-2xl border bg-card" aria-label="Customer messages">
         {entries.map(({ job, answer, feedback }) => {
           const timestamp = createdTime(job.createdAt);
@@ -83,33 +83,34 @@ export default async function AdminFeedbackPage({ searchParams }: {
             {feedback.rating != null && <p className="text-sm">Rating · {feedback.rating} out of 5</p>}
             <p className="whitespace-pre-wrap">{feedback.message}</p>
             {feedback.orderReference && <div className="text-sm">
-              <p>Order reference from the customer · {feedback.orderReference}</p>
+              <p>Order number given by the customer · {feedback.orderReference}</p>
               <Link className="section-link inline-flex min-h-11 items-center"
                 href={/^[A-Za-z0-9_-]{1,80}$/.test(feedback.orderReference)
                   ? '/admin/cases/intake?order=' + encodeURIComponent(feedback.orderReference) : '/admin/cases/intake'}>
-                Check the order and record a request
+                Find this order
               </Link>
-              <p className="text-muted-foreground">Confirm the customer and order match before opening a case.</p>
+              <p className="text-muted-foreground">Check that the order belongs to this customer before recording a return or complaint.</p>
             </div>}
             <p className={'text-sm font-semibold ' + (job.status === 'sent' ? 'text-emerald-800' : 'text-amber-900')}>
               {deliveryLabel(job, now)}
             </p>
             <details>
-              <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold text-primary">Delivery details and saved answers</summary>
-              <p className="text-sm text-muted-foreground">Reference · {job.id} · Request ID · {job.requestId} · Attempts · {job.attemptCount}</p>
-              <p className="text-sm text-muted-foreground">Source · {job.formId} · Page · {feedback.pagePath}</p>
+              <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold text-primary">Email details and saved answers</summary>
+              <p className="text-sm text-muted-foreground">Message ID · {job.id} · Request ID · {job.requestId} · Times tried · {job.attemptCount}</p>
+              <p className="text-sm text-muted-foreground">Form · {job.formId} · Page · {feedback.pagePath}</p>
               {job.status === 'sending' && <p className="mt-2 text-sm">
-                Check the request ID, source, time and message against the mail service records before resending or marking it sent.
-                Ask for another message only if the customer understands that a duplicate is possible.
+                Ask the email team to match the request ID, form, time and message with the email records.
+                Before asking the customer to send it again, explain that you may get two copies.
               </p>}
               <div className="mt-4"><AnswerDetails answer={answer} /></div>
             </details>
           </article>;
         })}
-      </section> : <p className="rounded-2xl border bg-card p-5 text-muted-foreground">No messages to show here.</p>}
+      </section> : <p className="rounded-2xl border bg-card p-5 text-muted-foreground">No messages found.
+        {(filters.from || filters.to || filters.source) && <Link className="section-link ml-2 inline-flex min-h-11 items-center" href="/admin/feedback">Show all messages</Link>}</p>}
     <nav className="flex flex-wrap gap-x-5" aria-label="Message history">
       {params.before && <Link className="section-link inline-flex min-h-11 items-center" href={feedbackHref(filters)}>Newest messages</Link>}
-      {page.nextCursor && <Link className="section-link inline-flex min-h-11 items-center" href={feedbackHref(filters, page.nextCursor)}>Older submissions</Link>}
+      {page.nextCursor && <Link className="section-link inline-flex min-h-11 items-center" href={feedbackHref(filters, page.nextCursor)}>Older messages</Link>}
     </nav>
   </div>;
 }

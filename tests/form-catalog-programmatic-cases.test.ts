@@ -454,7 +454,7 @@ void test('all conditional staff case controls mount published fields and retain
         let form = page.locator(`form[data-form-id="${mode==='complaint'?'staff.complaint-case-action':'staff.return-case-action'}"]`);
         await form.getByLabel('Case context').fill('Fictional case evidence');
         if (mode === 'complaint') {
-          await form.getByLabel('Internal case note').fill('Fictional investigation note');
+          await form.getByLabel('Private staff note').fill('Fictional investigation note');
           await form.getByLabel('Customer message').fill('Fictional customer message');
         } else {
           await form.locator('textarea').nth(0).fill('Fictional investigation note');
@@ -462,7 +462,7 @@ void test('all conditional staff case controls mount published fields and retain
         }
         const button = mode==='review'?'Save decision':mode==='high-value'?'Approve high-value refund':
           mode==='operations'?'Complete replacement':'Send reply';
-        if (mode === 'operations') await form.getByLabel('Shipment, replacement, or payment reference').fill('SIM-TRACK');
+        if (mode === 'operations') await form.getByLabel('Courier tracking number').fill('SIM-TRACK');
         await form.getByRole('button', { name: button }).click();
         await form.getByText('Response unavailable').waitFor();
         assert.equal(bodies.length, 1, mode);
@@ -482,21 +482,22 @@ void test('all conditional staff case controls mount published fields and retain
         form = page.locator(`form[data-form-id="${mode==='complaint'?'staff.complaint-case-action':'staff.return-case-action'}"]`);
         await form.getByLabel('Case context').fill('Changed fictional evidence');
         if (mode === 'complaint') {
-          await form.getByLabel('Internal case note').fill('Changed fictional investigation');
+          await form.getByLabel('Private staff note').fill('Changed fictional investigation');
           await form.getByLabel('Customer message').fill('Fictional customer message');
         } else {
           await form.locator('textarea').nth(0).fill('Changed fictional investigation');
           await form.locator('textarea').nth(1).fill('Fictional customer message');
         }
-        if (mode === 'operations') await form.getByLabel('Shipment, replacement, or payment reference').fill('SIM-TRACK');
+        if (mode === 'operations') await form.getByLabel('Courier tracking number').fill('SIM-TRACK');
         await form.getByRole('button', { name: button }).click();
         await form.getByText('Response unavailable').waitFor();
         assert.equal(bodies[1].idempotencyKey, requestId, `${mode}: changed input reuses original ID`);
+        if (mode === 'complaint') await form.getByText('Need to change your reply?').click();
         page.once('dialog', (dialog) => dialog.dismiss());
-        await form.getByRole('button', { name: /Start a new attempt/i }).click();
+        await form.getByRole('button', { name: mode==='complaint'?'Start a different reply':/Start a new attempt/i }).click();
         assert.ok(await page.evaluate((id: string) => Object.values(sessionStorage).includes(id), requestId));
         page.once('dialog', (dialog) => dialog.accept());
-        await form.getByRole('button', { name: /Start a new attempt/i }).click();
+        await form.getByRole('button', { name: mode==='complaint'?'Start a different reply':/Start a new attempt/i }).click();
         const success = page.waitForResponse((response) => response.request().method() === 'POST' && response.status() === 200);
         await form.getByRole('button', { name: button }).click();
         await success;

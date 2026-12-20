@@ -82,13 +82,17 @@ for(const mode of ['order','review','reply','return','high-value','operations','
         }else if(mode==='complaint'){
           assert.equal(await form.getByLabel('What do you want to do?').inputValue(),'investigate');
           assert.equal(await form.getByRole('button',{name:'Send reply'}).isDisabled(),true);
+          await form.getByRole('button',{name:/8 characters in “customer message”/}).click();
+          assert.equal(await form.getByLabel('Customer message',{exact:true}).evaluate((el:HTMLElement)=>el===document.activeElement),true);
           await form.getByLabel('Customer message',{exact:true}).fill('We are checking the courier status.');
-          await form.getByLabel('Internal case note',{exact:true}).fill('Fictional private case note');
-        }else if(mode==='review'||mode==='reply')await form.getByLabel('Moderation note').fill('Fictional moderation note');
+          await form.getByRole('button',{name:/8 characters in “private staff note”/}).click();
+          assert.equal(await form.getByLabel('Private staff note',{exact:true}).evaluate((el:HTMLElement)=>el===document.activeElement),true);
+          await form.getByLabel('Private staff note',{exact:true}).fill('Fictional private case note');
+        }else if(mode==='review'||mode==='reply')await form.getByLabel('Reason for your decision').fill('Fictional moderation note');
         else {
           await form.locator('textarea').nth(0).fill('Fictional case note');
           await form.locator('textarea').nth(1).fill('Fictional public message');
-          if(mode==='operations')await form.getByLabel('Shipment, replacement, or payment reference').fill('SIM-TRACK');
+          if(mode==='operations')await form.getByLabel('Courier tracking number').fill('SIM-TRACK');
         }
         return form;
       };
@@ -134,21 +138,21 @@ for(const mode of ['order','review','reply','return','high-value','operations','
       assert.equal(await page.evaluate(()=>(window as Window & {__staleCalls?:number}).__staleCalls??0),1);
       assert.equal(await form.getByRole('button',{name:button,exact:true}).isDisabled(),true);
       page.once('dialog',(dialog:{dismiss():Promise<void>})=>{void dialog.dismiss()});
-      await form.getByRole('button',{name:/Start a new.*attempt/}).click();
+      await form.getByRole('button',{name:mode==='complaint'?'Load the new form':/Start a new.*attempt/}).click();
       assert.equal(await page.evaluate((id:string)=>Object.values(sessionStorage).includes(id),firstId),true);
       page.once('dialog',(dialog:{accept():Promise<void>})=>{void dialog.accept()});
-      await form.getByRole('button',{name:/Start a new.*attempt/}).click();
+      await form.getByRole('button',{name:mode==='complaint'?'Load the new form':/Start a new.*attempt/}).click();
       status=200;responseBody={ok:true};await submit();
       const lastId=String(requests.at(-1)?.requestId??requests.at(-1)?.idempotencyKey);
       assert.notEqual(lastId,firstId);
       assert.equal(await page.evaluate((id:string)=>Object.values(sessionStorage).includes(id),lastId),false);
       if(mode==='complaint') {
         await form.getByText('Update saved.',{exact:false}).waitFor();
-        assert.equal(await form.getByLabel('Internal case note',{exact:true}).inputValue(),'');
+        assert.equal(await form.getByLabel('Private staff note',{exact:true}).inputValue(),'');
         await page.setViewportSize({width:1440,height:960});
         await form.getByLabel('What do you want to do?').selectOption('resolve');
         await form.getByLabel('Staff context').fill('Fictional private context');
-        await form.getByLabel('Internal case note',{exact:true}).fill('Checked delivery history');
+        await form.getByLabel('Private staff note',{exact:true}).fill('Checked delivery history');
         await form.getByLabel('Customer message',{exact:true}).fill('The parcel has arrived.');
         await form.getByRole('button',{name:'Send reply and resolve'}).click();
         await form.getByText('Update saved.',{exact:false}).waitFor();

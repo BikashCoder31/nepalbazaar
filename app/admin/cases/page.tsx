@@ -22,7 +22,7 @@ export default async function AdminCasesPage({ searchParams }: {
           <h1 className="section-title">Returns and complaints</h1>
         </AdminPageTitle>
         <Link href="/admin/cases/intake" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4">
-          Record an earlier request
+          Add a request from email or support
         </Link>
       </header>
       <ReturnCaseQueue queue={queue} actorId={staff.id} filter={filter} />

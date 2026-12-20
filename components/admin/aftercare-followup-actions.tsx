@@ -1,10 +1,11 @@
 'use client';
 import { taskDuration, taskTime } from '@/lib/admin/task-time';
 import {formText} from '@/lib/forms/form-text';
-import {useRef,type SyntheticEvent} from 'react';
+import {useRef,useState,type SyntheticEvent} from 'react';
 import {ConfiguredFields} from '@/components/forms/configured-fields';
 import {usePublishedFormConfig} from '@/components/forms/form-config-client';
 import {configuredJsonPayload,readConfiguredSubmission} from '@/lib/forms/client-submission';
+import {CaseField, CaseFormHelp, CaseSaveStatus, caseButton, caseInput, useCaseIssue} from './case-form-help';
 import {useCaseCommand} from './use-case-command';
 import {useOwnedFormScope} from '@/components/forms/use-owned-form-scope';
 import type {AftercareSource,aftercareFollowup} from '@/lib/returns/followup';
@@ -15,36 +16,111 @@ export function AftercareFollowupActions(props:Props){
  return <ScopedAftercareFollowupActions key={scope.key} {...props}/>;
 }
 function ScopedAftercareFollowupActions({sourceType,source,actorId}:Props){
- const formId=sourceType==='return_request'?'staff.return-case-action':'staff.complaint-case-action',catalog=usePublishedFormConfig(formId),ref=useRef<HTMLFormElement>(null),command=useCaseCommand(formId,actorId,sourceType+'-followup',source.id,`/api/admin/cases/followup?sourceType=${sourceType}&sourceId=${encodeURIComponent(source.id)}`,{onResponse:(response,code)=>catalog.handleSubmissionResponse(response,code)});
+ const formId=sourceType==='return_request'?'staff.return-case-action':'staff.complaint-case-action',catalog=usePublishedFormConfig(formId),ref=useRef<HTMLFormElement>(null),command=useCaseCommand(formId,actorId,sourceType+'-followup',source.id,`/api/admin/cases/followup?sourceType=${sourceType}&sourceId=${encodeURIComponent(source.id)}`,{onSuccess:()=>ref.current?.reset(),onResponse:(response,code)=>catalog.handleSubmissionResponse(response,code)});
  const open = !['resolved','closed','rejected'].includes(source.status);
  const clarifying = ['customer','seller'].includes(source.waitingFor) && source.clarificationAt != null;
 
- async function submit(event:SyntheticEvent){event.preventDefault();if(!ref.current||!catalog.config)return;try{const data=new FormData(ref.current),configured=readConfiguredSubmission(ref.current,catalog.config,baseKeys);await command.submit({sourceType,sourceId:source.id,ownerId:actorId,backupId:source.backupId,expectedRevision:String(source.revision),waitingFor:data.get('waitingFor'),nextUpdateAt:Date.parse(formText(data, 'nextUpdateAt')+'+05:45'),nextAction:data.get('nextAction'),publicMessage:data.get('publicMessage'),privateNote:data.get('privateNote'),newClarification:data.get('newClarification')==='on',...configuredJsonPayload(catalog.config,configured.answers,baseKeys)});}catch(error){command.setMessage(error instanceof Error?error.message:'Review the current form.');}}
- if(command.accessDenied)return <section role="alert" className="rounded border p-4"><p>Current account or case access changed. Private follow-up fields are hidden.</p><button type="button" onClick={()=>void command.recover()}>Check original saved follow-up</button><button type="button" onClick={()=>window.location.reload()}>Reload current case</button></section>;
- return <section className="mt-4 min-w-0 space-y-3 rounded-xl border p-4">
-  <h2 className="text-xl font-semibold">{open ? 'Plan the next update' : 'Follow-up history'}</h2>
-  <div className="space-y-1 text-sm text-muted-foreground">
-   <p>Received {taskTime(source.firstReceivedAt)}{open && source.firstReceivedAt <= source.now ? ' · Open for ' + taskDuration(source.now - source.firstReceivedAt) : ''}</p>
-   <p>First review due {taskTime(source.firstDueAt)}</p>
-   {source.firstActionAt != null && <p>First action {taskTime(source.firstActionAt)}</p>}
-   {open && <p>{source.ownerId === actorId ? 'You are handling this case.' : source.ownerId ? 'A staff member is handling this case.' : 'Choose who will follow up.'}</p>}
-   {source.nextUpdateAt != null ? <p>Promised update {taskTime(source.nextUpdateAt)}</p> : open && <p>No next update has been promised.</p>}
-   {open && clarifying && source.clarificationDueAt != null &&
-    <p>Reply from {source.waitingFor === 'customer' ? 'the customer' : 'the seller'} due {taskTime(source.clarificationDueAt)}
-     {source.clarificationDueAt < source.now && <strong className="text-red-800"> · {taskDuration(source.now - source.clarificationDueAt)} overdue</strong>}
-    </p>}
-  </div>
-  {command.saved?<div className="flex flex-wrap gap-2"><button disabled={command.busy} onClick={()=>void command.recover()}>Check saved follow-up</button>{command.canRetry?<button disabled={command.busy} onClick={()=>void command.retry()}>Retry unchanged follow-up</button>:null}{command.unrecorded?<button disabled={command.busy} onClick={command.restart}>Start a new attempt after review</button>:null}</div>:null}
-  {open?<form ref={ref} data-form-id={sourceType==='return_request'?'staff.return-case-action':'staff.complaint-case-action'} aria-label="Owned case follow-up" onSubmit={submit}><fieldset disabled={command.busy||command.saved} className="min-w-0 space-y-3">
-   <label className="block"><input type="checkbox" required/> I own this next action and customer update.</label>
-   <label className="block">Waiting for<select name="waitingFor" defaultValue={source.waitingFor} className="block min-w-0 w-full max-w-full rounded border p-2"><option value="none">Action can proceed</option><option value="platform">Hastabazaar action</option><option value="carrier">Carrier evidence or action</option><option value="customer">Specific customer information</option><option value="seller">Specific seller information</option></select></label>
-   <label className="block">Next promised update (Nepal)<input type="datetime-local" name="nextUpdateAt" required className="block min-w-0 w-full max-w-full rounded border p-2"/></label>
-   <p>For staff or courier work, plan an update within 24 hours. If you ask the customer or seller a question, check for a reply after 24 hours and review the case at 48 hours.</p>
-   <label className="block">Exact next action or specific information needed<textarea name="nextAction" required minLength={10} maxLength={1500} className="block min-w-0 w-full max-w-full rounded border p-2"/></label>
-   <label className="block"><input type="checkbox" name="newClarification"/> This is a new question. Keep the original date the case opened.</label>
-   <label className="block rounded-xl bg-emerald-50 p-3">Factual customer update<textarea name="publicMessage" required minLength={10} maxLength={1500} className="block min-w-0 w-full max-w-full rounded border p-2"/></label>
-   <label className="block rounded-xl bg-amber-50 p-3">Private evidence and reasoning<textarea name="privateNote" required minLength={10} maxLength={3000} className="block min-w-0 w-full max-w-full rounded border p-2"/></label>
-   {catalog.config?<ConfiguredFields config={catalog.config} baseKeys={baseKeys}/>:null}<button disabled={!catalog.canSubmit} className="min-h-11 rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-50">Save owned follow-up</button>
-  </fieldset></form>:null}{catalog.message?<p>{catalog.message}</p>:null}{command.message?<output>{command.message}</output>:null}
- </section>;
+  const {issue, flag, clear} = useCaseIssue();
+  const [waitingFor, setWaitingFor] = useState(source.waitingFor);
+  const asking = waitingFor === 'seller' || waitingFor === 'customer';
+  const sameQuestion = asking && clarifying && source.waitingFor === waitingFor;
+  const isBackup = actorId === source.backupId;
+
+  async function submit(event:SyntheticEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!open || isBackup || command.saved || command.busy || !catalog.canSubmit || !catalog.config) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const nextUpdateAt = Date.parse(formText(data, 'nextUpdateAt')+'+05:45');
+    const now = Date.now();
+    if (!Number.isSafeInteger(nextUpdateAt) || nextUpdateAt <= now)
+      return flag(form, 'nextUpdateAt', 'Choose a future date and time in Nepal.');
+    if (!asking && nextUpdateAt > now + 86_400_000)
+      return flag(form, 'nextUpdateAt', 'Choose a time within the next 24 hours for staff or courier updates.');
+    for (const [name, message] of [
+      ['nextAction', 'Describe your next step in at least 10 characters.'],
+      ['publicMessage', 'Write an update for the customer in at least 10 characters.'],
+      ['privateNote', 'Tell staff what you checked in at least 10 characters.'],
+    ]) {
+      if (formText(data, name).trim().length < 10) return flag(form, name, message);
+    }
+    try {
+      const configured = readConfiguredSubmission(form, catalog.config, baseKeys);
+      await command.submit({
+        sourceType, sourceId:source.id, ownerId:actorId, backupId:source.backupId,
+        expectedRevision:String(source.revision), waitingFor:data.get('waitingFor'), nextUpdateAt,
+        nextAction:data.get('nextAction'), publicMessage:data.get('publicMessage'),
+        privateNote:data.get('privateNote'), newClarification:data.get('newClarification')==='on',
+        ...configuredJsonPayload(catalog.config, configured.answers, baseKeys),
+      });
+    } catch {
+      command.setMessage('We couldn’t read the form. Check your answers and refresh the form if needed.');
+    }
+  }
+
+  if (command.accessDenied) return <CaseSaveStatus command={command}/>;
+  return <section className="mt-4 min-w-0 space-y-4 rounded-xl border p-4">
+    <h2 className="text-xl font-semibold">{open ? 'Plan the next update' : 'Past updates'}</h2>
+    <div className="space-y-1 text-sm text-muted-foreground">
+      <p>Received {taskTime(source.firstReceivedAt)}{open && source.firstReceivedAt <= source.now ? ' · Open for ' + taskDuration(source.now - source.firstReceivedAt) : ''}</p>
+      {source.firstActionAt != null ? <p>First update on {taskTime(source.firstActionAt)}</p> : open && <p>Review by {taskTime(source.firstDueAt)}</p>}
+      {open && <p>{source.ownerId === actorId ? 'You’re handling this case.' : source.ownerId ? 'Another staff member is handling this case.' : 'No one is handling this case yet.'}</p>}
+      {source.nextUpdateAt != null && <p>{open ? 'Next update due' : 'Last update was due'} {taskTime(source.nextUpdateAt)}</p>}
+      {open && clarifying && source.clarificationDueAt != null &&
+        <p>Check for a reply from {source.waitingFor === 'customer' ? 'the customer' : 'the seller'} by {taskTime(source.clarificationDueAt)}
+          {source.clarificationDueAt < source.now && <strong className="text-red-800"> · {taskDuration(source.now - source.clarificationDueAt)} overdue</strong>}
+        </p>}
+    </div>
+    {open && <form ref={ref} data-form-id={sourceType==='return_request'?'staff.return-case-action':'staff.complaint-case-action'}
+      aria-label="Plan the next update" onInput={() => {
+        clear();
+        if (!command.saved && !command.busy) command.setMessage('');
+      }} onSubmit={submit}>
+      <fieldset disabled={command.busy || command.saved || isBackup} className="min-w-0 space-y-4">
+        <CaseField label="Who needs to act next?">
+          <select name="waitingFor" className={caseInput} value={waitingFor} onChange={event => setWaitingFor(event.target.value)}>
+            <option value="none">I can continue now</option>
+            <option value="platform">Hastabazaar staff</option>
+            <option value="carrier">The courier</option>
+            <option value="customer">The customer</option>
+            <option value="seller">The seller</option>
+          </select>
+        </CaseField>
+        <CaseField label="Next update (Nepal time)" issue={issue}
+          hint={asking ? 'Check for a reply after 24 hours. Review the case after 48 hours, even if no one replies.' : 'Choose a time within the next 24 hours.'}>
+          <input type="datetime-local" name="nextUpdateAt" required className={caseInput}/>
+        </CaseField>
+        <CaseField label="What will you do next?" issue={issue} hint="Write the next step for staff. Use 10 to 1,500 characters.">
+          <textarea name="nextAction" required minLength={10} maxLength={1500} rows={2} className={caseInput}/>
+        </CaseField>
+        {sameQuestion && <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" name="newClarification" className="size-4 shrink-0"/>
+          I’m asking a new question. Start a new 48-hour reply period.
+        </label>}
+        <div className="min-w-0 rounded-xl bg-emerald-50 p-3">
+          <CaseField label="Customer message" issue={issue} hint="The customer can read this. Tell them what happens next and when to expect news. Use 10 to 1,500 characters.">
+            <textarea name="publicMessage" required rows={3} minLength={10} maxLength={1500} className={caseInput}/>
+          </CaseField>
+        </div>
+        <div className="min-w-0 rounded-xl bg-amber-50 p-3">
+          <CaseField label="Private staff note" issue={issue} hint="Only staff can read this. Write what you checked and why. Use 10 to 3,000 characters.">
+            <textarea name="privateNote" required rows={3} minLength={10} maxLength={3000} className={caseInput}/>
+          </CaseField>
+        </div>
+        {catalog.config && <ConfiguredFields config={catalog.config} baseKeys={baseKeys}/>}
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" required className="size-4 shrink-0"/>
+          I’ll handle this case and update the customer.
+        </label>
+        {isBackup ? <p role="alert" className="text-sm text-destructive">
+          You’re the backup for this case. Ask the staff member handling it to save the update, or ask a Super Admin for help.
+        </p> : <>
+          <CaseFormHelp catalog={catalog}/>
+          <p className="text-sm">Saving assigns the case to you and adds your message to the customer’s order.</p>
+        </>}
+        <button type="submit" disabled={!catalog.canSubmit} className={caseButton}>Save update</button>
+      </fieldset>
+    </form>}
+    <CaseSaveStatus command={command}/>
+  </section>;
 }

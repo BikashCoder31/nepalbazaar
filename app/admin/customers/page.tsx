@@ -97,11 +97,11 @@ function CustomerRecord({
     { label: 'Orders', value: number.format(customer.orderCount) },
     { label: 'Delivered', value: number.format(customer.deliveredCount) },
     {
-      label: 'Refused or not reached',
+      label: 'Refused or unreachable',
       value: number.format(customer.unsuccessfulCount),
       warning: customer.unsuccessfulCount > 0,
     },
-    { label: 'Wallet', value: orderMoney(customer.walletPaisa) },
+    { label: 'Wallet balance', value: orderMoney(customer.walletPaisa) },
   ];
   return (
     <section
@@ -131,7 +131,7 @@ function CustomerRecord({
         </div>
         {risk ? (
           <span className={`col-span-2 md:col-span-1 ${watchBadge}`}>
-            Watch
+            Check cash orders
           </span>
         ) : null}
       </header>
@@ -159,10 +159,10 @@ function CustomerRecord({
             className="mt-0.5 size-4 shrink-0"
           />
           <span>
-            <strong>Cash-on-delivery risk.</strong>{' '}
+            <strong>Check past deliveries.</strong>{' '}
             {number.format(customer.unsuccessfulCodCount)} of{' '}
-            {number.format(customer.codOrderCount)} cash orders had a recorded
-            refusal or the courier couldn’t reach the customer.
+            {number.format(customer.codOrderCount)} cash orders were refused or the courier could not reach the customer.
+            Check the order details before deciding whether staff should call next time.
           </span>
         </p>
       ) : null}
@@ -222,19 +222,18 @@ function CustomerRecord({
             })}
           </ul>
         ) : (
-          <p className="mt-2 text-sm text-[#46536F]">No orders recorded.</p>
+          <p className="mt-2 text-sm text-[#46536F]">This customer has no orders yet.</p>
         )}
       </div>
 
       {phone ? (
         <a href={`tel:${phone}`} className={outlineLink}>
           <Smartphone aria-hidden="true" className="size-4" />
-          Call
+          Call customer
         </a>
-      ) : null}
+      ) : <p className="text-sm text-muted-foreground">No valid mobile number is saved. Ask the customer to update their mobile number in their profile.</p>}
       <p className="text-[13px] leading-relaxed text-[#675B4E]">
-        Private to staff. Customers only see their own orders and wallet.
-        Refusals count only when the courier recorded them.
+        Keep these details private. The delivery counts come from courier reports.
       </p>
     </section>
   );
@@ -277,9 +276,9 @@ export default async function CustomersPage({
   });
   const messages = customer ? await readRecordMessages({ db, actor: staff, scope: { kind: 'customer', id: customer.id } }) : null;
   const empty = q
-    ? `No customer matches “${q}”.`
+    ? `No match for “${q}”. Check the spelling or try an order number.`
     : view === 'risk'
-      ? 'No customers with two cash orders where the parcel was refused or the customer could not be reached.'
+      ? 'No cash orders need a second look.'
       : view === 'new'
         ? 'No customers registered this month.'
         : 'No customers found.';
@@ -292,8 +291,9 @@ export default async function CustomersPage({
             pathname,
             title: 'How to use Customers',
             sentences: [
-              'Find a customer by name, phone, email or order number to see their orders, delivery outcomes and wallet.',
-              'Watch marks customers with two cash orders where the parcel was refused or the courier could not reach them.',
+              'Search by name, phone, email or order number. Choose a customer to see their orders and wallet balance.',
+              `Check cash orders shows customers with at least ${customerRiskThreshold} cash orders that were refused or where the courier could not reach them.`,
+              'Only a Super Admin can change the call setting for future cash orders.',
             ],
             procedureHref: can(staff, 'support.manage')
               ? '/admin/legal-policies/active'
@@ -407,6 +407,7 @@ export default async function CustomersPage({
           ) : (
             <p className="wrap-anywhere border-t border-[#E4DACA] p-5 text-center text-sm text-[#46536F]">
               {empty}
+              {(q || view !== 'all') && <Link href={pathname} className="block min-h-11 content-center font-semibold text-primary underline">Show all customers</Link>}
             </p>
           )}
 
@@ -454,10 +455,10 @@ export default async function CustomersPage({
             {can(staff, 'support.manage') && (
               <nav aria-label="Customer support" className="flex flex-wrap items-center gap-x-5 px-1 text-sm font-semibold text-primary">
                 <Link className="inline-flex min-h-11 items-center underline underline-offset-4" href={withAdminReturnTo('/admin/privacy?customer=' + encodeURIComponent(customer.id), returnTo)}>
-                  Personal information requests
+                  Privacy requests for this customer
                 </Link>
                 <Link className="inline-flex min-h-11 items-center underline underline-offset-4" href="/admin/feedback">
-                  Messages and feedback
+                  All messages and feedback
                 </Link>
               </nav>
             )}

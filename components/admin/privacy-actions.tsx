@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { ConfirmOperation } from '@/components/admin/confirm-operation';
 import { sendJson } from '@/lib/http/client-request';
 import { clearSessionAttempt, getOrCreateSessionAttempt, hasSessionAttempt, sessionAttemptKey } from '@/lib/forms/client-attempt';
-import { ConfiguredFields } from '@/components/forms/configured-fields';
+import { ConfiguredFields, focusConfiguredField } from '@/components/forms/configured-fields';
 import { usePublishedFormConfig } from '@/components/forms/form-config-client';
 import { configuredJsonPayload, readConfiguredSubmission } from '@/lib/forms/client-submission';
 
@@ -37,6 +37,8 @@ export function PrivacyActions({
   useEffect(() => { const timer = window.setTimeout(() => { setDecisionRetry(hasSessionAttempt(decisionKey)); setExportRetry(hasSessionAttempt(exportKey)); setEraseRetry(hasSessionAttempt(eraseKey)); }, 0); return () => window.clearTimeout(timer); }, [decisionKey, exportKey, eraseKey]);
   const catalog=usePublishedFormConfig('staff.privacy-action');
   const [fieldError,setFieldError]=useState('');
+  const formRef = useRef<HTMLFormElement>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const decisionPayload=useRef<ReturnType<typeof configuredJsonPayload>|null>(null);
   const [action, setAction] = useState('assign');
   const [note, setNote] = useState('');
@@ -48,6 +50,12 @@ export function PrivacyActions({
   const [eraseConfirm, setEraseConfirm] = useState(false);
   const [eraseDone, setEraseDone] = useState(false);
   const fieldId = useId();
+  const customerCanRead = action === 'reject' || action === 'complete';
+  const decisionLabel = action === 'approve' ? 'Approve request' : action === 'reject' ? 'Reject request' : 'Mark complete';
+  useEffect(() => {
+    const invalid = Object.keys(fieldErrors)[0];
+    if (invalid && !pending && !confirm && formRef.current) focusConfiguredField(formRef.current, invalid);
+  }, [fieldErrors, pending, confirm]);
   async function save() {
     if (!decisionPayload.current) return;
     setDone(false);
@@ -56,16 +64,24 @@ export function PrivacyActions({
     try{
       const requestId=getOrCreateSessionAttempt(decisionKey);setDecisionRetry(true);
       const response=await fetch('/api/admin/privacy/'+encodeURIComponent(id),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,note,...decisionPayload.current,requestId})});
-      const result=await response.json().catch(()=>null) as {error?:string;code?:string;ok?:boolean}|null;
-      if(!response.ok){if(response.status===409&&result?.code==='stale_version')catalog.handleSubmissionResponse(response,result.code);throw new Error(result?.error||'The privacy decision could not be saved.');}
-      if(result?.ok!==true)throw new Error('The response could not be verified. Retry with the same request.');
+      const result=await response.json().catch(()=>null) as {error?:string;code?:string;ok?:boolean;fieldId?:string}|null;
+      if (!response.ok) {
+        if (response.status === 409 && result?.code === 'stale_version') catalog.handleSubmissionResponse(response, result.code);
+        if (typeof result?.fieldId === 'string' && catalog.config?.fields.some(field => field.id === result.fieldId && field.status === 'active')) {
+          setConfirm(false);
+          setFieldErrors({ [result.fieldId]: result.error || 'Check this answer and try again.' });
+          return;
+        }
+        throw new Error(result?.error || 'We could not save the decision. Check the request and try again.');
+      }
+      if(result?.ok!==true)throw new Error('We could not confirm the change. Check the request before trying again.');
       clearSessionAttempt(decisionKey);setDecisionRetry(false);
       setNote('');
       setConfirm(false);
       setDone(true);
       decisionPayload.current=null;
       router.refresh();
-    }catch(cause){setError(cause instanceof Error?cause.message:'The privacy decision could not be saved.');}
+    }catch(cause){setError(cause instanceof Error?cause.message:'We could not save the decision. Check the request and try again.');}
     finally{setPending(false);}
   }
   async function exportAnswers() {
@@ -78,7 +94,7 @@ export function PrivacyActions({
       const result = await sendJson<{ answers: unknown[] }>(
         '/api/admin/privacy/' + encodeURIComponent(id), 'POST',
         { action: 'export_answers', requestId },
-        'The form-answer export could not be prepared.',
+        'We could not prepare the file. Check the request and try again.',
       );
       const blob = new Blob([JSON.stringify({ formAnswers: result.answers }, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -92,7 +108,7 @@ export function PrivacyActions({
       clearSessionAttempt(exportKey);setExportRetry(false);
       setExportDone(true);
     } catch (cause) {
-      setExportError(cause instanceof Error ? cause.message : 'The export could not be prepared.');
+      setExportError(cause instanceof Error ? cause.message : 'We could not prepare the file. Check the request and try again.');
     } finally { setExportPending(false); }
   }
   async function eraseAnswers() {
@@ -101,96 +117,121 @@ export function PrivacyActions({
     setPending(true);setError('');
     try{
       const requestId=getOrCreateSessionAttempt(eraseKey);setEraseRetry(true);
-      await sendJson('/api/admin/privacy/'+encodeURIComponent(id),'POST',{action:'erase_answers',requestId},'Eligible profile answers could not be erased.');
+      await sendJson('/api/admin/privacy/'+encodeURIComponent(id),'POST',{action:'erase_answers',requestId},'We could not delete the profile answers. Check which records must be kept.');
       clearSessionAttempt(eraseKey);setEraseRetry(false);
       setEraseConfirm(false);
       setEraseDone(true);
       router.refresh();
-    }catch(cause){setError(cause instanceof Error?cause.message:'Eligible profile answers could not be erased.');}
+    }catch(cause){setError(cause instanceof Error?cause.message:'We could not delete the profile answers. Check which records must be kept.');}
     finally{setPending(false);}
   }
   if (status === 'completed' || status === 'rejected')
     return (
       <div className="mt-4 text-sm text-muted-foreground">
-        <p>This request is closed. Its records remain retained.</p>
-        <Link className="section-link underline" href={`/admin/staff-form-history?kind=privacy-action&id=${encodeURIComponent(id)}`}>View form history</Link>
+        <p>This request is closed. Staff can still check the history.</p>
+        <Link className="section-link underline" href={`/admin/staff-form-history?kind=privacy-action&id=${encodeURIComponent(id)}`}>View past decisions</Link>
       </div>
     );
   return (
     <div className="mt-5">
-      <Link className="section-link underline" href={`/admin/staff-form-history?kind=privacy-action&id=${encodeURIComponent(id)}`}>View form history</Link>
+      <Link className="section-link underline" href={`/admin/staff-form-history?kind=privacy-action&id=${encodeURIComponent(id)}`}>View past decisions</Link>
+      {status !== 'approved' && requestType === 'deletion' && !canDecide && (
+        <p className="mt-2 text-sm">Ask a Super Admin to handle this request before saving. Only the assigned Super Admin can delete answers.</p>
+      )}
+      {status === 'approved' && !assignedToCurrentStaff && requestType === 'access' && (
+        <p className="mt-2 text-sm">Only the staff member handling this request can download the answers.</p>
+      )}
+      {status === 'approved' && (!assignedToCurrentStaff || !canDecide) && requestType === 'deletion' && (
+        <p className="mt-2 text-sm">Only the Super Admin assigned to this request can delete profile answers.</p>
+      )}
       {status === 'approved' && assignedToCurrentStaff && requestType === 'access' ? (
         <div className="mb-5 rounded-xl border p-4">
-          <p className="text-sm text-muted-foreground">Prepare a JSON copy of the customer’s stored form answers. This action does not close the request.</p>
+          <p className="text-sm text-muted-foreground">Download a private file of the customer’s saved form answers. Check the file before sharing it. The request stays open.</p>
           <Button variant="workspace-primary" size="workspace" className="mt-3" type="button" disabled={exportPending} onClick={() => void exportAnswers()}>
-            {exportPending ? 'Preparing…' : 'Export form answers'}
+            {exportPending ? 'Preparing…' : 'Download form answers'}
           </Button>
           {exportError ? <p role="alert" className="mt-2 text-sm text-destructive">{exportError}</p> : null}
-          {exportDone ? <output aria-live="polite" className="mt-2 block text-sm">Form-answer export prepared. Request status is unchanged.</output> : null}
-          {exportRetry?<div className="mt-3 space-y-2 text-sm"><p>A previous export may have succeeded. Check the downloaded file before starting another attempt.</p><Button size="workspace" type="button" variant="workspace-outline" disabled={exportPending} onClick={()=>{if(!window.confirm('Starting a new attempt may duplicate a prior successful export. Check downloaded files first. Continue?'))return;clearSessionAttempt(exportKey);setExportRetry(false);setExportError('');}}>Start a new export attempt</Button></div>:null}
+          {exportDone ? <output aria-live="polite" className="mt-2 block text-sm">File prepared. Check your downloads. The request is still open.</output> : null}
+          {exportRetry && !exportPending?<div className="mt-3 space-y-2 text-sm"><p>You may already have this file. Check your downloads before trying again.</p><Button size="workspace" type="button" variant="workspace-outline" disabled={exportPending} onClick={()=>{if(!window.confirm('You may already have this private file. Start a new download attempt?'))return;clearSessionAttempt(exportKey);setExportRetry(false);setExportError('');}}>Start a new download attempt</Button></div>:null}
         </div>
       ) : null}
       {status === 'approved' && assignedToCurrentStaff && requestType === 'deletion' && canDecide ? (
         <div className="mb-5 rounded-xl border p-4">
-          <p className="text-sm text-muted-foreground">Erase eligible account-profile answer history after confirming retention and legal holds. Linked seller, delivery, order, and case records remain. This action does not close the request.</p>
-          <Button size="workspace" type="button" variant="workspace-destructive" disabled={pending} onClick={() => setEraseConfirm(true)}>Erase profile answers</Button>
-          {eraseDone ? <output aria-live="polite" className="mt-2 block text-sm">Eligible profile answers erased. Other linked records and request status are unchanged.</output> : null}
-          {eraseRetry?<div className="mt-3 space-y-2 text-sm"><p>A prior erasure may have succeeded. Check the request record before another attempt.</p><Button size="workspace" type="button" variant="workspace-outline" disabled={pending} onClick={()=>{if(!window.confirm('Starting a new attempt may repeat a prior successful erasure. Check the request record first. Continue?'))return;clearSessionAttempt(eraseKey);setEraseRetry(false);setError('');}}>Start a new erasure attempt</Button></div>:null}
+          <p className="text-sm text-muted-foreground">Check which records you must keep. You can only delete saved profile answers that are free of legal holds. Seller, delivery, order and case records stay in place.</p>
+          <Button size="workspace" type="button" variant="workspace-destructive" disabled={pending} onClick={() => setEraseConfirm(true)}>Delete profile answers</Button>
+          {eraseDone ? <output aria-live="polite" className="mt-2 block text-sm">The deletion step is done. Other records are unchanged. The request is still open.</output> : null}
+          {eraseRetry && !pending?<div className="mt-3 space-y-2 text-sm"><p>The answers may already be gone. Check the history before trying again.</p><Button size="workspace" type="button" variant="workspace-outline" disabled={pending} onClick={()=>{if(!window.confirm('This may repeat a deletion. Have you checked the request history?'))return;clearSessionAttempt(eraseKey);setEraseRetry(false);setError('');}}>Start a new deletion attempt</Button></div>:null}
         </div>
       ) : null}
       <form
+        ref={formRef}
         data-form-id="staff.privacy-action"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!catalog.config||!catalog.canSubmit) return;
+          if (!catalog.config || !catalog.canSubmit || note.trim().length < 8) return;
+          setFieldErrors({});
+          setError('');
           try {
             const submission=readConfiguredSubmission(event.currentTarget,catalog.config,BASE_KEYS);
             decisionPayload.current=configuredJsonPayload(catalog.config,submission.answers,BASE_KEYS);
             setFieldError('');
           } catch(cause) {
-            setFieldError(cause instanceof Error?cause.message:'Review the configured fields.');
+            setFieldError(cause instanceof Error?cause.message:'Check your answers and try again.');
             return;
           }
-          if (['approve', 'reject', 'complete'].includes(action))
+          if (action === 'approve' || customerCanRead)
             setConfirm(true);
           else void save();
         }}
       >
-      <FormGuide formId="staff.privacy-action" />
+        <FormGuide formId="staff.privacy-action" />
 
-        <fieldset disabled={pending||!catalog.canSubmit} className="grid gap-4 sm:grid-cols-2">
+        <fieldset disabled={pending||!catalog.canSubmit} className="grid min-w-0 gap-4 sm:grid-cols-2">
           <div>
             <Label htmlFor={fieldId + '-action'}>Next action</Label>
             <select
               id={fieldId + '-action'}
-              className="mt-2 w-full rounded-lg border bg-background px-3 py-2"
+              aria-describedby={fieldId + '-effect'}
+              className="mt-2 min-h-11 w-full min-w-0 rounded-lg border bg-background px-3 py-2"
               value={action}
               onChange={(event) => setAction(event.target.value)}
             >
-              <option value="assign">Assign for investigation</option>
+              <option value="assign">Mark as under review</option>
               <option value="request_information">
-                Request more information
+                Mark as needing more details
               </option>
               {canDecide ? (
                 <>
                   <option value="approve">Approve request</option>
                   <option value="reject">Reject request</option>
-                  <option value="complete">Record completion</option>
+                  <option value="complete">Mark complete</option>
                 </>
               ) : null}
             </select>
+            <p id={fieldId + '-effect'} className="mt-2 text-sm text-muted-foreground">
+              {action === 'assign' && status === 'approved' ? 'This moves the approved request back to review. It will need approval again.'
+                : action === 'assign' ? 'If no one is handling this request yet, it will go to you. Otherwise it stays with the same person.'
+                : action === 'request_information' ? 'Contact the customer from the support inbox. Saving this step only updates the request.'
+                : action === 'approve' ? 'Approval leaves the request open. Do the approved work separately.'
+                : action === 'reject' ? 'This closes the request and shows your note to the customer.'
+                : requestType === 'access' ? 'Download and check the requested information before closing this request.'
+                : requestType === 'deletion' ? 'Complete the deletion step first. Records that must be kept can prevent closure.'
+                : 'Finish the requested work before you close this request.'}
+            </p>
           </div>
           <div>
             <Label htmlFor={fieldId + '-note'}>
-              Investigation or decision note
+              Note for this request
             </Label>
-            {['reject', 'complete'].includes(action) && (
-              <p className="my-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-950">
-                The customer will see this note. Explain your decision and leave out private staff details.
-              </p>
-            )}
+            <p id={fieldId + '-hint'} className={customerCanRead
+              ? 'my-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-950'
+              : 'my-2 text-sm text-muted-foreground'}>
+              {customerCanRead ? 'The customer will see this note. Explain your decision and leave out staff details.'
+                : 'Staff only. Write what you checked and what happens next.'} Use 8 to 2,000 characters.
+            </p>
             <Textarea
               id={fieldId + '-note'}
+              aria-describedby={fieldId + '-hint'}
               value={note}
               onChange={(event) => setNote(event.target.value)}
               required
@@ -198,35 +239,39 @@ export function PrivacyActions({
               maxLength={2000}
             />
           </div>
-          {catalog.config?<div className="sm:col-span-2"><ConfiguredFields config={catalog.config} baseKeys={BASE_KEYS}/></div>:null}
-          {!catalog.canSubmit?<output aria-live="polite" className="sm:col-span-2 text-sm">{catalog.message||'Form configuration is loading.'}</output>:null}
-          <div className="sm:col-span-2">
+          {catalog.config?<div className="sm:col-span-2"><ConfiguredFields errors={fieldErrors} config={catalog.config} baseKeys={BASE_KEYS}/></div>:null}
+          {!catalog.canSubmit?<output aria-live="polite" className="sm:col-span-2 text-sm">{catalog.message||'Loading the form…'}</output>:null}
+          <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
             <Button variant="workspace-primary" size="workspace" type="submit" disabled={pending || note.trim().length < 8}>
               {pending ? 'Saving…' : 'Save decision'}
             </Button>
+            {!pending && catalog.canSubmit && note.trim().length < 8 && (
+              <button type="button" className="min-h-11 text-sm font-semibold text-primary underline"
+                onClick={() => document.getElementById(fieldId + '-note')?.focus()}>
+                Write at least 8 characters in the note
+              </button>
+            )}
           </div>
         </fieldset>
       </form>
       {fieldError?<p role="alert" className="mt-3 text-sm text-destructive">{fieldError}</p>:null}
-      <p className="mt-3 text-xs leading-5 text-muted-foreground">
-        Recording approval or completion does not automatically export, correct,
-        or delete data. Document the actual work and any retained records in
-        your note.
-      </p>
-      {error && !confirm ? (
+      {error && !confirm && !eraseConfirm ? (
         <p role="alert" className="mt-3 text-sm text-destructive">
           {error}
         </p>
       ) : null}
       {done ? (
-        <output aria-live="polite" className="block mt-3 text-sm">Decision recorded.</output>
+        <output aria-live="polite" className="block mt-3 text-sm">Decision saved.</output>
       ) : null}
-      {decisionRetry?<div className="mt-3 space-y-2 text-sm"><p>A previous decision may have succeeded. Check the request history before another attempt.</p><Button size="workspace" type="button" variant="workspace-outline" disabled={pending} onClick={()=>{if(!window.confirm('Starting a new attempt may duplicate a prior successful decision. Check the request history first. Continue?'))return;clearSessionAttempt(decisionKey);setDecisionRetry(false);setError('');if(catalog.status==='stale')catalog.refresh();}}>Start a new decision attempt</Button></div>:null}
+      {decisionRetry && !pending && !Object.keys(fieldErrors).length?<div className="mt-3 space-y-2 text-sm"><p>Your earlier decision may be saved. Check the history before trying again.</p><Button size="workspace" type="button" variant="workspace-outline" disabled={pending} onClick={()=>{if(!window.confirm('This may save your decision twice. Have you checked the request history?'))return;clearSessionAttempt(decisionKey);setDecisionRetry(false);setError('');if(catalog.status==='stale')catalog.refresh();}}>Start a new decision attempt</Button></div>:null}
       <ConfirmOperation workspace
         open={confirm}
         onOpenChange={setConfirm}
-        title="Record this privacy decision?"
-        description="Confirm that the decision and note accurately describe the reviewed request and any work performed. The event is retained in the request history."
+        title={decisionLabel + '?'}
+        confirmLabel={decisionLabel}
+        description={customerCanRead
+          ? `This closes the request. The customer will see “${note.trim()}”`
+          : 'Approval is saved in the request history. The request stays open. Staff still need to do the approved work.'}
         pending={pending}
         error={error}
         onConfirm={() => void save()}
@@ -234,8 +279,9 @@ export function PrivacyActions({
       <ConfirmOperation workspace
         open={eraseConfirm}
         onOpenChange={setEraseConfirm}
-        title="Erase eligible profile answers?"
-        description="This erases only the customer’s saved account-profile answers after the server checks the approved request and stored legal hold. Other linked records and request status will not change."
+        title="Delete saved profile answers?"
+        confirmLabel="Delete profile answers"
+        description="This permanently deletes the profile answers the company can remove. The system checks for legal holds first. Other records stay in place and the request stays open."
         pending={pending}
         error={error}
         onConfirm={() => void eraseAnswers()}

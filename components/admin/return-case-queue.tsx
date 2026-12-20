@@ -3,6 +3,7 @@ import { ArrowRight, MessageSquareText, PackageOpen } from 'lucide-react';
 import { taskDuration, taskTime } from '@/lib/admin/task-time';
 import { withAdminReturnTo } from '@/lib/admin/return-context';
 import type { CareRow, CareView, readCareQueue } from '@/lib/admin/care-queue';
+import { customerRequestReason } from '@/components/commerce/customer-request-presentation';
 import { ActivityLine, QueueOrder } from './activity-controls';
 export type CaseQueueFilter = CareView;
 
@@ -10,21 +11,21 @@ const labels: Record<string, string> = {
   open: 'New complaint',
   assigned: 'Assigned',
   investigating: 'In review',
-  escalated: 'Escalated',
+  escalated: 'Needs Super Admin review',
   requested: 'New return',
   under_investigation: 'In review',
   pending_high_value_approval: 'Refund needs approval',
   approved: 'Approved',
-  in_transit: 'In transit',
+  in_transit: 'On the way',
   received: 'Received',
-  rejected: 'Rejected',
+  rejected: 'Return declined',
   resolved: 'Resolved',
   closed: 'Closed',
 };
 
 const filters = [
   { name: 'All open', key: 'open' },
-  { name: 'Our turn', key: 'staff' },
+  { name: 'Needs staff help', key: 'staff' },
   { name: 'Overdue', key: 'overdue' },
   { name: 'Returns', key: 'returns' },
   { name: 'Complaints', key: 'complaints' },
@@ -38,13 +39,13 @@ export function caseQueueFilter(value: string | undefined): CaseQueueFilter {
 
 function nextStep(item: CareRow) {
   const status = labels[item.status] ?? item.status.replaceAll('_', ' ');
-  if (item.finished) return { status, action: 'View case', active: false };
+  if (item.finished) return { status, action: 'View details', active: false };
   const waiting = item.waiting ? 'Waiting for customer'
     : item.party === 'carrier' ? 'Waiting for courier'
     : item.party === 'seller' ? 'Waiting for seller' : null;
-  if (waiting) return { status: waiting, action: 'View case', active: false };
+  if (waiting) return { status: waiting, action: 'View details', active: false };
   if (item.family === 'return_request') return { status, action: 'Review return', active: true };
-  return { status, action: item.status === 'open' || item.reply ? 'Review & reply' : 'Open complaint', active: true };
+  return { status, action: item.status === 'open' || item.reply ? 'Read and reply' : 'Open complaint', active: true };
 }
 
 export function ReturnCaseQueue({ queue, actorId, filter, selected }: {
@@ -72,7 +73,7 @@ export function ReturnCaseQueue({ queue, actorId, filter, selected }: {
         {filters.filter(primary).map(chip)}
         <details className="min-w-0 open:basis-full">
           <summary className="min-h-11 cursor-pointer content-center px-2 text-sm font-semibold underline underline-offset-4">
-            Filters &amp; sort{queue.oldest ? ' · Oldest first' : ''}
+            More filters and sorting{queue.oldest ? ' · Oldest first' : ''}
           </summary>
           <div className="flex flex-wrap items-center gap-2 py-2 [&_select]:max-w-full">
             {filters.filter(option => !primary(option)).map(chip)}
@@ -97,7 +98,7 @@ export function ReturnCaseQueue({ queue, actorId, filter, selected }: {
               </span>
               <span className="grid min-w-0 grow gap-1.5 wrap-anywhere">
                 <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <strong className="first-letter:uppercase">{complaint ? item.title : item.title.replaceAll('_', ' ')}</strong>
+                  <strong className="first-letter:uppercase">{complaint ? item.title : customerRequestReason(item.title)}</strong>
                   <span className={'rounded-full px-2.5 py-1 text-xs font-semibold ' +
                     (item.late ? 'bg-red-50 text-red-900' : active ? 'bg-[#e1e8f4] text-[#24427a]'
                       : item.finished ? 'bg-secondary' : 'bg-[#f7e7be] text-[#744a0b]')}>
@@ -106,7 +107,7 @@ export function ReturnCaseQueue({ queue, actorId, filter, selected }: {
                 </span>
                 {!item.finished && item.dueAt != null && <span className={'text-sm font-semibold ' + (item.late ? 'text-red-800' : '')}>
                   {item.late ? taskDuration(now - item.dueAt) + ' overdue · ' : null}
-                  Follow up by {taskTime(item.dueAt)}
+                  {item.late ? 'Due' : 'Follow up by'} {taskTime(item.dueAt)}
                 </span>}
                 <span className="text-sm text-muted-foreground">
                   {complaint ? 'Order ' + item.subject : item.subject + ' · ' + item.seller} · {item.reference}
@@ -128,12 +129,12 @@ export function ReturnCaseQueue({ queue, actorId, filter, selected }: {
           </li>;
         })}
       </ul> : <div className="rounded-xl border bg-card p-4 text-sm">
-        <p>{filter === 'staff' ? 'You’re caught up. No cases need your help right now.'
-          : filter === 'open' ? 'No open cases.' : 'No cases match this filter.'}</p>
+        <p>{filter === 'staff' ? 'No cases need staff help right now.'
+          : filter === 'open' ? 'No open cases.' : 'No cases match. Try a different filter.'}</p>
         {filter !== 'open' && queue.counts.openCount > 0 &&
           <Link href={'/admin/cases' + suffix('open')} className="inline-flex min-h-11 items-center font-semibold underline">See all open cases</Link>}
       </div>}
-      {queue.pages > 1 && <nav className="flex flex-wrap items-center gap-4 py-3" aria-label="Care pages">
+      {queue.pages > 1 && <nav className="flex flex-wrap items-center gap-4 py-3" aria-label="Case pages">
         {queue.page > 1 && <Link className="inline-flex min-h-11 items-center underline" href={'/admin/cases'+suffix(filter,queue.oldest,queue.page-1)}>Previous</Link>}
         Page {queue.page} of {queue.pages}
         {queue.page < queue.pages && <Link className="inline-flex min-h-11 items-center underline" href={'/admin/cases'+suffix(filter,queue.oldest,queue.page+1)}>Next</Link>}
@@ -142,7 +143,7 @@ export function ReturnCaseQueue({ queue, actorId, filter, selected }: {
   );
   // A long list above a return should never push its review form out of reach.
   return selected ? <details className="min-w-0">
-    <summary className="min-h-11 cursor-pointer content-center font-semibold">Browse cases</summary>
+    <summary className="min-h-11 cursor-pointer content-center font-semibold">See other cases</summary>
     {list}
   </details> : list;
 }

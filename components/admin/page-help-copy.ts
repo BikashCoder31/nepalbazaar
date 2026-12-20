@@ -64,8 +64,9 @@ const tabHelp: Readonly<Record<string, HelpCopy>> = {
 const returnsHelp: HelpCopy = {
   title: 'How returns work',
   sentences: [
-    'Check the order’s return terms and compare the listing photo with the customer’s evidence.',
-    'Use the handmade-variation questions to guide your decision. The seller can add their side and Hastabazaar makes the final decision.',
+    'Read the return rules saved with the order. Compare the customer’s photos with the product listing.',
+    'Check whether a difference is normal for a handmade item. Read the seller’s reply before you decide.',
+    'Hastabazaar makes the final decision. A refund needs a separate step.',
   ],
 };
 
@@ -77,13 +78,27 @@ const workflowHelp: Readonly<Record<string, HelpCopy>> = {
       'After you record a decision, the next item in your queue opens.',
     ],
   },
-  '/admin/cases': returnsHelp,
+  '/admin/cases': {
+    title: 'How to handle returns and complaints',
+    sentences: [
+      'Start with overdue requests. Open one to see who needs to act next.',
+      'Read the order, messages and photos. Ask for any missing details before you decide.',
+      'If the customer contacted you earlier, keep their first message and record the original date and time.',
+    ],
+  },
+  '/admin/cases/intake': {
+    title: 'How to record an earlier request',
+    sentences: [
+      'Find the order and check that it belongs to the customer who contacted you.',
+      'Use the date and time of their first message. Keep the original message so staff can check it later.',
+    ],
+  },
   '/admin/cases/returns': returnsHelp,
   '/admin/cases/complaints': {
     title: 'How to review a complaint',
     sentences: [
-      'Read the customer’s account and any evidence from the order or seller.',
-      'Record what you found and the next action or outcome for the case.',
+      'Read the customer’s message, the order details and any reply from the seller.',
+      'Tell the customer what happens next. Keep staff notes out of your reply.',
     ],
   },
   '/admin/business-settings': {

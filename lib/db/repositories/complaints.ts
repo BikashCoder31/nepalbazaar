@@ -364,6 +364,23 @@ export async function getCustomerComplaintDetail(
     : null;
 }
 
+// Use immediately after the guarded complaint UPDATE in the same batch.
+// MariaDB's event triggers write back to complaints, so the event INSERT
+// cannot also read that table. changes() maps to ROW_COUNT() on MariaDB.
+function complaintUpdateEvent(database: D1Database, event: {
+  complaintId: string; fromStatus: string; toStatus: string; action: string;
+  actorId: string | null; actorType: string; publicMessageEn: string;
+  publicMessageNe: string; internalNote: string; requestId: string; now: number;
+}) {
+  return database.prepare(`INSERT INTO complaint_events (
+    id, complaint_id, from_status, to_status, action, actor_id, actor_type,
+    public_message_en, public_message_ne, internal_note, request_id, created_at
+  ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE changes()=1`)
+    .bind(crypto.randomUUID(), event.complaintId, event.fromStatus, event.toStatus,
+      event.action, event.actorId, event.actorType, event.publicMessageEn,
+      event.publicMessageNe, event.internalNote, event.requestId, event.now);
+}
+
 export async function addCustomerComplaintReply(
   database: D1Database,
   options: {
@@ -403,24 +420,13 @@ export async function addCustomerComplaintReply(
         options.receiptTokenHash,
         options.customerId ?? null,
       ),
-    database
-      .prepare(
-        `INSERT INTO complaint_events (
-          id, complaint_id, from_status, to_status, action, actor_id, actor_type,
-          public_message_en, public_message_ne, internal_note, request_id, created_at
-        ) SELECT ?, id, 'waiting_customer', 'investigating', 'customer_replied', NULL,
-          'customer', 'Customer reply received; investigation resumed.',
-          'ग्राहकको जवाफ प्राप्त भयो; जाँच पुनः सुरु भयो।', ?, ?, ?
-          FROM complaints WHERE id = ? AND operation_request_id = ?`,
-      )
-      .bind(
-        crypto.randomUUID(),
-        options.message,
-        options.requestId,
-        options.now,
-        options.complaintId,
-        options.requestId,
-      ),
+    complaintUpdateEvent(database, {
+      complaintId: options.complaintId, fromStatus: 'waiting_customer', toStatus: 'investigating',
+      action: 'customer_replied', actorId: null, actorType: 'customer',
+      publicMessageEn: 'Customer reply received; investigation resumed.',
+      publicMessageNe: 'ग्राहकको जवाफ प्राप्त भयो; जाँच पुनः सुरु भयो।',
+      internalNote: options.message, requestId: options.requestId, now: options.now,
+    }),
     database
       .prepare(
         `INSERT INTO audit_logs (
@@ -557,31 +563,17 @@ export async function respondToComplaintAsSeller(
         options.sellerId,
         options.actorId,
       ),
+    complaintUpdateEvent(database, {
+      complaintId: options.complaintId, fromStatus: current.status, toStatus,
+      action: 'seller_responded', actorId: options.actorId, actorType: 'seller',
+      publicMessageEn: 'Seller response received for the investigation.',
+      publicMessageNe: 'जाँचका लागि विक्रेताको जवाफ प्राप्त भयो।',
+      internalNote: options.response, requestId: options.requestId, now: options.now,
+    }),
     database.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM complaints
       WHERE id=? AND operation_request_id=? AND seller_responded_by=?)
       THEN 1 ELSE json_extract('invalid-seller-response','$') END`)
       .bind(options.complaintId, options.requestId, options.actorId),
-    database
-      .prepare(
-        `INSERT INTO complaint_events (
-          id, complaint_id, from_status, to_status, action, actor_id, actor_type,
-          public_message_en, public_message_ne, internal_note, request_id, created_at
-        ) SELECT ?, id, ?, ?, 'seller_responded', ?, 'seller',
-          'Seller response received for the investigation.',
-          'जाँचका लागि विक्रेताको जवाफ प्राप्त भयो।', ?, ?, ?
-          FROM complaints WHERE id = ? AND operation_request_id = ?`,
-      )
-      .bind(
-        crypto.randomUUID(),
-        current.status,
-        toStatus,
-        options.actorId,
-        options.response,
-        options.requestId,
-        options.now,
-        options.complaintId,
-        options.requestId,
-      ),
     ...(options.form ? [buildFormAnswerInsert(database, {
       formId: 'seller.case-complaint-response', requestId: options.requestId,
       versionId: options.form.versionId, subjectType: 'complaint',
@@ -819,29 +811,12 @@ export async function updateComplaintAsAdmin(
         options.complaintId,
         current.status,
       ),
-    database
-      .prepare(
-        `INSERT INTO complaint_events (
-          id, complaint_id, from_status, to_status, action, actor_id, actor_type,
-          public_message_en, public_message_ne, internal_note, request_id, created_at
-        ) SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-          FROM complaints WHERE id = ? AND operation_request_id = ?`,
-      )
-      .bind(
-        crypto.randomUUID(),
-        current.status,
-        toStatus,
-        `admin_${options.action}`,
-        options.actorId,
-        options.actorRole,
-        options.publicMessageEn,
-        options.publicMessageNe,
-        options.note,
-        options.requestId,
-        options.now,
-        options.complaintId,
-        options.requestId,
-      ),
+    complaintUpdateEvent(database, {
+      complaintId: options.complaintId, fromStatus: current.status, toStatus,
+      action: `admin_${options.action}`, actorId: options.actorId, actorType: options.actorRole,
+      publicMessageEn: options.publicMessageEn, publicMessageNe: options.publicMessageNe,
+      internalNote: options.note, requestId: options.requestId, now: options.now,
+    }),
     database
       .prepare(
         `INSERT INTO audit_logs (

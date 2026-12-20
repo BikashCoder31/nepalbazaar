@@ -14,6 +14,17 @@ export const dynamic = 'force-dynamic';
 const readTime = () => Date.now();
 const views = [['all', 'All requests'], ['open', 'Open'], ['mine', 'Assigned to me'], ['finished', 'Finished']] as const;
 const pageSize = 40;
+const requestLabels: Readonly<Record<string, string>> = {
+  access: 'Get a copy of my information',
+  correction: 'Fix my information',
+  deletion: 'Delete my information where allowed',
+  retention_objection: 'Object to keeping my information',
+};
+const stateLabels: Readonly<Record<string, string>> = {
+  submitted: 'New',
+  needs_information: 'More details needed',
+  assigned: 'Under review',
+};
 
 export default async function AdminPrivacyPage({ searchParams }: {
   searchParams?: Promise<{customer?: string; returnTo?: string; view?: string; page?: string}>;
@@ -52,8 +63,7 @@ export default async function AdminPrivacyPage({ searchParams }: {
       <div>
         <AdminPageTitle><h1 className="section-title">Personal information requests</h1></AdminPageTitle>
         <p className="mt-2 text-sm text-muted-foreground">
-          Admins investigate and assign. A Super Admin must approve, reject, or
-          complete every request.
+          Check the customer’s identity and read their request. Only a Super Admin can approve, reject or close it.
         </p>
       </div>
       {customer && (
@@ -83,8 +93,8 @@ export default async function AdminPrivacyPage({ searchParams }: {
                   {row.customerName} · {row.customerEmail}
                 </p>
               </div>
-              <span className="h-fit rounded-full bg-secondary px-3 py-1 text-sm font-semibold capitalize">
-                {row.status.replaceAll('_', ' ')}
+              <span className="h-fit rounded-full bg-secondary px-3 py-1 text-sm font-semibold">
+                {stateLabels[row.status] ?? row.status.charAt(0).toUpperCase() + row.status.slice(1).replaceAll('_', ' ')}
               </span>
             </div>
             <p className="mt-2 text-sm text-muted-foreground">
@@ -93,10 +103,10 @@ export default async function AdminPrivacyPage({ searchParams }: {
               {row.updatedAt > row.createdAt && ' · Updated ' + taskTime(row.updatedAt)}
             </p>
             <p className="mt-1 text-sm">
-              {row.assignedTo === staff.id ? 'Assigned to you' : row.assignedTo ? 'Assigned to another staff member' : 'Unassigned'}
+              {row.assignedTo === staff.id ? 'Assigned to you' : row.assignedTo ? 'Assigned to another staff member' : 'No one is handling this yet'}
             </p>
-            <p className="mt-3 font-semibold capitalize">
-              {row.requestType.replaceAll('_', ' ')}
+            <p className="mt-3 font-semibold">
+              {requestLabels[row.requestType] ?? row.requestType.replaceAll('_', ' ')}
             </p>
             <p className="whitespace-pre-wrap text-sm text-muted-foreground">{row.detail}</p>
             {row.assignedTo === staff.id && row.resolution && <p className="mt-2 rounded-xl bg-secondary p-3 text-sm"><strong>Customer update</strong> · {row.resolution}</p>}
@@ -114,6 +124,7 @@ export default async function AdminPrivacyPage({ searchParams }: {
       ) : (
         <p className="rounded-2xl border bg-card p-6 text-sm text-muted-foreground">
           No requests in this list.
+          {(view !== 'all' || page > 1) && <Link className="section-link ml-2 inline-flex min-h-11 items-center" href={requestHref('all')}>Show all requests</Link>}
         </p>
       )}
       {(page > 1 || records.length > pageSize) && (

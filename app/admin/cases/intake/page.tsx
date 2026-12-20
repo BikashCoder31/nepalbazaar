@@ -16,7 +16,9 @@ export default async function SupportedCaseIntakePage({
   searchParams: Promise<{ order?: string }>;
 }) {
   const staff = await requireStaffPage('/admin/cases/intake', 'support.manage');
-  const { order } = await searchParams;
+  const query = await searchParams;
+  const order = typeof query.order === 'string' ? query.order.trim() : '';
+  const searched = query.order !== undefined;
   const db = requireDatabase(env as unknown as { DB?: D1Database });
   const [lookup, found] = await Promise.all([
     loadQueryPresentationConfig(db, 'staff.case-intake-order'),
@@ -43,10 +45,10 @@ export default async function SupportedCaseIntakePage({
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <AdminPageTitle>
-        <h1 className="section-title">Record an earlier request</h1>
+        <h1 className="section-title">Add a request from email or support</h1>
       </AdminPageTitle>
       <p>
-        Keep the original email or support record. Enter the date and time the customer first contacted you, even if you are recording it later.
+        Find the order on the customer’s receipt. Keep their first email or support message so you can check when they asked for help.
       </p>
       <form
         data-form-id="staff.case-intake-order"
@@ -57,19 +59,25 @@ export default async function SupportedCaseIntakePage({
         <label className="min-w-0 text-sm font-medium">
           {display?.label && display.label !== 'order'
             ? display.label
-            : 'Original order number'}
+            : 'Order number'}
           <Input
             name="order"
+            id="case-order"
+            aria-invalid={searched && !found}
             required
             defaultValue={order ?? ''}
             placeholder={display?.placeholder}
-            aria-describedby={display?.helpText ? 'case-order-help' : undefined}
+            aria-describedby={[display?.helpText && 'case-order-help', searched && !found && 'case-order-error'].filter(Boolean).join(' ') || undefined}
             className="mt-1 min-h-11"
           />
         </label>
         <Button type="submit" variant="workspace-primary" size="workspace">
           Find order
         </Button>
+        {searched && !found && <p id="case-order-error" role="alert" className="text-sm text-destructive md:col-span-2">
+          {order ? 'We couldn’t find this order. Check the number on the receipt or ask the customer to send it again.' : 'Enter the order number from the customer’s receipt.'}
+          {' '}<a href="#case-order" className="font-semibold underline">Check order number</a>
+        </p>}
         {display?.helpText ? (
           <p
             id="case-order-help"
@@ -81,8 +89,7 @@ export default async function SupportedCaseIntakePage({
       </form>
       {lookup.unavailable ? (
         <p className="text-sm text-muted-foreground">
-          Saved lookup labels are unavailable. You can still search using the
-          original order number.
+          You can still find the order by its number even though the custom labels couldn’t load.
         </p>
       ) : null}
       {found ? (
@@ -91,8 +98,6 @@ export default async function SupportedCaseIntakePage({
           orderNumber={found.orderNumber}
           items={items}
         />
-      ) : order ? (
-        <p>The original order was not found.</p>
       ) : null}
     </div>
   );

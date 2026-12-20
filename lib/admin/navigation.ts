@@ -385,7 +385,7 @@ const taskGuides: Readonly<
       'Record fulfillment changes and follow up on exceptions.',
     ],
   ],
-  '/admin/customers': ['Find a customer and review recorded order outcomes.', ['Search by name, phone, email or order number.', 'Open the customer record to review recent orders.', 'Use only recorded courier outcomes to assess cash-order risk.']],
+  '/admin/customers': ['Find a customer and check their orders.', ['Search by name, phone, email or order number.', 'Choose a name to see recent orders.', 'Check the courier’s notes before asking a Super Admin to turn on confirmation calls.']],
   '/admin/orders/dispatch': ['Book courier pickup for parcels that are ready.', ['Check the seller pickup address.', 'Record the courier, pickup window and reference.', 'Record handoff when the courier collects the parcel.']],
   '/admin/shipping': [
     'Review courier bookings, delivery progress and shipping claims.',
@@ -396,11 +396,11 @@ const taskGuides: Readonly<
     ],
   ],
   '/admin/cases': [
-    'Handle returns and complaints with the order evidence and recorded policy.',
+    'Check a return or complaint against the rules saved with the order.',
     [
-      'Open the case and review the customer evidence.',
-      'Investigate eligibility and request missing information.',
-      'Record the decision; refund processing is a separate step.',
+      'Open the request and read the customer’s message.',
+      'Check the order and photos. Ask for any missing details.',
+      'Save your decision. A refund needs a separate step.',
     ],
   ],
   '/admin/notifications': [
@@ -465,11 +465,11 @@ const taskGuides: Readonly<
     ],
   ],
   '/admin/reviews': [
-    'Moderate customer reviews using their product and order context.',
+    'Check customer reviews and seller replies before they appear in the shop.',
     [
-      'Read the review and its related product.',
-      'Check the moderation policy and relevant evidence.',
-      'Record a useful reason for the outcome.',
+      'Read the review and any seller reply. Check every photo.',
+      'Use the same rules for praise and criticism. Keep private details, abuse and spam out of the shop.',
+      'Explain your decision. Publishing makes the text and photos public.',
     ],
   ],
   '/admin/catalog': [
@@ -579,11 +579,11 @@ const taskGuides: Readonly<
     ],
   ],
   '/admin/privacy': [
-    'Review privacy requests and preserve applicable retention requirements.',
+    'Help customers with their personal information.',
     [
-      'Verify the requester and the scope of the request.',
-      'Review export or erasure eligibility and required retention.',
-      'Confirm the permitted action and check its history.',
+      'Check who made the request and what they need.',
+      'Check which records must be kept. A Super Admin must approve or reject the request.',
+      'Do the approved work separately. Only a Super Admin can mark it complete.',
     ],
   ],
   '/admin/legal-policies': [
@@ -644,11 +644,11 @@ const taskGuides: Readonly<
     ],
   ],
   '/admin/feedback': [
-    'Review customer contact messages and marketplace feedback.',
+    'Read messages and reply from the support inbox.',
     [
-      'Read the message and any related record.',
-      'Decide who should handle the follow-up.',
-      'Keep the relevant operational decision in its normal history.',
+      'Read the message. If it mentions an order, check that it belongs to this customer.',
+      'Check the support inbox for earlier replies.',
+      'Copy the email address and reply from the support inbox. Keep staff notes private.',
     ],
   ],
 };

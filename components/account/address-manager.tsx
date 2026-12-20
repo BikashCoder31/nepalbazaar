@@ -51,12 +51,20 @@ function CurrentAddressManager({actorId,addresses,embedded}:AddressManagerProps 
   useEffect(()=>{if(error && Object.keys(fieldErrors).length === 0) errorSummary.current?.focus();},[error, fieldErrors]);
   const [deleting, setDeleting] = useState<CustomerAddressRow | null>(null);
   const command=useAccountCommand({actorId,scopeKey:'addresses',onRecorded:(_result,_isCurrent,reference)=>{
-    requestId.current=null;setError('');
+    requestId.current=null;setError('');setFieldErrors({});
     setEditing(current=>reference.action==='address.create'?(current===null?undefined:current):(current?.id===reference.sourceId?undefined:current));
     setDeleting(current=>current?.id===reference.sourceId?null:current);router.refresh();
   },onDenied:()=>router.refresh()});
   useEffect(()=>{const fieldId=Object.keys(fieldErrors)[0],form=addressForm.current;if(!fieldId||!form||command.blocked)return;
-    if(fieldId==='landmark')form.querySelector<HTMLInputElement>('input[name="landmark"]')?.focus();else focusConfiguredField(form,fieldId);
+    const target = fieldId === 'location'
+      ? form.querySelector<HTMLElement>('[data-address-pin]')
+      : form.elements.namedItem(fieldId);
+    if (target instanceof HTMLElement) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'center', inline: 'nearest' });
+    } else if (!focusConfiguredField(form, fieldId)) {
+      errorSummary.current?.focus();
+    }
   },[fieldErrors,command.blocked]);
 
   async function save(event: {
@@ -97,6 +105,8 @@ function CurrentAddressManager({actorId,addresses,embedded}:AddressManagerProps 
         const explanation = typeof result?.error === 'string' ? result.error : 'Address could not be saved.';
         if (typeof result?.fieldId === 'string') {
           setFieldErrors({ [result.fieldId]: explanation });
+          command.setMessage('');
+          return;
         }
         throw new Error(explanation);
       }
@@ -151,6 +161,7 @@ function CurrentAddressManager({actorId,addresses,embedded}:AddressManagerProps 
           className="min-h-11 rounded-full px-5"
           onClick={() => {
             setError('');
+            setFieldErrors({});
             requestId.current = null;
             setEditing(null);
           }}
@@ -178,7 +189,14 @@ function CurrentAddressManager({actorId,addresses,embedded}:AddressManagerProps 
           ref={addressForm}
           key={editing?.id ?? 'new'}
           onSubmit={save}
-          onChange={() => { if (!busy&&!command.blocked) requestId.current = null; }}
+          onChange={event => {
+            if (busy || command.blocked) return;
+            requestId.current = null;
+            const name = event.target.getAttribute('name') ?? '';
+            if (Object.hasOwn(fieldErrors, name) || (name === 'province' && fieldErrors.district)) {
+              setFieldErrors({});
+            }
+          }}
           className="customer-form mt-7 rounded-2xl border bg-card p-6"
         >
           <fieldset disabled={command.blocked} className="contents">
@@ -203,6 +221,7 @@ function CurrentAddressManager({actorId,addresses,embedded}:AddressManagerProps 
             {config ? <div className="sm:col-span-2"><ConfiguredFields config={config} baseKeys={BASE_KEYS} errors={fieldErrors} /></div> : null}
             <Field
               name="label"
+              error={fieldErrors.label}
               label="Label"
               defaultValue={editing?.label ?? ''}
               placeholder="Home or Office"
@@ -210,12 +229,14 @@ function CurrentAddressManager({actorId,addresses,embedded}:AddressManagerProps 
             />
             <Field
               name="recipientName"
+              error={fieldErrors.recipientName}
               label="Recipient name"
               defaultValue={editing?.recipientName ?? ''}
               required
             />
             <Field
               name="phone"
+              error={fieldErrors.phone}
               type="tel"
               autoComplete="tel"
               label="Recipient phone"
@@ -228,6 +249,8 @@ function CurrentAddressManager({actorId,addresses,embedded}:AddressManagerProps 
               <select
                 id="province"
                 name="province"
+                aria-invalid={Boolean(fieldErrors.province)}
+                aria-describedby={fieldErrors.province ? 'address-province-error' : undefined}
                 defaultValue={normalizeProvince(editing?.province ?? '') ?? 'Madhesh'}
                 className="h-10 w-full rounded-lg border bg-background px-3 text-sm"
               >
@@ -235,9 +258,11 @@ function CurrentAddressManager({actorId,addresses,embedded}:AddressManagerProps 
                   <option key={item}>{item}</option>
                 ))}
               </select>
+              <AddressError name="province" error={fieldErrors.province} />
             </div>
             <Field
               name="district"
+              error={fieldErrors.district}
               label="District"
               defaultValue={normalizeDistrict(editing?.district ?? '') ?? editing?.district ?? ''}
               list="address-districts"
@@ -248,12 +273,14 @@ function CurrentAddressManager({actorId,addresses,embedded}:AddressManagerProps 
             <p id="address-district-help" className="text-xs text-muted-foreground sm:col-span-2">Choose a district in your selected province. For Nawalparasi and Rukum, choose East or West.</p>
             <Field
               name="municipality"
+              error={fieldErrors.municipality}
               label="Municipality / rural municipality"
               defaultValue={editing?.municipality ?? ''}
               required
             />
             <Field
               name="ward"
+              error={fieldErrors.ward}
               label="Ward"
               inputMode="numeric"
               pattern="0?[1-9]|[1-9][0-9]"
@@ -262,21 +289,23 @@ function CurrentAddressManager({actorId,addresses,embedded}:AddressManagerProps 
             />
             <Field
               name="locality"
+              error={fieldErrors.locality}
               label="Street, tole or locality"
               defaultValue={editing?.locality ?? ''}
               required
             />
             <Field
               name="landmark"
+              error={fieldErrors.landmark}
               label={fieldDisplay(config, 'landmark')?.label ?? 'Landmark'}
               defaultValue={editing?.landmark ?? ''}
               placeholder={fieldDisplay(config, 'landmark')?.placeholder}
               required={fieldDisplay(config, 'landmark')?.required ?? false}
               aria-required={fieldDisplay(config, 'landmark')?.required ?? false}
-              aria-invalid={Boolean(fieldErrors.landmark)}
             />
             <Field
               name="postalCode"
+              error={fieldErrors.postalCode}
               label="Postal code"
               defaultValue={editing?.postalCode ?? ''}
             />
@@ -289,7 +318,11 @@ function CurrentAddressManager({actorId,addresses,embedded}:AddressManagerProps 
               />{' '}
               Use as default
             </label>
-            <LocationPicker key={editing?.id??"new"} initial={editing?.latitude!=null && editing?.longitude!=null ? {latitude:editing.latitude,longitude:editing.longitude}:undefined} />
+            <div className="col-span-full" tabIndex={-1} data-address-pin
+              aria-describedby={fieldErrors.location ? 'address-location-error' : undefined}>
+              <AddressError name="location" error={fieldErrors.location} />
+              <LocationPicker key={editing?.id??"new"} initial={editing?.latitude!=null && editing?.longitude!=null ? {latitude:editing.latitude,longitude:editing.longitude}:undefined} />
+            </div>
               <div className="flex justify-end">
               <Button type="submit" disabled={busy || command.blocked || !canSubmit}>
                 {busy ? 'Saving…' : 'Save address'}
@@ -333,7 +366,7 @@ function CurrentAddressManager({actorId,addresses,embedded}:AddressManagerProps 
                   <Button
                     variant="ghost"
                     size="icon"
-                    onClick={() => { requestId.current = null; setEditing(address); }}
+                    onClick={() => { requestId.current = null; setError(''); setFieldErrors({}); setEditing(address); }}
                     disabled={busy||command.blocked}
                     aria-label={`Edit ${address.label}`}
                   >
@@ -393,15 +426,27 @@ function CurrentAddressManager({actorId,addresses,embedded}:AddressManagerProps 
   );
 }
 
+function AddressError({ name, error }: { name: string; error?: string }) {
+  return error ? (
+    <p id={`address-${name}-error`} role="alert" className="text-sm font-medium text-destructive">
+      {error}
+    </p>
+  ) : null;
+}
+
 function Field({
   name,
   label,
+  error,
   ...props
-}: { name: string; label: string } & React.ComponentProps<typeof Input>) {
+}: { name: string; label: string; error?: string } & React.ComponentProps<typeof Input>) {
   return (
     <div className="space-y-2">
       <Label htmlFor={name}>{label}</Label>
-      <Input id={name} name={name} {...props} />
+      <Input id={name} name={name} {...props}
+        aria-invalid={Boolean(error)}
+        aria-describedby={[props['aria-describedby'], error && `address-${name}-error`].filter(Boolean).join(' ') || undefined} />
+      <AddressError name={name} error={error} />
     </div>
   );
 }

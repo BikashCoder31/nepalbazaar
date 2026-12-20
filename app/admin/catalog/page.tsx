@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { AdminPageTitle } from '@/components/admin/page-help';
 import { env } from 'cloudflare:workers';
 
@@ -10,54 +11,82 @@ import { getCategoryContractWorkspace } from '@/lib/products/category-contracts'
 
 export default async function AdminCatalogPage({
   searchParams,
-}: { searchParams?: Promise<{ category?: string; view?: string; reviewCase?: string }> } = {}) {
+}: {
+  searchParams?: Promise<{
+    category?: string;
+    view?: string;
+    reviewCase?: string;
+  }>;
+} = {}) {
   const staff = await requireStaffPage('/admin/catalog', 'catalog.manage'),
     db = requireDatabase(env as unknown as { DB?: D1Database }),
     taxonomy = await listManagedTaxonomy(db),
     params = await searchParams,
     requested = params?.category;
-  const reviewCase = typeof params?.reviewCase === 'string' && /^[a-zA-Z0-9_-]{1,160}$/.test(params.reviewCase)
-    ? params.reviewCase : null;
-  const category = requested
-      ? taxonomy.categories.find((row) => row.id === requested)
-      : taxonomy.categories[0],
-    policy =
-      staff.role === 'super_admin' && category
-        ? await getCategoryContractWorkspace(db, category.id).catch(() => null)
-        : null;
+  const reviewCase =
+    typeof params?.reviewCase === 'string' &&
+    /^[a-zA-Z0-9_-]{1,160}$/.test(params.reviewCase)
+      ? params.reviewCase
+      : null;
+  const superAdmin = staff.role === 'super_admin';
+  if (superAdmin && requested) {
+    const category = taxonomy.categories.find((row) => row.id === requested);
+    const policy = category
+      ? await getCategoryContractWorkspace(db, category.id).catch(() => null)
+      : null;
+    return (
+      <div className="mx-auto max-w-3xl">
+        <Link
+          className="section-link inline-flex min-h-11 items-center"
+          href="/admin/catalog"
+        >
+          Back to categories
+        </Link>
+        <AdminPageTitle>
+          <h1 className="font-heading text-4xl">Category rules</h1>
+        </AdminPageTitle>
+        {category ? (
+          <CategoryPolicyManager
+            key={category.id}
+            initial={policy}
+            requestedId={category.id}
+          />
+        ) : (
+          <p id="category-policy" className="mt-7">
+            This category is no longer available. Check the product again.
+          </p>
+        )}
+        {reviewCase && (
+          <Link
+            className="section-link mt-3 inline-flex min-h-11 items-center"
+            href={'/admin/products/intakes/' + encodeURIComponent(reviewCase)}
+          >
+            Return to the submitted product
+          </Link>
+        )}
+      </div>
+    );
+  }
+
+  // Read all current versions in one query. A failed lookup must never look like a new category.
+  const reviewedCategoryIds = superAdmin
+    ? await db
+        .prepare(`SELECT category_id AS id FROM category_template_states`)
+        .all<{ id: string }>()
+        .then(({ results }) => results.map((row) => row.id))
+        .catch(() => undefined)
+    : undefined;
   return (
     <div>
       <AdminPageTitle>
         <h1 className="font-heading text-4xl">Categories and gift occasions</h1>
       </AdminPageTitle>
-      <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">
-        Change the names, pictures and order buyers and sellers see. Hiding an
-        entry keeps its existing product links.
-      </p>
       <CatalogManager
         {...taxonomy}
+        reviewedCategoryIds={reviewedCategoryIds}
         initialTab={params?.view === 'occasions' ? 'occasions' : 'categories'}
-        canManageParents={staff.role === 'super_admin'}
+        canManageParents={superAdmin}
       />
-      {staff.role === 'super_admin' ? (
-        <>
-          {requested && !category ? (
-            <p id="category-policy" className="mt-7">This category is no longer available. Check the product again.</p>
-          ) : (
-            <CategoryPolicyManager
-              key={category?.id}
-              categories={taxonomy.categories}
-              initial={policy}
-              requestedId={category?.id}
-            />
-          )}
-          {reviewCase && (
-            <a className="section-link mt-3 inline-flex min-h-11 items-center" href={'/admin/products/intakes/'+encodeURIComponent(reviewCase)}>
-              Return to the submitted product
-            </a>
-          )}
-        </>
-      ) : null}
     </div>
   );
 }

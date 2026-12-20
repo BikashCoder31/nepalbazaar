@@ -42,11 +42,11 @@ void test('return detail identifies the original order delivery snapshot without
   const Page = loaded.default as (props: { params: Promise<{ id: string }> }) => Promise<ReactNode>;
   const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: item.id }) }));
   const details = html.match(/<dt\b[^>]*>[\s\S]*?<\/dt>\s*<dd\b[^>]*>[\s\S]*?<\/dd>/g) ?? [];
-  const delivery = details.find(value => value.includes('Original delivery charge (order snapshot)'));
+  const delivery = details.find(value => value.includes('Delivery fee on the original order'));
   assert.ok(delivery, 'Original delivery snapshot label must identify the displayed charge');
   assert.match(delivery, /<dd\b[^>]*>NPR(?:\s|\u00a0)123\.45<\/dd>/);
   assert.doesNotMatch(html, /Delivery paid/);
-  assert.match(html, /The saved buyer price needs reconciliation/);
+  assert.match(html, /Ask a Super Admin to check the saved customer price/);
   assert.match(html, /outbound-invoice/);
 });
 
@@ -78,4 +78,34 @@ void test('return action fields associate distinct labels with input, select and
   assert.match(html, /min="0"/);
   assert.match(html, /max="5"/);
   assert.match(html, /value="2"/);
+});
+
+void test('return decisions show the next required field and cannot close before arrival, inspection and replacement delivery', async () => {
+  const loaded = await load('components/admin/return-case-actions.tsx', '', {
+    'next/navigation': 'exports.useRouter=()=>({refresh(){}});',
+    '@/components/forms/form-config-client': 'exports.usePublishedFormConfig=()=>({canSubmit:true,config:{formId:"staff.return-case-action",version:1,fields:[]}});',
+  });
+  const Controls = loaded.ReturnCaseActions as ComponentType<Record<string,unknown>>;
+  const render = (props: Record<string,unknown>) => renderToStaticMarkup(createElement(Controls, {
+    actorId:'staff-fixture', id:'fixture', canApproveStandard:true, canManageParcels:true, role:'admin',
+    quantity:1, status:'received', outcome:'replacement', refundStatus:null, ...props,
+  }));
+  const decision = render({status:'requested',outcome:null,variationCheck:{sellerResponded:false}});
+  assert.match(decision, /Private note/);
+  assert.match(decision, /Customer message/);
+  assert.match(decision, /Add a private note of at least 8 characters for staff/);
+  assert.doesNotMatch(decision, /<form[^>]*hidden/);
+  const parcel = { inspected:0, waived:0, restocked:0, delivered:false };
+  const unchecked = render({handling:parcel});
+  assert.match(unchecked, /record what happened to each returned item/);
+  assert.match(unchecked, /href="#return-handling"/);
+  assert.match(unchecked, /<button[^>]+disabled=""[^>]*>Complete replacement/);
+  const checked = render({handling:{ ...parcel, inspected:1 }});
+  assert.match(checked, /confirm the replacement was delivered/);
+  const delivered = render({handling:{ ...parcel, inspected:1, delivered:true, deliveredReference:'TRACK-FIXTURE-1' }});
+  assert.match(delivered, /<input[^>]+readonly=""[^>]+value="TRACK-FIXTURE-1"/i);
+  const noApproval = render({status:'pending_high_value_approval',canApproveStandard:false,canManageParcels:false});
+  assert.match(noApproval, /A Super Admin must review this refund/);
+  assert.doesNotMatch(noApproval, /<form|href="#return-handling"/);
+  assert.doesNotMatch(render({status:'resolved'}), /<form/);
 });

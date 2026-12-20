@@ -39,19 +39,17 @@ import { CURRENT_HERO_RECOVERY_SLIDES, hasHomepageHeroMinimum } from '@/lib/home
 import { CURRENT_OCCASION_RECOVERY_SLIDES } from '@/lib/homepage/occasion-slides';
 import { mediaFrameClass, mediaObjectClass } from '@/lib/media/responsive-media';
 import { phaseOneMarketplacePolicy } from '@/lib/marketplace/policy';
-import { brandStructuredData } from '@/lib/seo/brand';
+import { brandStructuredData, storefrontPreview } from '@/lib/seo/brand';
 import { safeJsonLd } from '@/lib/seo/discovery';
 import { managedMakerDisplayName, type CraftExperienceBand } from '@/lib/sellers/participation';
 
 export const metadata = {
   alternates: { canonical: 'https://hastabazaar.com/' },
-  openGraph: {
-    title: 'Hastabazaar — Products, Gifts & Crafts in Nepal',
-    description: 'Discover new products, gifts, jewellery, textiles and homeware from makers and independent sellers in Nepal.',
-    siteName: 'Hastabazaar',
-    url: 'https://hastabazaar.com/',
-    type: 'website',
-  },
+  ...storefrontPreview(
+    '/',
+    'Hastabazaar — Products, Gifts & Crafts in Nepal',
+    'Discover new products, gifts, jewellery, textiles and homeware from makers and independent sellers in Nepal.',
+  ),
 };
 export const dynamic = 'force-dynamic';
 

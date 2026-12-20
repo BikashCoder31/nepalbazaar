@@ -235,7 +235,7 @@ void test('image assignment honors current catalogue form version and required c
   } finally { f.dispose(); }
 });
 
-void test('catalog buttons upload privately, save through the guarded form, then update seller and shop choices', {
+for (const width of [390,1366]) void test('catalog image, name and visibility edits update seller and shop choices at width ' + width, {
   skip: !process.env.CHROME_PATH, timeout: 180_000,
 }, async () => {
   const { build } = await import('esbuild');
@@ -260,7 +260,7 @@ void test('catalog buttons upload privately, save through the guarded form, then
         import {createRoot} from 'react-dom/client';
         import {CatalogManager} from './components/admin/catalog-manager';
         const root=createRoot(document.getElementById('root'));
-        window.render = data => root.render(<CatalogManager {...data} canManageParents/>);
+        window.render = data => root.render(<CatalogManager {...data} canManageParents reviewedCategoryIds={[]}/>);
       ` },
       bundle: true, write: false, platform: 'browser', format: 'iife',
       define: { 'process.env.NODE_ENV': '"production"' },
@@ -274,7 +274,7 @@ void test('catalog buttons upload privately, save through the guarded form, then
           : 'export function usePublishedFormConfig(formId){return {canSubmit:true,config:{formId,version:1,fields:[]}}}' }));
       }}],
     });
-    const page = await browser.newPage({viewport:{width:390,height:844}});
+    const page = await browser.newPage({viewport:{width,height:844}});
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', async route => {
@@ -299,7 +299,13 @@ void test('catalog buttons upload privately, save through the guarded form, then
     for(const [kind,original,name] of [['category','Food','Local food'],['occasion','Festival','Gift festival']] as const){
       if(kind === 'occasion') await page.getByRole('tab',{name:/Gift occasions/}).click();
       const button = (name:string) => page.getByRole('button',{name,exact:true});
-      const change = (title:string) => button('Change image for '+title);
+      const filter = page.getByLabel('Show '+(kind==='category'?'categories':'gift occasions'),{exact:true});
+      if(kind==='category'){
+        await filter.selectOption('rules');
+        assert.equal(await page.getByRole('link',{name:'Set up rules for Food'}).getAttribute('href'),'/admin/catalog?category=food#category-policy');
+        await filter.selectOption('all');
+      }
+      const change = (title:string) => button((kind==='category' && title===original ? 'Add image for ' : 'Change image for ')+title);
       await change(original).click();
       const editor = page.getByRole('dialog');
       assert.ok(await button('Save image').isDisabled());
@@ -333,8 +339,39 @@ void test('catalog buttons upload privately, save through the guarded form, then
       assert.equal(await editor.getByRole('link',{name}).getAttribute('href'),'/shop?'+kind+'='+choices[0].slug);
       await page.keyboard.press('Escape');
       await editor.waitFor({state:'hidden'});
+      const setVisible = async (visible:boolean) => {
+        await button('Edit '+name).click();
+        await editor.getByRole('checkbox',{name:'Show in the shop and seller form'}).setChecked(visible);
+        await save('Save entry');
+      };
+      const sellerChoices = () => kind==='category'?listActiveCategories(f.db):listActiveOccasions(f.db);
+      await setVisible(false);
+      await filter.selectOption('hidden');
+      await page.getByText(/Hidden from shop and seller form/).waitFor();
+      assert.equal(await page.getByRole('link',{name:'Set up rules for '+name}).count(),0);
+      const otherIds = choices.slice(1).map(row=>row.id);
+      assert.deepEqual((await sellerChoices()).map(row=>row.id),otherIds);
+      const shop = kind==='category'?await listPublicDiscoveryCategories(f.db):(await readDiscoveryOccasions(f.db)).entries;
+      assert.deepEqual(shop.map(row=>row.id),otherIds);
+      for(const preview of ['Seller form','Search filters']){
+        await button(preview).click();
+        await editor.waitFor();
+        assert.equal(await editor.getByText(name,{exact:true}).count(),0);
+        assert.equal(await editor.getByRole('listitem').count(),otherIds.length);
+        await page.keyboard.press('Escape');
+        await editor.waitFor({state:'hidden'});
+      }
+      await setVisible(true);
+      await filter.selectOption('all');
+      await change(name).waitFor();
+      assert.equal((await sellerChoices())[0].nameEn,name);
+      assert.equal((await displayed()).imageId,mediaId);
+      await button('Seller form').click();
+      await editor.getByText(name,{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await editor.waitFor({state:'hidden'});
     }
-    assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM form_answer_sets WHERE form_id='staff.catalog'").get()?.n,4);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM form_answer_sets WHERE form_id='staff.catalog'").get()?.n,8);
     assert.deepEqual(errors,[]);
   } finally { await browser.close(); f.dispose(); }
 });

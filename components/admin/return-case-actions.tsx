@@ -6,7 +6,7 @@ import {useOwnedFormScope} from '@/components/forms/use-owned-form-scope';
 import { useRouter } from 'next/navigation';
 import { cloneElement, useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, Check } from 'lucide-react';
-import { ConfiguredFields } from '@/components/forms/configured-fields';
+import { ConfiguredFields, focusConfiguredField } from '@/components/forms/configured-fields';
 import { usePublishedFormConfig } from '@/components/forms/form-config-client';
 import { configuredJsonPayload, readConfiguredSubmission } from '@/lib/forms/client-submission';
 import { clearSessionAttempt, getOrCreateSessionAttempt, sessionAttemptKey } from '@/lib/forms/client-attempt';
@@ -30,6 +30,9 @@ type Props = {
   canApproveStandard?: boolean;
   companyOwned?: boolean;
   variationCheck?: { sellerResponded: boolean };
+  handling?: { inspected: number; waived: number; restocked: number; deliveredReference?: string | null; delivered: boolean } | null;
+  canManageParcels?: boolean;
+  changeOfMind?: boolean;
 };
 
 const variationQuestions = [
@@ -38,21 +41,16 @@ const variationQuestions = [
   'Is it safe and does it work as intended?',
   'Is it still the same product as listed?',
 ] as const;
-type DecisionShortcut = 'refund' | 'close' | 'exchange' | 'photo' | 'other';
+type DecisionShortcut = 'refund' | 'close' | 'exchange' | 'photo';
 
 const builtIns = ['action', 'decision', 'outcome', 'responsibility', 'itemRefundPaisa',
   'deliveryRefundPaisa', 'reference', 'restockQuantity', 'note', 'publicMessageEn',
   'publicMessageNe', 'idempotencyKey', 'formVersion', 'decisionEvidenceReference', 'correctSellerFulfillment'];
 
 const operationLabels: Record<string, string> = {
-  mark_in_transit: 'Mark return in transit',
-  mark_received: 'Mark return received',
   resolve_replacement: 'Complete replacement',
-  resolve_return_to_origin: 'Complete return to origin',
-  close_paid_refund: 'Close paid refund after physical disposition',
-  start_refund: 'Start refund processing',
-  complete_refund: 'Mark refund paid',
-  fail_refund: 'Mark refund failed',
+  resolve_return_to_origin: 'Close the return to the sender',
+  close_paid_refund: 'Close this paid return',
 };
 
 export function ReturnCaseActions(props: Props) {
@@ -76,7 +74,7 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
   const [itemRefund, setItemRefund] = useState('');
   const deliveryRefund = props.deliveryEntitlement?.amountPaisa===null?'':((props.deliveryEntitlement?.amountPaisa??0)/100).toFixed(2);
   const [reference, setReference] = useState('');
-  const [restockQuantity, setRestockQuantity] = useState('0');
+  const [saved, setSaved] = useState(false);
   const [note, setNote] = useState('');
   const [messageEn, setMessageEn] = useState('');
   const [failedAttemptKey, setFailedAttemptKey] = useState<string | null>(null);
@@ -86,7 +84,8 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
   useEffect(() => {
     if (!shortcut || !focusDecision.current) return;
     focusDecision.current = false;
-    messageRef.current?.focus();
+    if (shortcut==='refund') formRef.current?.querySelector<HTMLElement>('[name=responsibility]')?.focus();
+    else messageRef.current?.focus();
   }, [shortcut]);
   const reviewable = props.canApproveStandard && [
     'requested',
@@ -100,7 +99,7 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
     props.status,
     props.outcome,
     props.refundStatus,
-  ).filter(action=>!['mark_in_transit','mark_received','start_refund','complete_refund','fail_refund'].includes(action)) : [];
+  ) : [];
   const originalRefund = action === 'approve' && outcome === 'refund' ? props.pricingEntitlement : null;
   const retainVoluntaryDelivery = originalRefund?.kind === 'ready' &&
     originalRefund.canRetainVoluntaryDelivery === true && responsibility === 'buyer';
@@ -111,10 +110,45 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
   } : originalRefund;
   const requiresDecisionEvidence = pricedRefund?.kind === 'ready' && pricedRefund.usesVariantPricing !== false;
   const requiresSellerConfirmation = requiresDecisionEvidence && (responsibility === 'carrier' || responsibility === 'platform');
-  const evidenceReady = (!requiresDecisionEvidence || decisionEvidenceReference.trim().length >= 8) &&
-    (!requiresSellerConfirmation || correctSellerFulfillment);
-  const approvalReady = action !== 'approve' || Boolean(outcome && responsibility && evidenceReady &&
-    pricedRefund?.kind !== 'needs_reconciliation');
+  const operation = operations[0];
+  const needsReference = operation==='resolve_replacement'||operation==='resolve_return_to_origin';
+  const recorded = props.handling;
+  const savedReference = operation==='resolve_replacement' ? recorded?.deliveredReference : null;
+  const finalReference = savedReference || reference;
+  const needsInspection = recorded !== undefined && (!recorded ||
+    recorded.inspected + (operation==='resolve_return_to_origin'?0:recorded.waived) < props.quantity);
+  const missingHistory = operations.length>0 && (needsInspection || (operation==='resolve_replacement' && recorded && !recorded.delivered));
+  const priceProblem = reviewable && action==='approve' && outcome==='refund' && (
+    pricedRefund?.kind==='needs_reconciliation'||props.deliveryEntitlement?.kind==='needs_reconciliation'
+  );
+  const missing = () => {
+    if (reviewable && action==='approve') {
+      if(!outcome) return ['outcome', 'Choose what the customer will receive.'];
+      if(!responsibility) return ['responsibility', 'Choose who is responsible after you check the proof.'];
+      if(requiresDecisionEvidence && decisionEvidenceReference.trim().length<8)
+        return ['decisionEvidenceReference','Enter at least 8 characters for the proof reference.'];
+      if(requiresSellerConfirmation && !correctSellerFulfillment)
+        return ['correctSellerFulfillment', 'Check the order before you tick the confirmation box.'];
+      if(outcome==='refund' && !pricedRefund && (!itemRefund.trim() || !/^\d+(?:\.\d{1,2})?$/.test(itemRefund) || Number(itemRefund)+Number(deliveryRefund)<=0))
+        return ['itemRefund', 'Enter the item amount in NPR with up to two decimal places. The total refund must be more than zero.'];
+    }
+    if(needsReference && (finalReference.trim().length<4||finalReference.trim().length>100))
+      return ['reference',savedReference?'Ask a Super Admin to check the saved tracking number. It must be 4 to 100 characters long.':'Check the tracking number. It must be 4 to 100 characters long.'];
+    if(note.trim().length<8) return ['note','Add a private note of at least 8 characters for staff.'];
+    if(messageEn.trim().length<8) return ['publicMessageEn','Write at least 8 characters for the customer.'];
+    return null;
+  };
+  const nextField = missing();
+  const disabled = pending || !catalog.canSubmit || !!nextField || !!priceProblem || !!missingHistory;
+  const decisionEffect = action==='request_changes' ? 'The customer will see your question. The return stays open.'
+    : action==='reject' ? 'The customer will see your reason. This closes the request without a refund.'
+    : outcome==='refund'? 'Saving records your refund decision. A Super Admin may need to approve it. No money is sent here.'
+    : outcome==='replacement'? 'The customer will see the decision. Staff still need to reserve and send the replacement.'
+    : outcome==='return_to_origin'? 'Staff must record the return and check the item before closing this case.'
+    : 'Choose an outcome and check who is responsible.';
+  function focusField(name:string) {
+    formRef.current?.querySelector<HTMLElement>('[name="'+name+'"]')?.focus();
+  }
   const useVariation = reviewable && props.variationCheck !== undefined;
   const differentFromListing = variationQuestions.some((_, index) => variation[index] === 'no');
   const normalVariation = variationQuestions.every((_, index) => variation[index] === 'yes');
@@ -123,6 +157,7 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
   function openDecision(next: DecisionShortcut) {
     if (pending || failedAttemptKey) return;
     setError('');
+    setSaved(false);
     if (next === 'refund') {
       setAction('approve');
       setOutcome('refund');
@@ -133,7 +168,8 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
     }
     setCorrectSellerFulfillment(false);
     if (next === shortcut) {
-      messageRef.current?.focus();
+      if(next==='refund') focusField('responsibility');
+      else messageRef.current?.focus();
     } else {
       focusDecision.current = true;
       setShortcut(next);
@@ -141,11 +177,13 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
   }
 
   async function send(endpoint: string, body: Record<string, unknown>) {
-    if(!props.isCurrent())return;
+    if(!props.isCurrent() || disabled)return;
     if (!catalog.canSubmit || !catalog.config || !formRef.current) {
-      setError(catalog.message || 'Return form configuration is unavailable.');
+      setError(catalog.message || 'The return form did not load. Reload the case and try again.');
       return;
     }
+    if (!formRef.current.reportValidity()) return;
+    setSaved(false);
     setPending(true);
     setError('');
     setFailedAttemptKey(null);
@@ -169,14 +207,17 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
           idempotencyKey: requestId,
         }),
       });
-      const result = (await response.json().catch(() => null)) as { ok?: boolean; error?: string; code?: string } | null;
+      const result = (await response.json().catch(() => null)) as { ok?: boolean; error?: string; code?: string; fieldId?: string } | null;
       if(!props.isCurrent())return;
       if(response.status===401||response.status===403){setNote('');setMessageEn('');setDecisionEvidenceReference('');setCorrectSellerFulfillment(false);formRef.current?.reset();setAccessDenied(true);router.refresh();throw new Error('The current account or case access changed. Reopen this original record.');}
       if (result?.code === 'stale_version') catalog.handleSubmissionResponse(response, result.code);
+      if (!response.ok && result?.fieldId && formRef.current) focusConfiguredField(formRef.current,result.fieldId);
       if (!response.ok)
         throw new Error(result?.error || 'The case could not be updated.');
-      if (result?.ok !== true) throw new Error('The return action could not be confirmed. Retry the same attempt.');
+      if (result?.ok !== true) throw new Error('We could not confirm the change. Check the case history before you try again.');
       clearSessionAttempt(attemptKey);
+      setSaved(true);
+      setItemRefund('');
       setNote('');
       setMessageEn('');
       setReference('');
@@ -198,20 +239,25 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
     }
   }
 
-  if(accessDenied)return <section role="alert" className="space-y-3 rounded border p-4"><p>The current account or case access changed. Private decision fields are hidden.</p><Button type="button" onClick={()=>window.location.reload()}>Reload current case</Button></section>;
-  if (!reviewable && !highValue && operations.length === 0)
-    return (
-      <p className="text-sm leading-6 text-muted-foreground">
-        No administrative action is currently available.
-      </p>
-    );
+  if(accessDenied)return <section role="alert" className="space-y-3 rounded border p-4"><p>Your access changed. We hid the private details. Sign in with the account that reviewed this return.</p><Button type="button" onClick={()=>window.location.reload()}>Reload this return</Button></section>;
+  if (!reviewable && !highValue && operations.length === 0) {
+    const closed = ['resolved','rejected'].includes(props.status);
+    return <div className="space-y-2 text-sm leading-6">
+      <h2 className="text-lg font-bold">{closed?'Return closed':'Next step'}</h2>
+      <p>{closed ? 'You can still check the messages and saved answers.'
+        : props.status==='pending_high_value_approval' ? 'A Super Admin must review this refund before it can go ahead.'
+        : !props.canApproveStandard ? 'Ask a staff member with refund approval access to review the request.'
+        : props.outcome==='refund' ? 'Check the refund record before making any payment. Staff must also record what happened to each item.'
+        : 'Staff who manage orders need to record the next return step.'}</p>
+      {!closed && props.canManageParcels ? <a href="#return-handling" className="inline-flex min-h-11 items-center font-semibold underline">Go to the return steps</a>:null}
+    </div>;
+  }
   return (
     <>
-      {useVariation ? <section aria-labelledby={decisionFormId + '-variation'} className="mb-5 space-y-4">
-        <div>
-          <h2 id={decisionFormId + '-variation'} className="text-lg font-bold">Normal handmade variation?</h2>
-          <p className="mt-1 text-sm text-muted-foreground">It only counts as normal if all four are yes.</p>
-        </div>
+      <h2 className="text-lg font-bold">{reviewable?'Decide what to do':highValue?'Review the refund':'Finish this return'}</h2>
+      {useVariation ? <details className="my-3 space-y-3">
+        <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold underline">Does the handmade item match the listing?</summary>
+        <p className="text-sm text-muted-foreground">Use these checks if the item looks different. They do not decide the case.</p>
         <div className="divide-y border-t">
           {variationQuestions.map((question, index) => (
             <div key={question} className="flex items-center justify-between gap-3 py-3">
@@ -234,7 +280,7 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
           {differentFromListing ? <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> : normalVariation ? <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> : null}
           <div>
             <p className="font-semibold">{differentFromListing ? 'Different from the listing' : normalVariation ? 'Normal handmade variation' : 'Answer all four'}</p>
-            <p className="mt-1">{differentFromListing ? 'Review the original refund and confirm who is responsible.' : normalVariation ? 'Explain why the difference is normal and record the decision.' : 'Review the photos and both accounts to answer the questions.'}</p>
+            <p className="mt-1">{differentFromListing ? 'Check the refund amount and who is responsible.' : normalVariation ? 'Explain why the difference is normal and record the decision.' : 'Compare the photos with what the customer and seller said.'}</p>
           </div>
         </div>
         <div className="grid gap-2">
@@ -242,47 +288,50 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
             <Button type="button" className="min-h-11 whitespace-normal bg-[#A8232E] text-center text-white hover:bg-[#8e1d28]"
               aria-controls={decisionFormId} disabled={pending || Boolean(failedAttemptKey)}
               onClick={() => openDecision(differentFromListing ? 'refund' : 'close')}>
-              {differentFromListing ? 'Approve return' + (cashQuote ? ' · ' + cashQuote : '') : 'Explain and close'}
+              {differentFromListing ? 'Review refund' + (cashQuote ? ' · ' + cashQuote : '') : 'Explain and close'}
             </Button>
           ) : null}
           {props.variationCheck?.sellerResponded ? <Button type="button" variant="outline" className="min-h-11 whitespace-normal"
             aria-controls={decisionFormId} disabled={pending || Boolean(failedAttemptKey)}
-            onClick={() => openDecision('exchange')}>Offer the seller’s exchange</Button> : null}
+            onClick={() => openDecision('exchange')}>Ask about a replacement</Button> : null}
           <Button type="button" variant="outline" className="min-h-11 whitespace-normal"
             aria-controls={decisionFormId} disabled={pending || Boolean(failedAttemptKey)}
-            onClick={() => openDecision('photo')}>Ask customer for a daylight photo</Button>
-          {!shortcut ? <button type="button" className="min-h-11 text-left text-sm font-semibold underline underline-offset-4"
-            aria-controls={decisionFormId} onClick={() => openDecision('other')}>Other return decisions</button> : null}
+            onClick={() => openDecision('photo')}>Ask for a photo in daylight</Button>
         </div>
-      </section> : null}
-    <form ref={formRef} id={decisionFormId} hidden={useVariation && !shortcut} data-form-id="staff.return-case-action" className="space-y-5"
-      onSubmit={(event) => event.preventDefault()}>
+      </details> : null}
+    <form ref={formRef} id={decisionFormId} data-form-id="staff.return-case-action" className="mt-3 min-w-0 space-y-4"
+      onSubmit={(event) => event.preventDefault()} onChange={()=>setSaved(false)}>
       {shortcut === 'exchange' ? <p className="text-sm text-muted-foreground">Check the seller’s message for an exchange offer. Describe the offer and ask the customer if they want it.</p> : null}
-      <FormGuide formId="staff.return-case-action" />
+      <details className="text-sm">
+        <summary className="cursor-pointer font-medium underline">Help with this form</summary>
+        <FormGuide formId="staff.return-case-action" />
+      </details>
 
       {reviewable ? (
         <>
           <Field label="Decision">
             <select
-              value={action}
+              name="action" value={action}
               onChange={(event) => {
                 setAction(event.target.value);
+                setShortcut(null);
                 setCorrectSellerFulfillment(false);
               }}
               className="min-h-11 min-w-0 w-full rounded-lg border bg-background px-3 text-sm"
             >
-              <option value="request_changes">Request customer changes</option>
-              <option value="reject">Reject</option>
-              <option value="approve">Approve</option>
+              <option value="request_changes">Ask the customer a question</option>
+              <option value="reject">Decline the request</option>
+              <option value="approve">Approve the return</option>
             </select>
           </Field>
           {action === 'approve' ? (
             <>
               <Field label="Outcome">
                 <select
-                  value={outcome}
+                  name="outcome" required value={outcome}
                   onChange={(event) => {
                     setOutcome(event.target.value);
+                    setResponsibility('');
                     setCorrectSellerFulfillment(false);
                   }}
                   className="min-h-11 min-w-0 w-full rounded-lg border bg-background px-3 text-sm"
@@ -290,37 +339,39 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
                   <option value="" disabled>Choose an outcome</option>
                   <option value="refund">Refund</option>
                   <option value="replacement">Replacement</option>
-                  <option value="return_to_origin">Return to origin</option>
+                  <option value="return_to_origin">Send back to the sender</option>
                 </select>
               </Field>
-              <Field label="Responsible party">
+              <Field label="Who is responsible?">
                 <select
-                  value={responsibility}
+                  name="responsibility" required value={responsibility}
                   onChange={(event) => {
                     setResponsibility(event.target.value);
                     setCorrectSellerFulfillment(false);
                   }}
                   className="min-h-11 min-w-0 w-full rounded-lg border bg-background px-3 text-sm"
                 >
-                  <option value="" disabled>Choose the responsible party</option>
-                  {!props.companyOwned && <option value="seller">Seller</option>}
-                  <option value="carrier">Carrier</option>
+                  <option value="" disabled>Choose after checking</option>
+                  {!props.companyOwned && !(props.changeOfMind && requiresDecisionEvidence) && <option value="seller">Seller</option>}
+                  <option value="carrier">Courier</option>
                   <option value="platform">Hastabazaar</option>
                   <option value="buyer">Customer</option>
                 </select>
               </Field>
               {props.companyOwned && <p className="text-sm text-muted-foreground">Hastabazaar owns this item. No seller will be charged.</p>}
-              {pricedRefund?.kind === 'ready' ? (
+              {priceProblem ? (
+                <p role="alert" className="rounded-lg bg-muted p-3 text-sm">The saved amounts do not match. Ask a Super Admin to check the item price and delivery fee on the original order before approving a refund.</p>
+              ) : pricedRefund?.kind === 'ready' ? (
                 <>
                   <dl aria-label="Saved refund amounts" className="space-y-2 rounded-lg border p-3 text-sm">
-                    <div className="flex flex-wrap justify-between gap-x-2"><dt>Refundable item amount</dt><dd>{formatPaisaExact(pricedRefund.itemPaisa)}</dd></div>
-                    <div className="flex flex-wrap justify-between gap-x-2"><dt>Applicable original delivery</dt><dd>{formatPaisaExact(pricedRefund.deliveryPaisa)}</dd></div>
+                    <div className="flex flex-wrap justify-between gap-x-2"><dt>Item refund</dt><dd>{formatPaisaExact(pricedRefund.itemPaisa)}</dd></div>
+                    <div className="flex flex-wrap justify-between gap-x-2"><dt>Delivery refund</dt><dd>{formatPaisaExact(pricedRefund.deliveryPaisa)}</dd></div>
                     <div className="flex flex-wrap justify-between gap-x-2 font-semibold"><dt>Cash refund</dt><dd>{formatPaisaExact(pricedRefund.cashPaisa)}</dd></div>
                   </dl>
-                  {retainVoluntaryDelivery ? <p className="text-sm text-muted-foreground">The saved order terms retain the original delivery charge for this voluntary return.</p> : null}
+                  {retainVoluntaryDelivery ? <p className="text-sm text-muted-foreground">The customer chose to return this item. Their order terms leave out the original delivery fee.</p> : null}
                   {requiresDecisionEvidence ? (
-                    <Field label="Verified evidence reference">
-                      <Input name="decisionEvidenceReference" value={decisionEvidenceReference} minLength={8} maxLength={191} required
+                    <Field label="Proof reference">
+                      <Input name="decisionEvidenceReference" placeholder="Receipt number or file reference" value={decisionEvidenceReference} minLength={8} maxLength={191} required
                         onChange={(event) => setDecisionEvidenceReference(event.target.value)} />
                     </Field>
                   ) : null}
@@ -330,12 +381,11 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
                         onChange={(event) => setCorrectSellerFulfillment(event.target.checked)} />
                       {props.companyOwned
                         ? 'I checked the order and confirmed that no outside seller owes money for this return.'
-                        : 'I verified that the seller fulfilled this order correctly.'}
+                        : 'I checked that the seller sent the right item as agreed.'}
                     </label>
                   ) : null}
                 </>
-              ) : pricedRefund?.kind === 'needs_reconciliation' ? (
-                <p role="alert" className="rounded-lg border p-3 text-sm">Reconcile the original buyer refund amounts before approving this refund.</p>
+
               ) : outcome === 'refund' ? (
                 <div className="grid gap-3">
                   <Field label="Item refund (NPR)">
@@ -343,11 +393,11 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
                       type="number"
                       min="0"
                       step="0.01"
-                      value={itemRefund}
+                      name="itemRefund" required value={itemRefund}
                       onChange={(event) => setItemRefund(event.target.value)}
                     />
                   </Field>
-                  <p id="original-delivery-allocation" className="text-xs text-muted-foreground">{props.deliveryEntitlement?.kind==='needs_reconciliation'?'Original allocation needs reconciliation before approval.':'Saved original allocation; eligible no-fault returns include this amount.'}</p><Field label="Original attributable delivery refund (NPR)">
+                  <p id="original-delivery-allocation" className="text-xs text-muted-foreground">This is the delivery amount saved for the returned items.</p><Field label="Delivery refund (NPR)">
                     <Input
                       type="number"
                       min="0"
@@ -365,61 +415,26 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
       ) : null}
       {highValue ? (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-          {props.role==='super_admin'?'Review this pending high-value refund.':'This high-value refund needs Super Admin approval.'}
+          As Super Admin, check the amount and proof. Approval lets staff prepare the refund. No money is sent here.
         </div>
       ) : null}
-      {operations.length ? (
-        <Field label="Operation">
-          <select
-            value={operations.includes(action) ? action : operations[0]}
-            onChange={(event) => setAction(event.target.value)}
-            className="min-h-11 min-w-0 w-full rounded-lg border bg-background px-3 text-sm"
-          >
-            {operations.map((value) => (
-              <option key={value} value={value}>
-                {operationLabels[value]}
-              </option>
-            ))}
-          </select>
+      {missingHistory ? <div className="space-y-2 rounded-lg bg-muted p-3 text-sm">
+        <p>{!recorded?'Ask a Super Admin to check the missing return record.'
+          : needsInspection ? 'Staff who manage orders must record what happened to each returned item before you can close this case.'
+          : 'Staff who manage orders must confirm the replacement was delivered and save the tracking number.'}</p>
+        {props.canManageParcels?<a href="#return-handling" className="inline-flex min-h-11 items-center font-semibold underline">Go to the return steps</a>:null}
+      </div> : null}
+      {needsReference ? (
+        <Field label="Courier tracking number">
+          <Input name="reference" value={finalReference} required minLength={4} maxLength={100}
+            readOnly={Boolean(savedReference)} onChange={(event) => setReference(event.target.value)} />
         </Field>
       ) : null}
-      {operations.some((value) =>
-        [
-          'mark_in_transit',
-          'resolve_replacement',
-          'resolve_return_to_origin',
-          'complete_refund',
-        ].includes(value),
-      ) ? (
-        <Field label="Shipment, replacement, or payment reference">
-          <Input
-            value={reference}
-            onChange={(event) => setReference(event.target.value)}
-            maxLength={120}
-          />
-        </Field>
-      ) : null}
-      {operations.some((value) =>
-        [
-          'resolve_replacement',
-          'resolve_return_to_origin',
-          'complete_refund',
-        ].includes(value),
-      ) ? (
-        <Field label={`Restock quantity (0–${props.quantity})`}>
-          <Input
-            type="number"
-            min={0}
-            max={props.quantity}
-            value={restockQuantity}
-            onChange={(event) => setRestockQuantity(event.target.value)}
-          />
-        </Field>
-      ) : null}
-      <p className="text-sm text-muted-foreground">Keep private notes here. The customer will see the customer message. Write at least 8 characters in each field.</p>
-      <Field label="Internal investigation note" tone="private">
+      {operations.length>0 && <p className="text-sm text-muted-foreground">Saving closes this case. Stock changes are saved when staff check the items.</p>}
+      <p className="text-sm text-muted-foreground">Only staff can see the private note. The customer will see your message. Write at least 8 characters in each.</p>
+      <Field label="Private note" tone="private">
         <Textarea
-          value={note}
+          name="note" required value={note}
           onChange={(event) => setNote(event.target.value)}
           minLength={8}
           maxLength={2000}
@@ -427,7 +442,7 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
       </Field>
       <Field label="Customer message" tone="customer">
         <Textarea
-          ref={messageRef}
+          name="publicMessageEn" required ref={messageRef}
           value={messageEn}
           placeholder={shortcut === 'photo' ? 'Please send a daylight photo that shows the item clearly.' : undefined}
           onChange={(event) => setMessageEn(event.target.value)}
@@ -437,6 +452,8 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
       </Field>
       {catalog.config ? <ConfiguredFields config={catalog.config} baseKeys={builtIns} /> : null}
       {catalog.message ? <p role="alert" className="text-sm text-destructive">{catalog.message}</p> : null}
+      {!catalog.canSubmit&&!catalog.message ? <output className="block text-sm">Loading the decision form…</output>:null}
+      {saved ? <output className="block text-sm font-semibold text-emerald-800">Decision saved. Check the case history for the update.</output>:null}
       {error ? (
         <p role="alert" className="text-sm font-medium text-destructive">
           {error}
@@ -444,17 +461,19 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
       ) : null}
       {failedAttemptKey ? <Button type="button" variant="outline" disabled={pending}
         onClick={() => {
-          if (!window.confirm('This case action may already have succeeded. Check its latest history before starting a new attempt, which could duplicate the action. Continue?')) return;
+          if (!window.confirm('The change may already be saved. Check the case history to avoid saving it twice. Start again?')) return;
           clearSessionAttempt(failedAttemptKey);
           if (catalog.status === 'stale') catalog.refresh();
           setFailedAttemptKey(null);
-          setError('New attempt ready. Review the latest case history before submitting again.');
+          setError('Check the case history before you save again.');
         }}>Start a new attempt</Button> : null}
+      {reviewable ? <p className="text-sm leading-6">{decisionEffect}</p>:null}
+      {nextField && !missingHistory && !priceProblem && !saved ? <output className="block text-sm leading-6">
+        <button type="button" onClick={()=>focusField(nextField[0])} className="min-h-11 text-left font-semibold text-primary underline underline-offset-4">{nextField[1]}</button>
+      </output>:null}
       {reviewable ? (
         <Button size="workspace" variant="workspace-primary"
-          disabled={
-            pending || !catalog.canSubmit || !approvalReady || note.trim().length < 8 || messageEn.trim().length < 8
-          }
+          disabled={disabled}
           onClick={() =>
             void send(
               `/api/admin/returns/${encodeURIComponent(props.id)}/review`,
@@ -481,9 +500,7 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
       ) : highValue ? (
         <div className="flex flex-wrap gap-2">
           <Button size="workspace"
-            disabled={
-              pending || !catalog.canSubmit || note.trim().length < 8 || messageEn.trim().length < 8
-            }
+            disabled={disabled}
             onClick={() =>
               void send(
                 `/api/admin/returns/${encodeURIComponent(props.id)}/high-value`,
@@ -495,9 +512,7 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
           </Button>
           <Button size="workspace"
             variant="destructive"
-            disabled={
-              pending || !catalog.canSubmit || note.trim().length < 8 || messageEn.trim().length < 8
-            }
+            disabled={disabled}
             onClick={() =>
               void send(
                 `/api/admin/returns/${encodeURIComponent(props.id)}/high-value`,
@@ -510,25 +525,21 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
         </div>
       ) : operations.length ? (
         <Button size="workspace" variant="workspace-primary"
-          disabled={
-            pending || !catalog.canSubmit || note.trim().length < 8 || messageEn.trim().length < 8
-          }
+          disabled={disabled}
           onClick={() =>
             void send(
               `/api/admin/returns/${encodeURIComponent(props.id)}/operations`,
               {
-                action: operations.includes(action) ? action : operations[0],
-                reference,
-                restockQuantity: Number(restockQuantity),
+                action: operation,
+                reference: finalReference,
+                restockQuantity: recorded?.restocked ?? 0,
               },
             )
           }
         >
           {pending
             ? 'Saving…'
-            : operationLabels[
-                operations.includes(action) ? action : operations[0]
-              ]}
+            : operationLabels[operation]}
         </Button>
       ) : null}
     </form>
@@ -542,34 +553,10 @@ function availableOperations(
   refundStatus: string | null,
 ): string[] {
   if(refundStatus==='paid'&&outcome==='refund'&&['approved','in_transit','received'].includes(status))return ['close_paid_refund'];
-  if (
-    status === 'approved' &&
-    outcome === 'refund' &&
-    refundStatus === 'approved'
-  )
-    return ['mark_in_transit', 'start_refund'];
-  if (status === 'approved' && outcome === 'replacement')
-    return ['mark_in_transit', 'resolve_replacement'];
-  if (status === 'approved' && outcome === 'return_to_origin')
-    return ['mark_in_transit', 'resolve_return_to_origin'];
-  if (status === 'in_transit') return ['mark_received'];
-  if (
-    status === 'received' &&
-    outcome === 'refund' &&
-    refundStatus === 'approved'
-  )
-    return ['start_refund'];
-  if (status === 'received' && outcome === 'replacement')
-    return ['resolve_replacement'];
-  if (status === 'received' && outcome === 'return_to_origin')
-    return ['resolve_return_to_origin'];
-  if (refundStatus === 'processing') return ['complete_refund', 'fail_refund'];
-  if (
-    ['approved', 'received'].includes(status) &&
-    outcome === 'refund' &&
-    refundStatus === 'failed'
-  )
-    return ['start_refund'];
+  if (status === 'approved' || status === 'received') {
+    if (outcome === 'replacement') return ['resolve_replacement'];
+    if (outcome === 'return_to_origin') return ['resolve_return_to_origin'];
+  }
   return [];
 }
 function Field({

@@ -452,12 +452,12 @@ void test('mounted operation controls render a required field and send versioned
     await dialog.getByRole('button', { name: 'Mark dispatched' }).click();
     const reviews = page.locator('form[data-form-id="staff.review-moderation"]');
     const review = reviews.first();
-    await review.getByLabel('Moderation note').fill('Fictional review checks completed');
+    await review.getByLabel('Reason for your decision').fill('Fictional review checks completed');
     assert.equal(await review.locator('[data-configured-field="context_note"]').count(), 1);
     await review.getByLabel('Staff context').fill('Reviewed fictional listing');
     await review.getByRole('button', { name: 'Publish review' }).click();
     const reply = reviews.nth(1);
-    await reply.getByLabel('Moderation note').fill('Fictional seller reply checked');
+    await reply.getByLabel('Reason for your decision').fill('Fictional seller reply checked');
     await reply.getByLabel('Staff context').fill('Reviewed fictional seller reply');
     await reply.getByRole('button', { name: 'Publish reply' }).click();
     await page.waitForFunction(() => document.querySelectorAll('[data-configured-field="context_note"]').length >= 1);

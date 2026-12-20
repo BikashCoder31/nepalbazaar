@@ -14,6 +14,15 @@ function request(path:string,actor:string,body?:FormData){return new Request('ht
 void test('actual homepage media reads and upload intake reject a former staff actor before private bytes',{timeout:60_000},async t=>{
  const f=await completeVersionFixture();assert.ok(f.sqlite.prepare('PRAGMA database_list').all().every(row=>row.file===''));f.sqlite.exec(await readFile('drizzle/0055_homepage_hero_carousel.sql','utf8'));fixture.db=f.db;f.sqlite.exec("UPDATE users SET auth_subject='external-home-b' WHERE id='foreign'; INSERT INTO user_roles(user_id,role,assigned_at) VALUES('foreign','super_admin',1)");
  try{
+  await t.test('published hero images keep HTTPS when the host passes HTTP to Node', async () => {
+    const route = await import('../app/api/homepage/hero-media/[id]/route');
+    const id = 'system-nepal-craft-hero';
+    const response = await route.GET(new Request('http://hastabazaar.com/api/homepage/hero-media/' + id), {
+      params: Promise.resolve({ id }),
+    });
+    assert.equal(response.status, 307);
+    assert.equal(response.headers.get('location'), '/homepage/nepal-craft-hero.webp');
+  });
   const staff=await import('../lib/auth/staff');assert.equal((await staff.requireStaffApi('business_settings.view')).id,'foreign');
   const repository=await import('../lib/db/repositories/homepage-hero');assert.ok(Array.isArray(await repository.listHomepageHeroMediaForAdmin(f.db)));
   const collection=await import('../app/api/admin/homepage/hero-media/route'),item=await import('../app/api/admin/homepage/hero-media/[id]/route');
