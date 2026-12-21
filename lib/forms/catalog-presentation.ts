@@ -19,6 +19,7 @@ export interface FormCatalogPresentation { readonly label: string; readonly cate
 
 const businessForms: Readonly<Record<string, FormCatalogPresentation>> = {
   'seller.product-options': { label: 'Product colours, sizes and other choices', category: 'Products & inventory' },
+  'staff.product-packed-weight': { label: 'Change packed weight', category: 'Products & inventory' },
   'staff.maintenance-window': { label: 'Maintenance schedule', category: 'Governance & operations' },
   'staff.automatic-logout': { label: 'My automatic logout', category: 'Governance & operations' },
   'seller.application': { label: 'Seller application', category: 'Applications & business profiles' },

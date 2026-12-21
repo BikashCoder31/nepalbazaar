@@ -121,7 +121,7 @@ export function ProductPackedWeight({ productId, actorId, initial, maxGrams }: P
         </p>
       )}
       {mode === 'edit' && (
-        <form onSubmit={review} className="space-y-4" noValidate>
+        <form data-form-id="staff.product-packed-weight" onSubmit={review} className="space-y-4" noValidate>
           <div>
             <label className="font-medium" htmlFor="new-packed-grams">New weight in grams</label>
             <input ref={weightField} id="new-packed-grams" inputMode="numeric" autoComplete="off"
