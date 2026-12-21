@@ -1,4 +1,6 @@
 import {env} from 'cloudflare:workers';
+import { ncmRateCheckout } from '@/lib/delivery/ncm-checkout';
+import { ncmWeightTariff } from '@/lib/delivery/ncm-weight-price';
 import {requireSellerCenterApi,SellerCenterAuthorizationError} from '@/lib/auth/seller-center';
 import {requireDatabase} from '@/lib/db/d1';
 import {readBoundedJsonObject} from '@/lib/http/form-json-body';
@@ -53,7 +55,11 @@ export async function POST(request:Request){
   closedIntakeFields(body,['action','requestId','expectedRevision','draftId','versionId','intent','note','replaceVersionId','expectedCaseRevision','expectedCaseId','confirmInitialStock']);
   if(body.confirmInitialStock!==undefined&&(body.confirmInitialStock!==true||body.intent!=='review'))throw new CategoryContractError('Confirm stock only when sending a new product for review.',400);
   if(!intakeId(body.draftId)||!intakeId(body.versionId)||!['help','review'].includes(String(body.intent))||typeof body.note!=='string'||body.replaceVersionId!==undefined&&body.replaceVersionId!==null&&!intakeId(body.replaceVersionId)||body.expectedCaseId!==undefined&&body.expectedCaseId!==null&&!intakeId(body.expectedCaseId)||body.expectedCaseRevision!==undefined&&body.expectedCaseRevision!==null&&(typeof body.expectedCaseRevision!=='string'||!/^\d{1,16}$/.test(body.expectedCaseRevision)))throw new CategoryContractError('Compare and send the exact saved candidate.',400);
-  return intakeReply(await submitProductIntake(db,ctx,{draftId:body.draftId,versionId:body.versionId,intent:body.intent as 'help'|'review',note:body.note,...(body.confirmInitialStock===true?{confirmInitialStock:true as const}:{}),...(body.replaceVersionId!==undefined?{replaceVersionId:body.replaceVersionId as string|null}:{}),...(body.expectedCaseRevision!==undefined?{expectedCaseRevision:body.expectedCaseRevision as string|null}:{}),...(body.expectedCaseId!==undefined?{expectedCaseId:body.expectedCaseId as string|null}:{})}));
+  return intakeReply(await submitProductIntake(db,ctx,{draftId:body.draftId,versionId:body.versionId,intent:body.intent as 'help'|'review',note:body.note,...(body.confirmInitialStock===true?{confirmInitialStock:true as const}:{}),...(body.replaceVersionId!==undefined?{replaceVersionId:body.replaceVersionId as string|null}:{}),...(body.expectedCaseRevision!==undefined?{expectedCaseRevision:body.expectedCaseRevision as string|null}:{}),...(body.expectedCaseId!==undefined?{expectedCaseId:body.expectedCaseId as string|null}:{})},()=>{
+   if(!ncmRateCheckout(env))return undefined;
+   try{return ncmWeightTariff(env)?.maxGrams;}
+   catch{throw new CategoryContractError('Hastabazaar needs to check delivery prices. Save your draft and ask us for help.',503);}
+  }));
  }
  if(body.action==='proposal'){
   closedIntakeFields(body,['action','requestId','expectedRevision','caseId','proposalId','expectedDraftRevision','decision']);

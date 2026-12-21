@@ -10,7 +10,6 @@ import {
 import { offerCount } from '@/lib/products/guided-offers';
 import type { OfferMatrix } from '@/lib/products/offer-contracts';
 import { productDetailExample, type productEntryExamples } from '@/lib/products/product-entry-examples';
-import { PackedProductWeightInput } from './packed-weight-input';
 import { ProductFieldStatus } from './product-guided-layout';
 import { SizeMeasurements } from './size-measurements';
 
@@ -41,8 +40,7 @@ type Props = {
   onReturn: () => void;
   offers: OfferMatrix;
   photos: readonly { id: string; label: string }[];
-  packedWeight?: number | null;
-  onPackedWeight?: (weight: number | null) => void;
+  packedWeightField?: ReactNode;
   materialSuggestions: readonly string[];
   returnWindowDays: number;
   returnPolicyEnabled: boolean;
@@ -63,7 +61,7 @@ function BuyersSee({ children }: { children: ReactNode }) {
 
 export function GuidedProductDetails({
   model, answers, required, examples, requestedField, onChange, onChoices, onOpenOffers, onField,
-  onReturn, offers, photos, packedWeight, onPackedWeight, materialSuggestions, returnWindowDays,
+  onReturn, offers, photos, packedWeightField, materialSuggestions, returnWindowDays,
   returnPolicyEnabled, questions, children,
 }: Props) {
   const timingId = useId();
@@ -242,7 +240,7 @@ export function GuidedProductDetails({
         {!['yes','no'].includes(deliveryMode)&&preparationField('Ready to send in (days)')}
       </fieldset>
       <div className={fieldGrid}>
-        {onPackedWeight&&<PackedProductWeightInput grams={packedWeight} onChange={onPackedWeight} example={'e.g. '+examples.weight} />}
+        {packedWeightField}
         {field('packageSize','Package size')}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 rounded-lg bg-[#F6F1E8] p-3 text-sm">

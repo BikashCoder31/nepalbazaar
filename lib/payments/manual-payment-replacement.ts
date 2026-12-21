@@ -149,7 +149,7 @@ export async function placeManualPaymentReplacement(
     const delivery = getDeliveryEstimate(draft.address.district, cart.items.map(line => line.preparationDays), rates,
       new Set(cart.items.map(line => line.sellerId)).size);
     if (!delivery) throw support('The original delivery destination needs review.');
-    const quote = await courier?.quote(db, cart.items.map(item => item.sellerId), draft.address);
+    const quote = await courier?.quote(db, cart.items.map(item => item.sellerId), draft.address, false, cart.items);
     const deliveryPaisa = quote?.deliveryPaisa ?? delivery.chargePaisa;
     const totalPaisa = cart.itemSubtotalPaisa + deliveryPaisa + fee.snapshot.chargedPaisa;
     if (source.amountPaisa !== totalPaisa) throw support('The verified receipt does not exactly match today’s order total.');

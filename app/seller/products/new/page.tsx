@@ -15,6 +15,8 @@ import { getManagedTermsOffers } from '@/lib/managed-commerce/accepted-terms';
 import { getProductMaterialSuggestions } from '@/lib/products/material-settings';
 import type { PriceScenario } from '@/lib/products/price-guidance';
 import { packedWeightSchemaAvailable } from '@/lib/shipping/packed-weight-storage';
+import { ncmRateCheckout } from '@/lib/delivery/ncm-checkout';
+import { ncmWeightTariff } from '@/lib/delivery/ncm-weight-price';
 import { phaseOneMarketplacePolicy } from '@/lib/marketplace/policy';
 import { usesGuidedProductEditor } from '@/lib/products/guided-product-steps';
 import { listOwnerGiftOccasions } from '@/lib/products/seller-gift-occasions';
@@ -80,11 +82,21 @@ export default async function NewProductPage({ searchParams }: {
     throw error;
   }) : null;
   const returnPolicy = phaseOneMarketplacePolicy.value.returns;
+  // Only the parcel limit is needed in the seller editor. Keep the rate settings on the server.
+  let maxPackedWeightGrams: number | null | undefined;
+  if (packedWeightAvailable && ncmRateCheckout(env)) {
+    try {
+      maxPackedWeightGrams = ncmWeightTariff(env)?.maxGrams;
+    } catch {
+      // null means a configured rate is unavailable. Drafts remain editable.
+      maxPackedWeightGrams = null;
+    }
+  }
   return <ProductIntakeWorkspace actorId={owner.userId} key={owner.userId + ':' + (initial?.id ?? 'new')}
     categories={categories} occasions={[...occasions, ...sellerOccasions]} materialSuggestions={materialSuggestions} initial={initial}
     initialOfferId={offer} initialCategoryModel={initialCategoryModel} studio guided={guided}
     returnWindowDays={returnPolicy.generalRequestWindowDays} returnPolicyEnabled={returnPolicy.changeOfMindEnabled}
     pricing={pricing} launchPricing={launchPricing} profitHelperEnabled={profitHelper.value}
-    tradingName={owner.tradingName} packedWeightAvailable={packedWeightAvailable}
+    tradingName={owner.tradingName} packedWeightAvailable={packedWeightAvailable} maxPackedWeightGrams={maxPackedWeightGrams}
     sellerId={owner.sellerId} deliveryRates={deliveryRates} />;
 }

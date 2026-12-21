@@ -45,7 +45,7 @@ import {useProductIntake,type ProductWorkspace} from './use-product-intake';
 import {detailText,productDetailGroups,type CategoryDetailModel,type ProductDetailKey} from '@/lib/products/category-fields';
 import type {IntakeSnapshot} from '@/lib/products/intake-workspace';
 import {maximumProductSubmissionBytes,productFileIssue,productFileSize,productMediaLimitIssue,productUploadMessage} from '@/lib/products/intake-media-limits';
-import {PackedProductWeightInput} from './packed-weight-input';
+import {PackedProductWeightInput,packedProductWeightIssue} from './packed-weight-input';
 import type { DeliveryRates } from '@/lib/checkout/delivery-rates';
 
 type Choice={id:string;nameEn:string};
@@ -97,7 +97,7 @@ function SnapshotComparison({before,after,categories=[],uploads=[],proposed=fals
  return <div className="space-y-3 text-sm">{before.categoryId!==after.categoryId&&<p>Category: {categories.find(item=>item.id===before.categoryId)?.nameEn??'Not established'} → {categories.find(item=>item.id===after.categoryId)?.nameEn??'Not established'}</p>}{entries.map(key=><div key={key} className="grid gap-2 rounded border p-3 sm:grid-cols-2"><div><p className="font-medium">{proposed?'Current draft':'Saved'} · {label(key)}</p><p className="whitespace-pre-wrap break-words">{display(before.answers[key as ProductDetailKey])}</p></div><div><p className="font-medium">{heading} · {label(key)}</p><p className="whitespace-pre-wrap break-words">{display(after.answers[key as ProductDetailKey])}</p></div></div>)}{JSON.stringify(before.offers)!==JSON.stringify(after.offers)&&<details className="rounded border p-3"><summary>Compare offers and prices</summary><div className="mt-3 grid gap-3 sm:grid-cols-2"><div><p className="mb-2 font-medium">{proposed?'Current draft':'Saved'}</p><ul className="space-y-2">{offers(before)}</ul></div><div><p className="mb-2 font-medium">{heading}</p><ul className="space-y-2">{offers(after)}</ul></div></div></details>}{JSON.stringify(before.mediaIds)!==JSON.stringify(after.mediaIds)&&<div className="rounded border p-3"><p>Saved attachments: {before.mediaIds.map(id=>uploads.find(file=>file.id===id)?.originalName??'Earlier uploaded file').join(', ')||'None'}</p><p>{heading}: {after.mediaIds.map(id=>uploads.find(file=>file.id===id)?.originalName??'Uploaded file').join(', ')||'None'}</p></div>}{JSON.stringify(before.formContext)!==JSON.stringify(after.formContext)&&<div className="space-y-2 rounded border p-3"><p>Saved additional answers</p><ProductIntakeQuestionSummary context={before.formContext}/><p>{heading}</p><ProductIntakeQuestionSummary context={after.formContext}/></div>}{(['originEvidenceReference','licenceReference','note'] as const).filter(key=>before.privateReview[key]!==after.privateReview[key]).map(key=><div key={key} className="rounded border p-3"><p className="font-medium">{key==='originEvidenceReference'?'Origin evidence reference':key==='licenceReference'?'Product licence reference':'Product-review note'}</p><p className="whitespace-pre-wrap break-words">Saved: {before.privateReview[key]||'Not provided'}</p><p className="whitespace-pre-wrap break-words">{heading}: {after.privateReview[key]||'Not provided'}</p></div>)}</div>;
 }
 export function ProductIntakeWorkspace(props:Parameters<typeof ProductIntakeWorkspaceBody>[0]){return <ProductScopeBoundary workspace="seller" key={JSON.stringify([props.actorId??props.initial?.actorId??'current',props.initial?.id??'new'])} actorId={props.actorId??props.initial?.actorId??null}><ProductIntakeWorkspaceBody {...props}/></ProductScopeBoundary>;}
-function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,materialSuggestions=[],initial=null,initialCategoryModel,initialOfferId,actorId,studio=false,pricing,launchPricing=false,profitHelperEnabled=false,tradingName,sellerId,deliveryRates=null,packedWeightAvailable=false,guided=false,returnWindowDays=phaseOneMarketplacePolicy.value.returns.generalRequestWindowDays,returnPolicyEnabled=phaseOneMarketplacePolicy.value.returns.changeOfMindEnabled}:{categories:readonly Choice[];occasions:readonly Choice[];materialSuggestions?:readonly string[];initial?:ProductWorkspace|null;initialCategoryModel:CategoryDetailModel;initialOfferId?:string;actorId?:string;studio?:boolean;pricing?:PriceScenario|null;launchPricing?:import('../../lib/products/price-additions').PricingMode;profitHelperEnabled?:boolean;tradingName?:string|null;sellerId?:string;deliveryRates?:DeliveryRates|null;packedWeightAvailable?:boolean;guided?:boolean;returnWindowDays?:number;returnPolicyEnabled?:boolean}){
+function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,materialSuggestions=[],initial=null,initialCategoryModel,initialOfferId,actorId,studio=false,pricing,launchPricing=false,profitHelperEnabled=false,tradingName,sellerId,deliveryRates=null,packedWeightAvailable=false,maxPackedWeightGrams,guided=false,returnWindowDays=phaseOneMarketplacePolicy.value.returns.generalRequestWindowDays,returnPolicyEnabled=phaseOneMarketplacePolicy.value.returns.changeOfMindEnabled}:{categories:readonly Choice[];occasions:readonly Choice[];materialSuggestions?:readonly string[];initial?:ProductWorkspace|null;initialCategoryModel:CategoryDetailModel;initialOfferId?:string;actorId?:string;studio?:boolean;pricing?:PriceScenario|null;launchPricing?:import('../../lib/products/price-additions').PricingMode;profitHelperEnabled?:boolean;tradingName?:string|null;sellerId?:string;deliveryRates?:DeliveryRates|null;packedWeightAvailable?:boolean;maxPackedWeightGrams?:number|null;guided?:boolean;returnWindowDays?:number;returnPolicyEnabled?:boolean}){
  const publishedForm=usePublishedFormConfig('seller.product-submission'),nameDisplay=fieldDisplay(publishedForm.config,'nameEn'),descriptionDisplay=fieldDisplay(publishedForm.config,'descriptionEn');
  const actor=actorId??initial?.actorId,actorHeaders:Record<string,string>=actor?{'X-Hastabazaar-Actor':actor}:{};
  const [refreshedCategories,setRefreshedCategories]=useState<readonly Choice[] | null>(null);
@@ -128,6 +128,12 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  const categoryModel=category.categoryId===draft.categoryId?category:{...category,categoryId:draft.categoryId,status:'unknown' as const,contract:null,groups:productDetailGroups.map(group=>({...group,recommended:false}))};
  const draftCategoryStatus=categoryModel.status==='unknown'&&selectedCategory
   ? 'unmapped' : categoryModel.status;
+ const weightIssue=packedWeightAvailable
+  ? packedProductWeightIssue(draft.packedWeightGrams,draft.invalidPackedWeight,maxPackedWeightGrams):null;
+ const packedWeightField=packedWeightAvailable?<PackedProductWeightInput grams={draft.packedWeightGrams}
+  maxGrams={maxPackedWeightGrams} highlightMissing={stepError===weightIssue?.reason}
+  invalidText={draft.invalidPackedWeight} example={'e.g. '+examples.weight}
+  onChange={(grams,invalid)=>{setStepError(null);editor.changePackedWeight(grams,invalid);}}/>:null;
  const checks=readinessChecks(draft,categoryModel,editor.saved,!editor.dirty);
  const photos=photoCount(draft,serverUploads);
  const uploadingPhotos=uploads.some(job=>job.file.type.startsWith('image/')&&['waiting','uploading'].includes(job.state));
@@ -147,6 +153,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   { categoryStatus: draftCategoryStatus, returnEligibility: detailText(draft.answers, 'returnEligible'),
     delivery:{mode:detailText(draft.answers,'madeToOrder'),days:detailText(draft.answers,'preparationDays')} }):[];
  if(guided){
+  if(weightIssue)stepIssues[3].unshift(weightIssue);
   if(mediaProblem)stepIssues[0].unshift({field:'coverImage',code:'invalid',reason:mediaProblem});
   if(stepIssues[2].some(issue=>issue.field==='price'&&issue.offerId)){
    stepIssues[2]=stepIssues[2].filter(issue=>issue.field!=='price'||issue.offerId||!['missing','invalid'].includes(issue.code));
@@ -266,7 +273,13 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   const work=await editor.flush();if(!work)return;
   setHelp(work);if(!guided)setStep(2);setMessage('');requestAnimationFrame(()=>helpSection.current?.scrollIntoView({block:'start'}));
  }
- function showDetail(field:string){if(field==='publicBase'){document.querySelector('[aria-label="Publication and price requests"]')?.scrollIntoView({block:'start'});return;}if(guided){moveGuided(stepForProductField(field),{field,reason:''});return;}if(field==='coverImage'){showPhotos();return;}if(['offers','price','compareAtPrice','inventoryQuantity','sellerSku'].includes(field)){showOffers();return;}if(['category','categoryId','nameEn','nameNe','descriptionEn','descriptionNe','condition'].includes(field)){setStep(0);requestAnimationFrame(()=>document.getElementById(primaryDetailInputs[field]??'intake-'+field)?.focus());return;}if(studio&&['materials','countryOfOrigin','size','careInstructions','preparationDays','returnEligible','packageSize','unitContents','packQuantity'].includes(field)){
+ function showDetail(field:string){
+  if(field==='packedWeightGrams'){
+   if(guided)moveGuided(3,{field,reason:weightIssue?.reason??''});
+   else document.getElementById('intake-packedWeightGrams')?.focus();
+   return;
+  }
+  if(field==='publicBase'){document.querySelector('[aria-label="Publication and price requests"]')?.scrollIntoView({block:'start'});return;}if(guided){moveGuided(stepForProductField(field),{field,reason:''});return;}if(field==='coverImage'){showPhotos();return;}if(['offers','price','compareAtPrice','inventoryQuantity','sellerSku'].includes(field)){showOffers();return;}if(['category','categoryId','nameEn','nameNe','descriptionEn','descriptionNe','condition'].includes(field)){setStep(0);requestAnimationFrame(()=>document.getElementById(primaryDetailInputs[field]??'intake-'+field)?.focus());return;}if(studio&&['materials','countryOfOrigin','size','careInstructions','preparationDays','returnEligible','packageSize','unitContents','packQuantity'].includes(field)){
    setStep(1);requestAnimationFrame(()=>{const input=document.getElementById('studio-'+field);input?.scrollIntoView({block:'center'});input?.focus({preventScroll:true});});return;
   }if(productDetailGroups.some(group=>group.fields.some(item=>item.key===field))){setStep(1);setRequestedField(old=>({key:field as ProductDetailKey,token:(old?.token??0)+1}));}else void openHelp();}
  async function runAction(payload:Record<string,unknown>,replaceDraft=false){
@@ -289,6 +302,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   await runAction({action:'send',requestId:crypto.randomUUID(),expectedRevision:String(work.revision),draftId:work.id,versionId:work.versionId,intent,note,...(confirmInitialStock?{confirmInitialStock:true}:{}),...(work.case?{expectedCaseRevision:String(work.case.revision),expectedCaseId:work.case.caseId}:{}),...(work.case&&(work.case.state==='resolved'||work.case.versionId!==work.versionId)?{replaceVersionId:work.case.versionId}:{})});
  }
  async function sendForReview(deferStock=false) {
+  if(weightIssue)return showDetail(weightIssue.field);
   if(operating||pendingAction||sent||(guided&&!readyToSend))return;
   const work=await editor.flush();
   if(!work)return;
@@ -347,6 +361,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   moveGuided(step+1);
  }
  async function finishLater() {
+  if(draft.invalidPackedWeight)return showDetail('packedWeightGrams');
   if (await editor.flush()) window.location.assign('/seller/products?status=draft');
  }
  async function proposalDecision(decision:'accept'|'decline'){
@@ -464,7 +479,9 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
    guidedPrices?.customerPays!=null?`Customer pays ${sellerMoney(guidedPrices.customerPays)}`:null,
    guidedPrices?.youReceive!=null?`You receive ${sellerMoney(guidedPrices.youReceive)}`:null,
    draftStock!==null?`${draftStock} in this draft`:null].filter(Boolean).join(' · ')||summaries[2],
-  [detailText(draft.answers,'unitContents'),detailText(draft.answers,'madeToOrder')==='yes'?'Made to order':null,summaries[3]].filter(Boolean).join(' · '),
+  [detailText(draft.answers,'unitContents'),detailText(draft.answers,'madeToOrder')==='yes'?'Made to order':null,
+   maxPackedWeightGrams!=null&&draft.packedWeightGrams!=null?`Packed weight ${draft.packedWeightGrams/1000} kg`:null,
+   summaries[3]].filter(Boolean).join(' · '),
  ];
  const occasionFields=<ProductGiftOccasions occasions={merchandiseOccasions} selectedIds={selectedOccasions}
   example={examples.occasion} required={guided&&requiredFields.has('occasionIds')}
@@ -765,11 +782,10 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   {guided?<><h2 ref={step===3?guidedHeading:undefined} tabIndex={-1} className="text-lg font-bold">Details &amp; delivery</h2>
    {categoryMessage&&<output className="block text-sm">{categoryMessage}</output>}
    <GuidedProductDetails model={categoryModel} answers={draft.answers} examples={examples} required={requiredFields} requestedField={requestedField}
-    onChange={updateAnswer} materialSuggestions={materialSuggestions} packedWeight={draft.packedWeightGrams} photos={offerPhotos} offers={draft.offers}
+    onChange={updateAnswer} materialSuggestions={materialSuggestions} packedWeightField={packedWeightField} photos={offerPhotos} offers={draft.offers}
     returnWindowDays={returnWindowDays} returnPolicyEnabled={returnPolicyEnabled} questions={guidedQuestions?productQuestions:undefined}
     onChoices={updateGuidedOffers} onOpenOffers={()=>moveGuided(2)} onField={showDetail}
-    onReturn={()=>moveGuided(1,{field:'returnEligible',reason:''})}
-    onPackedWeight={packedWeightAvailable?packedWeightGrams=>editor.change(old=>({...old,packedWeightGrams})):undefined}>
+    onReturn={()=>moveGuided(1,{field:'returnEligible',reason:''})}>
     {privateReferences}
    </GuidedProductDetails>
   </>:<>
@@ -803,7 +819,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   {studio&&!guided?<section className={panelClass+' order-5'} aria-labelledby="delivery-returns"><h2 id="delivery-returns" className="text-lg font-bold">Delivery &amp; returns</h2>
     {!guided&&<div className="grid gap-3 sm:grid-cols-2">
       <label className="grid gap-2 text-sm font-semibold">Ready to send in (days)<input id="studio-preparationDays" inputMode="numeric" value={detailText(draft.answers,'preparationDays')} onChange={event=>updateAnswer('preparationDays',event.target.value)} className={inputClass+' font-normal'} /></label>
-      {packedWeightAvailable?<PackedProductWeightInput grams={draft.packedWeightGrams} onChange={packedWeightGrams=>{if(packedWeightGrams!==(draft.packedWeightGrams??null))editor.change(old=>({...old,packedWeightGrams}));}}/>:null}
+      {packedWeightField}
       <label className="grid gap-2 text-sm font-semibold">Package size <span className="text-xs font-normal text-[#46536F]">Length × width × height with units</span>
         <input id="studio-packageSize" className={inputClass+' font-normal'} value={typeof draft.answers.packageSize==='string'?draft.answers.packageSize:''} onChange={event=>updateAnswer('packageSize',event.target.value)} />
       </label>
@@ -830,8 +846,8 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
     onHelp={()=>void openHelp()} onCompare={()=>void editor.compare()}/>:null}
   {guided?<GuidedBottomBar confirmStock={!!firstCounts} step={step} busy={operating||!!pendingAction||!!editor.comparison} sent={step===4&&sent} canSend={readyToSend&&(!firstProduct||!editor.dirty&&!editor.busy&&!editor.pendingSave)} saved={!!editor.saved&&!editor.dirty&&!editor.pendingSave}
     onFixMedia={mediaProblem?()=>moveGuided(0,{field:'coverImage',reason:mediaProblem}):undefined} mediaBlocksSave={!!editor.mediaError}
-    status={editor.status} error={stepError} missing={redesigned?(stepIssues[step]?.length??stepIssues.flat().length):undefined}
-    onBack={()=>moveGuided(step-1)} onNext={nextGuided} onSave={()=>void editor.flush()}/>:null}
+    status={draft.invalidPackedWeight&&weightIssue?weightIssue.reason:editor.status} error={stepError} missing={redesigned?(stepIssues[step]?.length??stepIssues.flat().length):undefined}
+    onBack={()=>moveGuided(step-1)} onNext={nextGuided} onSave={()=>draft.invalidPackedWeight?showDetail('packedWeightGrams'):void editor.flush()}/>:null}
   {!studio?<div className="flex flex-wrap items-center justify-between gap-3 border-t pt-5"><button type="button" className={buttonClass} disabled={editor.busy||operating||!!pendingAction} onClick={()=>void openHelp()}>Get help with this product</button><div className="flex gap-2">{step>0&&<button type="button" className={buttonClass} onClick={()=>setStep(step-1)}>Back</button>}{step<2&&<button type="button" className={buttonClass} onClick={()=>setStep(step+1)}>Continue</button>}</div></div>:null}
   </div>
   {guided?<aside className={redesigned?'min-w-0 space-y-4':'hidden min-w-0 space-y-4 xl:block'} aria-label="Product preview and progress">
@@ -841,7 +857,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
         customerStatus={redesigned?(offer?.browseOnly?'For browsing only':draftStock===null?'Stock to add':`${draftStock} in this draft.`):undefined} />
     </section><GuidedReadiness complete={completeSteps} issues={redesigned?stepIssues:undefined} onChange={moveGuided}/>
   </aside>:<aside className="min-w-0 space-y-4" hidden={!studio&&step!==2} aria-label="Review product information">
-    <ProductReviewReadiness checks={checks} busy={editor.busy||operating||editor.pendingSave||!!pendingAction||!!editor.comparison} onFocus={showDetail} onReview={()=>void sendForReview()} />
+    <ProductReviewReadiness checks={weightIssue?[{label:'Packed weight',issue:weightIssue},...checks]:checks} busy={editor.busy||operating||editor.pendingSave||!!pendingAction||!!editor.comparison} onFocus={showDetail} onReview={()=>void sendForReview()} />
     <section className={panelClass} aria-labelledby="after-you-send">
       <h2 id="after-you-send" className="font-bold">What happens after you send</h2>
       <StepLine label="Product review progress" className="grid-cols-2 xl:!grid-cols-1" steps={[

@@ -61,7 +61,8 @@ import type { CheckoutPromoQuote } from '@/lib/incentives/types';
 import { normalizePromoCode } from '@/lib/incentives/promo-policy';
 import {calculateBenefitTotals} from '@/lib/incentives/benefit-combinations';
 import type { ReferralCampaign } from '@/lib/db/repositories/wallet';
-import { parseReviewedCheckoutQuote, type NcmDeliveryQuote, type ReviewedCheckoutQuote } from '@/lib/checkout/reviewed-quote';
+import { parseNcmParcelWeight, parseReviewedCheckoutQuote, type NcmDeliveryQuote, type ReviewedCheckoutQuote } from '@/lib/checkout/reviewed-quote';
+import { packedWeightLabel } from '@/lib/shipping/packed-weight';
 
 type CartData = import('@/lib/db/repositories/cart').CartView;
 
@@ -117,6 +118,18 @@ function firstCheckoutIssue(form: HTMLFormElement, step: CheckoutStepNumber, pro
 
 function money(paisa: number): string {
   return formatPaisaExact(paisa).replace(/\.00$/, '');
+}
+
+export function CheckoutParcelWeight({ quote }: { quote?: NcmDeliveryQuote }) {
+  if (quote?.packedWeightGrams === undefined || quote.basePaisa === undefined) return null;
+  const grams = quote.packedWeightGrams;
+  const extra = quote.amountPaisa - quote.basePaisa;
+  return (
+    <p className="text-sm leading-5 text-[#465573]">
+      Estimated packed weight {grams < 1000 ? `${grams} g` : packedWeightLabel(grams)}.
+      {extra > 0 ? ` Delivery includes ${money(extra)} for extra weight.` : null}
+    </p>
+  );
 }
 
 import type {CheckoutPaymentCapabilities} from '@/lib/checkout/payment-capabilities';
@@ -363,10 +376,11 @@ function ScopedCheckoutForm({
           request: ncmQuoteRequest,
           error: typeof result?.error === 'string' ? result.error : 'We could not check delivery fees. Please try again.',
           reason: reason === 'pickup' || reason === 'address' || reason === 'bag' ? reason : 'courier',
-          sellerIds: reason === 'pickup' && Array.isArray(result?.sellerIds) ? result.sellerIds : [],
+          sellerIds: (reason === 'pickup' || reason === 'bag') && Array.isArray(result?.sellerIds) ? result.sellerIds : [],
         });
         return;
       }
+      if (ncmQuotesEnabled) result.quotes.forEach(parseNcmParcelWeight);
       if (!controller.signal.aborted) setNcmQuoteResult({
         request: ncmQuoteRequest, quote: { quotes: result.quotes, deliveryPaisa: result.deliveryPaisa },
       });
@@ -610,6 +624,7 @@ function ScopedCheckoutForm({
   const recoveryOnly = cart.items.length === 0 && retainedAttempt;
   const parcels = groupCheckoutParcels(cart.items);
   const affectedShops = parcels.filter(parcel => currentNcmQuote?.sellerIds?.includes(parcel.sellerId));
+  const quoteForShop = (sellerId: string) => currentNcmQuote?.quote?.quotes.find(row => row.sellerId === sellerId);
   const deliveryBySeller = currentNcmQuote?.quote ? new Map(currentNcmQuote.quote.quotes.map(quote => [quote.sellerId, quote.amountPaisa])) : undefined;
   const parcelCash = delivery && total !== null && !cart.hasUnavailableItems
     ? checkoutParcelCash(parcels, {
@@ -904,7 +919,7 @@ function ScopedCheckoutForm({
             {delivery ? (
               <div className="min-w-0 divide-y divide-[#e3d6c3] rounded-xl border border-[#e3d6c3] bg-white">
                 {parcels.map((parcel, index) => {
-                  const quote = currentNcmQuote?.quote?.quotes.find(row => row.sellerId === parcel.sellerId);
+                  const quote = quoteForShop(parcel.sellerId);
                   const preparation = parcel.preparationDays ?? delivery.preparationDays;
                   const min = preparation + delivery.transitMinDays, max = preparation + delivery.transitMaxDays;
                   return (
@@ -914,6 +929,7 @@ function ScopedCheckoutForm({
                         <div className="min-w-0 wrap-anywhere">
                           <p className="font-semibold">Parcel {index + 1} · {parcel.sellerName}</p>
                           <p className="text-sm text-[#465573]">{quote ? `${quote.originBranch} to ${quote.destinationBranch}` : `Courier delivery to ${district}`}</p>
+                          {ncmQuotesEnabled ? <CheckoutParcelWeight quote={quote} /> : null}
                           <p className="text-sm text-[#205d42]">{paymentMethod !== 'cod' ? `Estimated ${min}–${max} days after payment is verified` : `Estimated arrival: ${formatParcelEstimate(estimateFrom, min, max)}`}</p>
                         </div>
                       </div>
@@ -939,6 +955,8 @@ function ScopedCheckoutForm({
                   {currentNcmQuote.reason !== 'bag' ? <Link href="/contact-us" className={fixLink}>Contact us</Link> : null}
                   {currentNcmQuote.reason === 'pickup' || currentNcmQuote.reason === 'bag'
                     ? <Link href="/cart" className={fixLink}>Review your bag</Link> : null}
+                  {currentNcmQuote.reason === 'bag' && affectedShops.length > 0 ?
+                    <Link href="/contact-us#contact-form-heading" className={fixLink}>Ask for delivery help</Link> : null}
                 </div>
               </div>
             ) : null}
@@ -1170,6 +1188,7 @@ function ScopedCheckoutForm({
                         <h3 id={`checkout-summary-parcel-${index}`} className="wrap-anywhere">Parcel {index + 1} · {parcel.sellerName}</h3>
                         {quoteCharge !== undefined ? <span>Delivery {money(quoteCharge)}</span> : null}
                       </div>
+                      {ncmQuotesEnabled ? <CheckoutParcelWeight quote={quoteForShop(parcel.sellerId)} /> : null}
                       <ul className="space-y-2">
                         {parcel.items.map(item => (
                           <li key={item.id} className="grid min-w-0 grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-2 text-sm">

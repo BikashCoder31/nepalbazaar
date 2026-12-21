@@ -1,9 +1,11 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { packedWeightRange, parsePackedWeightKg } from '@/lib/shipping/packed-weight';
+import { packedWeightMinGrams, packedWeightMaxGrams, parsePackedWeightKg } from '@/lib/shipping/packed-weight';
 
-export function PackedWeightInput({ label, value, onChange, onBlur, disabled, required, invalid, hint, placeholder }: {
+export function PackedWeightInput({ id, label, value, onChange, onBlur, disabled, required, invalid, hint, placeholder, maxLength = 6 }: {
+  id?: string;
+  maxLength?: number;
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -14,10 +16,11 @@ export function PackedWeightInput({ label, value, onChange, onBlur, disabled, re
   hint: string;
   placeholder?: string;
 }) {
-  const inputId = useId();
+  const generatedId = useId();
+  const inputId = id ?? generatedId;
   return <div className="min-w-0 space-y-1.5">
     <label htmlFor={inputId} className="block text-sm font-semibold">{label}</label>
-    <input id={inputId} type="text" inputMode="decimal" autoComplete="off" maxLength={6}
+    <input id={inputId} type="text" inputMode="decimal" autoComplete="off" maxLength={maxLength}
       aria-describedby={`${inputId}-hint`} aria-invalid={invalid || undefined} required={required}
       value={value} placeholder={placeholder} onChange={event => onChange(event.target.value)} onBlur={onBlur} disabled={disabled}
       className="min-h-11 w-full min-w-0 rounded-lg border border-[#D7C4A9] bg-white px-3 py-2 text-base placeholder:text-muted-foreground aria-invalid:border-[#A8232E] disabled:opacity-70" />
@@ -25,19 +28,47 @@ export function PackedWeightInput({ label, value, onChange, onBlur, disabled, re
   </div>;
 }
 
-export function PackedProductWeightInput({ grams, onChange, example }: {
+export function packedProductWeightIssue(grams?: number | null, invalidText?: string, maxGrams?: number | null) {
+  const field = 'packedWeightGrams';
+  if (invalidText) {
+    const range = `${packedWeightMinGrams / 1000} to ${(maxGrams ?? packedWeightMaxGrams) / 1000} kg`;
+    return { field, code: 'invalid' as const, reason: maxGrams === undefined
+      ? `Enter a packed weight from ${range} or leave it blank.`
+      : `Enter a packed weight from ${range}. For 200 g, enter 0.2.` };
+  }
+  if (maxGrams === undefined) return null;
+  if (maxGrams === null) return { field, code: 'policy' as const,
+    reason: 'Hastabazaar needs to check the delivery price settings. Save your draft and contact us for help.' };
+  if (grams == null) return { field, code: 'missing' as const, reason: 'Enter the packed weight in kg so we can price delivery.' };
+  if (grams > maxGrams) return { field, code: 'invalid' as const,
+    reason: `The packed weight is over ${maxGrams / 1000} kg. Check the weight or make a smaller pack.` };
+  return null;
+}
+
+export function PackedProductWeightInput({ grams, invalidText, onChange, example, maxGrams, highlightMissing }: {
   grams?: number | null;
-  onChange: (grams: number | null) => void;
+  invalidText?: string;
+  maxGrams?: number | null;
+  highlightMissing?: boolean;
+  onChange: (grams: number | null, invalidText?: string) => void;
   example?: string;
 }) {
+  // Keep formatting such as "1.0" while typing. The editor owns any invalid text
+  // so changing steps cannot restore an earlier weight or let it be submitted.
   const [entry, setEntry] = useState<string | null>(null);
-  const value = entry ?? (grams == null ? '' : String(grams / 1000));
-  const invalid = value.trim() !== '' && parsePackedWeightKg(value) === null;
-  return <PackedWeightInput label="Packed weight (kg)" value={value} invalid={invalid} placeholder={example}
-    hint={invalid ? packedWeightRange : 'Optional. Include packaging for one item.'}
+  const value = invalidText ?? entry ?? (grams == null ? '' : String(grams / 1000));
+  const issue = packedProductWeightIssue(grams, invalidText, maxGrams);
+  const required = maxGrams !== undefined;
+  const hint = required
+    ? 'Required for review. Weigh one item or pack with its wrapping. For 200 g, enter 0.2. We need this to price delivery.'
+    : 'Optional. Weigh what the buyer gets for one purchase, including the packaging.';
+  return <PackedWeightInput id="intake-packedWeightGrams" label="Packed weight of one item or pack (kg)"
+    value={value} required={required} invalid={issue?.code === 'invalid' || (issue?.code === 'missing' && highlightMissing)}
+    placeholder={example} maxLength={32} hint={issue && issue.code !== 'missing' ? issue.reason : hint}
     onChange={text => {
-      const parsed = parsePackedWeightKg(text);
-      setEntry(text);
-      if (parsed !== null || text.trim() === '') onChange(parsed);
-    }} onBlur={() => { if (!invalid) setEntry(null); }} />;
+      const grams = parsePackedWeightKg(text);
+      const invalid = grams === null && text.trim() !== '';
+      setEntry(invalid ? null : text);
+      onChange(grams, invalid ? text : undefined);
+    }} onBlur={() => setEntry(null)} />;
 }

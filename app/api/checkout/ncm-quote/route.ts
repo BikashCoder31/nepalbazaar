@@ -42,7 +42,7 @@ export async function POST(request: Request): Promise<Response> {
         return json({ error: 'Check your account and bag before asking for a delivery price.', reason: 'bag' },409);
     }
     const { quotes, deliveryPaisa } = await service.quote(db, cart.items.map(item => item.sellerId),
-      { district, municipality: municipality.trim(), locality: locality.trim() });
+      { district, municipality: municipality.trim(), locality: locality.trim() }, false, cart.items);
     const item = cart.items[0];
     if (item.companyOwned && !matchesCompanyDelivery(quotes[0], item.sellerId, {district,municipality},
         cart.itemSubtotalPaisa + deliveryPaisa))
@@ -51,7 +51,7 @@ export async function POST(request: Request): Promise<Response> {
   } catch (error) {
     if (error instanceof NcmQuoteError) return json({
       error: error.message, code: 'ncm_quote_unavailable', reason: error.reason,
-      ...(error.reason === 'pickup' ? { sellerIds: error.sellerIds } : {}),
+      ...(error.sellerIds.length ? { sellerIds: error.sellerIds } : {}),
     }, 503);
     if (error instanceof BodyTooLargeError) return json({ error: 'Quote request is too large.' }, 413);
     if (error instanceof SyntaxError) return json({ error: 'Invalid quote request.' }, 400);

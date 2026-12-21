@@ -49,10 +49,12 @@ void test('product weight is private until publication and is skipped if either 
     const saved = await save('packed-weight-draft', partial.revision, 1275);
     const savedAgain = await save('packed-weight-legacy-client-preserve', saved.revision);
     assert.equal((await getProductWorkspace(f.db, f.ctx.actorId, savedAgain.id)).packedWeightGrams, 1275);
-    const sent = await submitProductIntake(f.db,
-      { ...f.ctx, requestId: 'packed-weight-submit', expectedRevision: String(savedAgain.revision), now: f.now + 20 },
-      { draftId: savedAgain.id, versionId: savedAgain.versionId, expectedCaseId: f.sent.caseId,
-        expectedCaseRevision: String(f.sent.revision), replaceVersionId: f.sent.versionId, intent: 'review', note: '' });
+    const review = { draftId: savedAgain.id, versionId: savedAgain.versionId, expectedCaseId: f.sent.caseId,
+      expectedCaseRevision: String(f.sent.revision), replaceVersionId: f.sent.versionId, intent: 'review' as const, note: '' };
+    const context = { ...f.ctx, requestId: 'packed-weight-submit', expectedRevision: String(savedAgain.revision), now: f.now + 20 };
+    await assert.rejects(submitProductIntake(f.db, context, review, () => 1000), /packed weight/i);
+    const sent = await submitProductIntake(f.db, context, review, () => 15000);
+    assert.deepEqual(await submitProductIntake(f.db, context, review, () => { throw Error('Should replay'); }), sent);
     const work = await getProductPublicationReview(f.db, 'reviewer', sent.caseId);
     assert.equal(f.sqlite.prepare('SELECT packed_weight_grams AS grams FROM products WHERE id=?').get(work.productId)?.grams, null);
     const reason = 'Approve the exact fictional product and packaging details.';

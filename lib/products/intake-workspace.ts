@@ -120,10 +120,10 @@ export async function getProductWorkspace(db:D1Database,actorId:string,id:string
  return {legacy,actorId,...draft,...snapshot,publication,categoryReviewPending,savedAt:head?.revision===draft.revision?head.savedAt:null,versionId:head?.revision===draft.revision?head.id:null,guidance,uploads,proposal:proposal?{...proposal,patch:JSON.parse(proposal.patch) as {answers?:ProductDetailAnswers;categoryId?:string|null;offers?:OfferMatrix;mediaIds?:string[]}}:null,activity,case:work,submitted:work&&frozen?{versionId:work.versionId,kind:frozen.kind,snapshot:JSON.parse(frozen.snapshot) as IntakeSnapshot}:null};
 }
 export interface ProductIntakeSubmission {confirmInitialStock?:true;draftId:string;versionId:string;intent:'review'|'help';note:string;replaceVersionId?:string|null;expectedCaseRevision?:string|null;expectedCaseId?:string|null}
-export async function submitProductIntake(db:D1Database,ctx:CommandContext,input:ProductIntakeSubmission){return submitIntakeVersion(db,ctx,input,false);}
+export async function submitProductIntake(db:D1Database,ctx:CommandContext,input:ProductIntakeSubmission,parcelLimit?:()=>number|undefined){return submitIntakeVersion(db,ctx,input,false,parcelLimit);}
 /** Only a server-retained price snapshot may take this path; it never becomes the private editing head. */
 export async function submitRetainedPriceIntake(db:D1Database,ctx:CommandContext,input:ProductIntakeSubmission){return submitIntakeVersion(db,ctx,input,true);}
-async function submitIntakeVersion(db:D1Database,ctx:CommandContext,input:ProductIntakeSubmission,reviewOnly:boolean){
+async function submitIntakeVersion(db:D1Database,ctx:CommandContext,input:ProductIntakeSubmission,reviewOnly:boolean,parcelLimit?:()=>number|undefined){
  let workspace=await getProductWorkspace(db,ctx.actorId,input.draftId);if(!['review','help'].includes(input.intent)||typeof input.note!=='string'||input.note.length>4000)throw new CategoryContractError('Use the existing draft and a bounded ordinary product note.',400);
  const source={action:'product.intake.received',subjectType:'product_intake',subjectId:input.draftId},receipt=await commandReceipt(db,ctx,source,input);if(receipt.replayed)return receipt.result as {caseId:string;versionId:string;state:string;revision:number};
  if(reviewOnly){
@@ -133,6 +133,12 @@ async function submitIntakeVersion(db:D1Database,ctx:CommandContext,input:Produc
  }
  // A retained price request has its own immutable facts; a later private edit does not replace them.
  if(!workspace.versionId||!reviewOnly&&ctx.expectedRevision!==String(workspace.revision)||workspace.versionId!==input.versionId)throw new CategoryContractError('The saved draft changed. Compare and explicitly send the current version.');
+ // Use the saved version, after replay. Unfinished drafts and requests for help stay available.
+ if(input.intent==='review' && parcelLimit){
+  const maxGrams=parcelLimit();
+  if(maxGrams!==undefined && (!isPackedWeightGrams(workspace.packedWeightGrams)||workspace.packedWeightGrams>maxGrams))
+   throw new CategoryContractError(`Open Details & delivery. Enter the packed weight of one item or pack, from 0.05 to ${maxGrams/1000} kg.`,400);
+ }
  if(workspace.publication?.needsRebase&&input.intent==='review')throw new CategoryContractError('The shop page changed. Compare it with your draft and confirm the new version before you send it again. You can still ask for help.');
  if(input.confirmInitialStock!==undefined&&(input.confirmInitialStock!==true||input.intent!=='review'||reviewOnly))
   throw new CategoryContractError('Only the seller can confirm stock when sending a new product for review.',400);
