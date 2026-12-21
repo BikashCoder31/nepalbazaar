@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, readFile, unlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, realpath, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -10,7 +10,8 @@ import { resolveDisposableStagingPaths, stagingMarker } from '../scripts/staging
 void test('product media activation reuses canonical checkout and staging checks without touching data',async()=>{
   const mediaModule=await import('../scripts/staging/product-watermark-plugin');
   assert.equal(typeof mediaModule.localProductMediaPlugin,'function','Checked local photo activation must exist');
-  const root=await mkdtemp(join(tmpdir(),'hastabazaar-media-guard-'));
+  // Git and the launcher compare canonical paths. On macOS /var points to /private/var.
+  const root=await mkdtemp(join(await realpath(tmpdir()),'hastabazaar-media-guard-'));
   // Keep this tiny temporary history; no existing repository or database is changed.
   const git=(args:string[])=>execFileSync('git',['-C',root,...args],{encoding:'utf8',windowsHide:true}).trim();
   git(['init','--quiet']);await writeFile(join(root,'fixture.txt'),'SIMULATED guard test\n');git(['add','fixture.txt']);

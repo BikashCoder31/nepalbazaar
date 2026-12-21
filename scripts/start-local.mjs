@@ -18,7 +18,7 @@ const localSettings = Object.freeze({
   CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'true',
 });
 
-const forbiddenSettings = /^(?:DEPLOY_TARGET|VERCEL(?:_.*)?|CF_PAGES(?:_.*)?|CLOUDFLARE_ENV|NODE_OPTIONS|VITE_USER_NODE_ENV|HASTABAZAAR_LOCAL_RIDER_DECODER|MEDIA_ROOT|DB_.*|DATABASE_URL|SMTP_.*|CLOUDFLARE_API_.*|CLOUDFLARE_ACCOUNT_ID|CF_API_.*|CF_ACCOUNT_ID|R2_.*|S3_.*|AWS_.*|GOOGLE_CLIENT_.*|STRIPE_.*|PAYPAL_.*|ESEWA_.*|KHALTI_.*|FONEPAY_.*|RESEND_.*|SENDGRID_.*|MAILGUN_.*|NCM_DEMO_API_TOKEN|NCM_API_TOKEN|NCM_API_BASE_URL|NCM_WEBHOOK_KEY|NCM_AUTO_BOOK_STAFF_ID|ORDER_EMAIL_JOB_SECRET|GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|GIT_CONFIG.*|GIT_INDEX_FILE|GIT_OBJECT_DIRECTORY|GIT_ALTERNATE_OBJECT_DIRECTORIES)$/;
+const forbiddenSettings = /^(?:DEPLOY_TARGET|VERCEL(?:_.*)?|CF_PAGES(?:_.*)?|CLOUDFLARE_ENV|NODE_OPTIONS|VITE_USER_NODE_ENV|HASTABAZAAR_LOCAL_RIDER_DECODER|MEDIA_ROOT|DB_.*|DATABASE_URL|SMTP_.*|CLOUDFLARE_API_.*|CLOUDFLARE_ACCOUNT_ID|CF_API_.*|CF_ACCOUNT_ID|R2_.*|S3_.*|AWS_.*|GOOGLE_CLIENT_.*|STRIPE_.*|PAYPAL_.*|ESEWA_.*|KHALTI_.*|FONEPAY_.*|RESEND_.*|SENDGRID_.*|MAILGUN_.*|NCM_DEMO_API_TOKEN|NCM_API_MODE|NCM_API_TOKEN|NCM_API_BASE_URL|NCM_WEBHOOK_KEY|NCM_AUTO_BOOK_STAFF_ID|ORDER_EMAIL_JOB_SECRET|GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|GIT_CONFIG.*|GIT_INDEX_FILE|GIT_OBJECT_DIRECTORY|GIT_ALTERNATE_OBJECT_DIRECTORIES)$/;
 const environmentFiles = ['.env', '.env.local', '.env.development', '.env.development.local', '.dev.vars', '.dev.vars.local', '.dev.vars.development'];
 
 function samePath(left, right) {
@@ -65,6 +65,31 @@ export function createLocalEnvironment(environment) {
   return { ...inherited, ...localSettings };
 }
 
+// Codex supplies temporary Git transport settings even to commands that never
+// contact a remote. Discard only those settings before validating the process.
+// Environment files still go through createLocalEnvironment directly.
+export function createLocalProcessEnvironment(inherited) {
+  const count = inherited.GIT_CONFIG_COUNT;
+  if (!/^[1-9]\d*$/.test(count)) return createLocalEnvironment(inherited);
+  const env = { ...inherited };
+  delete env.GIT_CONFIG_COUNT;
+  for (let i = 0; i < Number(count); i++) {
+    const key = 'GIT_CONFIG_KEY_' + i;
+    const value = 'GIT_CONFIG_VALUE_' + i;
+    const match = /^(credential|http)\.https:\/\/chatgpt(?:-staging)?\.com\/backend-api\/codex\/sites\/git\/\.(\w+)$/.exec(env[key]);
+    const allowed = match?.[1] === 'credential' ? ['helper', 'useHttpPath'] : ['proactiveAuth', 'followRedirects'];
+    if (!match || !allowed.includes(match[2]) || !Object.hasOwn(env, value)) {
+      throw new Error('Unexpected Git configuration in ' + key + '. Check the local terminal settings.');
+    }
+    delete env[key];
+    delete env[value];
+  }
+  if (Object.keys(env).some(name => /^GIT_CONFIG_(KEY|VALUE)_/i.test(name))) {
+    throw new Error('Unexpected Git settings outside GIT_CONFIG_COUNT.');
+  }
+  return createLocalEnvironment(env);
+}
+
 function assertStagingRoot(projectRoot, environment) {
   const configured = environment.HASTABAZAAR_STAGING_ROOT?.trim();
   if (configured && !samePath(resolve(projectRoot, configured), join(projectRoot, '.staging'))) {
@@ -108,9 +133,9 @@ export function assertLocalCheckout(checkout) {
   }
 }
 
-export async function readLocalCheckout(projectRoot, cwd) {
+export async function readLocalCheckout(projectRoot, cwd, env = process.env) {
   const git = (args) => execFileSync('git', ['--no-optional-locks', '-C', projectRoot, ...args], {
-    encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+    env, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
   let configuredRoot;
   let baseline;
@@ -133,7 +158,7 @@ export async function readLocalCheckout(projectRoot, cwd) {
     baselineIsAncestor: false,
   };
   const ancestry = spawnSync('git', ['--no-optional-locks', '-C', projectRoot, 'merge-base', '--is-ancestor', baseline, checkout.head], {
-    windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+    env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   checkout.baselineIsAncestor = ancestry.status === 0;
   assertLocalCheckout(checkout);
@@ -229,10 +254,10 @@ export async function checkLocalData(projectRoot, environment) {
 async function main() {
   const checkOnly = parseLocalArguments(process.argv.slice(2));
   assertLocalNodeVersion(process.versions.node);
-  const environment = createLocalEnvironment(process.env);
+  const environment = createLocalProcessEnvironment(process.env);
   const projectRoot = await realpath(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
   assertStagingRoot(projectRoot, environment);
-  const checkout = await readLocalCheckout(projectRoot, process.cwd());
+  const checkout = await readLocalCheckout(projectRoot, process.cwd(), environment);
   await verifyLocalEnvironmentFiles(projectRoot);
   const data = await checkLocalData(projectRoot, environment);
   const cli = join(projectRoot, 'node_modules', 'vinext', 'dist', 'cli.js');
