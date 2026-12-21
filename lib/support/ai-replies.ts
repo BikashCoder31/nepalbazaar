@@ -32,7 +32,7 @@ export async function supportAiStatus(
     : settingVersion;
   if (!version) return 'off';
   if (!config) return 'setup_needed';
-  const pause = await database.prepare('SELECT 1 AS paused FROM request_rate_limits WHERE key=? AND expires_at>?')
+  const pause = await database.prepare('SELECT 1 AS paused FROM request_rate_limits WHERE `key`=? AND expires_at>?')
     .bind(limitKey(version), now).first();
   return pause ? 'limited' : 'ready';
 }
@@ -49,10 +49,11 @@ async function pauseSupportAi(database: D1Database, version: string, now: number
   const expiresAt = quotaCodes.has(body?.error?.code ?? '')
     ? Number.MAX_SAFE_INTEGER
     : now + Math.max(1, retrySeconds) * 1_000;
-  await database.prepare(`INSERT INTO request_rate_limits (key, request_count, window_started_at, expires_at)
-    VALUES (?,1,?,?) ON CONFLICT(key) DO UPDATE SET
-    expires_at = CASE WHEN request_rate_limits.expires_at < ? THEN ? ELSE request_rate_limits.expires_at END`)
-    .bind(limitKey(version), now, expiresAt, expiresAt, expiresAt).run();
+  // Concurrent responses must never shorten a longer pause for this setting.
+  const pauseSql = 'dialect' in database && database.dialect === 'mariadb'
+    ? 'INSERT INTO request_rate_limits (`key`, request_count, window_started_at, expires_at) VALUES (?,1,?,?) ON DUPLICATE KEY UPDATE expires_at=GREATEST(expires_at,VALUES(expires_at))'
+    : 'INSERT INTO request_rate_limits (`key`, request_count, window_started_at, expires_at) VALUES (?,1,?,?) ON CONFLICT(`key`) DO UPDATE SET expires_at=MAX(request_rate_limits.expires_at,excluded.expires_at)';
+  await database.prepare(pauseSql).bind(limitKey(version), now, expiresAt).run();
 }
 
 function publicSupportInstructions(question: string) {

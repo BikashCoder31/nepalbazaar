@@ -35,6 +35,7 @@ export const artifactNativePlan = Object.freeze([
   { file:'tests/pricing-schema-readiness-native.test.ts', expected:1 },
   { file:'tests/fee-waiver-native.test.ts', expected:5 },
   ...['catchup','rollback','repair'].map(scenario => ({file:'tests/form-health-maria-native.test.ts', expected:1, scenario})),
+  { file:'tests/support-ai-native.test.ts', expected:1, packagedHelp:true },
   { file:'tests/customer-fee-native.test.ts', expected:29, recovery:true },
 ]);
 
@@ -231,7 +232,8 @@ async function main() {
           await assertSelectedConstraints(connection,selected.manifest);
           const adapter=nativeReadinessAdapter(connection);
           assert.deepEqual(await inspectReadiness(adapter,'mariadb',selected.manifest),{ready:true,missing:[]});
-          const feeNativeMediaManifestSha256=await runChild(target.file,target.expected,target.scenario);
+          const feeNativeMediaManifestSha256=await runChild(target.file,target.expected,target.scenario,
+            target.packagedHelp ? {HASTABAZAAR_HELP_PACKAGE:packageRoot} : {});
           if(target.recovery)await withExternalPolicyTemporary(project,policyTempParent,async policyTemporary=>{
             await runChild('tests/hosted-security-native.test.ts',1,undefined,policyTemporary);
             await owned();
