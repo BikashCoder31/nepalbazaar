@@ -1,3 +1,4 @@
+import { newerPackedWeight } from './packed-weight-corrections';
 import {productReviewContext} from './review-context';
 import {reviewPriceReferences} from './review-price-references';
 import {getProductStockAllocations} from './stock-summary';
@@ -24,9 +25,9 @@ import { packedWeightSchemaAvailable } from '../shipping/packed-weight-storage';
 export {rebaseProductWorkspace} from './publication-candidates';
 export {submitProductPriceRevision,getRetainedProductPriceRequests} from './price-revision';
 
-type Candidate={versionId:string;productId:string;caseId:string;workspaceVersionId:string;offerVersionId:string;categoryVersionId:string;baseVersionId:string|null;draftId:string;sellerId:string;ownerId:string;snapshotJson:string;caseRevision:number;caseState:string;caseVersionId:string};
+type Candidate={savedAt:number;versionId:string;productId:string;caseId:string;workspaceVersionId:string;offerVersionId:string;categoryVersionId:string;baseVersionId:string|null;draftId:string;sellerId:string;ownerId:string;snapshotJson:string;caseRevision:number;caseState:string;caseVersionId:string};
 async function candidateSource(db:D1Database,caseId:string,versionId?:string){
- return db.prepare(`SELECT c.id AS versionId,c.product_id AS productId,c.case_id AS caseId,c.workspace_version_id AS workspaceVersionId,c.offer_version_id AS offerVersionId,c.category_version_id AS categoryVersionId,c.base_version_id AS baseVersionId,ic.draft_id AS draftId,d.seller_id AS sellerId,d.owner_id AS ownerId,v.snapshot_json AS snapshotJson,ic.revision AS caseRevision,ic.state AS caseState,ic.version_id AS caseVersionId
+ return db.prepare(`SELECT v.created_at AS savedAt,c.id AS versionId,c.product_id AS productId,c.case_id AS caseId,c.workspace_version_id AS workspaceVersionId,c.offer_version_id AS offerVersionId,c.category_version_id AS categoryVersionId,c.base_version_id AS baseVersionId,ic.draft_id AS draftId,d.seller_id AS sellerId,d.owner_id AS ownerId,v.snapshot_json AS snapshotJson,ic.revision AS caseRevision,ic.state AS caseState,ic.version_id AS caseVersionId
  FROM product_publication_candidates c JOIN product_intake_cases ic ON ic.id=c.case_id JOIN product_intake_drafts d ON d.id=ic.draft_id JOIN product_intake_workspace_versions v ON v.id=c.workspace_version_id JOIN product_publication_heads h ON h.product_id=c.product_id
  WHERE c.case_id=? AND ${versionId?'c.id=?':'c.workspace_version_id=ic.version_id'} ORDER BY CASE WHEN c.id=h.pending_version_id THEN 2 WHEN c.id=h.current_version_id THEN 1 ELSE 0 END DESC,c.created_at DESC,c.id DESC LIMIT 1`).bind(...(versionId?[caseId,versionId]:[caseId])).first<Candidate>();
 }
@@ -171,7 +172,10 @@ export async function reviewProductPublication(db:D1Database,ctx:CommandContext,
    const current=omittedDiscountOfferIds.has(row.id)?{...row,compareAt:''}:row;
    statements.push(db.prepare('INSERT INTO product_offer_current(offer_id,product_id,version_id,offer_json) VALUES(?,?,?,?)').bind(row.id,candidate.productId,candidate.offerVersionId,JSON.stringify(current)));
   }
-  const weight=snapshot.packedWeightGrams;
+  // Price-only edits and old submissions cannot undo a later staff correction.
+  const preserveWeight = snapshot.priceRequest || (head.currentVersionId &&
+    await newerPackedWeight(db,candidate.draftId,candidate.savedAt)!==undefined);
+  const weight=preserveWeight ? undefined : snapshot.packedWeightGrams;
   const packedWeightGrams=(weight===null||isPackedWeightGrams(weight))&&await packedWeightSchemaAvailable(db)?weight:undefined;
   if(packedWeightGrams!==undefined)statements.push(db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,reason,next_json,request_id,created_at)
     SELECT ?,?,'product.packed_weight.published','product',id,?,?,?,? FROM products

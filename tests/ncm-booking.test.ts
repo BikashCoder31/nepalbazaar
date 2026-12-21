@@ -61,8 +61,7 @@ void test('one parcel uses its short order number and split parcels have stable 
   assert.equal(await ncmVendorReference({...one,singleParcel:false}), a);
 });
 
-async function fakeBooking(kind: 'auto_timeout'|'auto_ambiguous'|'ok'|'timeout'|'rejected'|'mode_off'|'mismatched'|'returned', changeFee = false) {
-  const f = await manualOrderFixture({method:'cod'});
+function installPackedOrder(f: Awaited<ReturnType<typeof manualOrderFixture>>) {
   installFixtureTables(f.sqlite);
   installNcmFixtureTables(f.sqlite);
   f.sqlite.exec(`ALTER TABLE products ADD COLUMN packed_weight_grams INTEGER;
@@ -86,6 +85,19 @@ async function fakeBooking(kind: 'auto_timeout'|'auto_ambiguous'|'ok'|'timeout'|
   const pickup = f.sqlite.prepare("SELECT id FROM seller_operational_addresses WHERE seller_id=? AND purpose='pickup'").get(sellerId)!;
   f.sqlite.prepare("INSERT INTO ncm_pickup_branches VALUES(?,'ncm',1,'KATHMANDU',1)").run(pickup.id!);
   f.sqlite.prepare("UPDATE seller_profiles SET support_phone='+9779812345600' WHERE id=?").run(sellerId);
+  return sellerId;
+}
+
+async function connectCourier(f: Awaited<ReturnType<typeof manualOrderFixture>>, runtime: unknown) {
+  const fingerprint = await ncmConnectionFingerprint(ncmApiConfiguration(runtime)!);
+  f.sqlite.prepare(`INSERT INTO ncm_partner_settings(partner_id,connection_fingerprint,assigned_branches_json,branches_json,connected_at,package_name,updated_at)
+    VALUES('ncm',?,? ,?,1,'Fixture art',1)`).run(fingerprint,JSON.stringify(['KATHMANDU']),
+    JSON.stringify([{name:'GODAWARI',district:'Lalitpur',areas:['Godawari']}]));
+}
+
+async function fakeBooking(kind: 'auto_timeout'|'auto_ambiguous'|'ok'|'timeout'|'rejected'|'mode_off'|'mismatched'|'returned', changeFee = false) {
+  const f = await manualOrderFixture({method:'cod'});
+  const sellerId = installPackedOrder(f);
   let requests = 0;
   let fee = '110.25', rateChecks = 0;
   const tickets: Array<{ticket_type:string;branch:string;message:string}> = [];
@@ -139,10 +151,7 @@ async function fakeBooking(kind: 'auto_timeout'|'auto_ambiguous'|'ok'|'timeout'|
     const address = server.address();
     assert.ok(address && typeof address === 'object');
     const runtime = {NCM_API_BASE_URL:`http://127.0.0.1:${address.port}`,NCM_API_TOKEN:'fixture-token',HASTABAZAAR_RUNTIME_ENV:'test'};
-    const fingerprint = await ncmConnectionFingerprint(ncmApiConfiguration(runtime)!);
-    f.sqlite.prepare(`INSERT INTO ncm_partner_settings(partner_id,connection_fingerprint,assigned_branches_json,branches_json,connected_at,package_name,updated_at)
-      VALUES('ncm',?,? ,?,1,'Fixture art',1)`).run(fingerprint,JSON.stringify(['KATHMANDU']),
-      JSON.stringify([{name:'GODAWARI',district:'Lalitpur',areas:['Godawari']}]));
+    await connectCourier(f,runtime);
     if (kind === 'auto_timeout' || kind === 'auto_ambiguous') {
       const config = {...runtime,NCM_AUTO_BOOK_STAFF_ID:'reviewer'};
       const run = () => bookReadyNcmParcels(f.db,config);
@@ -339,3 +348,83 @@ for (const kind of ['ok','timeout','rejected','mode_off','mismatched','returned'
 
 void test('Dispatch blocks a changed or unavailable NCM fee until staff review it without changing customer cash',
   () => fakeBooking('ok', true));
+
+void test('Dispatch prices the packed parcel and stops stale weights without changing customer cash', async t => {
+  const f = await manualOrderFixture({method:'cod'});
+  t.after(() => f.dispose());
+  const sellerId = installPackedOrder(f);
+  const runtime = {NCM_API_BASE_URL:'http://127.0.0.1:3120',NCM_API_TOKEN:'fixture-token',HASTABAZAAR_RUNTIME_ENV:'test'};
+  await connectCourier(f,runtime);
+  await prepareSellerParcels(f.db,{orderId:f.orderId,actorId:'reviewer',requestId:'weight-ready',now:Date.now()});
+  const [parcel] = await readDispatchParcels(f.db,{orderId:f.orderId,sellerId});
+  const selection = {orderId:f.orderId,sellerId,jobId:parcel.jobId,version:parcel.version};
+  const config = {...runtime, HB_NCM_WEIGHT_TARIFF:JSON.stringify({includedGrams:1500,extraBpsPerKg:5000,maxGrams:15000})};
+  const cash = () => f.sqlite.prepare(`SELECT grand_total_paisa,current_total_paisa,delivery_charge_paisa,current_delivery_paisa,
+    delivery_rate_snapshot_json FROM orders WHERE id=?`).get(f.orderId);
+  const accepted = cash();
+  const weigh = (grams: number) => f.sqlite.prepare('UPDATE seller_parcel_weights SET weight_grams=? WHERE order_id=? AND seller_id=?')
+    .run(grams,f.orderId,sellerId);
+  const service = f.sqlite.prepare("UPDATE ncm_partner_settings SET delivery_type=? WHERE partner_id='ncm'");
+  let type = 'Pickup/Collect';
+  let changeDuringRate = false;
+  let requests = 0;
+  t.mock.method(globalThis,'fetch',async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    assert.equal(url.origin,runtime.NCM_API_BASE_URL);
+    assert.equal(init?.method,'GET');
+    assert.equal(url.pathname,'/api/v1/shipping-rate');
+    assert.deepEqual([...url.searchParams],[['creation','KATHMANDU'],['destination','GODAWARI'],['type',type]]);
+    requests++;
+    if (changeDuringRate) weigh(2700);
+    return Response.json({charge:'170.00'});
+  });
+  const review = () => getNcmBookingDraft(f.db,config,selection,'ncm');
+  weigh(2500);
+  for (const [serviceName,rateType] of [['Branch2Door','Send'],['Door2Branch','D2B'],['Branch2Branch','B2B']]) {
+    type = rateType;
+    service.run(serviceName);
+    assert.equal((await review()).chargePaisa,17_000);
+  }
+  type = 'Pickup/Collect';
+  service.run('Door2Door');
+  const legacy = await getNcmBookingDraft(f.db,runtime,selection,'ncm');
+  assert.equal(legacy.chargePaisa,17_000);
+  const draft = await review();
+  assert.equal(draft.chargePaisa,25_500);
+  assert.equal(draft.weightGrams,2500);
+  assert.equal(draft.codPaisa,f.order.grandTotalPaisa);
+  assert.notEqual(draft.reviewKey,legacy.reviewKey);
+  assert.ok(draft.reviewKey);
+  const requestId = 'weight-reviewed';
+  const validated = await validateSellerFormSubmission(f.db,'staff.parcel-control',1,[],requestId);
+  const form = {requestId,versionId:validated.versionId,answers:validated.answers};
+  const book = () => bookWithNcm(f.db,config,'reviewer',{
+    selection,partnerId:'ncm',destinationBranch:'GODAWARI',reviewKey:draft.reviewKey!,requestId,form,
+  });
+  weigh(1501);
+  assert.equal((await review()).chargePaisa,17_008);
+  await assert.rejects(book,{status:409,message:/fee changed/i});
+  weigh(15001);
+  await assert.rejects(review,{status:409,message:/packed weight.*NCM.*Hastabazaar/});
+  await assert.rejects(book,{status:409,message:/packed weight.*NCM.*Hastabazaar/});
+  weigh(2500);
+  await assert.rejects(getNcmBookingDraft(f.db,{...config,HB_NCM_WEIGHT_TARIFF:'bad'},selection,'ncm'),
+    {status:409,message:/delivery price settings/});
+  // Stop even a valid attempt at the first insert, before any booking or pickup.
+  let reachedInsert = 0;
+  f.sqlite.function('record_attempt',() => ++reachedInsert);
+  f.sqlite.exec(`CREATE TRIGGER stop_fixture BEFORE INSERT ON ncm_bookings BEGIN
+    SELECT record_attempt(); SELECT RAISE(ABORT,'Stop at the booking boundary'); END`);
+  changeDuringRate = true;
+  await assert.rejects(book,{status:409,message:/parcel changed/i});
+  assert.equal(reachedInsert,0);
+  changeDuringRate = false;
+  weigh(2500);
+  await assert.rejects(book,{status:409,message:/parcel changed/i});
+  assert.equal(reachedInsert,1, 'a current weight and item count must pass the guard');
+  assert.equal(requests,11);
+  assert.deepEqual(cash(),accepted);
+  assert.equal(f.sqlite.prepare('SELECT cod_due_paisa AS due FROM shipping_parcels WHERE shipping_job_id=?').get(parcel.jobId!)?.due,draft.codPaisa);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM ncm_bookings').get()?.n,0);
+  assert.equal(f.sqlite.prepare("SELECT COALESCE(SUM(used),0) n FROM ncm_api_daily_usage WHERE bucket='create'").get()?.n,0);
+});

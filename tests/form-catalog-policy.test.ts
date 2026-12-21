@@ -13,6 +13,7 @@ void test('fixed product options and runtime controls use their real save routes
   for (const [path, ids, route, audience] of [
     ['components/seller/colour-size-choices.tsx', ['seller.product-options', 'seller.product-options'], '/api/seller/product-intakes/workspace', 'seller'],
     ['components/seller/guided-product-offers.tsx', ['seller.product-options', 'seller.product-options'], '/api/seller/product-intakes/workspace', 'seller'],
+    ['components/admin/product-packed-weight.tsx', ['staff.product-packed-weight'], '/api/admin/products/:id/packed-weight', 'super_admin'],
     ['components/admin/runtime-controls.tsx', ['staff.maintenance-window', 'staff.automatic-logout'], '/api/admin/runtime-controls', 'super_admin'],
   ] as const) {
     assert.deepEqual(sites.filter(site => site.path === path).map(site => site.formId), ids);

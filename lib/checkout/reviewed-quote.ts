@@ -7,6 +7,8 @@ export interface NcmDeliveryQuote {
   originBranch: string;
   destinationBranch: string;
   amountPaisa: number;
+  packedWeightGrams?: number;
+  basePaisa?: number;
 }
 
 export type NcmDemoDeliveryQuote = NcmDeliveryQuote;
@@ -47,6 +49,22 @@ export class ReviewedCheckoutChangedError extends Error {
       'Your checkout quote or policies changed. Reload checkout and review the updated total and terms before placing a new order.',
     );
   }
+}
+
+// Older quotes have neither field. Keep their serialized form unchanged on replay.
+export function parseNcmParcelWeight(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ReviewedCheckoutChangedError();
+  const row = value as Record<string, unknown>;
+  const hasWeight = Object.hasOwn(row, 'packedWeightGrams');
+  const hasBase = Object.hasOwn(row, 'basePaisa');
+  if (!hasWeight && !hasBase) return undefined;
+  const { packedWeightGrams, basePaisa, amountPaisa } = row;
+  if (!hasWeight || !hasBase ||
+    typeof packedWeightGrams !== 'number' || !Number.isSafeInteger(packedWeightGrams) || packedWeightGrams <= 0 ||
+    typeof basePaisa !== 'number' || !Number.isSafeInteger(basePaisa) || basePaisa <= 0 ||
+    typeof amountPaisa !== 'number' || !Number.isSafeInteger(amountPaisa) || basePaisa > amountPaisa)
+    throw new ReviewedCheckoutChangedError();
+  return { packedWeightGrams, basePaisa };
 }
 
 export function parseReviewedCheckoutQuote(
@@ -141,7 +159,11 @@ export function parseReviewedCheckoutQuote(
       const row = quote as Record<string, unknown>;
       const sellerId = identifier(row.sellerId);
       if (!sellers.delete(sellerId)) return fail();
-      return { sellerId, originBranch: branch(row.originBranch), destinationBranch: branch(row.destinationBranch), amountPaisa: amount(row.amountPaisa) };
+      return {
+        sellerId, originBranch: branch(row.originBranch), destinationBranch: branch(row.destinationBranch),
+        amountPaisa: amount(row.amountPaisa),
+        ...(q.ncmQuotes !== undefined ? parseNcmParcelWeight(row) : undefined),
+      };
     }).sort((a, b) => a.sellerId.localeCompare(b.sellerId));
     if (quotes.reduce((sum, quote) => sum + BigInt(quote.amountPaisa), BigInt(0)) !== BigInt(deliveryPaisa)) return fail();
   }

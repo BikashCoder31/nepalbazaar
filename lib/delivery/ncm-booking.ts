@@ -8,6 +8,7 @@ import { staffMutationGuard } from '../db/repositories/staff-mutation-guard';
 import { operateParcel, prepareSellerParcels, type ParcelOperation } from '../operations/parcels';
 import { NcmApiError, ncmOrderId, ncmRupeesToPaisa, type NcmOrderInput } from '../shipping/nepal-can-move';
 import { activeNcmConnection, ncmSchemaAvailable, ncmTransactionGuard, suggestNcmBranch } from './ncm-settings';
+import { ncmWeightTariff, ncmParcelPrice } from './ncm-weight-price';
 import { ncmDailyLimit, ncmUsageStatements, ncmUsedToday, reserveNcmUsage } from './ncm-usage';
 import { collectsAtDoor, pickupContact, pickupFingerprint, pickupStatus, plannedPickupMatches,
   sendSellerPickup, type PickupLocation, type PickupStatus } from './ncm-pickup';
@@ -174,23 +175,36 @@ async function reviewParcel(db: D1Database, context: Context, selection: Courier
   return {draft, payload, fingerprint, location:options, pickupId: options.pickupId, pickupUpdatedAt: Number(options.pickupUpdatedAt), addressJson: options.addressJson};
 }
 
-async function checkBookingRate(db:D1Database, context:Context, parcel:Awaited<ReturnType<typeof reviewParcel>>) {
-  const {pickupBranch,destinationBranch,deliveryType}=parcel.draft;
+async function checkBookingRate(db:D1Database, runtime:unknown, context:Context, parcel:Awaited<ReturnType<typeof reviewParcel>>) {
+  const {pickupBranch,destinationBranch,deliveryType,weightGrams}=parcel.draft;
   if (!destinationBranch) return {chargePaisa:null, reviewKey:null};
+  let tariff: ReturnType<typeof ncmWeightTariff>;
+  try {
+    tariff = deliveryType === 'Door2Door' ? ncmWeightTariff(runtime) : null;
+  } catch {
+    throw new NcmBookingError('The delivery price settings need a check. Ask a Hastabazaar admin to fix them before booking.');
+  }
   if (!await reserveNcmUsage(db, 'view', 1, Date.now()) || !await settingsStillActive(db, context))
     throw new NcmBookingError('NCM rate checks are unavailable. Check the delivery fee before booking.');
-  let charge: number;
+  let base: number;
   try {
-    charge = await context.client.shippingRate(pickupBranch,destinationBranch,deliveryType);
+    base = await context.client.shippingRate(pickupBranch,destinationBranch,deliveryType);
   } catch (error) {
     if (!(error instanceof NcmApiError)) throw error;
     // A failed quote happens before creation. No parcel needs recovery.
     throw new NcmBookingError('NCM could not confirm the delivery fee. Refresh Dispatch and check the fee before booking.');
   }
-  if (parcel.location.companyOwned && charge!==COMPANY_SALE_PRICE.deliveryPaisa)
+  let charge: number;
+  try {
+    charge = tariff ? ncmParcelPrice(base,weightGrams,tariff) : base;
+  } catch {
+    throw new NcmBookingError('Check the packed weight. Ask NCM for the price and contact Hastabazaar before booking. Keep the customer’s total the same.');
+  }
+  if (parcel.location.companyOwned && (base!==COMPANY_SALE_PRICE.deliveryPaisa || charge!==COMPANY_SALE_PRICE.deliveryPaisa))
     throw new NcmBookingError('The delivery fee has changed. Check the price with Nepal Can Move before booking.');
   // The staff quote is a courier cost. Never add a change to the customer's bill.
-  const reviewKey = await sha256([parcel.payload, parcel.draft.items, parcel.pickupId, parcel.pickupUpdatedAt, parcel.fingerprint, charge]);
+  const price = tariff ? {base, charge, weightGrams, tariff} : charge;
+  const reviewKey = await sha256([parcel.payload, parcel.draft.items, parcel.pickupId, parcel.pickupUpdatedAt, parcel.fingerprint, price]);
   return {chargePaisa:charge, reviewKey};
 }
 
@@ -199,7 +213,7 @@ export async function getNcmBookingDraft(db: D1Database, runtime: unknown, selec
   const prior = await ncmBookingForParcel(db, selection.orderId, selection.sellerId);
   if (prior && prior.state !== 'rejected') throw existingBookingError(prior, Date.now());
   const draft = await reviewParcel(db, context, selection, branch, prior?.vendorReference);
-  return {...draft.draft, ...await checkBookingRate(db,context,draft)};
+  return {...draft.draft, ...await checkBookingRate(db,runtime,context,draft)};
 }
 
 function existingBookingError(booking: NcmBookingRow, now: number) {
@@ -276,7 +290,7 @@ export async function bookWithNcm(db: D1Database, runtime: unknown, actorId: str
     throw new NcmBookingError('The parcel or booking details changed. Check the details again.');
   if (reviewed.location.companyOwned && input.automatic)
     throw new NcmBookingError('A staff member must check and book this company parcel.');
-  const quote = await checkBookingRate(db,context,reviewed);
+  const quote = await checkBookingRate(db,runtime,context,reviewed);
   if (quote.reviewKey !== input.reviewKey)
     throw new NcmBookingError('The parcel details or NCM fee changed. Refresh Dispatch and check the details and fee before booking.');
   if (input.automatic && (!reviewed.fingerprint || !await plannedPickupMatches(db,selection.orderId,
@@ -293,7 +307,10 @@ export async function bookWithNcm(db: D1Database, runtime: unknown, actorId: str
       db.prepare('UPDATE shipping_parcels SET version=version WHERE shipping_job_id=?').bind(jobId),
       db.prepare('UPDATE delivery_partners SET revision=revision WHERE id=?').bind(partnerId),
       ...ncmTransactionGuard(db, `EXISTS(SELECT 1 FROM shipping_jobs j JOIN shipping_parcels p ON p.shipping_job_id=j.id
+        JOIN seller_parcel_weights w ON w.order_id=j.order_id AND w.seller_id=j.seller_id
         JOIN orders o ON o.id=j.order_id WHERE j.id=? AND j.order_id=? AND j.seller_id=? AND p.version=?
+        AND w.weight_grams=? AND w.item_count=(SELECT COUNT(*) FROM order_items items
+          WHERE items.order_id=j.order_id AND items.seller_id=j.seller_id AND items.fulfillment_status<>'cancelled')
         AND j.status IN ('pickup_requested','label_pending','label_ready','pickup_scheduled')
         AND j.direction='outbound' AND p.method IS NULL AND j.tracking_code IS NULL
         AND o.status IN ('confirmed','packing','ready_for_pickup','dispatched') AND o.shipping_address_json=?
@@ -308,7 +325,7 @@ export async function bookWithNcm(db: D1Database, runtime: unknown, actorId: str
           WHERE m.pickup_address_id=? AND a.updated_at=? AND m.address_updated_at=a.updated_at AND m.partner_id=? AND m.branch=?)
         AND EXISTS(SELECT 1 FROM delivery_partners p JOIN ncm_partner_settings s ON s.partner_id=p.id
           WHERE p.id=? AND p.status='in_use' AND p.booking_mode='api' AND s.connection_fingerprint=? AND s.revision=?)`,
-        jobId, selection.orderId, selection.sellerId, version, reviewed.addressJson, reviewed.draft.codPaisa, selection.orderId,
+        jobId, selection.orderId, selection.sellerId, version, reviewed.draft.weightGrams, reviewed.addressJson, reviewed.draft.codPaisa, selection.orderId,
         selection.orderId, selection.sellerId, selection.orderId, selection.sellerId, selection.orderId, selection.sellerId,
         reviewed.pickupId, reviewed.pickupUpdatedAt, partnerId, reviewed.draft.pickupBranch,
         partnerId, context.settings.fingerprint, context.settings.revision),

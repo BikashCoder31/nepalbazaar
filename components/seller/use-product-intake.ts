@@ -23,6 +23,8 @@ async function response<T>(request:Promise<Response>,action?:'save'):Promise<T>{
  }
  return data;
 }
+// This text belongs only to the open editor. Never include it in a save.
+type ProductDraft = IntakeSnapshot & { invalidPackedWeight?: string };
 type RejectedMedia={ids:string;message:string};
 const mediaKey=(draft:IntakeSnapshot)=>JSON.stringify([...draft.mediaIds].sort());
 function attachmentError(draft:IntakeSnapshot,saved:ProductWorkspace|null,rejected:RejectedMedia|null){
@@ -32,7 +34,7 @@ function attachmentError(draft:IntakeSnapshot,saved:ProductWorkspace|null,reject
 }
 export function useProductIntake(initial:ProductWorkspace|null,actorId=initial?.actorId,guided=false){
  const actorHeaders=useMemo(()=>{const headers:Record<string,string>={};if(actorId)headers['X-Hastabazaar-Actor']=actorId;return headers;},[actorId]);
- const [draft,setDraft]=useState<IntakeSnapshot>(()=>initial?snapshot(initial):blank()),[saved,setSaved]=useState(initial),[status,setStatus]=useState(initial?'Saved':'Not saved yet'),[busy,setBusy]=useState(false),[editCount,setEditCount]=useState(0),[comparison,setComparison]=useState<ProductWorkspace|null>(null),[accessDenied,setAccessDenied]=useState(false),[baseline,setBaseline]=useState<IntakeSnapshot|null>(()=>initial?snapshot(initial):null),[pendingSave,setPendingSave]=useState(false);
+ const [draft,setDraft]=useState<ProductDraft>(()=>initial?snapshot(initial):blank()),[saved,setSaved]=useState(initial),[status,setStatus]=useState(initial?'Saved':'Not saved yet'),[busy,setBusy]=useState(false),[editCount,setEditCount]=useState(0),[comparison,setComparison]=useState<ProductWorkspace|null>(null),[accessDenied,setAccessDenied]=useState(false),[baseline,setBaseline]=useState<IntakeSnapshot|null>(()=>initial?snapshot(initial):null),[pendingSave,setPendingSave]=useState(false);
  const draftRef=useRef(draft),savedRef=useRef(saved),savedSnapshot=useRef(initial?snapshot(initial):null),dirty=useRef(false),generation=useRef(0),mounted=useRef(true),blocked=useRef(false);
  const pending=useRef<{payload:Record<string,unknown>;snapshot:IntakeSnapshot;generation:number}|null>(null),flight=useRef<Promise<ProductWorkspace|null>|null>(null);
  const [rejectedMedia,setRejectedMedia]=useState<RejectedMedia|null>(null);
@@ -41,9 +43,13 @@ export function useProductIntake(initial:ProductWorkspace|null,actorId=initial?.
  function change(next:IntakeSnapshot|((old:IntakeSnapshot)=>IntakeSnapshot)){
   const value=typeof next==='function'?next(draftRef.current):next;draftRef.current=value;generation.current++;dirty.current=JSON.stringify(value)!==JSON.stringify(savedSnapshot.current);setDraft(value);setEditCount(generation.current);if(!pending.current&&!blocked.current)setStatus(dirty.current?'Unsaved changes':'Saved');
  }
+ function changePackedWeight(packedWeightGrams:number|null,invalidPackedWeight?:string){
+  change(old=>({...old,packedWeightGrams,invalidPackedWeight}));
+ }
  const remember=useCallback((work:ProductWorkspace)=>{if(!mounted.current||actorId&&work.actorId!==actorId)return;savedRef.current=work;setSaved(work);const url=new URL(window.location.href);url.searchParams.set('draftId',work.id);window.history.replaceState(window.history.state,'',url);},[actorId]);
  const fetchSaved=useCallback(async function fetchSaved(id:string){return response<ProductWorkspace>(fetch(endpoint+'?draftId='+encodeURIComponent(id),{cache:'no-store',headers:actorHeaders}));},[actorHeaders]);
  const saveOnce=useCallback(async function saveOnce():Promise<ProductWorkspace|null>{
+  if(draftRef.current.invalidPackedWeight)return null;
   if(flight.current)return flight.current;
   if(!pending.current&&!blocked.current){
    const current=draftRef.current;
@@ -92,7 +98,7 @@ export function useProductIntake(initial:ProductWorkspace|null,actorId=initial?.
  async function compare(){const current=savedRef.current;if(!current){setStatus('Retry the first save to recover its saved reference.');return;}try{const work=await fetchSaved(current.id);if(!mounted.current)return;blocked.current=true;setComparison(work);}catch(error){if(mounted.current){if(error instanceof ProductIntakeAccessError)setAccessDenied(true);setStatus(error instanceof Error?error.message:'Saved version unavailable. Your entries are retained.');}}}
  function resolveComparison(keepEdits:boolean){if(!comparison||busy)return;remember(comparison);savedSnapshot.current=snapshot(comparison);setBaseline(savedSnapshot.current);pending.current=null;setPendingSave(false);blocked.current=false;if(!keepEdits){draftRef.current=snapshot(comparison);setDraft(draftRef.current);}dirty.current=JSON.stringify(draftRef.current)!==JSON.stringify(savedSnapshot.current);generation.current++;setEditCount(generation.current);setComparison(null);setStatus(dirty.current?'Unsaved changes':'Saved');}
  function applyConfirmed(work:ProductWorkspace){if(!mounted.current||actorId&&work.actorId!==actorId)return;remember(work);const value=snapshot(work);savedSnapshot.current=value;setBaseline(value);draftRef.current=value;dirty.current=false;blocked.current=false;pending.current=null;setPendingSave(false);setDraft(value);setStatus('Saved');}
- useEffect(()=>{if(!dirty.current||pending.current||blocked.current||busy||mediaError)return;const timer=setTimeout(()=>void saveOnce(),900);return()=>clearTimeout(timer);},[editCount,busy,saved?.revision,saveOnce,mediaError]);
+ useEffect(()=>{if(!dirty.current||pending.current||blocked.current||busy||mediaError||draft.invalidPackedWeight)return;const timer=setTimeout(()=>void saveOnce(),900);return()=>clearTimeout(timer);},[editCount,busy,saved?.revision,saveOnce,mediaError,draft.invalidPackedWeight]);
  useEffect(()=>{const warn=(event:BeforeUnloadEvent)=>{if(dirty.current||pending.current){event.preventDefault();}},focus=()=>{if(!flight.current)void refresh();};window.addEventListener('beforeunload',warn);window.addEventListener('focus',focus);return()=>{window.removeEventListener('beforeunload',warn);window.removeEventListener('focus',focus);};},[refresh]);
- return {draft,saved,status:mediaError??status,mediaError,busy,accessDenied,checkAccess,denyAccess:()=>{if(mounted.current)setAccessDenied(true);},dirty:baseline===null?editCount>0:JSON.stringify(draft)!==JSON.stringify(baseline),pendingSave,comparison,change,flush,refresh,compare,resolveComparison,applyConfirmed,getCurrent:()=>({draft:draftRef.current,saved:savedRef.current,dirty:dirty.current,generation:generation.current}),setStatus};
+ return {draft,saved,status:mediaError??status,mediaError,busy,accessDenied,checkAccess,denyAccess:()=>{if(mounted.current)setAccessDenied(true);},dirty:baseline===null?editCount>0:JSON.stringify(draft)!==JSON.stringify(baseline),pendingSave,comparison,change,changePackedWeight,flush,refresh,compare,resolveComparison,applyConfirmed,getCurrent:()=>({draft:draftRef.current,saved:savedRef.current,dirty:dirty.current,generation:generation.current}),setStatus};
 }
