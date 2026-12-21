@@ -361,7 +361,7 @@ export default async function ProductReviewQueuePage({
                               href={detail + '/availability'}
                               className="inline-flex min-h-11 items-center"
                             >
-                              Stock & availability
+                              Stock, availability & weight
                             </Link>
                           )}
                           <Link

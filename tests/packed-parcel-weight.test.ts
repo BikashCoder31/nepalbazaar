@@ -64,6 +64,22 @@ void test('product weight is private until publication and is skipped if either 
     assert.equal(f.sqlite.prepare('SELECT packed_weight_grams AS grams FROM products WHERE id=?').get(work.productId)?.grams, 1275);
     assert.doesNotMatch(String(f.sqlite.prepare('SELECT public_json AS value FROM product_publication_decisions WHERE version_id=?').get(work.candidate.versionId)?.value), /packedWeight/);
     assert.deepEqual({ ...f.sqlite.prepare("SELECT actor_id AS actor,reason FROM audit_logs WHERE action='product.packed_weight.published'").get() }, { actor: 'reviewer', reason });
+
+    const grams = 350;
+    f.sqlite.prepare('UPDATE products SET packed_weight_grams=? WHERE id=?').run(grams, work.productId);
+    f.sqlite.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,reason,next_json,request_id,created_at)
+      VALUES('correction','reviewer','product.packed_weight.corrected','product',?,'Checked the packed cup.',?,'update-weight',?)`)
+      .run(work.productId, JSON.stringify({packedWeightGrams:grams}), f.now+22);
+    assert.equal((await getProductWorkspace(f.db, f.ctx.actorId, savedAgain.id)).packedWeightGrams, grams);
+    const staleTab = await save('stale-tab-save', savedAgain.revision, 1275);
+    assert.equal((await getProductWorkspace(f.db, f.ctx.actorId, staleTab.id)).packedWeightGrams, grams);
+    const fresh = await saveProductWorkspace(f.db,
+      {...f.ctx,requestId:'new-wrapping',expectedRevision:String(staleTab.revision),now:f.now+40},
+      {...f.input,packedWeightGrams:475});
+    assert.equal((await getProductWorkspace(f.db,f.ctx.actorId,fresh.id)).packedWeightGrams,475);
+    assert.equal(f.sqlite.prepare('SELECT packed_weight_grams AS grams FROM products WHERE id=?').get(work.productId)?.grams,grams);
+    const original = f.sqlite.prepare('SELECT snapshot_json AS snapshot FROM product_intake_workspace_versions WHERE id=?').get(savedAgain.versionId);
+    assert.equal(JSON.parse(String(original?.snapshot)).packedWeightGrams,1275);
   } finally { f.dispose(); }
 });
 
