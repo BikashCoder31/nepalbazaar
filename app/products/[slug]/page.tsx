@@ -5,7 +5,7 @@ import {OfferAddToCart} from '@/components/commerce/offer-add-to-cart';
 import { ncmRateCheckout } from '@/lib/delivery/ncm-checkout';
 import {getDeliveryRates} from '@/lib/db/repositories/delivery-rates';
 
-import {publicUrl,productStructuredData,publishedRating,safeJsonLd} from '@/lib/seo/discovery';
+import {productPhotoUrls,publicUrl,productStructuredData,publishedRating,safeJsonLd} from '@/lib/seo/discovery';
 import { env } from 'cloudflare:workers';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -59,7 +59,13 @@ export async function generateMetadata({
   if (!product) return { title: 'Product not found', robots:{index:false,follow:false} };
   return {
     alternates:{canonical:publicUrl('/products/'+encodeURIComponent(product.slug))},
-    openGraph:{type:'website',title:product.nameEn,description:product.descriptionEn.slice(0,155),url:publicUrl('/products/'+encodeURIComponent(product.slug)),images:product.media.slice(0,1).map(m=>({url:publicUrl('/api/product-media/'+encodeURIComponent(m.id)),alt:product.nameEn}))},
+    openGraph: {
+      type: 'website',
+      title: product.nameEn,
+      description: product.descriptionEn.slice(0, 155),
+      url: publicUrl('/products/' + encodeURIComponent(product.slug)),
+      images: productPhotoUrls(product.media).slice(0, 1).map(url => ({ url, alt: product.nameEn })),
+    },
     title: product.nameEn,
     description: product.descriptionEn.slice(0, 155),
   };
