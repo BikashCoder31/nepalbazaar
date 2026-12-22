@@ -42,6 +42,7 @@ const publicRouteDependencies: Record<string, string> = {
     'export const getReviewExtras = async () => ({ photos: [], replies: [] });',
   '@/lib/seo/discovery': `
     export const publicUrl = (path) => path;
+    export const productPhotoUrls = () => [];
     export const productStructuredData = () => ({});
     export const safeJsonLd = JSON.stringify;
     export const publishedRating = async () => ({ count: 0, average: null });
