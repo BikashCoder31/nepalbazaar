@@ -28,7 +28,7 @@ void test('production public discovery survives TLS termination in the Node host
   const before = process.env.APP_ORIGIN;
   process.env.APP_ORIGIN = 'https://hastabazaar.com';
   try {
-    for (const path of ['/', '/shop', '/categories', '/occasions', '/products/cup', '/api/product-media/photo', '/robots.txt', '/sitemap.xml', '/sitemaps/0.xml', '/icon.png', '/brand/hastabazaar-mark-192.png', '/brand/hastabazaar-logo-lockup-640.png']) {
+    for (const path of ['/', '/shop', '/categories', '/occasions', '/products/cup', '/api/product-media/photo', '/robots.txt', '/sitemap.xml', '/sitemap-0.xml', '/sitemap-1.xml', '/sitemaps/0.xml', '/icon.png', '/brand/hastabazaar-mark-192.png', '/brand/hastabazaar-logo-lockup-640.png']) {
       const incoming = new IncomingMessage(new Socket());
       incoming.method = 'GET'; incoming.url = path;
       incoming.headers = { host: 'hastabazaar.com', 'x-forwarded-proto': 'https' };
@@ -60,6 +60,9 @@ void test('only production public GET and HEAD requests on www redirect to the c
         const result = await middleware(new NextRequest(protocol + '//www.hastabazaar.com/shop?q=gift', { method }) as unknown as FrameworkRequest);
         assert.equal(result.status, 308);
         assert.equal(result.headers.get('location'), 'https://hastabazaar.com/shop?q=gift');
+        const sitemap = await middleware(new NextRequest(protocol + '//www.hastabazaar.com/sitemap-1.xml', { method }) as unknown as FrameworkRequest);
+        assert.equal(sitemap.status, 308);
+        assert.equal(sitemap.headers.get('location'), 'https://hastabazaar.com/sitemap-1.xml');
       }
     }
     for (const url of ['https://www.hastabazaar.com/account', 'https://www.hastabazaar.com/api/auth/login', 'https://www.hastabazaar.com.attacker.test/shop']) {
@@ -131,6 +134,8 @@ void test('canonical public discovery pages and product images are indexable whi
       '/admin',
       '/api/return-evidence/private',
       '/shop?q=pot',
+      '/sitemap-01.xml',
+      '/sitemap-other.xml',
     ]) {
       assert.equal(
         (await middleware(request('https://hastabazaar.com' + path))).headers.get(
@@ -143,6 +148,51 @@ void test('canonical public discovery pages and product images are indexable whi
   } finally {
     if (before === undefined) delete process.env.APP_ORIGIN;
     else process.env.APP_ORIGIN = before;
+  }
+});
+
+void test('sitemap children cover the public pages and products they advertise', async () => {
+  const { env } = await import('cloudflare:workers');
+  const bindings = env as { DB?: D1Database };
+  const previous = bindings.DB;
+  const { GET: index } = await import('../app/sitemap.xml/route');
+  const { GET: page } = await import('../app/sitemaps/[page]/route');
+  const { publishedOfferFixture } = await import('./helpers/public-offer-fixture');
+  const { default: config } = await import('../next.config');
+  const { matchRewrite, requestContextFromRequest } = await import('vinext/config/config-matchers');
+  const { PUBLIC_PAGES } = await import('../lib/seo/discovery');
+  const origin = 'https://hastabazaar.com';
+  const locations = (xml: string) => Array.from(xml.matchAll(/<loc>([^<]+)<\/loc>/g), match => match[1]);
+  const fixture = await publishedOfferFixture();
+  try {
+    bindings.DB = fixture.db;
+    const response = await index();
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const children = locations(await response.text());
+    assert.deepEqual(children, [origin + '/sitemap-0.xml', origin + '/sitemap-1.xml']);
+    const rules = await config.rewrites();
+    const resolve = (path: string) => matchRewrite(path, rules, requestContextFromRequest(new Request(origin + path)));
+    for (const [i, child] of children.entries()) {
+      const target = resolve(new URL(child).pathname);
+      assert.equal(target, '/sitemaps/' + i + '.xml');
+      const document = await page(new Request(child), { params: Promise.resolve({ page: target.slice('/sitemaps/'.length) }) });
+      assert.equal(document.headers.get('content-type'), 'application/xml; charset=utf-8');
+      assert.equal(document.headers.get('cache-control'), 'no-store');
+      const urls = locations(await document.text());
+      const prefix = new URL('.', child).href;
+      assert.ok(urls.every(url => url.startsWith(prefix)));
+      assert.deepEqual(urls, i === 0 ? PUBLIC_PAGES.map(path => origin + path) : [origin + '/products/' + fixture.slug]);
+    }
+    for (const bad of ['-1', '00', '01', '0.1', '', '1000000', '1/2']) {
+      assert.equal(resolve('/sitemap-' + bad + '.xml'), null);
+    }
+    fixture.sqlite.prepare("UPDATE products SET status='archived' WHERE id=?").run(fixture.productId);
+    assert.deepEqual(locations(await (await index()).text()), [origin + '/sitemap-0.xml']);
+    assert.equal((await page(new Request(children[1]), { params: Promise.resolve({ page: '1.xml' }) })).status, 404);
+  } finally {
+    if (previous === undefined) delete bindings.DB;
+    else bindings.DB = previous;
+    fixture.dispose();
   }
 });
 
@@ -168,7 +218,7 @@ void test('local and hosted staging remain nonindexable in both middleware and r
       'https://staging.hastabazaar.com',
     ]) {
       process.env.APP_ORIGIN = origin;
-      for (const path of ['/', '/shop', '/categories', '/products/cup'])
+      for (const path of ['/', '/shop', '/categories', '/products/cup', '/sitemap.xml', '/sitemap-0.xml', '/sitemap-1.xml'])
         assert.equal(
           (await middleware(request(origin + path))).headers.get('x-robots-tag'),
           'noindex, nofollow',

@@ -21,7 +21,7 @@ export function isDiscoverablePath(path: string): boolean {
   return (
     PUBLIC_PAGES.includes(path) || path === '/robots.txt' || path === '/sitemap.xml' || path === '/icon.png' ||
     /^\/brand\/hastabazaar-(?:mark-(?:96|192|512)|icon-32|apple-touch-icon|logo(?:-lockup(?:-640)?)?)\.(?:png|webp)$/.test(path) ||
-    /^\/sitemaps\/(?:0|[1-9][0-9]{0,5})\.xml$/.test(path) ||
+    /^\/(?:sitemap-|sitemaps\/)(?:0|[1-9][0-9]{0,5})\.xml$/.test(path) ||
     /^\/(?:products|makers)\/[^/]+$/.test(path) || /^\/api\/product-media\/[^/]+$/.test(path)
   );
 }
