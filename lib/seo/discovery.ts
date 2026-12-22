@@ -1,5 +1,6 @@
 import type {PublicOfferSet} from '@/lib/products/public-offers';
 import { publicProductVisibility } from '@/lib/products/eligibility';
+import { isProductImageType } from '@/lib/products/intake-media-limits';
 export const PUBLIC_ORIGIN = 'https://hastabazaar.com';
 export const PUBLIC_PAGES = [
   '/',
@@ -63,6 +64,12 @@ export function safeJsonLd(value: unknown): string {
     .replace(/\u2028/g, '\\u2028')
     .replace(/\u2029/g, '\\u2029');
 }
+export function productPhotoUrls(media: readonly { id: string; mimeType?: string }[]) {
+  return media
+    .filter(file => isProductImageType(file.mimeType ?? ''))
+    .map(file => publicUrl('/api/product-media/' + encodeURIComponent(file.id)));
+}
+
 export function productStructuredData(
   product: {
     slug: string;
@@ -77,20 +84,14 @@ export function productStructuredData(
   rating: { count: number; average: number | null },
 ) {
   const url = publicUrl('/products/' + encodeURIComponent(product.slug));
-  const images = product.media.filter(media => ['image/jpeg', 'image/png', 'image/webp'].includes(media.mimeType ?? ''));
+  const images = productPhotoUrls(product.media);
   return {
     '@context': 'https://schema.org',
     '@type': 'Product',
     name: product.nameEn,
     description: product.descriptionEn,
     url,
-    ...(images.length
-      ? {
-          image: images.map((m) =>
-            publicUrl('/api/product-media/' + encodeURIComponent(m.id)),
-          ),
-        }
-      : {}),
+    ...(images.length ? { image: images } : {}),
     offers: structuredOffers(product,url),
     ...(rating.count > 0 && rating.average != null
       ? {
