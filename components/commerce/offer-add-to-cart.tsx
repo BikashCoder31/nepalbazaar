@@ -12,18 +12,34 @@ type Pending=PendingOfferCartAction;
 type OfferAddProps={productId:string;available:number;purchasable?:boolean;productPage?:boolean};
 export function OfferAddToCart(props:OfferAddProps){return <ScopedOfferAddToCart key={props.productId} {...props}/>;}
 function ScopedOfferAddToCart({productId,available,purchasable,productPage=false}:OfferAddProps){
- const context=useProductOfferSelection(),set=context?.set,selected=context?.selected,[quantity,setQuantity]=useState(1),[acknowledged,setAcknowledged]=useState<OfferCartChoice|null>(null),[pendingOverride,setPending]=useState<Pending|null|undefined>(undefined),[sending,setSending]=useState(false),[message,setMessage]=useState(''),key='hb:cart-add:'+productId;
+ const context=useProductOfferSelection(),set=context?.set,selected=context?.selected,[quantity,setQuantity]=useState(1),[acknowledged,setAcknowledged]=useState<OfferCartChoice|null>(null),[pendingOverride,setPending]=useState<Pending|null|undefined>(undefined),[sending,setSending]=useState(false),key='hb:cart-add:'+productId;
  const raw=usePublicCartStorage(key),restored=useMemo(()=>readPendingOfferCartAction(raw,productId),[raw,productId]),pending=pendingOverride===undefined?restored:pendingOverride,hydrated=raw!==undefined;
+ // A change dismisses the message permanently. Keep the receipt for Buy now and exact retries.
+ const [notice, setNotice] = useState<{ choice: string; text: string } | null>(null);
+ const choice = JSON.stringify([set?.versionId, set?.publicVersionId, selected?.id, selected?.pricePaisa, selected?.orderable, quantity]);
+ if (notice && !pending && notice.choice !== choice) setNotice(null);
+ const message = notice?.text;
+ function setMessage(text: string) {
+   setNotice(text ? { choice, text } : null);
+ }
+ function matchesChoice(input: OfferCartChoice) {
+   return input.offerId === selected?.id && input.versionId === set?.versionId &&
+     input.publicVersionId === set?.publicVersionId && input.pricePaisa === selected?.pricePaisa &&
+     input.quantity === quantity;
+ }
  function remember(action:Pending|null){setPending(action);context?.setBusy(Boolean(action));try{if(action)sessionStorage.setItem(key,JSON.stringify(action));else sessionStorage.removeItem(key);notifyPublicCartStorage(key);}catch{/* The in-memory receipt still prevents duplicate clicks. */}}
  async function submit(buyNow:boolean){if(sending)return;
-  if(buyNow&&!pending&&acknowledged&&selected&&set&&acknowledged.offerId===selected.id&&acknowledged.versionId===set.versionId&&acknowledged.publicVersionId===set.publicVersionId&&acknowledged.pricePaisa===selected.pricePaisa&&acknowledged.quantity===quantity){setSending(true);context?.setBusy(true);try{const response=await fetch('/api/cart',{cache:'no-store'});if(!response.ok)throw new Error('The saved cart could not be confirmed.');const cart=await response.json() as {hasUnavailableItems:boolean;items:{offerId?:string;offerVersionId?:string;publicVersionId?:string|null;pricePaisa:number|null;quantity:number}[]};if(!cart.hasUnavailableItems&&cart.items.some(item=>item.offerId===selected.id&&item.offerVersionId===set.versionId&&item.publicVersionId===set.publicVersionId&&item.pricePaisa===selected.pricePaisa&&item.quantity>=quantity)){location.assign('/checkout');return;}setAcknowledged(null);setMessage('The saved selection changed. Review your cart before continuing.');}catch(error){setMessage(error instanceof Error?error.message:'The saved cart could not be confirmed.');}finally{setSending(false);context?.setBusy(false);}return;}
+  if(buyNow&&!pending&&acknowledged&&selected&&set&&matchesChoice(acknowledged)){setSending(true);context?.setBusy(true);try{const response=await fetch('/api/cart',{cache:'no-store'});if(!response.ok)throw new Error('The saved cart could not be confirmed.');const cart=await response.json() as {hasUnavailableItems:boolean;items:{offerId?:string;offerVersionId?:string;publicVersionId?:string|null;pricePaisa:number|null;quantity:number}[]};if(!cart.hasUnavailableItems&&cart.items.some(item=>item.offerId===selected.id&&item.offerVersionId===set.versionId&&item.publicVersionId===set.publicVersionId&&item.pricePaisa===selected.pricePaisa&&item.quantity>=quantity)){location.assign('/checkout');return;}setAcknowledged(null);setMessage('The saved selection changed. Review your cart before continuing.');}catch(error){setMessage(error instanceof Error?error.message:'The saved cart could not be confirmed.');}finally{setSending(false);context?.setBusy(false);}return;}
 const action=pending??(selected&&set?{input:{productId,offerId:selected.id,versionId:set.versionId,publicVersionId:set.publicVersionId,pricePaisa:selected.pricePaisa,quantity,requestId:crypto.randomUUID()},buyNow,label:selected.selection.map(row=>`${row.name}: ${row.value}`).join(', ')||'Standard option'}:null);if(!action)return;remember(action);setSending(true);setMessage('');
   try{
    // Establish the anonymous identity before a possibly interrupted write response.
    const identity=await fetch('/api/cart',{cache:'no-store'});if(!identity.ok)throw new Error('The cart could not be confirmed. Your exact action is saved.');
    const response=await fetch('/api/cart',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(action.input)}),body=await response.json() as {error?:string;hasUnavailableItems?:boolean};
    if(!response.ok){if(response.status<500)remember(null);throw new Error(body.error??'The cart response could not be confirmed. Retry the saved action.');}
-   remember(null);setAcknowledged(action.input);window.dispatchEvent(new Event('cart:updated'));if(action.buyNow&&!body.hasUnavailableItems){location.assign('/checkout');return;}setMessage(body.hasUnavailableItems?'Your selection is saved. Review the unavailable cart items before checkout.':'Added to your cart.');
+   remember(null);setAcknowledged(action.input);window.dispatchEvent(new Event('cart:updated'));if(action.buyNow&&!body.hasUnavailableItems){location.assign('/checkout');return;}
+   setMessage(body.hasUnavailableItems ? 'Your selection is saved. Review the unavailable cart items before checkout.'
+     : matchesChoice(action.input) ? 'Added to your cart.'
+     : 'Your earlier choice is in the cart. Check your cart before adding more.');
   }catch(error){setMessage(error instanceof TypeError?'The response was interrupted. Retry the exact saved action.':error instanceof Error?error.message:'The response was interrupted. Retry the exact saved action.');}finally{setSending(false);}
  }
  if(!set)return purchasable?<AddToCart productId={productId} available={available} productPage={productPage}/>:productPage?null:<p className="mt-5 rounded-xl border bg-muted p-4 text-sm">This product is currently unavailable to order.</p>;

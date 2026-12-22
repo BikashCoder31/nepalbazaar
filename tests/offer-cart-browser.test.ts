@@ -18,7 +18,7 @@ void test('mounted exact choices update price/photo, survive lost responses, and
  const f=await publishedOfferFixture({ packSizes: true, colours: true }),oldOrigin=process.env.APP_ORIGIN;let browser:{close():Promise<void>}|undefined;
  // Every browser request is intercepted. No local launcher, persistent DB or external service is used.
  try{process.env.APP_ORIGIN='http://localhost:3018';globalThis.offerCartBrowserDb=f.db;const api=await import('../app/api/cart/route');
-  const source=await build({stdin:{resolveDir:process.cwd(),sourcefile:'offer-cart-fixture.tsx',loader:'tsx',contents:`import React from 'react';import {createRoot} from 'react-dom/client';import {ProductOfferProvider,ProductOfferPrice} from './components/catalog/product-offer-selection';import {ProductGallery} from './components/catalog/product-gallery';import {OfferAddToCart} from './components/commerce/offer-add-to-cart';import {CartView} from './components/commerce/cart-view';async function start(){const product=await(await fetch('/fixture-product')).json();const preview=location.pathname==='/review';const draftPreview=preview&&location.search==='?seller';const offerSet=preview&&!draftPreview&&product.offerSet?{...product.offerSet,orderable:false,offers:product.offerSet.offers.map(offer=>({...offer,available:0,orderable:false,availability:'unavailable_to_order'}))}:product.offerSet;createRoot(document.getElementById('root')).render(<main className="mx-auto max-w-6xl p-4">{location.pathname==='/cart'?<CartView/>:location.pathname==='/checkout'?<h1>Checkout requested</h1>:<ProductOfferProvider productId={product.id} offerSet={offerSet} preview={preview}><div className="min-w-0"><ProductGallery productName={product.nameEn} media={product.media}/></div><div className="min-w-0"><h1 className="font-heading text-3xl">{product.nameEn}</h1><ProductOfferPrice {...product} preview={preview} draftPreview={draftPreview}/>{preview?null:<OfferAddToCart productId={product.id} available={product.inventoryQuantity} purchasable={product.purchasable}/>}</div></ProductOfferProvider>}</main>);}void start();`},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'framework-fixture',setup(bundler){stubFixtureLink(bundler);stubFixtureImage(bundler);bundler.onResolve({filter:/^next\/navigation$/},()=>({path:'navigation',namespace:'fixture-navigation'}));bundler.onLoad({filter:/.*/,namespace:'fixture-navigation'},()=>({contents:'export function useRouter(){return {push(path){location.assign(path)}}}'}));}}]}),css=await postcss([tailwind()]).process((await readFile('app/globals.css','utf8')).replace("@import 'tailwindcss';","@import 'tailwindcss' source(none);\n@source '../components';\n@source '../app';\n@source '../hooks';\n@source '../lib';\n@source inline('mx-auto max-w-6xl p-4');"),{from:'app/globals.css'});
+  const source=await build({stdin:{resolveDir:process.cwd(),sourcefile:'offer-cart-fixture.tsx',loader:'tsx',contents:`import React from 'react';import {createRoot} from 'react-dom/client';import {ProductOfferProvider,ProductOfferPrice} from './components/catalog/product-offer-selection';import {ProductGallery} from './components/catalog/product-gallery';import {OfferAddToCart} from './components/commerce/offer-add-to-cart';import {CartView} from './components/commerce/cart-view';async function start(){const product=await(await fetch('/fixture-product')).json();const preview=location.pathname==='/review';const draftPreview=preview&&location.search==='?seller';const offerSet=preview&&!draftPreview&&product.offerSet?{...product.offerSet,orderable:false,offers:product.offerSet.offers.map(offer=>({...offer,available:0,orderable:false,availability:'unavailable_to_order'}))}:product.offerSet;createRoot(document.getElementById('root')).render(<main className="mx-auto max-w-6xl p-4">{location.pathname==='/cart'?<CartView/>:location.pathname==='/checkout'?<h1>Checkout requested</h1>:<ProductOfferProvider productId={product.id} offerSet={offerSet} preview={preview}><div className="min-w-0"><ProductGallery productName={product.nameEn} media={product.media}/></div><div className="min-w-0"><h1 className="font-heading text-3xl">{product.nameEn}</h1><ProductOfferPrice {...product} preview={preview} draftPreview={draftPreview}/>{preview?null:<OfferAddToCart productId={product.id} available={product.inventoryQuantity} purchasable={product.purchasable} productPage/>}</div></ProductOfferProvider>}</main>);}void start();`},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'framework-fixture',setup(bundler){stubFixtureLink(bundler);stubFixtureImage(bundler);bundler.onResolve({filter:/^next\/navigation$/},()=>({path:'navigation',namespace:'fixture-navigation'}));bundler.onLoad({filter:/.*/,namespace:'fixture-navigation'},()=>({contents:'export function useRouter(){return {push(path){location.assign(path)}}}'}));}}]}),css=await postcss([tailwind()]).process((await readFile('app/globals.css','utf8')).replace("@import 'tailwindcss';","@import 'tailwindcss' source(none);\n@source '../components';\n@source '../app';\n@source '../hooks';\n@source '../lib';\n@source inline('mx-auto max-w-6xl p-4');"),{from:'app/globals.css'});
   const runtime=await import(process.env.PLAYWRIGHT_MODULE??'playwright'),launched=await runtime.chromium.launch({headless:true,executablePath:process.env.CHROME_PATH??'C:/Program Files/Google/Chrome/Application/chrome.exe'});browser=launched;
   const page=await launched.newPage({viewport:{width:1280,height:900}}),errors:string[]=[],writes:{method:string;body:Record<string,unknown>}[]=[],sharp=sharpImport as SharpConstructor;let loseAdd=true,losePatch=true,loseDelete=true;let displayMode:'actual'|'replacement'|'empty'|'held'='actual';
   const photos=await Promise.all(['#dac8b1','#7ea6a0','#6d7f98'].map(background=>sharp({create:{width:120,height:120,channels:3,background}}).png().toBuffer()));page.on('pageerror',(error:Error)=>errors.push(error.message));
@@ -51,12 +51,31 @@ void test('mounted exact choices update price/photo, survive lost responses, and
   assert.match(await page.locator('[data-public-offer-price]').textContent(),/800/);
   await page.waitForFunction(()=>document.querySelector('[data-media-frame="contain"] img')?.getAttribute('src')?.endsWith('/medium-photo'));await page.getByRole('button',{name:'Add to cart',exact:true}).click();await page.getByText(/response was interrupted/).waitFor();assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM cart_offer_lines').get()!.n,1);
   await page.reload();await page.getByRole('button',{name:'Retry exact cart action'}).click();await page.getByText('Added to your cart.',{exact:true}).waitFor();assert.equal(await choice.inputValue(),'medium');assert.equal(f.sqlite.prepare('SELECT quantity FROM cart_offer_lines').get()!.quantity,1);assert.deepEqual(writes.filter(row=>row.method==='POST')[0].body,writes.filter(row=>row.method==='POST')[1].body);
+  // A successful retry confirms only the quantity just added.
+  const added = page.getByText('Added to your cart.', { exact: true });
+  const writesAfterRetry = writes.length;
+  await page.getByRole('button', { name: 'Increase quantity', exact: true }).click();
+  assert.equal(await page.getByLabel('Quantity', { exact: true }).inputValue(), '2');
+  assert.equal(await added.isVisible(), false, 'A different quantity has not been added');
+  await page.getByRole('button', { name: 'Decrease quantity', exact: true }).click();
+  assert.equal(await added.isVisible(), false, 'Restoring the quantity must not replay a confirmation');
+  assert.equal(writes.length, writesAfterRetry);
+
   await colour.getByRole('button',{name:/Brick Red/}).click();
   assert.equal(await choice.inputValue(),'');
   assert.equal(await pack.inputValue(),'');
   assert.deepEqual(await choice.locator('optgroup[label="Available with your choices"] option').allTextContents(),['Large']);
   await choice.selectOption('large');await pack.selectOption('single');await page.waitForFunction(()=>document.querySelector('[data-media-frame="contain"] img')?.getAttribute('src')?.endsWith('/large-photo'));await page.getByRole('button',{name:'Add to cart',exact:true}).click();await page.getByText('Added to your cart.',{exact:true}).waitFor();assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM cart_offer_lines').get()!.n,2);
   await mkdir('artifacts',{recursive:true});await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:'artifacts/t19-product-offers-mobile.png',fullPage:true});
+  // The phone layout must also clear success when only the size changes.
+  const writesAfterAdd = writes.length;
+  assert.equal(await added.isVisible(), true);
+  await choice.selectOption('small');
+  assert.equal(await added.isVisible(), false, 'The old confirmation must disappear on a size change');
+  await choice.selectOption('large');
+  assert.equal(await added.isVisible(), false, 'Returning to the added size must keep the confirmation hidden');
+  assert.equal(writes.length, writesAfterAdd);
+
   // Buy now reuses this acknowledged selection; it does not add another copy.
   const adds=writes.filter(row=>row.method==='POST').length;await page.getByRole('button',{name:'Buy now',exact:true}).click();await page.getByRole('heading',{name:'Checkout requested'}).waitFor();assert.equal(writes.filter(row=>row.method==='POST').length,adds);
   await page.goto('http://localhost:3018/cart');await page.getByText('Size: Medium',{exact:false}).waitFor();assert.equal(await page.locator('article').count(),2);
@@ -86,6 +105,25 @@ void test('mounted exact choices update price/photo, survive lost responses, and
   await pack.selectOption('single');
   await page.getByText('2 available for this option',{exact:true}).waitFor();
   assert.match(await page.locator('[data-public-offer-price]').textContent(),/1,000/);
+
+  // A reloaded page defaults to 1 even when the interrupted add was for 2.
+  await page.context().clearCookies();
+  await page.goto('http://localhost:3018/products/'+f.slug);
+  await page.getByRole('button', { name: 'Increase quantity', exact: true }).click();
+  loseAdd = true;
+  const retryStart = writes.length;
+  await page.getByRole('button', { name: 'Add to cart', exact: true }).click();
+  await page.getByText(/response was interrupted/).waitFor();
+  await page.reload();
+  const retry = page.getByRole('button', { name: 'Retry exact cart action' });
+  await retry.waitFor();
+  assert.equal(await page.getByLabel('Quantity', { exact: true }).inputValue(), '1');
+  await retry.click();
+  await page.getByText(/earlier choice is in the cart/).waitFor();
+  assert.equal(await added.isVisible(), false, 'The active quantity was not added');
+  assert.equal(writes.length, retryStart + 2);
+  assert.equal(writes[retryStart].body.quantity, 2);
+  assert.deepEqual(writes[retryStart+1], writes[retryStart]);
   assert.deepEqual(errors,[]);
  }finally{if(browser)await browser.close();f.dispose();if(oldOrigin===undefined)delete process.env.APP_ORIGIN;else process.env.APP_ORIGIN=oldOrigin;}
 });
