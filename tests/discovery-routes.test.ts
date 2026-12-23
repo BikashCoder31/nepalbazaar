@@ -44,6 +44,7 @@ void test('production public discovery survives TLS termination in the Node host
     assert.deepEqual(mediaRules.sort(), [
       'Allow: /api/categories/image/',
       'Allow: /api/homepage/hero-media/',
+      'Allow: /api/occasions/image/',
       'Allow: /api/product-media/',
     ]);
     for (const path of ['/api/cart', '/api/analytics/event', '/api/admin/homepage/hero-media']) {
