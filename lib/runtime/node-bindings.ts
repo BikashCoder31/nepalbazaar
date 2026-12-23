@@ -25,6 +25,7 @@ import releaseManifest from '../../deployment/babal/release-manifest.json';
 
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { createMariaDbPool, type MariaDbPool as Pool } from './mariadb-pool';
+import { bindCatalogueClock } from './mariadb-catalogue-clock';
 
 type SqlValue = string | number | boolean | null | ArrayBuffer | Uint8Array;
 type Executor = Pool | PoolConnection;
@@ -67,7 +68,7 @@ function databasePool(): Pool {
     decimalNumbers: true,
     enableKeepAlive: true,
     keepAliveInitialDelay: 0,
-  }, process.env.DB_POOL_SIZE);
+  }, process.env.DB_POOL_SIZE, process.env.DB_STATEMENT_CACHE_LIMIT);
   return pool;
 }
 
@@ -189,10 +190,8 @@ async function executeStatement<T>(
 ): Promise<D1LikeResult<T>> {
   const startedAt = performance.now();
   try {
-    const [value] = await executor.execute(
-      translateSqliteSql(sql),
-      mysqlBindings(bindings),
-    );
+    const prepared = bindCatalogueClock(translateSqliteSql(sql), bindings);
+    const [value] = await executor.execute(prepared.sql, mysqlBindings(prepared.bindings));
     // SQLite intentionally raises for malformed JSON in failed CASE guards.
     // MariaDB SELECT returns NULL plus a warning instead, so validate the
     // result explicitly. DML warnings also fail closed in non-strict modes.

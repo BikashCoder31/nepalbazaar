@@ -1,3 +1,4 @@
+import { invalidateHomepageNavigation } from '../../catalog/home-navigation';
 import { maximumProductGiftOccasions } from '../../products/gift-occasion-policy';
 import {
   basicCategoryAuthorizationSql,
@@ -354,6 +355,7 @@ export async function saveTaxonomy(
       throw new CatalogManagementConflictError('That slug is already in use.');
     throw error;
   }
+  invalidateHomepageNavigation(database);
   return id;
 }
 
@@ -416,6 +418,7 @@ export async function removeTaxonomy(
     }
     throw error;
   }
+  invalidateHomepageNavigation(database);
   return id;
 }
 

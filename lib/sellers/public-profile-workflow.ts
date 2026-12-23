@@ -1,3 +1,4 @@
+import { catalogueClock } from '../products/catalogue-clock';
 import {staffMutationGuard} from '../db/repositories/staff-mutation-guard';
 import {commandReceipt} from '../workflows/contracts';
 import {nativeCommandProvenance,withNativeFormLoad} from '../operations/native-form-health';
@@ -117,7 +118,7 @@ export function publicProfileEligibility(sellerExpression:string,now:number){if(
  return `EXISTS(SELECT 1 FROM seller_profiles public_seller JOIN users public_owner ON public_owner.id=public_seller.user_id LEFT JOIN seller_participation_profiles public_participation ON public_participation.seller_id=public_seller.id
  WHERE public_seller.id=${sellerExpression} AND public_owner.status='active' AND (public_seller.status='approved' OR public_participation.participation_route='managed_maker' AND (public_participation.application_stage='active'
  OR public_participation.application_stage='approved_for_activation' AND public_seller.status IN ('under_review','approved') AND EXISTS(SELECT 1 FROM products WHERE products.seller_id=public_seller.id AND products.status='published' AND NOT EXISTS(SELECT 1 FROM product_deletions d WHERE d.product_id=products.id))))
- AND NOT EXISTS(SELECT 1 FROM seller_restrictions r WHERE r.seller_id=public_seller.id AND (r.mode='disabled' OR r.mode='suspended' AND r.suspended_until>${now})))`;}
+ AND NOT EXISTS(SELECT 1 FROM seller_restrictions r WHERE r.seller_id=public_seller.id AND (r.mode='disabled' OR r.mode='suspended' AND r.suspended_until>${catalogueClock(now)})))`;}
 export async function reviewPublicProfileRevision(db:D1Database,input:{candidateId:string;actorId:string;expectedVersion:number;action:'approve_only'|'approve_publish'|'publish'|'request_changes'|'reject';reason:string;requestId:string;now:number}):Promise<void>{
  if(!['approve_only','approve_publish','publish','request_changes','reject'].includes(input.action)||input.reason.trim().length<10||input.reason.length>1000)throw new PublicProfileError('Record the exact review action and a meaningful reason.',400);
  const authority=await staffMutationGuard(db,input.actorId,'seller.application.review',PublicProfileAuthorityError,'super_admin'),intent=await command(db,input,'reviewed',input.candidateId,String(input.expectedVersion),{action:input.action,reason:input.reason.trim()});

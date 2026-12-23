@@ -3,6 +3,7 @@ import {env} from 'cloudflare:workers';
 import {maintenanceResponse} from './lib/operations/maintenance-response';
 import {isDiscoverablePath, permitsPublicIndexing, PUBLIC_ORIGIN} from './lib/seo/discovery';
 import {marketplaceSecurityHeaders} from './lib/http/security-headers';
+import {isStorefrontImageRequest} from './lib/media/browser-image';
 import {ADMIN_RETURN_TO_HEADER, safeAdminReturnTo} from './lib/admin/return-context';
 
 function isRoleProvisioningPrefetch(request: NextRequest, pagePath: string) {
@@ -50,7 +51,9 @@ export async function middleware(request: NextRequest) {
    : NextResponse.next(forwarded ? { request: { headers: forwarded } } : undefined);
  if(!permitsPublicIndexing(request.url, process.env.APP_ORIGIN) || !isDiscoverablePath(path) || (path==='/shop' && request.nextUrl.search)) response.headers.set('X-Robots-Tag','noindex, nofollow');
  // Public HTML also contains the signed-in navigation. Do not share-cache it.
- response.headers.set('Cache-Control','private, no-store');
+ // Vinext overwrites route Cache-Control when middleware supplies it. These
+ // image routes set their own policy after checking current visibility.
+ if (!isStorefrontImageRequest(request)) response.headers.set('Cache-Control','private, no-store');
  if(process.env.NODE_ENV!=='production') return response;
  for(const [key,value] of Object.entries(marketplaceSecurityHeaders)) response.headers.set(key,value);
  // Host-only HSTS; do not assert readiness of unrelated subdomains or preload.

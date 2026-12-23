@@ -3,6 +3,7 @@ import test from 'node:test';
 import mysql, { type Pool, type PoolOptions } from 'mysql2/promise';
 import { createMariaDbPool } from '../lib/runtime/mariadb-pool';
 import { env } from '../lib/runtime/node-bindings';
+import { maintenanceResponse } from '../lib/operations/maintenance-response';
 
 void test('MariaDB validates worker limits before connecting and always bounds the driver queue', () => {
   const original = mysql.createPool;
@@ -16,11 +17,18 @@ void test('MariaDB validates worker limits before connecting and always bounds t
       assert.throws(() => createMariaDbPool({}, invalid), /DB_POOL_SIZE/);
     }
     assert.equal(settings.length, 0);
+    for (const limit of ['0', '-1', '129', '1e2', '1.2', '', 'Infinity']) {
+      assert.throws(() => createMariaDbPool({}, '4', limit), /DB_STATEMENT_CACHE_LIMIT/);
+    }
+    assert.equal(settings.length, 0);
     for (const size of [undefined, '1', '32']) {
       createMariaDbPool({ connectionLimit: 0, queueLimit: 0, waitForConnections: false }, size);
     }
     assert.deepEqual(settings.map(s => s.connectionLimit), [4, 1, 32]);
     assert.ok(settings.every(s => s.waitForConnections === true && s.queueLimit === 544));
+    assert.ok(settings.every(s => s.maxPreparedStatements === 64));
+    createMariaDbPool({}, '3', '24');
+    assert.equal(settings.at(-1)?.maxPreparedStatements, 24);
   } finally {
     mysql.createPool = original;
   }
@@ -65,6 +73,13 @@ void test('a full standalone queue leaves transaction headroom and releases capa
     const busy = { code: 'DB_POOL_BUSY' };
     const first = Array.from({ length: 512 }, read);
     await assert.rejects(read(), busy);
+    const page = await maintenanceResponse(db, new Request('https://shop.test/', {
+      headers: { Accept: 'text/html' },
+    }), '/');
+    assert.equal(page?.status, 503);
+    assert.equal(page.headers.get('Retry-After'), '60');
+    assert.equal(page.headers.get('Cache-Control'), 'no-store');
+    assert.match(await page.text(), /Please try again in a moment/);
     assert.equal(admitted, 512);
     await db.batch([db.prepare('SELECT 2'), db.prepare('SELECT 3')]);
     assert.deepEqual(events, ['SET TRANSACTION ISOLATION LEVEL READ COMMITTED', 'begin', 'SELECT 2', 'SELECT 3', 'commit', 'release']);

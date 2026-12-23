@@ -22,6 +22,25 @@ registerHooks({
   },
 });
 
+void test('middleware lets image handlers set cache policy only for direct, revalidated image requests', async () => {
+  const { middleware } = await import('../middleware');
+  const cache = async (path: string, destination: string, method = 'GET') => {
+    const incoming = new NextRequest('https://shop.test' + path, {
+      method, headers: { 'Sec-Fetch-Dest': destination, Accept: 'image/webp,image/*' },
+    });
+    return (await middleware(incoming as unknown as FrameworkRequest)).headers.get('Cache-Control');
+  };
+  for (const path of ['/api/categories/image/photo', '/api/product-media/photo-1']) {
+    assert.equal(await cache(path, 'image'), null);
+    assert.equal(await cache(path, 'document'), 'private, no-store');
+    assert.equal(await cache(path, 'image', 'POST'), 'private, no-store');
+  }
+  for (const path of ['/', '/cart', '/shop', '/products/cup', '/api/product-media/asset.rsc',
+    '/api/admin/catalog/category-media/photo', '/api/seller/products/photo', '/api/categories/image/photo/private']) {
+    assert.equal(await cache(path, 'image'), 'private, no-store', path);
+  }
+});
+
 void test('production public discovery survives TLS termination in the Node hosting adapter', async () => {
   const { middleware } = await import('../middleware');
   const robots = await import('../app/robots.txt/route');

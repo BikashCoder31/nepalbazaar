@@ -1,5 +1,6 @@
 import { prepareCategoryImage, CategoryImageError } from './category-image-upload';
 import { staffMutationGuard } from '../db/repositories/staff-mutation-guard';
+import { browserImageHeaders, imageUnchanged, isStorefrontImageRequest } from '../media/browser-image';
 import { hasOccasionImageStorage, taxonomyImageStorage, type TaxonomyKind } from './taxonomy-image-storage';
 
 export { prepareCategoryImage, CategoryImageError } from './category-image-upload';
@@ -94,10 +95,18 @@ export function taxonomyImageNotFound(kind: TaxonomyKind) {
   return Response.json({ error: `${label} image was not found.` }, { status: 404, headers: { 'Cache-Control': 'no-store' } });
 }
 
-export async function taxonomyImageResponse(media: TaxonomyMedia | null, bucket: R2Bucket, kind: TaxonomyKind): Promise<Response> {
+export async function taxonomyImageResponse(media: TaxonomyMedia | null, bucket: R2Bucket, kind: TaxonomyKind, publicRequest?: Request): Promise<Response> {
   if (!media || media.mimeType !== 'image/webp' || media.objectKey !== `private/${kind}-images/${media.id}`)
     return taxonomyImageNotFound(kind);
   const object = await bucket.get(media.objectKey);
   if (!object) return taxonomyImageNotFound(kind);
+  if (kind === 'category' && publicRequest && isStorefrontImageRequest(publicRequest) && object.httpEtag) {
+    const unchanged = imageUnchanged(publicRequest, object.httpEtag);
+    if (unchanged) {
+      await object.body.cancel();
+      return unchanged;
+    }
+    return new Response(object.body, { headers: { 'Content-Type': 'image/webp', ...browserImageHeaders(object.httpEtag) } });
+  }
   return new Response(object.body, { headers: { 'Content-Type': 'image/webp', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', ETag: object.httpEtag } });
 }

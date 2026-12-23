@@ -1,3 +1,4 @@
+import { catalogueClock } from './catalogue-clock';
 import { packedWeightSchemaAvailable } from '../shipping/packed-weight-storage';
 import { colourSelectionSql } from '../catalog/product-search';
 import {getCommissionSetting} from '../db/repositories/marketplace-settings';
@@ -20,7 +21,15 @@ export function catalogueSourceLiteral(db:D1Database,value:unknown):string{
  return `CAST(X'${hex}' AS ${(db as D1Database&{dialect?:string}).dialect==='mariadb'?'BINARY':'TEXT'})`;
 }
 const literal=catalogueSourceLiteral;
-function bindSource(db:D1Database,source:{sql:string;values:unknown[]}){let index=0;const sql=source.sql.replace(/\?/g,()=>literal(db,source.values[index++]));if(index!==source.values.length)throw new Error('Public source binding mismatch.');return sql;}
+function bindSource(db: D1Database, source: { sql: string; values: unknown[] }, now: number) {
+  let index = 0;
+  const sql = source.sql.replace(/\?/g, () => {
+    const value = source.values[index++];
+    return value === now ? catalogueClock(now) : literal(db, value);
+  });
+  if (index !== source.values.length) throw new Error('Public source binding mismatch.');
+  return sql;
+}
 /** Current offer stock rules without loading marketplace-wide seller readiness. */
 export function publicCatalogueInventory(db:D1Database){
  const maria=(db as D1Database&{dialect?:string}).dialect==='mariadb';
@@ -51,15 +60,15 @@ export async function publicCatalogueQuery(db:D1Database,now=Date.now()){
  const setting=await getCommissionSetting(db,now).catch(error=>{if(error instanceof CommissionRateUnavailableError)return null;throw error;});
  const registered:string[]=[];
  if(setting?.versionId){
-  registered.push(bindSource(db,currentCommissionConsentPredicate(setting,now,'ready_seller.id')));
+  registered.push(bindSource(db,currentCommissionConsentPredicate(setting,now,'ready_seller.id'),now));
   if(setting.basisPoints===900&&now<CONTINUITY_END){
    const rows=await db.prepare('SELECT seller_id AS id FROM commission_continuity_sellers WHERE setting_id=?').bind(setting.versionId).all<{id:string}>();
-   for(const row of rows.results){const proof=await getCommissionCheckoutAcceptance(db,row.id,setting,now);if(proof?.kind==='preserved_legacy')registered.push(`(ready_seller.id=${literal(db,row.id)} AND ${bindSource(db,consentPredicate(row.id,setting,now,proof))})`);}
+   for(const row of rows.results){const proof=await getCommissionCheckoutAcceptance(db,row.id,setting,now);if(proof?.kind==='preserved_legacy')registered.push(`(ready_seller.id=${literal(db,row.id)} AND ${bindSource(db,consentPredicate(row.id,setting,now,proof),now)})`);}
   }
  }
  const supplements=setting?`COALESCE((SELECT CASE WHEN a.accepted_at IS NULL THEN 0 ELSE 1 END FROM commission_rate_changes r
- LEFT JOIN commission_rate_acceptances a ON a.rate_id=r.id AND a.seller_id=ready_seller.id AND a.actor_id=ready_seller.user_id AND a.accepted_at<=${now}
- LEFT JOIN commission_rate_cancellations c ON c.rate_id=r.id WHERE c.rate_id IS NULL AND r.effective_at<=${now} AND r.effective_at>${setting.effectiveFrom??0}
+ LEFT JOIN commission_rate_acceptances a ON a.rate_id=r.id AND a.seller_id=ready_seller.id AND a.actor_id=ready_seller.user_id AND a.accepted_at<=${catalogueClock(now)}
+ LEFT JOIN commission_rate_cancellations c ON c.rate_id=r.id WHERE c.rate_id IS NULL AND r.effective_at<=${catalogueClock(now)} AND r.effective_at>${setting.effectiveFrom??0}
  ORDER BY r.effective_at DESC,r.created_at DESC,r.id DESC LIMIT 1),1)=1`:'0';
  const liveModels=managedMakerCapabilities.filter(model=>model.selectableForLiveActivation).map(model=>model.code),managed:string[]=[];
  if(liveModels.length){const candidates=await db.prepare(`SELECT seller_id AS id FROM seller_participation_profiles WHERE participation_route='managed_maker' AND application_stage='active' AND commercial_model IN (${liveModels.map(()=>'?').join(',')})`).bind(...liveModels).all<{id:string}>();for(const row of candidates.results)if((await getSellerReadiness(db,row.id,now)).newOrders)managed.push(literal(db,row.id));}
@@ -68,8 +77,8 @@ export async function publicCatalogueQuery(db:D1Database,now=Date.now()){
  LEFT JOIN seller_participation_profiles ready_route ON ready_route.seller_id=ready_seller.id
  WHERE ready_owner.status='active' AND EXISTS(SELECT 1 FROM user_roles WHERE user_id=ready_owner.id AND role IN ('customer','seller'))
  AND ${noProtectedHoldSql('ready_seller.id','new_orders')}
- AND NOT EXISTS(SELECT 1 FROM seller_restrictions r WHERE r.seller_id=ready_seller.id AND (r.mode='disabled' OR r.mode='suspended' AND r.suspended_until>${now}))
- AND ((COALESCE(ready_route.participation_route,'registered_seller')='registered_seller' AND ready_seller.status='approved' AND ${setting?.versionId?`${literal(db,setting.versionId)}=(SELECT id FROM business_setting_versions WHERE setting_key='independent_seller_commission_bps' AND status='published' AND effective_from<=${now} AND (effective_until IS NULL OR effective_until>${now}) ORDER BY effective_from DESC,version DESC,id DESC LIMIT 1)`:'0'} AND (${registered.join(' OR ')||'0'}) AND ${supplements})
+ AND NOT EXISTS(SELECT 1 FROM seller_restrictions r WHERE r.seller_id=ready_seller.id AND (r.mode='disabled' OR r.mode='suspended' AND r.suspended_until>${catalogueClock(now)}))
+ AND ((COALESCE(ready_route.participation_route,'registered_seller')='registered_seller' AND ready_seller.status='approved' AND ${setting?.versionId?`${literal(db,setting.versionId)}=(SELECT id FROM business_setting_versions WHERE setting_key='independent_seller_commission_bps' AND status='published' AND effective_from<=${catalogueClock(now)} AND (effective_until IS NULL OR effective_until>${catalogueClock(now)}) ORDER BY effective_from DESC,version DESC,id DESC LIMIT 1)`:'0'} AND (${registered.join(' OR ')||'0'}) AND ${supplements})
  OR (${managed.length?`(ready_seller.id IN (${managed.join(',')}) AND ${verifiedIdentitySql('ready_seller.id',now)})`:'0'})))`;
  const {offerPrice,source,stockCondition,mapped,stock}=publicCatalogueInventory(db);
  const [pricingEnabled,packedWeightAvailable]=await Promise.all([variantPricingMode(db),packedWeightSchemaAvailable(db)]);

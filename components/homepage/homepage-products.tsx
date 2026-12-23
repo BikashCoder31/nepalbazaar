@@ -93,7 +93,7 @@ export function HomepageNewArrivals({
   signInHref,
 }: {
   products: readonly HomepageProduct[];
-  savedIds: readonly string[];
+  savedIds: readonly string[] | null;
   signInHref?: string;
 }) {
   const [filter, setFilter] = useState<string | null>(null);
@@ -123,9 +123,11 @@ export function HomepageNewArrivals({
         </div>
         {visible.length ? (
           <>
+            {savedIds === null ? <p>We couldn’t load your saved items. <Link href="/account/wishlist">Open your wishlist</Link></p> : null}
             <p className="sr-only" aria-live="polite">{visible.length} {visible.length === 1 ? 'product' : 'products'}</p>
             <div className={styles.arrivals}>
-              {visible.map(product => <HomepageProductCard key={product.id} product={product} saved={savedIds.includes(product.id)} signInHref={signInHref} canSave />)}
+              {visible.map(product => <HomepageProductCard key={product.id} product={product} saved={savedIds?.includes(product.id)}
+                signInHref={signInHref} canSave={savedIds !== null} />)}
             </div>
             <div className="mt-8 flex justify-center">
               <Link href={'/shop?' + moreParams.toString()} className={styles.outlinedButton}>

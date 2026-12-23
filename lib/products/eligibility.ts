@@ -1,3 +1,4 @@
+import { catalogueClock } from './catalogue-clock';
 import {productAvailabilitySql} from './availability-state';
 import {currentManagedSaleEvidence} from './managed-sale-evidence';
 import {noProtectedHoldSql} from '../sellers/protected-change-policy';
@@ -19,7 +20,7 @@ export function publicationSellerEligibility(alias = 'products', now = Date.now(
      AND visible_participation.participation_route='managed_maker'
      AND visible_participation.application_stage='approved_for_activation'
   ) AND NOT EXISTS(SELECT 1 FROM seller_restrictions r WHERE r.seller_id=${alias}.seller_id
-    AND (r.mode='disabled' OR (r.mode='suspended' AND r.suspended_until>${now})))
+    AND (r.mode='disabled' OR (r.mode='suspended' AND r.suspended_until>${catalogueClock(now)})))
   AND NOT EXISTS(SELECT 1 FROM product_deletions d WHERE d.product_id=${alias}.id)))`;
 }
 // Internal SQL fragments only: aliases must be code-owned, never request data.
@@ -63,7 +64,7 @@ function productEligibilityTerms(alias:string,now:number,requireOrderAccess:bool
   `NOT EXISTS(SELECT 1 FROM seller_restrictions active_restriction
     WHERE active_restriction.seller_id=${alias}.seller_id AND (
       active_restriction.mode='disabled' OR
-      (active_restriction.mode='suspended' AND active_restriction.suspended_until>${now})
+      (active_restriction.mode='suspended' AND active_restriction.suspended_until>${catalogueClock(now)})
     ))`,
   `NOT EXISTS(SELECT 1 FROM product_deletions deleted_product WHERE deleted_product.product_id=${alias}.id)`,
   ...(requireOrderAccess?[noProtectedHoldSql(`${alias}.seller_id`,'new_orders')]:[]),

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readBoundedBody } from '../http/bounded-body';
+import { browserImageHeaders, imageUnchanged, isStorefrontImageRequest } from '../media/browser-image';
 import {
   renderDeliveryWatermark,
   maximumProductWatermarkBytes,
@@ -17,9 +18,10 @@ const requestScoped = 'WebSocketPair' in globalThis;
 const deliveryQueue = requestScoped
   ? <T>(work: () => Promise<T>) => work()
   : createImageWorkQueue(2, 64);
+type Delivery = { bytes: Uint8Array; etag: string };
 const inFlight = requestScoped ? undefined : new WeakMap<
   R2Bucket,
-  Map<string, Promise<Uint8Array | null>>
+  Map<string, Promise<Delivery | null>>
 >();
 
 export const productPhotoHeaders = Object.freeze({
@@ -44,6 +46,7 @@ export function productPhotoUnavailable(): Response {
 // Derived objects remain private and cannot bypass that check on cache hits.
 export async function productPhotoResponse(options: {
   bucket: R2Bucket;
+  publicRequest?: Request;
   mediaId: string;
   objectKey: string;
   mimeType: string;
@@ -64,6 +67,19 @@ export async function productPhotoResponse(options: {
       policy,
       options.policyVersion,
     ]);
+    const request = options.publicRequest && isStorefrontImageRequest(options.publicRequest)
+      ? options.publicRequest : undefined;
+    // Validate the rendered version, not just the original. A watermark
+    // change invalidates browser copies even when the upload is unchanged.
+    const photoTag = (source: string) =>
+      'W/"' + createHash('sha256').update(JSON.stringify([source, requestKey, productWatermarkRendererVersion])).digest('hex') + '"';
+    if (request?.headers.has('If-None-Match') && typeof options.bucket.head === 'function') {
+      const current = await options.bucket.head(options.objectKey);
+      if (current && current.size <= maximumProductWatermarkBytes && current.httpEtag?.startsWith('"')) {
+        const unchanged = imageUnchanged(request, photoTag(current.httpEtag));
+        if (unchanged) return unchanged;
+      }
+    }
     let job = jobs.get(requestKey);
     if (!job) {
       job = deliveryQueue(async () => {
@@ -96,9 +112,10 @@ export async function productPhotoResponse(options: {
           '/' +
           hash +
           '.webp';
+        const etag = photoTag(original.httpEtag?.startsWith('"') ? original.httpEtag : hash);
         const cached = await options.bucket.get(key);
-        if (cached)
-          return readBoundedBody(
+        if (cached) {
+          const derivative = await readBoundedBody(
             new Request('http://internal.invalid/derivative', {
               method: 'POST',
               body: cached.body,
@@ -106,6 +123,8 @@ export async function productPhotoResponse(options: {
             } as RequestInit),
             maximumProductWatermarkBytes,
           );
+          return { bytes: derivative, etag };
+        }
         const rendered = await renderDeliveryWatermark(
           bytes,
           options.mimeType,
@@ -119,7 +138,7 @@ export async function productPhotoResponse(options: {
             renderer: productWatermarkRendererVersion,
           },
         });
-        return rendered.bytes;
+        return { bytes: rendered.bytes, etag };
       });
       jobs.set(requestKey, job);
       // Remove successes and failures, without creating an unhandled rejected promise.
@@ -128,12 +147,18 @@ export async function productPhotoResponse(options: {
         () => jobs.delete(requestKey),
       );
     }
-    const bytes = await job;
-    if (!bytes)
+    const delivery = await job;
+    if (!delivery)
       return Response.json(
         { error: 'Image not found.' },
         { status: 404, headers: { 'Cache-Control': 'no-store' } },
       );
+    const { bytes, etag } = delivery;
+    if (request) {
+      const unchanged = imageUnchanged(request, etag);
+      if (unchanged) return unchanged;
+      return new Response(bytes as BodyInit, { headers: { ...productPhotoHeaders, ...browserImageHeaders(etag) } });
+    }
     return new Response(bytes as BodyInit, { headers: productPhotoHeaders });
   } catch {
     return productPhotoUnavailable();
