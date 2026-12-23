@@ -90,6 +90,10 @@ void test('the buyer sees the linked colour, actual photo, measurements and reac
 
   for (const width of [320, 390, 768, 1280, 1440]) {
     await page.setViewportSize({ width, height: 840 });
+    const shop = await page.locator('a[href^="/makers/"]').first().boundingBox();
+    const reviews = await page.locator('a[href="#reviews"]').boundingBox();
+    assert.ok(shop && reviews && (shop.y + shop.height <= reviews.y || shop.x + shop.width + 12 <= reviews.x),
+      'The shop and reviews links need a gap when they share a row');
     await colour.getByRole('button', { name: 'Brick Red' }).press('Enter');
     assert.equal(await size.getByRole('button', { name: 'Large' }).getAttribute('aria-pressed'), 'true');
     assert.equal(await size.getByRole('button', { name: /Small.*Sold out/ }).isDisabled(), true);

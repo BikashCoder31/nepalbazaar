@@ -27,9 +27,9 @@ export const metadata: Metadata = { title: 'Secure checkout' };
 export const dynamic = 'force-dynamic';
 
 export default async function CheckoutPage({ searchParams }: {
-  searchParams: Promise<{ buyNow?: string | string[] }>;
-}) {
-  const { buyNow } = await searchParams;
+  searchParams?: Promise<{ buyNow?: string | string[] }>;
+} = {}) {
+  const buyNow = (await searchParams)?.buyNow;
   const cookieStore = await cookies();
   const cartToken = cookieStore.get(CART_COOKIE)?.value;
   if (buyNow !== undefined && (!isBuyNowReference(buyNow) || !cartToken)) {

@@ -26,13 +26,20 @@ export interface PublicOfferSet {
 }
 /** Explicit public allowlist. No private workspace, evidence reference, cost or stock intent is returned. */
 export async function getPublicOfferSet(db:D1Database,productId:string,now=Date.now(),expectedPublicVersionId?:string|null,orderingAllowed?:boolean):Promise<PublicOfferSet|null>{
- return readPublicOfferSet(db,productId,now,await variantPricingMode(db),expectedPublicVersionId,orderingAllowed);
+ return readPublicOfferSet(db,productId,now,await variantPricingMode(db),{expectedPublicVersionId,orderingAllowed});
+}
+
+/** Price and stock previews need the same publication checks, but no parcel schema or delivery quote. */
+export async function getPublicOfferPricing(db:D1Database,productId:string,now:number){
+ return readPublicOfferSet(db,productId,now,await variantPricingMode(db),{packedWeightAvailable:false});
 }
 
 /** Personal purchase permissions must never populate the shared catalogue. */
 export async function getBuyerOfferSet(db:D1Database,productId:string,buyerId?:string|null,now=Date.now(),packedWeightAvailable?:boolean) {
  const company=await companyOfferForBuyer(db,productId,now,buyerId);
- return readPublicOfferSet(db,productId,now,await variantPricingMode(db),company?.publicVersionId,undefined,company??undefined,packedWeightAvailable);
+ return readPublicOfferSet(db,productId,now,await variantPricingMode(db),{
+  expectedPublicVersionId:company?.publicVersionId,company:company??undefined,packedWeightAvailable,
+ });
 }
 
 export async function productForBuyer<T extends {id:string} & PublicOfferProductFields>(
@@ -102,10 +109,12 @@ async function readPublicOfferSet(
   productId: string,
   now: number,
   mode: PricingMode,
-  expectedPublicVersionId?: string | null,
-  orderingAllowed?: boolean,
-  company?: CompanyOffer,
-  packedWeightAvailable?: boolean,
+  {expectedPublicVersionId,orderingAllowed,company,packedWeightAvailable}:{
+    expectedPublicVersionId?: string | null;
+    orderingAllowed?: boolean;
+    company?: CompanyOffer;
+    packedWeightAvailable?: boolean;
+  },
 ): Promise<PublicOfferSet | null> {
   const head = await db
     .prepare(`SELECT ${headProjection(now, mode, packedWeightAvailable ?? await packedWeightSchemaAvailable(db))} WHERE p.id=? AND ${publicProductVisibility('p', now)}`)
@@ -248,10 +257,11 @@ async function readOfferBatch(
         row.id,
         now,
         pricingMode,
-        row.sourcePublicVersionId,
-        Boolean(row.sourceOrderingAllowed),
-        undefined,
-        catalogue.packedWeightAvailable,
+        {
+          expectedPublicVersionId:row.sourcePublicVersionId,
+          orderingAllowed:Boolean(row.sourceOrderingAllowed),
+          packedWeightAvailable:catalogue.packedWeightAvailable,
+        },
       ),
     ];
   }

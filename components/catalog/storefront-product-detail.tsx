@@ -56,7 +56,7 @@ export function StorefrontProductDetail({ product, deliveryRates, courierRates, 
         {preview ? (
           <p className="flex items-center gap-2 text-sm font-semibold text-[#46536f]"><Store className="size-4 shrink-0" aria-hidden="true" />{sellerLabel} {sellerName}</p>
         ) : (
-          <Link href={sellerHref} className={`${detailLink} text-[#46536f] hover:underline`}><Store className="size-4 shrink-0 text-[#95692b]" aria-hidden="true" />{sellerName || 'Seller shop'}</Link>
+          <Link href={sellerHref} className={`${detailLink} text-[#46536f] hover:underline max-lg:mr-3`}><Store className="size-4 shrink-0 text-[#95692b]" aria-hidden="true" />{sellerName || 'Seller shop'}</Link>
         )}
         <ProductTitle className={(preview ? '' : 'hidden lg:block ') + "mt-1 wrap-break-word font-heading text-[clamp(1.875rem,3.7vw,2.875rem)] leading-tight font-semibold tracking-tight text-[#14213d]"}>{product.nameEn}</ProductTitle>
         {!preview ? (
