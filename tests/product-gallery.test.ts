@@ -117,7 +117,7 @@ void test('gallery renders photos with correct count and retains video even when
   );
   assert.match(
     mixed,
-    /<video[^>]*data-media-mode="contain"[^>]*controls=""[^>]*muted=""[^>]*playsInline=""[^>]*preload="metadata"[^>]*class="[^"]*aspect-video[^"]*"[^>]*src="\/api\/product-media\/video-one"[^>]*>/,
+    /<video[^>]*data-media-mode="contain"[^>]*controls=""[^>]*muted=""[^>]*playsInline=""[^>]*preload="none"[^>]*class="[^"]*aspect-video[^"]*"[^>]*src="\/api\/product-media\/video-one"[^>]*>/,
   );
   const multiple = render([
     photo,

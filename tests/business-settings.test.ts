@@ -148,6 +148,9 @@ void test('only supported, validated controls exist and demonstration defaults r
     'official_social_links',
     'product_photo_watermark',
     'product_profit_helper_enabled',
+    'seller_listing_ai_enabled',
+    'seller_listing_ai_daily_shop_limit',
+    'seller_listing_ai_daily_limit',
     'support_ai_replies_enabled',
     'first_party_analytics_policy',
     'recently_viewed_policy',
@@ -330,4 +333,19 @@ void test('unknown keys, executable formulas, and invalid financial values fail 
     () => calculateManagedSaleLinkedAmounts({ eligibleBasePaisa: -1, platformRetentionBps: 900 }),
     RangeError,
   );
+});
+
+void test('seller AI is off by default and uses independent, bounded daily request limits', () => {
+  const flag = getBusinessSettingDefinition('seller_listing_ai_enabled');
+  assert.equal(flag.defaultValue, false);
+  assert.equal(flag.effectiveMode, 'immediate');
+  assert.equal(flag.validate(true), true);
+  assert.throws(() => flag.validate('true'));
+  for (const [key, requests] of [['seller_listing_ai_daily_shop_limit', 10], ['seller_listing_ai_daily_limit', 100]] as const) {
+    const limit = getBusinessSettingDefinition(key);
+    assert.equal(limit.defaultValue, requests);
+    assert.equal(limit.validate(1), 1);
+    for (const invalid of [0, -1, 1.2, '100', 10_001]) assert.throws(() => limit.validate(invalid));
+  }
+  assert.equal(getBusinessSettingDefinition('support_ai_replies_enabled').defaultValue, false);
 });

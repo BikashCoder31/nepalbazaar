@@ -5,6 +5,29 @@ import { maximumProductVideoBytes } from '@/lib/media/product-video';
 
 type PreviewProps = { id: string; name: string; file?: File };
 
+/** Decode a frame locally before a new upload can displace the old clip. */
+export function canPreviewProductVideo(file: File): Promise<boolean> {
+  return new Promise(resolve => {
+    const video = document.createElement('video');
+    const url = URL.createObjectURL(file);
+    const timer = window.setTimeout(() => finish(false), 12000);
+    function finish(ok: boolean) {
+      clearTimeout(timer);
+      video.onloadeddata = video.onerror = null;
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(url);
+      resolve(ok);
+    }
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.onloadeddata = () => finish(video.videoWidth > 0 && video.videoHeight > 0);
+    video.onerror = () => finish(false);
+    video.src = url + '#t=0.001';
+  });
+}
+
 export function ProductIntakeVideoPreview({ id, name, file }: PreviewProps) {
   const frame = useRef<HTMLDivElement>(null);
   const player = useRef<HTMLVideoElement>(null);

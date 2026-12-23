@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
-import { CART_COOKIE, hashOpaqueToken, readCookie } from '@/lib/cart/session';
+import { CART_COOKIE, readCookie } from '@/lib/cart/session';
+import { checkoutCartHash } from '@/lib/cart/checkout-scope';
 import { requireDatabase } from '@/lib/db/d1';
 import { getCart } from '@/lib/db/repositories/cart';
 import { BodyTooLargeError } from '@/lib/http/bounded-body';
@@ -22,7 +23,8 @@ export async function POST(request: Request): Promise<Response> {
   const service = ncmRateCheckout(env,testing);
   if (!service) return json({ error: 'Reload checkout to see delivery options.' }, 409);
   const token = readCookie(request, CART_COOKIE);
-  if (!token) return json({ error: 'Check your bag before you continue.', reason: 'bag' }, 409);
+  const cartHash = token && await checkoutCartHash(token, request);
+  if (!cartHash) return json({ error: 'Check your bag before you continue.', reason: 'bag' }, 409);
   const db = requireDatabase(env as unknown as { DB?: D1Database });
   const rate = await consumePublicRequestRateLimit(db, request, {
     scope: 'checkout-ncm-quote', limit: 15, windowMs: 60_000,
@@ -35,7 +37,7 @@ export async function POST(request: Request): Promise<Response> {
         typeof locality !== 'string' || !locality.trim() || locality.trim().length > 160)
       return json({ error: 'Check the district, town and tole in your delivery address.', reason: 'address' }, 400);
     const buyer = testing ? (await getCustomerUser())?.userId : undefined;
-    const cart = await getCart(db, await hashOpaqueToken(token), buyer);
+    const cart = await getCart(db, cartHash, buyer);
     if (!cart.items.length || cart.hasUnavailableItems) return json({ error: 'Check your bag before you continue.', reason: 'bag' }, 409);
     if (testing) {
       if (deliveryTestCart(cart.items,buyer,checkoutFonepay(db,buyer)) !== 'eligible')

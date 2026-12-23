@@ -3,50 +3,106 @@
 import Link from 'next/link';
 import { Check, Minus, Plus, ShoppingBag, Zap } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
+import { checkoutPath } from '@/lib/cart/checkout-scope';
+import { formatPaisaExact } from '@/lib/marketplace/money-display';
+import type { OfferCartChoice } from '@/lib/cart/offer-cart';
 
 import { Button, buttonVariants } from '@/components/ui/button';
 import { sendJson } from '@/lib/http/client-request';
 import { cn } from '@/lib/utils';
 
+export async function requestBuyNow(
+  input: OfferCartChoice | Pick<OfferCartChoice, 'productId' | 'pricePaisa' | 'quantity'>,
+  reference: string,
+) {
+  const message = 'We couldn’t open checkout. Please try again.';
+  const send = () => sendJson('/api/cart', 'POST', { ...input, buyNow: reference }, message);
+  const first = await send();
+  const result = first.confirmCookie === true ? await send() : first;
+  if (result.confirmCookie === true) throw new Error('Allow cookies for this shop and try again.');
+  if (result.buyNow !== reference) throw new Error(message);
+  return checkoutPath('/checkout', reference);
+}
+
+export function ProductActions({ productPage, quantity, pricePaisa, label, blocked, pending, added, notice, onAction }: {
+  productPage: boolean;
+  quantity: number;
+  pricePaisa?: number | null;
+  label?: string;
+  blocked?: string | null;
+  pending: 'add_to_cart' | 'buy_now' | null;
+  added?: boolean;
+  notice?: ReactNode;
+  onAction: (action: 'add_to_cart' | 'buy_now') => void;
+}) {
+  const summary = useId();
+  return <div data-product-mobile-add={productPage ? '' : undefined} className="grid grid-cols-2 gap-2">
+    <div data-product-action-summary id={summary} aria-live="polite" className="col-span-2 wrap-anywhere text-sm">
+      <p>{blocked || [label, 'Qty ' + quantity,
+        pricePaisa != null && Number.isSafeInteger(pricePaisa * quantity)
+          ? formatPaisaExact(pricePaisa * quantity).replace(/\.00$/, '') : null].filter(Boolean).join(' · ')}</p>
+      {notice}
+    </div>
+    <Button type="button" variant="workspace-decision" size="workspace"
+      className="min-w-0 rounded-xl px-2 md:h-12 md:text-base"
+      disabled={Boolean(blocked || pending)} aria-describedby={summary} onClick={() => onAction('add_to_cart')}>
+      {added ? <Check aria-hidden="true" /> : <ShoppingBag aria-hidden="true" />}
+      {added ? 'Added to cart' : pending === 'add_to_cart' ? 'Adding…' : 'Add to cart'}
+    </Button>
+    <Button type="button" variant="workspace-outline" size="workspace"
+      className="min-w-0 rounded-xl bg-white px-2 md:h-12 md:text-base"
+      disabled={Boolean(blocked || pending)} aria-describedby={summary} onClick={() => onAction('buy_now')}>
+      <Zap aria-hidden="true" />
+      {pending === 'buy_now' ? 'Opening checkout…' : 'Buy now'}
+    </Button>
+  </div>;
+}
+
 export function AddToCart({
   productId,
   available,
+  pricePaisa,
+  selection,
   productPage = false,
 }: {
   productId: string;
   available: number;
+  selection?: { quantity: number; setQuantity: (value: number) => void };
+  pricePaisa?: number | null;
   productPage?: boolean;
 }) {
   const router = useRouter();
   const maximum = Math.min(10, available);
-  const [quantity, setQuantity] = useState(1);
+  const [ownQuantity, setOwnQuantity] = useState(1);
+  const quantity = selection?.quantity ?? ownQuantity;
+  const setQuantity = selection?.setQuantity ?? setOwnQuantity;
   const [pendingAction, setPendingAction] = useState<
     'add_to_cart' | 'buy_now' | null
   >(null);
   const [addedQuantity, setAddedQuantity] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const retry = useRef<{ choice: string; reference: string } | null>(null);
 
   async function submit(action: 'add_to_cart' | 'buy_now') {
     if (pendingAction) return;
-    if (action === 'buy_now' && addedQuantity === quantity) {
-      setPendingAction('buy_now');
-      router.push('/checkout');
-      return;
-    }
-
     setPendingAction(action);
     setError('');
     let openingCheckout = false;
     try {
+      if (action === 'buy_now') {
+        if (pricePaisa == null) throw new Error('Reload the product to check the price.');
+        const input = { productId, quantity, pricePaisa };
+        const choice = JSON.stringify(input);
+        if (retry.current?.choice !== choice) retry.current = { choice, reference: crypto.randomUUID() };
+        const path = await requestBuyNow(input, retry.current.reference);
+        router.push(path);
+        openingCheckout = true;
+        return;
+      }
       await sendJson('/api/cart', 'POST', { productId, quantity },
         'We couldn’t add this product. Please try again.');
       window.dispatchEvent(new Event('cart:updated'));
-      if (action === 'buy_now') {
-        openingCheckout = true;
-        router.push('/checkout');
-        return;
-      }
       setAddedQuantity(quantity);
     } catch (reason) {
       setError(
@@ -77,12 +133,13 @@ export function AddToCart({
           Quantity
         </label>
         {productPage ? <ProductQuantity id="product-quantity" value={quantity} maximum={maximum} disabled={pendingAction !== null}
-          onChange={value => { setQuantity(value); setAddedQuantity(null); }} /> : <select
+          onChange={value => { setQuantity(value); setAddedQuantity(null); setError(''); }} /> : <select
           id="product-quantity"
           value={quantity}
           disabled={pendingAction !== null}
           onChange={(event) => {
             setQuantity(Number(event.target.value));
+            setError('');
             setAddedQuantity(null);
           }}
           className="h-12 w-full rounded-full border bg-background px-4 text-base font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -96,44 +153,11 @@ export function AddToCart({
           )}
         </select>}
       </div>
-      <div className="grid gap-3">
-        <div
-          data-product-mobile-add={productPage ? '' : undefined}
-          className={productPage ? 'flex items-center gap-2' : undefined}
-        >
-          <Button
-            type="button"
-            onClick={() => void submit('add_to_cart')}
-            disabled={pendingAction !== null}
-            className={productPage ? 'min-h-11 min-w-0 flex-1 rounded-xl bg-[#a8232e] text-base text-white hover:bg-[#8c1c27] md:h-12' : 'h-12 w-full rounded-full text-base'}
-          >
-            {addedQuantity === quantity ? (
-              <>
-                <Check /> Added to cart
-              </>
-            ) : (
-              <>
-                <ShoppingBag />{' '}
-                {pendingAction === 'add_to_cart' ? 'Adding…' : 'Add to cart'}
-              </>
-            )}
-          </Button>
-          {productPage && addedQuantity === quantity ? <ProductBagLink /> : null}
-          {productPage ? (
-            <output className="sr-only">{addedQuantity === quantity ? 'Added to your cart.' : ''}</output>
-          ) : null}
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void submit('buy_now')}
-          disabled={pendingAction !== null}
-          className="h-12 w-full rounded-full border-primary text-base text-primary hover:bg-primary/10 hover:text-primary"
-        >
-          <Zap />
-          {pendingAction === 'buy_now' ? 'Opening checkout…' : 'Buy now'}
-        </Button>
-      </div>
+      <ProductActions productPage={productPage} quantity={quantity} pricePaisa={pricePaisa} pending={pendingAction}
+        blocked={quantity > maximum ? 'Choose a smaller quantity.' : null}
+        notice={error ? <p role="alert" className="font-medium text-destructive">{error}</p> : null}
+        added={addedQuantity === quantity} onAction={action => void submit(action)} />
+      {productPage && addedQuantity === quantity ? <ProductBagLink /> : null}
       {!productPage && addedQuantity === quantity ? (
         <div className="mt-4 rounded-xl bg-secondary p-4">
           <output className="block text-sm font-semibold text-primary">
@@ -146,11 +170,6 @@ export function AddToCart({
             View cart and checkout →
           </Link>
         </div>
-      ) : null}
-      {error ? (
-        <p role="alert" className="mt-3 text-sm font-medium text-destructive">
-          {error}
-        </p>
       ) : null}
     </div>
   );

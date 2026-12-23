@@ -2,7 +2,7 @@ import type { PublicProductRow } from '@/lib/db/repositories/products';
 import { detailText, type ProductDetailKey } from './category-fields';
 import { draftCustomerPrice, offerCount, offerUnits } from './guided-offers';
 import type { IntakeSnapshot } from './intake-workspace';
-import { offerMoney } from './offer-contracts';
+import { offerMoney, offerPackedWeightGrams } from './offer-contracts';
 import { summarizePublicOffers } from './offer-price-display';
 import type { PublicOffer } from './public-offers';
 import { publicProductDetails } from './truthful-presentation';
@@ -45,10 +45,12 @@ export function sellerProductPreview(snapshot: IntakeSnapshot, settings: Preview
     const stock=offerCount(row.stockIntent);
     const available=stock??0;
     const orderable=!row.browseOnly&&available>0;
+    const photo = images.find(image => image.id === row.mediaId);
     return [{
       id:row.id,versionId:settings.id,sku:'',selection,pricePaisa:price,
       compareAtPricePaisa:previous!==null&&previous>price?previous:null,
-      mediaId:images.find(image=>image.id===row.mediaId)?.id??images[0]?.id??null,
+      mediaId:photo?.id??images[0]?.id??null,hasMatchedPhoto:!!photo,
+      packedWeightGrams:offerPackedWeightGrams(row,snapshot.packedWeightGrams),
       available,orderable,availability:orderable?'available':!row.browseOnly&&stock===0?'out_of_stock':'unavailable_to_order',
       baseUnit:Object.hasOwn(offerUnits,row.baseUnit)?row.baseUnit:'piece',unitsPerOffer:offerCount(row.unitsPerOffer)??0,
     }];

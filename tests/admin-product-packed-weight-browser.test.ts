@@ -17,7 +17,13 @@ const fixtures: Record<string, string> = {
   '@/lib/auth/staff': "export function requireStaffPage(){return {id:'staff',role:location.search==='?admin'?'admin':'super_admin'}}",
   '@/lib/db/d1': 'export function requireDatabase(){return {}}',
   '@/lib/products/availability': "export function getProductAvailability(){return {owner:location.search==='?owner'}}",
-  '@/lib/products/admin-packed-weight': "export function readAdminPackedWeight(){window.weightRead=true;return location.search==='?pending'?null:{grams:location.search==='?fallback'?null:12000,updatedAt:100,title:'Sample pouch'}}",
+  '@/lib/products/admin-packed-weight': `export function readAdminPackedWeight(){
+    window.weightRead=true;
+    if(location.search==='?sizes')return {grams:500,updatedAt:100,title:'Sample pouch',choices:[
+      {offerId:'large',versionId:'v1',label:'Indigo · Large',grams:750,usesShared:false},
+      {offerId:'small',versionId:'v1',label:'Indigo · Small',grams:500,usesShared:true}]};
+    return location.search==='?pending'?null:{grams:location.search==='?fallback'?null:12000,updatedAt:100,title:'Sample pouch'};
+  }`,
 };
 
 void test('Super Admin reviews packed grams on phone and desktop, retries only the same change and stops on stale data', async () => {
@@ -43,7 +49,7 @@ void test('Super Admin reviews packed grams on phone and desktop, retries only t
   });
   const browser = await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
   try {
-    for (const width of [390,1280]) {
+    for (const width of [320,390,1280]) {
       const page = await browser.newPage({viewport:{width,height:844},offline:true,serviceWorkers:'block'});
       page.setDefaultTimeout(6000);
       const origin = 'https://product.test';
@@ -59,6 +65,11 @@ void test('Super Admin reviews packed grams on phone and desktop, retries only t
           '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script src="/fixture.js"></script>'});
         if (url.pathname !== '/api/admin/products/pouch/packed-weight' || request.method() !== 'PUT') return route.abort();
         calls.push({actor:request.headers()['x-hastabazaar-actor'],body:request.postDataJSON()});
+        if (request.postDataJSON().offerId==='small') return route.fulfill({json:{
+          grams:500,updatedAt:101,title:'Sample pouch',choices:[
+            {offerId:'large',versionId:'v1',label:'Indigo · Large',grams:750,usesShared:false},
+            {offerId:'small',versionId:'v1',label:'Indigo · Small',grams:525,usesShared:false}],
+        }});
         if (calls.length === 1) return route.abort();
         if (calls.length === 2) return route.fulfill({json:{grams:250,updatedAt:101,title:'Sample pouch'}});
         if (calls.length === 3) return route.fulfill({status:409,json:{error:'Product changed'}});
@@ -139,6 +150,25 @@ void test('Super Admin reviews packed grams on phone and desktop, retries only t
       assert.equal(calls[3].body.expectedGrams,null);
       assert.equal(await weight.count(),0);
       assert.doesNotMatch(await page.locator('body').innerText(),/Sample pouch/);
+      await open('?sizes');
+      const choose = weight.getByRole('combobox');
+      await choose.selectOption('small');
+      await button(/change weight/i).click();
+      assert.equal(await choose.isDisabled(),true);
+      await field.fill('525');
+      await reason.fill(note);
+      await button(/review/i).click();
+      assert.deepEqual(await weight.locator('dd').allInnerTexts(),['Indigo · Small','500 g (0.5 kg)','525 g (0.525 kg)',note]);
+      await checkWidth();
+      await button(/save 525 g for this option/i).click();
+      await weight.getByRole('status').waitFor();
+      assert.equal(calls[4].body.offerId,'small');
+      assert.equal(calls[4].body.versionId,'v1');
+      assert.equal(calls[4].body.expectedGrams,500);
+      assert.equal(calls[4].body.grams,525);
+      await choose.selectOption('large');
+      assert.match(await weight.innerText(),/750 g \(0\.75 kg\)/);
+      await checkWidth();
       await page.close();
     }
   } finally {

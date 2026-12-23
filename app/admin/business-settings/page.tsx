@@ -18,6 +18,7 @@ import { can } from '@/lib/marketplace/permissions';
 import { phaseOneMarketplacePolicy } from '@/lib/marketplace/policy';
 import { getCompanyAccountWorkspace } from '@/lib/payments/company-accounts';
 import { resolveRuntimeEnvironment } from '@/lib/staging/environment';
+import { listingAiConfig, listingAiUsage } from '@/lib/products/listing-ai';
 import { supportAiConfig, supportAiStatus } from '@/lib/support/ai-replies';
 
 export const dynamic = 'force-dynamic';
@@ -38,7 +39,7 @@ export default async function BusinessSettingsPage({
   const canManageFees = can(staff, 'commercial_policy.manage');
   const definitions = businessSettingDefinitions.filter(definition => {
     if (definition.key === 'price_addition_policy') return isSuperAdmin;
-    if (definition.key === 'support_ai_replies_enabled') return isSuperAdmin;
+    if (definition.key === 'support_ai_replies_enabled' || definition.key.startsWith('seller_listing_ai_')) return isSuperAdmin;
     if (definition.key === 'open_box_service_area_codes') return isSuperAdmin;
     return !definition.affectedSurfaces.some(surface => surface === 'rider');
   });
@@ -73,6 +74,10 @@ export default async function BusinessSettingsPage({
   const aiStatus = aiSetting?.value === true
     ? await supportAiStatus(database, supportAiConfig(), now, aiSetting.versionId).catch(() => 'unavailable' as const)
     : undefined;
+  const listingAi = isSuperAdmin ? {
+    configured: Boolean(listingAiConfig()),
+    usage: await listingAiUsage(database, now).catch(() => null),
+  } : undefined;
   const backHref = typeof returnTo === 'string' && /^\/admin(?:\/|\?)/.test(returnTo) && !returnTo.includes('\\') ? returnTo : null;
   return (
     <div className="min-w-0 space-y-5 text-[#14213D]">
@@ -91,6 +96,7 @@ export default async function BusinessSettingsPage({
           parkedHref: isSuperAdmin ? '/admin/not-in-use' : undefined,
           returnWindowDays: phaseOneMarketplacePolicy.value.returns.generalRequestWindowDays,
           aiStatus,
+          listingAi,
         }}
         commissionEditor={commonFee ? (
           <CommonFeePolicy actorId={staff.id} state={commonFee} editable={isSuperAdmin} embedded />

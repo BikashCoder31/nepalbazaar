@@ -25,10 +25,14 @@ void test('mounted exact choices update price/photo, survive lost responses, and
   await page.route('**/*',async(route:Route)=>{const request=route.request(),url=new URL(request.url());try{assert.equal(url.origin,'http://localhost:3018');if(url.pathname==='/fixture-product'){const product=await getPublishedProductBySlug(f.db,f.slug);if(product?.offerSet&&displayMode==='replacement')product.offerSet={...product.offerSet,offers:product.offerSet.offers.map(offer=>offer.id==='large'?{...offer,id:'replacement-large',sku:'REPLACEMENT-FIXTURE'}:offer)};if(product?.offerSet&&displayMode==='held')product.offerSet={...product.offerSet,orderable:false,offers:product.offerSet.offers.map(offer=>({...offer,orderable:false,available:0}))};if(product?.offerSet&&displayMode==='empty')product.offerSet={...product.offerSet,offers:[],orderable:false,display:{pricePaisa:null,maximumPricePaisa:null,from:false,compareAtPricePaisa:null}};return route.fulfill({contentType:'application/json',body:JSON.stringify(product)});}if(url.pathname.startsWith('/api/product-media/'))return route.fulfill({contentType:'image/png',body:photos[url.pathname.includes('medium-photo')?1:url.pathname.includes('large-photo')?2:0]});if(url.pathname==='/api/cart'){const method=request.method() as 'GET'|'POST'|'PATCH'|'DELETE',body=request.postData();if(body)writes.push({method,body:JSON.parse(body)});const response=await api[method](new Request(request.url(),{method,headers:request.headers(),...(body?{body}:{})}));if(response.ok&&(method==='POST'&&loseAdd||method==='PATCH'&&losePatch||method==='DELETE'&&loseDelete)){if(method==='POST')loseAdd=false;if(method==='PATCH')losePatch=false;if(method==='DELETE')loseDelete=false;return route.abort();}return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});}if(url.pathname==='/fixture.js')return route.fulfill({contentType:'application/javascript',body:source.outputFiles[0].text});if(url.pathname==='/fixture.css')return route.fulfill({contentType:'text/css',body:css.css});if(url.pathname==='/favicon.ico')return route.fulfill({status:204,body:''});return route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script src="/fixture.js"></script>'});}catch(error){errors.push(String(error));await route.fulfill({status:500,body:'Isolated fixture error'});}});
   await page.goto('http://localhost:3018/products/'+f.slug);const choice=page.getByLabel('Size',{exact:true}),pack=page.getByLabel('Pack size',{exact:true});await choice.waitFor();assert.equal(await choice.inputValue(),'');assert.equal(await page.getByRole('button',{name:'Add to cart',exact:true}).isDisabled(),true);assert.match(await page.locator('[data-public-offer-price]').textContent(),/From.*800/);
   const colour=page.getByRole('group',{name:'Colour',exact:true});
+  await colour.getByRole('button',{name:'Brick Red',exact:true}).click();
+  assert.equal(await choice.inputValue(), 'large', 'Only the orderable size is selected');
+  assert.equal(await choice.locator('option[value="medium"]:disabled').count(), 1);
+  assert.equal(await choice.locator('option[value="medium"]').textContent(), 'Medium · Not offered');
+  assert.equal(await choice.locator('option[value="small"]').textContent(), 'Small · Sold out');
   await choice.selectOption('small');
-  await colour.getByRole('button',{name:'Brick Red · Sold out',exact:true}).click();
   await pack.selectOption('single');
-  await page.getByText('This option is out of stock',{exact:true}).waitFor();
+  await page.getByLabel('Product options and price').getByText('Sold out. Try another choice.',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Add to cart',exact:true}).isDisabled(),true);
 
   // Large uses the same colour and pack, so neither needs to be chosen again.
@@ -36,7 +40,8 @@ void test('mounted exact choices update price/photo, survive lost responses, and
   assert.equal(await pack.inputValue(),'single');
   assert.equal(await colour.getByRole('button',{name:'Brick Red',exact:true}).getAttribute('aria-pressed'),'true');
 
-  // Medium is only offered in an Indigo pair. Keep Medium and point to the choices that fit.
+  // Sizes not sold in this colour cannot change it silently. Start a fresh selection.
+  await page.getByRole('button',{name:'Clear choices'}).click();
   await choice.selectOption('medium');
   assert.equal(await pack.inputValue(),'');
   assert.equal(await choice.inputValue(),'medium');
@@ -62,11 +67,12 @@ void test('mounted exact choices update price/photo, survive lost responses, and
   assert.equal(writes.length, writesAfterRetry);
 
   await colour.getByRole('button',{name:/Brick Red/}).click();
-  assert.equal(await choice.inputValue(),'');
+  assert.equal(await choice.inputValue(),'large');
   assert.equal(await pack.inputValue(),'');
   assert.deepEqual(await choice.locator('optgroup[label="Available with your choices"] option').allTextContents(),['Large']);
   await choice.selectOption('large');await pack.selectOption('single');await page.waitForFunction(()=>document.querySelector('[data-media-frame="contain"] img')?.getAttribute('src')?.endsWith('/large-photo'));await page.getByRole('button',{name:'Add to cart',exact:true}).click();await page.getByText('Added to your cart.',{exact:true}).waitFor();assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM cart_offer_lines').get()!.n,2);
-  await mkdir('artifacts',{recursive:true});await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:'artifacts/t19-product-offers-mobile.png',fullPage:true});
+  const artifacts = process.env.HB_CART_TEST_ARTIFACTS ?? 'artifacts';
+  await mkdir(artifacts,{recursive:true});await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:artifacts+'/t19-product-offers-mobile.png',fullPage:true});
   // The phone layout must also clear success when only the size changes.
   const writesAfterAdd = writes.length;
   assert.equal(await added.isVisible(), true);
@@ -76,19 +82,29 @@ void test('mounted exact choices update price/photo, survive lost responses, and
   assert.equal(await added.isVisible(), false, 'Returning to the added size must keep the confirmation hidden');
   assert.equal(writes.length, writesAfterAdd);
 
-  // Buy now reuses this acknowledged selection; it does not add another copy.
-  const adds=writes.filter(row=>row.method==='POST').length;await page.getByRole('button',{name:'Buy now',exact:true}).click();await page.getByRole('heading',{name:'Checkout requested'}).waitFor();assert.equal(writes.filter(row=>row.method==='POST').length,adds);
+  // A lost Buy now reply must open a separate checkout exactly once.
+  const startBuy = writes.length;
+  loseAdd = true;
+  await page.getByRole('button', { name: 'Buy now', exact: true }).click();
+  await page.getByRole('button', { name: 'Retry Buy now' }).waitFor();
+  await page.reload();
+  await page.getByRole('button', { name: 'Retry Buy now' }).click();
+  await page.getByRole('heading', { name: 'Checkout requested' }).waitFor();
+  assert.equal(writes.length, startBuy + 2);
+  assert.deepEqual(writes[startBuy], writes[startBuy + 1]);
+  assert.equal(await page.evaluate(() => new URL(location.href).searchParams.get('buyNow')), writes[startBuy].body.buyNow);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM cart_offer_lines').get()!.n, 3);
   await page.goto('http://localhost:3018/cart');await page.getByText('Size: Medium',{exact:false}).waitFor();assert.equal(await page.locator('article').count(),2);
-  const stock=await getOfferStock(f.db,'medium');await pauseOfferStock(f.db,{actorId:'registered-owner',requestId:'browser-medium-pause',expectedRevision:String(stock?.revision),now:Date.now()},{offerId:'medium',paused:true,reason:'The fictional medium size became unavailable independently.'});await page.reload();await page.getByText('This exact option is currently unavailable.',{exact:true}).waitFor();assert.equal(await page.locator('article').count(),2);assert.equal(await page.getByRole('button',{name:'Go to checkout'}).isDisabled(),true);await page.screenshot({path:'artifacts/t19-cart-unavailable-choice-mobile.png',fullPage:true});
+  const stock=await getOfferStock(f.db,'medium');await pauseOfferStock(f.db,{actorId:'registered-owner',requestId:'browser-medium-pause',expectedRevision:String(stock?.revision),now:Date.now()},{offerId:'medium',paused:true,reason:'The fictional medium size became unavailable independently.'});await page.reload();await page.getByText('This exact option is currently unavailable.',{exact:true}).waitFor();assert.equal(await page.locator('article').count(),2);assert.equal(await page.getByRole('button',{name:'Go to checkout'}).isDisabled(),true);await page.screenshot({path:artifacts+'/t19-cart-unavailable-choice-mobile.png',fullPage:true});
   await page.getByRole('button',{name:'Remove Fictional new cup · Colour: Indigo · Size: Medium · Pack size: Pack of 2',exact:true}).click();await page.getByRole('button',{name:'Retry exact cart action'}).waitFor();await page.reload();await page.getByRole('button',{name:'Retry exact cart action'}).click();await page.getByRole('button',{name:'Retry exact cart action'}).waitFor({state:'hidden'});assert.equal(await page.locator('article').count(),1);
-  await page.getByRole('button',{name:'Increase Fictional new cup · Colour: Brick Red · Size: Large · Pack size: Single item quantity',exact:true}).click();await page.getByRole('button',{name:'Retry exact cart action'}).waitFor();await page.reload();await page.getByRole('button',{name:'Retry exact cart action'}).click();await page.getByRole('button',{name:'Retry exact cart action'}).waitFor({state:'hidden'});assert.equal(f.sqlite.prepare("SELECT quantity FROM cart_offer_lines WHERE offer_id='large'").get()!.quantity,2);assert.equal(await page.locator('a[href="/checkout"]').isEnabled(),true);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);displayMode='replacement';await page.goto('http://localhost:3018/products/'+f.slug);await page.getByText('Your previously selected option is no longer offered. Choose a current option explicitly.',{exact:true}).waitFor();assert.equal(await choice.inputValue(),'large');assert.equal(await page.getByRole('button',{name:'Add to cart',exact:true}).isDisabled(),true);
+  await page.getByRole('button',{name:'Increase Fictional new cup · Colour: Brick Red · Size: Large · Pack size: Single item quantity',exact:true}).click();await page.getByRole('button',{name:'Retry exact cart action'}).waitFor();await page.reload();await page.getByRole('button',{name:'Retry exact cart action'}).click();await page.getByRole('button',{name:'Retry exact cart action'}).waitFor({state:'hidden'});assert.equal(f.sqlite.prepare("SELECT quantity FROM cart_offer_lines WHERE offer_id='large' AND revision=1").get()!.quantity,2);assert.equal(await page.locator('a[href="/checkout"]').isEnabled(),true);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);displayMode='replacement';await page.goto('http://localhost:3018/products/'+f.slug);await page.getByLabel('Product options and price').getByText('That choice is no longer offered. Choose again.',{exact:true}).waitFor();assert.equal(await choice.inputValue(),'large');assert.equal(await page.getByRole('button',{name:'Add to cart',exact:true}).isDisabled(),true);
   displayMode='held';
   await page.reload();
   await page.getByRole('link',{name:'Browse other products'}).waitFor();
   assert.equal(await page.locator('[data-public-offer-price]').count(),1,'The product can still be viewed');
   assert.equal(await page.getByRole('button',{name:'Add to cart',exact:true}).count(),0);
   assert.equal(await page.locator('input[type=number],#product-option-quantity').count(),0);
-  displayMode='empty';await page.reload();await page.getByText('No current offer price is available.',{exact:true}).waitFor();assert.equal(await page.locator('[data-public-offer-price]').count(),0);assert.equal(await page.getByRole('button',{name:'Add to cart',exact:true}).count(),0);
+  displayMode='empty';await page.reload();await page.getByLabel('Product options and price').getByText('That choice is no longer offered. Choose again.',{exact:true}).waitFor();assert.equal(await page.locator('[data-public-offer-price]').count(),0);assert.equal(await page.getByRole('button',{name:'Add to cart',exact:true}).count(),0);
   // The review preview uses the same choice controls and starts fresh.
   displayMode='actual';
   await page.goto('http://localhost:3018/review');

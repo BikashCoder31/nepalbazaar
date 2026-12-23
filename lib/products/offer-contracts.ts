@@ -1,8 +1,14 @@
 import type {ReadinessIssue} from './category-fields';
+import { isPackedWeightGrams, packedWeightRange } from '../shipping/packed-weight';
 
 /** Public offer facts only. Draft prices/counts stay strings until an explicit action validates them. */
 export interface OfferAxis {id:string;label:string;values:{id:string;label:string}[]}
-export interface OfferDraft {id:string;selection:Record<string,string>;price:string;compareAt:string;sku:string;mediaId:string|null;stockFamilyKey:string;baseUnit:'piece'|'gram'|'millilitre';unitsPerOffer:string;included:boolean;browseOnly:boolean;stockIntent:string}
+export interface OfferDraft {id:string;selection:Record<string,string>;price:string;compareAt:string;sku:string;mediaId:string|null;stockFamilyKey:string;baseUnit:'piece'|'gram'|'millilitre';unitsPerOffer:string;included:boolean;browseOnly:boolean;stockIntent:string;packedWeightGrams?:number|null}
+/** Grams for the whole sellable pack. Unset choices use the shared measurement. */
+export function offerPackedWeightGrams(offer: Pick<OfferDraft,'packedWeightGrams'>, sharedGrams?: number|null) {
+ const grams = offer.packedWeightGrams ?? sharedGrams;
+ return isPackedWeightGrams(grams) ? grams : null;
+}
 export const maximumOfferOptionTypes = 3;
 export const maximumStockCount = 1_000_000_000;
 export const minimumOfferReasonLength = 10;
@@ -10,6 +16,19 @@ export const maximumOfferReasonLength = 1000;
 export const validOfferReason = (value:unknown):value is string =>
  typeof value==='string' && value.trim().length>=minimumOfferReasonLength && value.length<=maximumOfferReasonLength;
 export interface OfferMatrix {axes:OfferAxis[];offers:OfferDraft[]}
+export function packedWeightIssue(matrix: OfferMatrix, shared: number|null|undefined, maxGrams: number) {
+ const range = `Enter the packed weight of one item or pack, from 0.05 to ${maxGrams/1000} kg.`;
+ const included = matrix.offers.filter(offer => offer.included);
+ if ((shared != null && (!isPackedWeightGrams(shared) || shared > maxGrams)) || (!included.length && shared == null))
+  return `Open Details & delivery. ${range}`;
+ for (const [index, offer] of included.entries()) {
+  const grams = offerPackedWeightGrams(offer,shared);
+  if (grams !== null && grams <= maxGrams) continue;
+  const labels = matrix.axes.flatMap(axis => axis.values.find(option => option.id===offer.selection[axis.id])?.label ?? []);
+  return `${offerChoiceName(labels,index)}. ${range}`;
+ }
+ return null;
+}
 /** Only an explicit seller confirmation may turn these saved counts into inventory. */
 export function initialStockPlan(matrix:OfferMatrix) {
  const rows=matrix.offers.filter(row=>row.included&&!row.browseOnly);
@@ -43,7 +62,8 @@ export function retainOfferMatrix(raw:unknown):OfferMatrix{
  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw new OfferError('Keep a structured offer draft.',400);
  const matrix=raw as OfferMatrix;if(Object.keys(matrix).some(key=>!['axes','offers'].includes(key))||!Array.isArray(matrix.axes)||!Array.isArray(matrix.offers)||matrix.axes.length>10||matrix.offers.length>500||JSON.stringify(matrix).length>500000)throw new OfferError('Keep this oversized draft locally and request help; it exceeds the safe saved-draft size.',413);
  for(const axis of matrix.axes)if(!axis||!identity(axis.id)||typeof axis.label!=='string'||axis.label.length>160||!Array.isArray(axis.values)||axis.values.length>200||Object.keys(axis).some(key=>!['id','label','values'].includes(key))||axis.values.some(value=>!value||!identity(value.id)||typeof value.label!=='string'||value.label.length>160||Object.keys(value).some(key=>!['id','label'].includes(key))))throw new OfferError('Use bounded option identities and labels.',400);
- const allowed=['id','selection','price','compareAt','sku','mediaId','stockFamilyKey','baseUnit','unitsPerOffer','included','browseOnly','stockIntent'];
+ const allowed=['id','selection','price','compareAt','sku','mediaId','stockFamilyKey','baseUnit','unitsPerOffer','included','browseOnly','stockIntent','packedWeightGrams'];
+ for(const offer of matrix.offers)if(offer?.packedWeightGrams!=null&&!isPackedWeightGrams(offer.packedWeightGrams))throw new OfferError(packedWeightRange,400);
  for(const offer of matrix.offers){if(!offer||!identity(offer.id)||Object.keys(offer).some(key=>!allowed.includes(key))||!offer.selection||typeof offer.selection!=='object'||Array.isArray(offer.selection)||Object.keys(offer.selection).length>10||Object.entries(offer.selection).some(([key,value])=>!identity(key)||value!==''&&!identity(value))||['price','compareAt','sku','stockFamilyKey','baseUnit','unitsPerOffer','stockIntent'].some(key=>{const value=offer[key as keyof OfferDraft];return typeof value!=='string'||value.length>200;})||typeof offer.included!=='boolean'||typeof offer.browseOnly!=='boolean'||!(offer.mediaId===null||identity(offer.mediaId)))throw new OfferError('Use supported bounded public offer fields. Private cost and targets do not belong in an offer matrix.',400);}
  return structuredClone(matrix);
 }

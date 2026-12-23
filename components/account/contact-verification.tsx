@@ -29,6 +29,7 @@ type Pending = { token: string; expiresAt: number };
 type ContactVerificationPanelProps={
   initialStatus?:Status|null;captureAvailable?:boolean;onStatusChange?:(status:Status|null)=>void;ownerKey?:string;contactPolicy?:CheckoutContactPolicy;
   allowMissingPhone?: boolean;
+  checkoutPath?: string;
 };
 export function ContactVerificationPanel(props:ContactVerificationPanelProps) {
  return <CurrentContactVerificationPanel key={JSON.stringify([props.ownerKey??null,props.initialStatus?.email??null,props.initialStatus?.phone??null])} {...props}/>;
@@ -40,6 +41,7 @@ function CurrentContactVerificationPanel({
   ownerKey,
   contactPolicy = 'email_and_phone',
   allowMissingPhone = false,
+  checkoutPath = '/checkout',
 }: ContactVerificationPanelProps) {
   const router = useRouter();
   const [status, setStatus] = useState<Status | null>(initialStatus ?? null);
@@ -330,7 +332,7 @@ function CurrentContactVerificationPanel({
         <Link
           data-contact-action="sign-in"
           className="mt-4 inline-flex underline"
-          href="/login?return_to=%2Fcheckout"
+          href={`/login?return_to=${encodeURIComponent(checkoutPath)}`}
         >
           Sign in to continue
         </Link>

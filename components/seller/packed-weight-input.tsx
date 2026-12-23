@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { packedWeightMinGrams, packedWeightMaxGrams, parsePackedWeightKg } from '@/lib/shipping/packed-weight';
+import { isPackedWeightGrams, packedWeightMinGrams, packedWeightMaxGrams, parsePackedWeightKg } from '@/lib/shipping/packed-weight';
 
 export function PackedWeightInput({ id, label, value, onChange, onBlur, disabled, required, invalid, hint, placeholder, maxLength = 6 }: {
   id?: string;
@@ -39,13 +39,19 @@ export function packedProductWeightIssue(grams?: number | null, invalidText?: st
   if (maxGrams === undefined) return null;
   if (maxGrams === null) return { field, code: 'policy' as const,
     reason: 'Hastabazaar needs to check the delivery price settings. Save your draft and contact us for help.' };
-  if (grams == null) return { field, code: 'missing' as const, reason: 'Enter the packed weight in kg so we can price delivery.' };
+  if (grams == null) return { field, code: 'missing' as const, reason: 'Enter the packed weight in g or kg so we can price delivery.' };
   if (grams > maxGrams) return { field, code: 'invalid' as const,
     reason: `The packed weight is over ${maxGrams / 1000} kg. Check the weight or make a smaller pack.` };
   return null;
 }
 
-export function PackedProductWeightInput({ grams, invalidText, onChange, example, maxGrams, highlightMissing }: {
+export function PackedProductWeightInput({ grams, invalidText, onChange, example, maxGrams, highlightMissing,
+  id = 'intake-packedWeightGrams', label = 'Packed weight of one item or pack', fallbackGrams, required = maxGrams !== undefined,
+}: {
+  id?: string;
+  label?: string;
+  fallbackGrams?: number | null;
+  required?: boolean;
   grams?: number | null;
   invalidText?: string;
   maxGrams?: number | null;
@@ -56,19 +62,45 @@ export function PackedProductWeightInput({ grams, invalidText, onChange, example
   // Keep formatting such as "1.0" while typing. The editor owns any invalid text
   // so changing steps cannot restore an earlier weight or let it be submitted.
   const [entry, setEntry] = useState<string | null>(null);
-  const value = invalidText ?? entry ?? (grams == null ? '' : String(grams / 1000));
-  const issue = packedProductWeightIssue(grams, invalidText, maxGrams);
-  const required = maxGrams !== undefined;
-  const hint = required
-    ? 'Required for review. Weigh one item or pack with its wrapping. For 200 g, enter 0.2. We need this to price delivery.'
-    : 'Optional. Weigh what the buyer gets for one purchase, including the packaging.';
-  return <PackedWeightInput id="intake-packedWeightGrams" label="Packed weight of one item or pack (kg)"
-    value={value} required={required} invalid={issue?.code === 'invalid' || (issue?.code === 'missing' && highlightMissing)}
-    placeholder={example} maxLength={32} hint={issue && issue.code !== 'missing' ? issue.reason : hint}
-    onChange={text => {
-      const grams = parsePackedWeightKg(text);
-      const invalid = grams === null && text.trim() !== '';
-      setEntry(invalid ? null : text);
-      onChange(grams, invalid ? text : undefined);
-    }} onBlur={() => setEntry(null)} />;
+  const [unit, setUnit] = useState<'g' | 'kg'>('kg');
+  const value = invalidText ?? entry ?? (grams == null ? '' : String(unit === 'kg' ? grams / 1000 : grams));
+  const measured = grams ?? fallbackGrams;
+  const issue = packedProductWeightIssue(measured, invalidText, maxGrams);
+  const hint = fallbackGrams != null
+    ? 'Leave blank to use the shared weight.'
+    : (required ? 'Required for review.' : 'Optional.') + ' Weigh one item or pack with its wrapping. ' +
+      (unit === 'kg' ? 'For 200 g, enter 0.2.' : 'Enter whole grams, like 200.');
+  const error = invalidText && unit === 'g'
+    ? `Enter whole grams from ${packedWeightMinGrams} to ${maxGrams ?? packedWeightMaxGrams}. Clear this field to change the unit.`
+    : issue && issue.code !== 'missing' ? issue.reason + (invalidText ? ' Clear this field to change the unit.' : '') : null;
+  return <div className="min-w-0 space-y-1.5">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+      <PackedWeightInput id={id} label={`${label} (${unit})`}
+        value={value} required={required} invalid={issue?.code === 'invalid' || (issue?.code === 'missing' && highlightMissing)}
+        placeholder={unit === 'g' ? 'e.g. 200' : example} maxLength={32} hint={error ?? hint}
+        onChange={text => {
+          const numeric = /^\d+$/.test(text.trim()) ? Number(text) : null;
+          const parsed = unit === 'kg' ? parsePackedWeightKg(text) : isPackedWeightGrams(numeric) ? numeric : null;
+          const invalid = parsed === null && text.trim() !== '';
+          setEntry(invalid ? null : text);
+          onChange(parsed, invalid ? text : undefined);
+        }} onBlur={() => setEntry(null)} />
+      <label className="grid gap-1.5 text-sm font-semibold">
+        Unit
+        <select aria-label={`Unit for ${label}`} className="min-h-11 rounded-lg border border-[#D7C4A9] bg-white px-2 text-base disabled:opacity-60"
+          value={unit} disabled={!!invalidText} onChange={event => {
+            setEntry(null);
+            setUnit(event.target.value === 'g' ? 'g' : 'kg');
+          }}>
+          <option value="kg">kg</option>
+          <option value="g">g</option>
+        </select>
+      </label>
+    </div>
+    {!invalidText && measured != null && <p aria-live="polite" className="text-sm font-semibold tabular-nums">
+      {grams == null && 'Shared weight · '}{measured} g = {measured / 1000} kg
+      {!error && (measured === packedWeightMinGrams || measured >= 10000) &&
+        <span className="block font-normal text-[#784B11]">Please check the unit and weigh the packed item again.</span>}
+    </p>}
+  </div>;
 }

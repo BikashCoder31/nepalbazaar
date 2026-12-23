@@ -13,7 +13,7 @@ import { productClosureBlockers } from '@/lib/db/repositories/product-closure';
 import { listSellerProducts, type SellerProductRow } from '@/lib/db/repositories/products';
 import { loadQueryPresentationConfig, queryFieldPresentation } from '@/lib/catalog/shop-query';
 import { getSellerReadiness } from '@/lib/sellers/readiness';
-import { publicProductEligibility } from '@/lib/products/eligibility';
+import { publicProductEligibility, publicProductVisibility } from '@/lib/products/eligibility';
 import { publicCatalogueInventory } from '@/lib/products/public-catalogue-query';
 import { sellerIntakeStateSql } from '@/lib/products/review-queue';
 import { detailText, type ProductDetailAnswers } from '@/lib/products/category-fields';
@@ -74,10 +74,12 @@ export default async function SellerProductsPage({
     database.prepare(`SELECT products.id, (${stock()}) AS quantity, (${pendingCounts()}) AS pendingCounts,
       (SELECT CASE WHEN a.staff_withdrawn=1 THEN 'staff' WHEN a.owner_withdrawn=1 THEN 'seller' END
        FROM product_availability_states a WHERE a.product_id=products.id) AS hiddenBy,
+      EXISTS(SELECT 1 FROM product_availability_states a WHERE a.product_id=products.id AND a.owner_paused=1) AS ownerPaused,
+      CASE WHEN (${publicProductVisibility('products',now)}) THEN 1 ELSE 0 END AS visible,
       CASE WHEN (${publicProductEligibility('products',now)}) THEN 1 ELSE 0 END AS eligible,
       (EXISTS(SELECT 1 FROM product_publication_links l WHERE l.product_id=products.id) OR
        EXISTS(SELECT 1 FROM product_offer_heads h WHERE h.product_id=products.id AND h.inventory_mapped=1)) AS offerManaged
-      FROM products WHERE products.seller_id=?`).bind(sellerId).all<{ id: string; quantity: number; offerManaged: number; pendingCounts: number; eligible: number; hiddenBy: 'seller' | 'staff' | null }>(),
+      FROM products WHERE products.seller_id=?`).bind(sellerId).all<{ id: string; quantity: number; offerManaged: number; pendingCounts: number; eligible: number; ownerPaused: number; visible: number; hiddenBy: 'seller' | 'staff' | null }>(),
     getSellerReadiness(database, sellerId, now).catch(() => null),
   ]);
   const searchField = queryFieldPresentation('seller.product-filter', presentation.config, 'q', {
@@ -85,6 +87,9 @@ export default async function SellerProductsPage({
   });
   const quantities = new Map(sales.results.map(row => [row.id, row.quantity]));
   const availableStock = new Map(inventory.results.map(row => [row.id, row]));
+  const blocker = readiness?.blockers.find(row => row.capability === 'newOrders');
+  const check = readiness?.checks.find(row => row.sourceId === blocker?.sourceId && row.status !== 'ready');
+  const orderTask = check ? { name: check.label, seller: check.nextActor === 'Seller', href: check.ownerHref } : undefined;
   const linked = new Map(workspaces.results.filter(row => row.productId).map(row => [row.productId, row]));
   const displayStatus = (state: string | null | undefined): SellerProductRow['status'] | undefined => {
     if (state === 'waiting_seller') return 'needs_changes';
@@ -107,6 +112,9 @@ export default async function SellerProductsPage({
       ...product,
       displayStatus: state,
       hiddenBy: availableStock.get(product.id)?.hiddenBy,
+      ownerPaused: Boolean(availableStock.get(product.id)?.ownerPaused),
+      visible: Boolean(availableStock.get(product.id)?.visible),
+      orderTask,
       offerManaged: Boolean(availableStock.get(product.id)?.offerManaged),
       pendingCounts: Number(availableStock.get(product.id)?.pendingCounts ?? 0),
       orderingEnabled: Boolean(readiness?.newOrders && availableStock.get(product.id)?.eligible),

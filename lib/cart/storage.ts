@@ -1,4 +1,6 @@
-const CART_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
+import { isBuyNowCartHash } from './checkout-scope';
+
+export const CART_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_ITEM_QUANTITY = 10;
 export const MAX_CART_LINES = 20;
 
@@ -53,12 +55,11 @@ export async function findCart(
   database: D1Database,
   tokenHash: string,
 ): Promise<CartRow | null> {
-  return (
-    (await database
-      .prepare(`SELECT id FROM carts WHERE anonymous_token_hash = ? LIMIT 1`)
-      .bind(tokenHash)
-      .first<CartRow>()) ?? null
-  );
+  const scoped = isBuyNowCartHash(tokenHash);
+  return database
+    .prepare(`SELECT id FROM carts WHERE anonymous_token_hash = ? ${scoped ? 'AND expires_at > ?' : ''} LIMIT 1`)
+    .bind(tokenHash, ...(scoped ? [Date.now()] : []))
+    .first<CartRow>();
 }
 
 export async function getOrCreateCart(

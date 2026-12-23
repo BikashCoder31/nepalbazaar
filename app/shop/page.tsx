@@ -13,12 +13,13 @@ import { HomepageBanner } from '@/components/homepage/homepage-banner';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 import { loadShopQueryConfig, parseShopQueryCriteria, queryFieldPresentation } from '@/lib/catalog/shop-query';
+import { productSearchHref } from '@/lib/catalog/product-search';
 import { companyPublicContacts } from '@/lib/content/company-details';
 import { storefrontPreview } from '@/lib/seo/brand';
 import { requireDatabase } from '@/lib/db/d1';
 import { PublicCatalogueRequest } from '@/lib/products/public-catalogue-query';
 import {
-  countPublishedProducts,
+  readPublishedPage,
   listActiveOccasions,
   listPublicDiscoveryCategories,
   listPublishedProducts,
@@ -163,10 +164,10 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
     productIds: outsideCollection ? [] : collectionFilters?.productIds,
     occasionSlugs: selectedOccasions,
     minimumPricePaisa: priceCriteria.minimumPricePaisa, maximumPricePaisa, readyToDispatch };
-  const total = queryError ? 0 : await countPublishedProducts(database, filterValues, catalogue);
+  const { total, products } = queryError ? { total: 0, products: [] }
+    : await readPublishedPage(database, { ...filterValues, sort, page, limit: pageSize }, catalogue);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(page, totalPages);
-  const products = queryError || !total ? [] : await listPublishedProducts(database, { ...filterValues, sort, page: safePage, limit: pageSize }, catalogue);
   const alternatives = !collection && !queryError && !products.length && (query || activeCount)
     ? await listPublishedProducts(database, { categorySlugs: selectedCategories, limit: 4 }, catalogue) : [];
   const suggestedCategory = categories.find(category => category.slug === selectedCategories[0])
@@ -284,23 +285,25 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
 }
 
 function ShopProductGrid({ products, sponsored = false }: { products: readonly PublicProductRow[]; sponsored?: boolean }) {
+  const firstPhoto = products.findIndex(product => product.primaryMediaId);
   return (
     <div className="grid grid-cols-2 gap-x-4 gap-y-6 md:gap-x-5 lg:grid-cols-4">
-      {products.map(product => {
+      {products.map((product, index) => {
         const ready = product.purchasable && product.inventoryQuantity > 0 && !product.madeToOrder && product.preparationDays === 0;
         return (
-          <Link key={product.id} href={`/products/${product.slug}`} className="group min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
+          <Link key={product.id} href={productSearchHref(product.slug, product.matchedColour?.id)} prefetch={false} className="group min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
             <div data-media-frame="cover" className={mediaFrameClass('cover', 'aspect-square rounded-[14px] border border-[#e2d6c2] bg-[#fffdf9]')}>
               {product.primaryMediaId ? (
                 <Image src={`/api/product-media/${product.primaryMediaId}`} alt={product.nameEn} data-media-mode="cover" width={720} height={720}
+                  loading={index === firstPhoto ? 'eager' : 'lazy'} fetchPriority={index === firstPhoto ? 'high' : 'auto'}
                   unoptimized sizes={mediaSizes.shopGrid} className={mediaObjectClass('cover', 'transition-transform duration-300 group-hover:scale-[1.035] motion-reduce:transition-none')} />
               ) : <div className="flex h-full flex-col items-center justify-center gap-2 p-2 text-center text-muted-foreground">
-                <PackageOpen className="size-7" aria-hidden="true" /><span className="text-xs">Photo coming soon</span>
+                <PackageOpen className="size-7" aria-hidden="true" /><span className="text-xs">{product.matchedColour ? 'No photo for this colour' : 'Photo coming soon'}</span>
               </div>}
               {ready ? <span className="absolute left-2 top-2 max-w-[calc(100%-1rem)] rounded-full bg-[#e0eee5] px-2 py-1 text-xs font-semibold leading-tight text-[#1f664b]">Ready to dispatch</span> : null}
             </div>
             {sponsored ? <span className="mt-2 inline-block text-xs font-semibold text-[#654819]">Sponsored</span> : null}
-            <p className="mt-2.5 wrap-break-word text-[15px] font-semibold leading-snug">{product.nameEn}</p>
+            <p className="mt-2.5 wrap-break-word text-[15px] font-semibold leading-snug">{product.nameEn}{product.matchedColour ? ' · ' + product.matchedColour.label : ''}</p>
             <p className="mt-0.5 wrap-break-word text-sm text-[#675b4e]">
               {product.participationRoute === 'managed_maker' ? <>
                 Supplied by {product.makerName ?? product.tradingName}

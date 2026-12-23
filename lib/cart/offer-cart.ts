@@ -1,4 +1,5 @@
 import type {CartItemRow} from '../db/repositories/cart';
+import {packedWeightSchemaAvailable} from '../shipping/packed-weight-storage';
 import {getBuyerOfferSet,type PublicOffer} from '../products/public-offers';
 import {companyOfferGuard} from '../products/buyer-eligibility';
 import {publicProductEligibility,publicProductVisibility} from '../products/eligibility';
@@ -7,7 +8,7 @@ import {publicProfileFieldSql} from '../sellers/public-profile-sql';
 import {sellerOrderReadinessGuards} from '../sellers/order-readiness-guards';
 import {CartConflictError,MAX_CART_LINES,MAX_ITEM_QUANTITY,cartGuard,getOrCreateCart,findCart,writeCart} from './storage';
 
-export type CartSelectedOffer=Pick<PublicOffer,'id'|'versionId'|'sku'|'selection'|'pricePaisa'|'compareAtPricePaisa'|'mediaId'|'baseUnit'|'unitsPerOffer'|'pricingRuleVersion'>;
+export type CartSelectedOffer=Pick<PublicOffer,'id'|'versionId'|'sku'|'selection'|'pricePaisa'|'compareAtPricePaisa'|'mediaId'|'baseUnit'|'unitsPerOffer'|'pricingRuleVersion'|'packedWeightGrams'>;
 export interface OfferCartChoice {productId:string;offerId:string;versionId:string;publicVersionId:string|null;pricePaisa:number;quantity:number;requestId:string;}
 interface Snapshot extends Partial<PublicSellingIdentity>{nameEn:string;nameNe:string|null;slug:string;sellerId:string;tradingName:string;preparationDays:number;offer:CartSelectedOffer;}
 interface Line {id:string;productId:string;offerId:string;versionId:string;publicVersionId:string|null;quantity:number;revision:number;snapshotJson:string;createdAt:number;}
@@ -41,10 +42,10 @@ async function currentChoice(db:D1Database,input:Omit<OfferCartChoice,'requestId
  return {snapshot,guards};
 }
 
-/** Build a fresh option line for an isolated support checkout cart. */
-export async function prepareReplacementOfferCartLine(db: D1Database, cartId: string, input: Omit<OfferCartChoice, 'requestId'>, now: number) {
-  quantity(input.quantity);
-  const current = await currentChoice(db, input, now);
+/** Build a fresh option line for a single-use checkout or a support replacement. */
+export async function prepareReplacementOfferCartLine(db: D1Database, cartId: string, input: Omit<OfferCartChoice, 'requestId'>, now: number, buyerId?: string | null) {
+  validateOfferChoice(input);
+  const current = await currentChoice(db, input, now, buyerId);
   return [
     ...current.guards(input.quantity),
     db.prepare(`INSERT INTO cart_offer_lines(id,cart_id,product_id,offer_id,version_id,public_version_id,quantity,revision,snapshot_json,created_at,updated_at)
@@ -53,8 +54,16 @@ export async function prepareReplacementOfferCartLine(db: D1Database, cartId: st
   ];
 }
 
+function validateOfferChoice(input: Omit<OfferCartChoice, 'requestId'>) {
+  quantity(input.quantity);
+  if (!textId(input.productId) || !textId(input.offerId) || !textId(input.versionId) ||
+      (input.publicVersionId !== null && !textId(input.publicVersionId)) ||
+      !Number.isSafeInteger(input.pricePaisa) || input.pricePaisa <= 0)
+    throw new CartConflictError('Choose one actual published option and its current price.');
+}
+
 export async function addOfferCartLine(db:D1Database,tokenHash:string,input:OfferCartChoice,now:number,buyerId?:string|null){
- quantity(input.quantity);requestId(input.requestId);if(!textId(input.productId)||!textId(input.offerId)||!textId(input.versionId)||(input.publicVersionId!==null&&!textId(input.publicVersionId))||!Number.isSafeInteger(input.pricePaisa)||input.pricePaisa<=0)throw new CartConflictError('Choose one actual published option and its current price.');
+ validateOfferChoice(input);requestId(input.requestId);
  const payload=JSON.stringify({action:'add',productId:input.productId,offerId:input.offerId,versionId:input.versionId,publicVersionId:input.publicVersionId,pricePaisa:input.pricePaisa,quantity:input.quantity}),cart=await getOrCreateCart(db,tokenHash,now);
  if(await receipt(db,cart.id,input.requestId,payload))return;
  const existing=await db.prepare(`SELECT ${columns} FROM cart_offer_lines WHERE cart_id=? AND offer_id=?`).bind(cart.id,input.offerId).first<Line>(),next=(existing?.quantity??0)+input.quantity;quantity(next);
@@ -79,15 +88,17 @@ export async function listOfferCartLines(db:D1Database,cartId:string,now=Date.no
    FROM cart_offer_lines WHERE cart_id=? ORDER BY created_at,id`)
    .bind(cartId).all<Line & { madeToOrder: number | null }>();
  const sets=new Map<string,Awaited<ReturnType<typeof getBuyerOfferSet>>>();
- await Promise.all([...new Set(rows.results.map(row=>row.productId))].map(async id=>sets.set(id,await getBuyerOfferSet(db,id,buyerId,now))));
+ const weightsAvailable=rows.results.length>0 && await packedWeightSchemaAvailable(db);
+ await Promise.all([...new Set(rows.results.map(row=>row.productId))].map(async id=>sets.set(id,await getBuyerOfferSet(db,id,buyerId,now,weightsAvailable))));
  return rows.results.map(line=>{
   const {offer,...product}=JSON.parse(line.snapshotJson) as Snapshot;
   const set=sets.get(line.productId),current=set?.offers.find(offer=>offer.id===line.offerId);
   const changed=Boolean(set&&current&&(set.versionId!==line.versionId||set.publicVersionId!==line.publicVersionId||current.pricePaisa!==offer.pricePaisa));
   const usable=Boolean(current?.orderable&&current.available>=line.quantity)&&!changed&&Boolean(product.companyOwned)===Boolean(set?.companySellerName);
-  const { pricingRuleVersion: _savedRule, ...savedOffer } = offer;
+  const { pricingRuleVersion: _savedRule, packedWeightGrams: _savedWeight, ...savedOffer } = offer;
   const selectedOffer: CartSelectedOffer = {
     ...savedOffer,
+    ...(usable && current?.packedWeightGrams!=null ? {packedWeightGrams:current.packedWeightGrams} : {}),
     compareAtPricePaisa: current?.compareAtPricePaisa ?? null,
     ...(usable && current?.pricingRuleVersion ? { pricingRuleVersion: current.pricingRuleVersion } : {}),
   };

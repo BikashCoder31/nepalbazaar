@@ -28,6 +28,25 @@ const productOwner = `FROM products p JOIN seller_profiles s ON s.id=p.seller_id
 const copyable = `${activeOwner} AND p.status='published'
   AND NOT EXISTS(SELECT 1 FROM product_deletions deletion WHERE deletion.product_id=p.id)`;
 
+/** Resolve only a committed first save. A request reference alone never grants draft access. */
+export async function recoverFirstProductSave(db: D1Database, actorId: string, sellerId: string, requestId: string) {
+  if (!/^[a-zA-Z0-9_-]{8,160}$/.test(requestId)) return null;
+  const receipt = await db.prepare(`SELECT command_result_json AS result FROM audit_logs
+    WHERE actor_id=? AND request_id=? AND action='product.workspace.saved'
+      AND subject_type='product_intake' AND subject_id='new' AND command_key IS NOT NULL`)
+    .bind(actorId, requestId).first<{result: string}>();
+  if (!receipt) return null;
+  const saved = JSON.parse(receipt.result) as {id?: unknown; versionId?: unknown};
+  if (typeof saved?.id !== 'string' || typeof saved.versionId !== 'string') return null;
+  const owned = await db.prepare(`SELECT d.id FROM product_intake_drafts d
+    JOIN seller_profiles s ON s.id=d.seller_id AND s.user_id=d.owner_id
+    JOIN users u ON u.id=d.owner_id
+    JOIN product_intake_workspace_versions v ON v.draft_id=d.id AND v.created_by=u.id
+    WHERE ${activeOwner} AND d.id=? AND v.id=?`)
+    .bind(sellerId, actorId, saved.id, saved.versionId).first<{id:string}>();
+  return owned?.id ?? null;
+}
+
 export async function listSellerIntakeStarter(db: D1Database, actorId: string, sellerId: string) {
   const [recent, drafts] = await Promise.all([
     db.prepare(`SELECT p.id,p.name_en AS name,c.name_en AS categoryName,p.price_paisa AS pricePaisa,

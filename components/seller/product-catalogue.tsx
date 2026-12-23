@@ -14,7 +14,12 @@ import { sendJson } from '@/lib/http/client-request';
 import type { SellerProductRow } from '@/lib/db/repositories/products';
 import { canEditSellerInventory, sellerDate, sellerMoney } from '@/lib/seller/presentation';
 
-export type CatalogueRow = SellerProductRow & { workspace?: boolean; request?: 'help' | 'category'; hiddenBy?: 'staff' | 'seller' | null; offerManaged?: boolean; pendingCounts?: number; orderingEnabled?: boolean; displayStatus?: SellerProductRow['status']; sold: number; blockers: string[] };
+export type CatalogueRow = SellerProductRow & {
+  workspace?: boolean; request?: 'help' | 'category'; hiddenBy?: 'staff' | 'seller' | null;
+  ownerPaused?: boolean; visible?: boolean; orderTask?: {name: string; seller: boolean; href: string};
+  offerManaged?: boolean; pendingCounts?: number; orderingEnabled?: boolean;
+  displayStatus?: SellerProductRow['status']; sold: number; blockers: string[];
+};
 
 const editable = new Set(['draft', 'needs_changes', 'rejected', 'approved', 'published']);
 const grid = 'md:grid-cols-[44px_minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1.3fr)_minmax(0,0.65fr)_126px] xl:grid-cols-[44px_minmax(0,1.55fr)_minmax(0,0.75fr)_minmax(0,1.35fr)_minmax(0,0.65fr)_126px_minmax(0,0.6fr)]';
@@ -31,14 +36,20 @@ function productState(product: CatalogueRow): { status: string; tone: string; tu
         turn: product.hiddenBy === 'staff' ? 'with-hastabazaar' : 'your-turn',
         turnLabel: 'Customers can’t see this product',
         note: product.hiddenBy === 'staff' ? 'Hastabazaar needs to lift the hold.' :
-          product.inventoryQuantity ? 'Open Update stock to restore your listing.' : 'Add stock when you’re ready. The product stays hidden until you restore it.',
+          product.inventoryQuantity ? 'Open Manage stock to restore your listing.' : 'Add stock when you’re ready. The product stays hidden until you restore it.',
       };
+      if (product.ownerPaused) return { status: 'Orders paused', tone: 'bg-[#F7E8C6] text-[#80520A]', turn: 'your-turn', note: 'You paused orders. Open Manage stock to resume them.' };
       if (!product.inventoryQuantity && product.pendingCounts) return { status: 'Check stock', tone: 'bg-[#F7E8C6] text-[#80520A]', turn: 'your-turn', note: 'Open Manage stock to confirm your counts. Only edit numbers that have changed.' };
       if (!product.inventoryQuantity) return { status: 'Sold out', tone: 'bg-[#F7E8C6] text-[#80520A]', turn: 'your-turn', note: product.offerManaged ? 'Add stock or hide this product from customers.' : 'Sold out. Add stock so customers can order.' };
-      if (product.orderingEnabled === false) return { status: 'Published', tone: 'bg-[#E3E9F4] text-[#264880]', turn: 'with-hastabazaar', turnLabel: 'Orders unavailable', note: 'Stock is confirmed. Open Manage stock to check what still needs attention.' };
-      return { status: 'Live', tone: 'bg-[#DFECE4] text-[#236548]', turn: 'done', turnLabel: 'Customers can buy it', note: product.inventoryQuantity <= 5 ? 'Running low. Add stock if you can make more.' : 'Nothing to do.' };
+      if (product.orderingEnabled === false) return {
+        status: product.visible ? 'Live' : 'Published', tone: 'bg-[#E3E9F4] text-[#264880]',
+        turn: product.orderTask?.seller ? 'your-turn' : 'with-hastabazaar', turnLabel: 'Orders unavailable',
+        note: product.orderTask ? `${product.orderTask.seller ? 'Your task' : 'Hastabazaar’s task'} · ${product.orderTask.name}.`
+          : 'Hastabazaar needs to check this listing. See order checks in Manage stock.',
+      };
+      return { status: 'Live', tone: 'bg-[#DFECE4] text-[#236548]', turn: 'done', turnLabel: 'Ready to order', note: product.inventoryQuantity <= 5 ? 'Running low. Add stock if you can make more.' : 'Customers can buy it.' };
     case 'needs_changes':
-      return { status: 'Needs changes', tone: 'bg-[#F7DFDE] text-[#A8232E]', turn: 'your-turn', note: product.reviewNote || 'Open the product to see the requested changes.', action: 'Fix and send again' };
+      return { status: 'Changes needed', tone: 'bg-[#F7DFDE] text-[#A8232E]', turn: 'your-turn', note: product.reviewNote || 'Open the product to see the requested changes.', action: 'Fix and send again' };
     case 'rejected':
       return { status: 'Rejected', tone: 'bg-[#F7DFDE] text-[#A8232E]', turn: 'your-turn', note: product.reviewNote || 'Open the product to review the decision.', action: 'Edit and send again' };
     case 'draft':
@@ -138,7 +149,7 @@ export function ProductCatalogue({ rows }: { rows: readonly CatalogueRow[] }) {
                 <summary className="flex min-h-11 cursor-pointer items-center text-xs font-semibold text-[#46536F]">Product actions</summary>
                 <div className="space-y-1">
                   <Link className="section-link inline-flex min-h-11 items-center" href={base + '/answers'}>Answer history</Link>
-                  {product.status === 'published' && !product.hiddenBy ? <Link className="section-link inline-flex min-h-11 items-center" href={'/products/' + product.slug}>View product</Link> : null}
+                  {product.status === 'published' && !product.hiddenBy && product.visible !== false ? <Link className="section-link inline-flex min-h-11 items-center" href={'/products/' + product.slug}>View product</Link> : null}
                   {product.status === 'archived' ? <ArchiveProductButton blocked={product.blockers.length > 0} productId={product.id} productName={product.nameEn} deleting /> : null}
                   {product.blockers.length ? <p className="break-words text-xs text-[#665B4C]">{product.blockers.join(' ')}</p> : null}
                   <p className="break-words text-xs text-[#665B4C]">{product.categoryName} · Updated {sellerDate(product.updatedAt)}</p>
@@ -150,6 +161,7 @@ export function ProductCatalogue({ rows }: { rows: readonly CatalogueRow[] }) {
           <td className="col-span-full min-w-0 space-y-1 md:col-span-1">
             <WhoseTurn status={state.turn} label={state.turnLabel} />
             <p className="whitespace-pre-wrap break-words text-[0.8125rem] leading-relaxed text-[#46536F]">{state.note}</p>
+            {state.turnLabel === 'Orders unavailable' && product.orderTask?.seller && <Link className="section-link inline-flex min-h-11 items-center" href={product.orderTask.href}>Check shop details</Link>}
             {product.status === 'published' && product.offerManaged && !product.hiddenBy && !product.inventoryQuantity && !product.pendingCounts ?
               <Link className="section-link inline-flex min-h-11 items-center" href={base + '/availability#listing-visibility'}>Hide product…</Link> : null}
             {state.action ? <Link className="inline-flex min-h-11 items-center text-[0.8125rem] font-semibold text-[#A8232E] underline underline-offset-4" href={editHref}>{state.action}</Link> : null}
@@ -158,7 +170,7 @@ export function ProductCatalogue({ rows }: { rows: readonly CatalogueRow[] }) {
           <td className="col-span-full min-w-0 justify-self-end text-right md:col-span-1">
             {product.workspace ? <span aria-label="Draft stock">—</span> : product.offerManaged ? <div className="text-sm">
               <p className="font-bold tabular-nums">{product.inventoryQuantity || (product.pendingCounts ? 'Check counts' : product.status==='published' ? 0 : '—')}</p>
-              <Link className="section-link inline-flex min-h-11 items-center" href={base + '/availability'}>Update stock</Link>
+              <Link className="section-link inline-flex min-h-11 items-center" href={base + '/availability'}>Manage stock</Link>
             </div> : <InventoryEditor key={`${product.id}:${product.inventoryQuantity}`} productId={product.id} quantity={product.inventoryQuantity} productName={product.nameEn} disabled={!canEditSellerInventory(product.status)} compact />}
           </td>
           <td className="hidden min-w-0 text-right tabular-nums text-[#46536F] xl:block">{product.sold || '—'}</td>

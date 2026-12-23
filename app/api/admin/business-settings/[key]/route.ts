@@ -26,7 +26,7 @@ export async function GET(
     if(_request &&hasActorIntentMismatch(_request,staff.id))throw new StaffAuthorizationError('The signed-in account changed. Refresh this settings view.',403);
     const key = parseBusinessSettingKey((await context.params).key);
     const definition = getBusinessSettingDefinition(key);
-    if (staff.role !== 'super_admin' && definition.affectedSurfaces.includes('rider')) return json({ error: 'Business setting not found.' }, 404);
+    if (staff.role !== 'super_admin' && (key.startsWith('seller_listing_ai_') || definition.affectedSurfaces.includes('rider'))) return json({ error: 'Business setting not found.' }, 404);
     const database = requireDatabase(env as unknown as { DB?: D1Database });
     const now = Date.now();
     const [effective, history] = await Promise.all([

@@ -1,6 +1,7 @@
 import type { FixtureLocator } from './browser-fixture-types';
 
-type CheckoutSurface = Pick<FixtureLocator, 'getByRole' | 'locator'>;
+type CheckoutSurface = Pick<FixtureLocator, 'getByRole' | 'locator'> |
+  Pick<import('playwright').Page, 'getByRole' | 'locator'>;
 
 export async function openCheckoutAddress(page: CheckoutSurface) {
   const fields = page.locator('[data-checkout-fields="2"]');
