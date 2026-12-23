@@ -20,7 +20,7 @@ export default async function SellerOrdersPage({ searchParams }: {
   const active = orderSteps.find(step => step.id === query.status) ?? orderSteps[0];
   const filtered = orders.filter(order => {
     if (!search) return true;
-    const text = [order.orderNumber, order.address.recipientName, ...order.items.map(item => item.name)].filter(Boolean).join(' ');
+    const text = [order.orderNumber, ...order.items.map(item => item.name)].filter(Boolean).join(' ');
     return text.toLocaleLowerCase().includes(search.toLocaleLowerCase());
   });
   const rows = filtered.filter(order => order.items.some(item => item.status === active.id));

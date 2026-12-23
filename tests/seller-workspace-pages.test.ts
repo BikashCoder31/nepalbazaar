@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {registerHooks} from 'node:module';
 import {createElement} from 'react';
-import {renderToStaticMarkup} from 'react-dom/server';
+import {renderToReadableStream, renderToStaticMarkup} from 'react-dom/server';
 import {completeVersionFixture} from './helpers/complete-version-fixture';
 import {productPublicationFixture} from './helpers/product-publication-fixture';
 import {getProductPublicationReview, reviewProductPublication} from '../lib/products/publication';
@@ -172,6 +172,132 @@ void test('approved shops still see their shipping order, both histories and the
   assert.match(returns, /Complaints/);
   assert.doesNotMatch(returns + pickups, /Continue registration|Check shop progress/);
  } finally { f.dispose(); }
+});
+
+void test('gift order contacts stay with staff and dispatch through seller preparation and pickup', async () => {
+  const { actionableOrderFixture } = await import('./helpers/order-response-fixture');
+  const { installOrderAutomationTables } = await import('./helpers/automatic-order-fixture');
+  const { getOperationsOrderDetail, getSellerOrderDetail, transitionSellerFulfillment } =
+    await import('../lib/db/repositories/fulfillment');
+  const { readCourierBookingDetails } = await import('../app/admin/orders/dispatch/read-courier-details');
+  const { readSellerOrderQueue, isSellerOrderTurn } = await import('../app/seller/orders/order-queue');
+  const { default: Detail } = await import('../app/seller/orders/[id]/page');
+  const { default: Orders } = await import('../app/seller/orders/page');
+  const f = await actionableOrderFixture({ secondOffer: true });
+  try {
+    globalThis.sellerPageDb = f.db;
+    globalThis.sellerPageUserId = 'registered-owner';
+    installOrderAutomationTables(f.sqlite);
+    const { db, orderId } = f;
+    const sellerId = String(f.rows[0].sellerId);
+    const buyerPhone = '9810073601', recipientPhone = '9810073602', shopPhone = '9810073603';
+    const buyerEmail = 'private-payer@local.hastabazaar.test', recipientEmail = 'private-gift@local.hastabazaar.test';
+    const address = {
+      recipientName: 'Private Gift Receiver', phone: recipientPhone, province: 'Bagmati', district: 'Lalitpur',
+      municipality: 'Private Municipality', ward: '77', locality: 'Private Side Street', landmark: 'Private Yellow Gate',
+      postalCode: '98765', deliveryNotes: 'Private Door Instructions', latitude: 27.612345, longitude: 85.312345,
+    };
+    f.sqlite.prepare(`UPDATE orders SET customer_phone=?, customer_email=?, delivery_for='other',
+      recipient_email=?, shipping_address_json=? WHERE id=?`)
+      .run(buyerPhone, buyerEmail, recipientEmail, JSON.stringify(address), orderId);
+    f.sqlite.prepare('UPDATE seller_profiles SET support_phone=? WHERE id=?').run(shopPhone, sellerId);
+    f.sqlite.prepare(`INSERT INTO order_status_events(id,order_id,to_status,note,created_at)
+      VALUES ('contact-history',?,'confirmed','Private confirmation note',?)`).run(orderId, f.releasedAt);
+    f.sqlite.prepare(`INSERT INTO shipment_events(id,shipment_id,provider_event_id,status,location,note,occurred_at,received_at)
+      SELECT 'shipment-history',id,'fixture-event',status,'Private Depot','Private courier note',?,?
+      FROM shipments WHERE order_id=?`).run(f.releasedAt, f.releasedAt, orderId);
+
+    const staff = await getOperationsOrderDetail(db, orderId);
+    assert.ok(staff);
+    assert.equal(staff.customerPhone, buyerPhone);
+    assert.equal(staff.customerEmail, buyerEmail);
+    assert.deepEqual(staff.address, address);
+    assert.ok(staff.history.some(event => event.note === 'Private confirmation note'));
+    assert.ok(staff.shipmentHistory.some(event => event.note === 'Private courier note'));
+    assert.equal(await getSellerOrderDetail(db, orderId, 'another-shop'), null);
+    assert.deepEqual(await readSellerOrderQueue(db, 'another-shop'), []);
+
+    const privateValues = [buyerPhone, recipientPhone, buyerEmail, recipientEmail, address.recipientName,
+      address.municipality, address.locality, address.landmark, address.deliveryNotes, address.latitude, address.longitude,
+      'Private confirmation note', 'Private Depot', 'Private courier note'];
+    const ordersPage = async (status: string, q: string) => {
+      const stream = await renderToReadableStream(await Orders({ searchParams: Promise.resolve({ status, q }) }));
+      await stream.allReady;
+      return new Response(stream).text();
+    };
+    const checkSeller = async (stage: 'confirmed' | 'packing' | 'ready_for_pickup') => {
+      const detail = await getSellerOrderDetail(db, orderId, sellerId);
+      const row = (await readSellerOrderQueue(db, sellerId)).find(order => order.id === orderId);
+      assert.ok(detail && row);
+      for (const data of [detail, row]) {
+        for (const key of ['customerPhone', 'customerEmail', 'recipientEmail', 'address', 'addressJson', 'history', 'shipmentHistory']) {
+          assert.equal(Object.hasOwn(data, key), false, key);
+        }
+        assert.equal(data.district, address.district);
+        assert.equal(data.items.length, 2);
+      }
+      assert.equal(isSellerOrderTurn(row, stage), stage !== 'ready_for_pickup');
+      assert.ok(detail.items.every(item => item.fulfillmentStatus === stage));
+      const list = await ordersPage(stage, stage === 'confirmed' ? row.orderNumber : row.items[0].name);
+      assert.ok(list.includes('order=' + orderId + '&amp;q='));
+      assert.match(list, /id="order-details"/);
+      const page = renderToStaticMarkup(await Detail({ params: Promise.resolve({ id: orderId }) }));
+      for (const html of [list, page]) {
+        assert.ok(html.includes(staff.orderNumber));
+        assert.ok(html.includes(address.district));
+        assert.doesNotMatch(html, /Customer phone|href="(?:tel|mailto):/i);
+      }
+      for (const output of [JSON.stringify(detail), JSON.stringify(row), list, page]) {
+        for (const value of privateValues) assert.ok(!output.includes(String(value)), 'Seller saw ' + value);
+      }
+      return page;
+    };
+
+    assert.match(await checkSeller('confirmed'), /Start preparing/);
+    const search = await ordersPage('confirmed', address.recipientName);
+    assert.match(search, /No matching orders/);
+    assert.ok(!search.includes(staff.orderNumber));
+    const prepare = { orderId, sellerId, actorId: 'registered-owner', itemIds: f.rows.map(row => String(row.id)),
+      note: 'Prepare the two selected items.', now: f.releasedAt };
+    await transitionSellerFulfillment(db, { ...prepare, action: 'start_packing', requestId: 'gift-pack' });
+    assert.match(await checkSeller('packing'), /Mark ready for pickup/);
+    await transitionSellerFulfillment(db, { ...prepare, action: 'ready_for_pickup', packedParcelWeightGrams: 750, requestId: 'gift-ready' });
+    assert.match(await checkSeller('ready_for_pickup'), /Keep the parcel ready/);
+    const [parcel] = await readCourierBookingDetails(db, [{ orderId, sellerId, version: null, jobId: null }]);
+    assert.equal(parcel.receiver, address.recipientName);
+    assert.equal(parcel.phone, recipientPhone);
+    assert.equal(parcel.sellerPhone, shopPhone);
+    assert.ok(parcel.address.includes(address.landmark));
+    assert.equal(parcel.packedWeightGrams, 750);
+    assert.ok(!JSON.stringify(parcel).includes(buyerPhone));
+  } finally { f.dispose(); }
+});
+
+void test('historical seller orders only return a recognized delivery district', async () => {
+  const { actionableOrderFixture } = await import('./helpers/order-response-fixture');
+  const { getSellerOrderDetail } = await import('../lib/db/repositories/fulfillment');
+  const { readSellerOrderQueue } = await import('../app/seller/orders/order-queue');
+  const f = await actionableOrderFixture();
+  try {
+    const sellerId = String(f.rows[0].sellerId);
+    const save = f.sqlite.prepare('UPDATE orders SET shipping_address_json=? WHERE id=?');
+    for (const [json, expected] of [
+      ['{"district":"Kavre","locality":"Secret Street"}', 'Kavrepalanchok'],
+      ['{"district":"Lalitpur 9810073602"}', null],
+      ['{"district":{"phone":"9810073602"}}', null],
+      ['{"phone":"9810073602"}', null],
+      ['{"district":"9810073602"', null],
+    ] as const) {
+      save.run(json, f.orderId);
+      const detail = await getSellerOrderDetail(f.db, f.orderId, sellerId);
+      const row = (await readSellerOrderQueue(f.db, sellerId)).find(order => order.id === f.orderId);
+      assert.ok(detail && row);
+      for (const data of [detail, row]) {
+        assert.equal(data.district, expected);
+        assert.doesNotMatch(JSON.stringify(data), /9810073602|Secret Street/);
+      }
+    }
+  } finally { f.dispose(); }
 });
 
 void test('seller order tabs follow individual item stages and retain the bookmarked detail', async () => {
