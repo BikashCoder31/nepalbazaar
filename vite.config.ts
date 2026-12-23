@@ -125,11 +125,11 @@ export default defineConfig(async ({ command, mode }) => {
           host: new URL(process.env.APP_ORIGIN!).hostname,
           port: Number(new URL(process.env.APP_ORIGIN!).port || '80'),
           strictPort: true,
-          fs: { deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml',
-            '**/.git/**', '**/.staging/**', 'local-test-accounts.local.md'] },
+          fs: { deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der,hzn,hzb,hzk}', '.npmrc', '.yarnrc.yml',
+            '**/.git/**', '**/.staging/**', '**/backups/**', 'local-test-accounts.local.md'] },
           watch: {
             // Local evidence trees contain copied source and must not enter HMR discovery.
-            ignored: ['**/.test-artifacts/**', '**/test-artifacts/**', '**/output/**', '**/outputs/**', '**/.superpowers/**'],
+            ignored: ['**/backups/**', '**/.test-artifacts/**', '**/test-artifacts/**', '**/output/**', '**/outputs/**', '**/.superpowers/**'],
             ...(isCodexSeatbeltSandbox ? { useFsEvents: false, usePolling: true } : {}),
           },
         }

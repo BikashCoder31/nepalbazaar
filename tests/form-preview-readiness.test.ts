@@ -4,7 +4,8 @@ import {completeVersionFixture} from './helpers/complete-version-fixture';
 import {FIXED_PREVIEW_FORM_IDS,PROTECTED_PREVIEW_FORM_IDS} from '../lib/forms/preview-contracts';
 import { FORM_REGISTRY } from '../lib/forms/registry';
 import { isFormCatalogEditable } from '../lib/forms/catalog-presentation';
-import { FEATURE_MANAGED_BASELINE_FORM_IDS } from '../lib/db/repositories/form-catalog';
+import { FEATURE_MANAGED_BASELINE_FORM_IDS, initializeFeatureManagedForms, publishFormDraft, saveFormDraft } from '../lib/db/repositories/form-catalog';
+import { resolvePublishedForm } from '../lib/forms/runtime';
 import { inspectFormPreviewReadiness, REQUIRED_PREVIEW_FORM_IDS } from '../scripts/staging/form-preview-readiness.mjs';
 
 const catalogIds = Object.values(FORM_REGISTRY).filter(isFormCatalogEditable).map(form => form.id);
@@ -48,6 +49,37 @@ async function fixture(formIds: readonly string[],malformedFormId?:string) {
 void test('preview readiness covers every catalog form and every required feature-managed form', () => {
   const expected = new Set([...catalogIds, ...FEATURE_MANAGED_BASELINE_FORM_IDS]);
   for (const formId of expected) assert.ok(REQUIRED_PREVIEW_FORM_IDS.includes(formId), `Missing preview check for ${formId}`);
+});
+
+void test('a fresh install distinguishes built-in forms from the three that still need publication', async () => {
+  const f = await completeVersionFixture();
+  try {
+    const actor = { actorId: f.roles.superAdmin, actorRole: 'super_admin' as const,
+      now: f.now, reason: 'Check initial form publication in the isolated staging fixture.' };
+    await initializeFeatureManagedForms(f.db, { ...actor, requestId: 'initial-forms' });
+    const pending = ['rider.application', 'staff.incident-review', 'staff.team-governance'] as const;
+    const before = inspectFormPreviewReadiness(f.sqlite);
+    assert.deepEqual(before.missingForms, [...pending]);
+    assert.equal(before.coreForms.length, 64);
+    assert.equal(before.fixedForms.length, 16);
+    assert.equal((await resolvePublishedForm(f.db, 'seller.application')).fields.length, 0);
+    for (const formId of pending) {
+      await assert.rejects(resolvePublishedForm(f.db, formId), { code: 'config_unavailable' });
+      const input = { ...actor, formId, expectedPublishedVersion: 0, requestId: 'init-' + formId,
+        config: { formId, fields: [] } };
+      await assert.rejects(saveFormDraft(f.db, { ...input, actorId: f.roles.staff }));
+      const draft = await saveFormDraft(f.db, input);
+      const publish = { ...actor, formId, draftId: draft.id, expectedDraftRevision: draft.revision,
+        expectedPublishedVersion: 0, requestId: 'publish-' + formId };
+      const saved = await publishFormDraft(f.db, publish);
+      assert.equal((await publishFormDraft(f.db, publish)).id, saved.id);
+      assert.equal((await resolvePublishedForm(f.db, formId)).version, saved.version);
+    }
+    const after = inspectFormPreviewReadiness(f.sqlite);
+    assert.deepEqual(after.missingForms, []);
+    assert.equal(after.readyForms, after.requiredForms, after.errors.join(', '));
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='form_catalog.published'").get()?.n, pending.length);
+  } finally { f.dispose(); }
 });
 
 void test('fee waiver controls require no catalog publication and preserve every existing preview requirement', () => {

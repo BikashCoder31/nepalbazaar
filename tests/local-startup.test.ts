@@ -8,6 +8,7 @@ import {
   assertLocalNodeVersion,
   checkLocalData,
   createLocalEnvironment,
+  createLocalProcessEnvironment,
   parseLocalArguments,
   verifyLocalEnvironmentFiles,
 } from '../scripts/start-local.mjs';
@@ -87,6 +88,7 @@ void test('production, deployment, different local runtime, remote credentials, 
     CLOUDFLARE_API_TOKEN: 'example-secret',
     GOOGLE_CLIENT_SECRET: 'example-secret',
     NCM_DEMO_API_TOKEN: 'example-secret',
+    NCM_API_MODE: 'on',
     NCM_AUTO_BOOK_STAFF_ID: 'example-actor',
     FONEPAY_CHECKOUT_MODE: 'public',
     ORDER_EMAIL_JOB_SECRET: 'example-secret',
@@ -96,6 +98,37 @@ void test('production, deployment, different local runtime, remote credentials, 
   };
   for (const [name, value] of Object.entries(conflicts)) {
     assert.throws(() => createLocalEnvironment({ [name]: value }), new RegExp(name));
+  }
+});
+
+const transportSettings = {
+  GIT_CONFIG_COUNT: '3',
+  GIT_CONFIG_KEY_0: 'credential.https://chatgpt.com/backend-api/codex/sites/git/.helper',
+  GIT_CONFIG_VALUE_0: '',
+  GIT_CONFIG_KEY_1: 'credential.https://chatgpt.com/backend-api/codex/sites/git/.helper',
+  GIT_CONFIG_VALUE_1: 'fixture-helper',
+  GIT_CONFIG_KEY_2: 'http.https://chatgpt-staging.com/backend-api/codex/sites/git/.proactiveAuth',
+  GIT_CONFIG_VALUE_2: 'auto',
+};
+
+void test('the local launcher discards inherited Codex Git transport settings without changing the parent', () => {
+  const input = Object.freeze({ ...transportSettings, HASTABAZAAR_VARIANT_PRICING: 'on' });
+  assert.deepEqual(createLocalProcessEnvironment(input), createLocalEnvironment({ HASTABAZAAR_VARIANT_PRICING: 'on' }));
+  assert.deepEqual(createLocalProcessEnvironment({}), createLocalEnvironment({}));
+  assert.throws(() => createLocalEnvironment(input), /GIT_CONFIG/);
+});
+
+void test('mixed or incomplete Git settings and live service overrides still stop the launcher', () => {
+  for (const key of ['core.worktree', 'hastabazaar.localBaseline', 'credential.helper',
+    'credential.https://chatgpt.com.invalid/backend-api/codex/sites/git/.helper',
+    'http.https://chatgpt.com/backend-api/codex/sites/git/.extraHeader']) {
+    assert.throws(() => createLocalProcessEnvironment({ ...transportSettings, GIT_CONFIG_KEY_1: key }),
+      (error: Error) => /GIT_CONFIG/.test(error.message) && !error.message.includes('fixture-helper'));
+  }
+  for (const overrides of [{ GIT_CONFIG_COUNT: '4' }, { GIT_CONFIG_COUNT: '2' }, { GIT_CONFIG_COUNT: '1x' },
+    { GIT_CONFIG_GLOBAL: 'elsewhere' }, { GIT_DIR: 'other' }, { SMTP_PASSWORD: 'fixture' },
+    { HASTABAZAAR_PAYMENT_MODE: 'live' }, { FONEPAY_CHECKOUT_MODE: 'public' }]) {
+    assert.throws(() => createLocalProcessEnvironment({ ...transportSettings, ...overrides }));
   }
 });
 
