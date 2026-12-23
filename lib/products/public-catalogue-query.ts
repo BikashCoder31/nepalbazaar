@@ -1,3 +1,5 @@
+import { packedWeightSchemaAvailable } from '../shipping/packed-weight-storage';
+import { colourSelectionSql } from '../catalog/product-search';
 import {getCommissionSetting} from '../db/repositories/marketplace-settings';
 import {CommissionRateUnavailableError} from '../db/repositories/business-settings';
 import {getCommissionCheckoutAcceptance} from '../db/repositories/commission-rates';
@@ -24,13 +26,13 @@ export function publicCatalogueInventory(db:D1Database){
  const maria=(db as D1Database&{dialect?:string}).dialect==='mariadb';
  const value=(key:string)=>maria?`JSON_UNQUOTE(JSON_EXTRACT(display_offer.offer_json,'$.${key}'))`:`json_extract(display_offer.offer_json,'$.${key}')`;
  const offerPrice=`CAST(ROUND(CAST(${value('price')} AS DECIMAL(20,2))*100,0) AS ${maria?'SIGNED':'INTEGER'})`;
- const source=(p:string)=>`FROM product_offer_current display_offer JOIN product_offer_heads display_head ON display_head.product_id=display_offer.product_id AND display_head.current_version_id=display_offer.version_id LEFT JOIN offer_stock display_stock ON display_stock.offer_id=display_offer.offer_id WHERE display_offer.product_id=${alias(p)}.id`;
+ const source=(p:string,colour=false)=>`FROM product_offer_current display_offer JOIN product_offer_heads display_head ON display_head.product_id=display_offer.product_id AND display_head.current_version_id=display_offer.version_id LEFT JOIN offer_stock display_stock ON display_stock.offer_id=display_offer.offer_id WHERE display_offer.product_id=${alias(p)}.id${colour ? ` AND (colour.valueId IS NULL OR ${maria ? 'BINARY ' : ''}${colourSelectionSql(db,'display_offer','colour.axisId')}=colour.valueId)` : ''}`;
  const sellableOption=`${value('browseOnly')}=${maria?"'false'":'0'}`;
  const pendingCounts=(p='products')=>`(SELECT COUNT(*) ${source(p)} AND ${sellableOption}
    AND (display_stock.confirmed_at IS NULL OR display_stock.needs_reconfirmation=1))`;
  const stockCondition=`display_stock.available>0 AND display_stock.paused=0 AND display_stock.needs_reconfirmation=0 AND display_stock.confirmed_at IS NOT NULL AND ${sellableOption}`;
  const mapped=(p='products')=>`EXISTS(SELECT 1 FROM product_offer_heads mapped WHERE mapped.product_id=${alias(p)}.id AND mapped.inventory_mapped=1)`;
- const stock=(p='products')=>`CASE WHEN ${mapped(p)} THEN COALESCE((SELECT SUM(display_stock.available) ${source(p)} AND ${stockCondition}),0) ELSE ${p}.inventory_quantity END`;
+ const stock=(p='products',colour=false)=>`CASE WHEN ${mapped(p)} THEN COALESCE((SELECT SUM(display_stock.available) ${source(p,colour)} AND ${stockCondition}),0) ELSE ${p}.inventory_quantity END`;
  return {offerPrice,source,stockCondition,mapped,stock,pendingCounts};
 }
 
@@ -70,23 +72,23 @@ export async function publicCatalogueQuery(db:D1Database,now=Date.now()){
  AND ((COALESCE(ready_route.participation_route,'registered_seller')='registered_seller' AND ready_seller.status='approved' AND ${setting?.versionId?`${literal(db,setting.versionId)}=(SELECT id FROM business_setting_versions WHERE setting_key='independent_seller_commission_bps' AND status='published' AND effective_from<=${now} AND (effective_until IS NULL OR effective_until>${now}) ORDER BY effective_from DESC,version DESC,id DESC LIMIT 1)`:'0'} AND (${registered.join(' OR ')||'0'}) AND ${supplements})
  OR (${managed.length?`(ready_seller.id IN (${managed.join(',')}) AND ${verifiedIdentitySql('ready_seller.id',now)})`:'0'})))`;
  const {offerPrice,source,stockCondition,mapped,stock}=publicCatalogueInventory(db);
- const pricingEnabled=await variantPricingMode(db);
+ const [pricingEnabled,packedWeightAvailable]=await Promise.all([variantPricingMode(db),packedWeightSchemaAvailable(db)]);
  const dialect=(db as D1Database&{dialect?:string}).dialect==='mariadb'?'mariadb':'sqlite';
  const exactOfferPrice=pricingEnabled?exactOfferSellingPaisaSql('display_offer.offer_json',dialect):null;
  const orderable=(p:string)=>`(${publicProductEligibility(alias(p),now)}) AND EXISTS(SELECT 1 FROM public_ready_sellers WHERE id=${p}.seller_id)`;
- const available=(p:string)=>`(${orderable(p)} AND EXISTS(SELECT 1 ${source(p)} AND ${stockCondition}))`;
+ const available=(p:string,colour:boolean)=>`(${orderable(p)} AND EXISTS(SELECT 1 ${source(p,colour)} AND ${stockCondition}))`;
  // Ordering eligibility depends on the product, so evaluate it outside the
  // offer subquery to stay within D1's expression depth limit.
- const price=(p='products')=>{
+ const price=(p='products',colour=false)=>{
   const product=alias(p);
   const displayedOfferPrice=exactOfferPrice===null?offerPrice:`CASE WHEN ${variantPricingPublishedOfferSql(`${product}.id`,'display_offer.version_id')}
    THEN ${variantCustomerUnitPriceSql(exactOfferPrice,`${product}.return_eligible`,dialect,pricingEnabled)} ELSE ${offerPrice} END`;
   return `CASE WHEN ${mapped(product)} THEN COALESCE(
- CASE WHEN ${orderable(product)} THEN (SELECT MIN(${displayedOfferPrice}) ${source(product)} AND ${stockCondition}) END,
- (SELECT MIN(${displayedOfferPrice}) ${source(product)})) ELSE ${product}.price_paisa END`;
+ CASE WHEN ${orderable(product)} THEN (SELECT MIN(${displayedOfferPrice}) ${source(product,colour)} AND ${stockCondition}) END,
+ (SELECT MIN(${displayedOfferPrice}) ${source(product,colour)})) ELSE ${product}.price_paisa END`;
  };
- const purchasable=(p='products')=>`CASE WHEN ${mapped(p)} THEN ${available(p)} ELSE ${orderable(p)} END`;
- return {now,withClause,price,stock,purchasable,mapped,orderingAllowed:orderable,pricingMode:pricingEnabled};
+ const purchasable=(p='products',colour=false)=>`CASE WHEN ${mapped(p)} THEN ${available(p,colour)} ELSE ${orderable(p)} END`;
+ return {now,withClause,price,stock,purchasable,mapped,orderingAllowed:orderable,pricingMode:pricingEnabled,packedWeightAvailable};
 }
 
 /** One storefront render only. Share the in-flight policy and seller checks,

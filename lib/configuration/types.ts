@@ -24,6 +24,9 @@ export const businessSettingKeys = [
   'managed_adjustment_reason_codes',
   'product_material_suggestions',
   'product_profit_helper_enabled',
+  'seller_listing_ai_enabled',
+  'seller_listing_ai_daily_shop_limit',
+  'seller_listing_ai_daily_limit',
   'support_ai_replies_enabled',
   'official_social_links',
   'product_photo_watermark',
@@ -109,6 +112,9 @@ export type BusinessSettingValues = Readonly<{
   managed_adjustment_reason_codes: readonly string[];
   product_material_suggestions: readonly string[];
   product_profit_helper_enabled: boolean;
+  seller_listing_ai_enabled: boolean;
+  seller_listing_ai_daily_shop_limit: number;
+  seller_listing_ai_daily_limit: number;
   support_ai_replies_enabled: boolean;
   official_social_links: OfficialSocialLinks;
   product_photo_watermark: ProductWatermarkPolicy;

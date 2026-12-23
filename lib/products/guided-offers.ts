@@ -62,7 +62,7 @@ export function newGuidedOffer(unitsPerOffer = '1'): OfferDraft {
 }
 
 export function isBlankOfferDetails(row: OfferDraft) {
-  return !row.browseOnly && !row.mediaId && row.baseUnit === 'piece'
+  return !row.browseOnly && !row.mediaId && row.packedWeightGrams == null && row.baseUnit === 'piece'
     && (row.unitsPerOffer === '' || row.unitsPerOffer === '1')
     && [row.price, row.compareAt, row.stockIntent, row.sku].every(value => !value.trim());
 }

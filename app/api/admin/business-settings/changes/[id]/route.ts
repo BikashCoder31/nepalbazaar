@@ -112,6 +112,7 @@ export async function POST(
     if(hasActorIntentMismatch(request,actor.id))throw new StaffAuthorizationError('The signed-in account changed. Refresh this settings view.',403);
     const version = await getBusinessSettingVersionById(database, id);
     if (!version) throw new BusinessSettingConflictError('Business setting version was not found.');
+    if (version.key.startsWith('seller_listing_ai_') && actor.role !== 'super_admin') return errorJson({ error: 'Only a Super Admin can change AI listing help.' }, 403);
     if (version.key === 'independent_seller_commission_bps' || version.key === 'managed_sale_linked_platform_retention_bps')
       return errorJson({ error: 'This fee source requires the paired Commission workflow. Preserve the recorded version for source review.', href: '/admin/commission#rate-management' }, 409);
 

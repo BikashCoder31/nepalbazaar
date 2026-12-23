@@ -73,10 +73,13 @@ export async function generateMetadata({
 
 export default async function ProductPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ offer?: string | string[]; colour?: string | string[] }>;
 }) {
   const { slug } = await params;
+  const query = await searchParams;
   const { product, database, catalogue } = await loadProduct(slug);
   if (!product) {
     const unavailable = await getUnavailablePublishedProductBySlug(database, slug);
@@ -129,13 +132,17 @@ export default async function ProductPage({
         </nav>
         <StorefrontProductDetail
           product={purchase}
+          initialChoice={{
+            offer: Array.isArray(query?.offer) ? query.offer[0] : query?.offer,
+            colour: Array.isArray(query?.colour) ? query.colour[0] : query?.colour,
+          }}
           deliveryRates={deliveryRates}
           courierRates={Boolean(ncmRateCheckout(env))}
           hasReviews={reviews.length > 0}
           rating={rating.average === null ? null : { value: Number(Number(rating.average).toFixed(1)), count: rating.count }}
           purchaseActions={
             <>
-              <OfferAddToCart productId={product.id} available={purchase.inventoryQuantity} purchasable={purchase.purchasable} productPage />
+              <OfferAddToCart productId={product.id} available={purchase.inventoryQuantity} pricePaisa={purchase.pricePaisa} purchasable={purchase.purchasable} productPage />
               <div className="mt-3">
                 {purchase.offerSet && !purchase.offerSet.orderable && related.some(item => item.purchasable) &&
                 <a className="flex min-h-11 items-center font-semibold underline" href="#more-from-shop">See other products from this shop</a>}

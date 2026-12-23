@@ -119,7 +119,8 @@ function ProductPublicationReviewBody({caseId,initial=null,blocked=false,onRecor
  const priceHistory=view.canReview&&<ProductOrderablePriceHistory view={view} disabled={blocked||command.blocked} onCapture={observePrice}/>;
  const withdrawn=view.availability.ownerWithdrawn||view.availability.staffWithdrawn;
  return <section aria-label="Product review" className="min-w-0 space-y-4">
-  <SubmissionSummary key={view.candidate.versionId} view={view} caseId={caseId} actions={
+  <SubmissionSummary key={view.candidate.versionId} view={view} caseId={caseId}
+   photoReview={!disabled&&view.canReview?{note:reason,onChange:note=>{setReason(note);setReviewedAll(false);}}:undefined} actions={
     view.canReview && actionable && unverifiedPriceCount>0
       ? <UnverifiedDiscountNotice count={unverifiedPriceCount} canOmit={view.canManageAvailability}/> : undefined
   }/>

@@ -4,7 +4,8 @@ import { companyOfferForBuyer, isCompanyBuyer, type CompanyOffer } from './buyer
 import { COMPANY_SALE_PRICE } from '../payments/company-owned';
 import {currentProductMediaSql,currentProductMediaOrder} from './publication-media';
 import {getSellerReadiness} from '../sellers/readiness';
-import {offerMoney,physicalOfferIdentity,type OfferDraft,type OfferMatrix} from './offer-contracts';
+import {packedWeightSchemaAvailable} from '../shipping/packed-weight-storage';
+import {offerMoney,offerPackedWeightGrams,physicalOfferIdentity,type OfferDraft,type OfferMatrix} from './offer-contracts';
 import {publicPricePreview} from './price-guidance';
 import {priceApprovedVariant,variantPricingMode,variantPricingPublishedOfferSql,type VARIANT_PRICING_RULE_VERSION} from './variant-pricing';
 import { summarizePublicOffers } from './offer-price-display';
@@ -15,7 +16,7 @@ export { summarizePublicOffers } from './offer-price-display';
 export interface PublicOffer {
  id:string;versionId:string;sku:string;selection:{axisId:string;valueId:string;name:string;value:string}[];
  pricePaisa:number;compareAtPricePaisa:number|null;mediaId:string|null;available:number;orderable:boolean;
- pricingRuleVersion?:typeof VARIANT_PRICING_RULE_VERSION;
+ pricingRuleVersion?:typeof VARIANT_PRICING_RULE_VERSION;packedWeightGrams?:number|null;hasMatchedPhoto?:boolean;
  availability:'available'|'out_of_stock'|'unavailable_to_order';baseUnit:'piece'|'gram'|'millilitre';unitsPerOffer:number;
 }
 export interface PublicOfferSet {
@@ -25,14 +26,20 @@ export interface PublicOfferSet {
 }
 /** Explicit public allowlist. No private workspace, evidence reference, cost or stock intent is returned. */
 export async function getPublicOfferSet(db:D1Database,productId:string,now=Date.now(),expectedPublicVersionId?:string|null,orderingAllowed?:boolean):Promise<PublicOfferSet|null>{
- return readPublicOfferSet(db,productId,now,await variantPricingMode(db),expectedPublicVersionId,orderingAllowed);
+ return readPublicOfferSet(db,productId,now,await variantPricingMode(db),{expectedPublicVersionId,orderingAllowed});
+}
+
+/** Price and stock previews need the same publication checks, but no parcel schema or delivery quote. */
+export async function getPublicOfferPricing(db:D1Database,productId:string,now:number){
+ return readPublicOfferSet(db,productId,now,await variantPricingMode(db),{packedWeightAvailable:false});
 }
 
 /** Personal purchase permissions must never populate the shared catalogue. */
-export async function getBuyerOfferSet(db:D1Database,productId:string,buyerId?:string|null,now=Date.now()) {
+export async function getBuyerOfferSet(db:D1Database,productId:string,buyerId?:string|null,now=Date.now(),packedWeightAvailable?:boolean) {
  const company=await companyOfferForBuyer(db,productId,now,buyerId);
- if(!company)return getPublicOfferSet(db,productId,now);
- return readPublicOfferSet(db,productId,now,await variantPricingMode(db),company.publicVersionId,undefined,company);
+ return readPublicOfferSet(db,productId,now,await variantPricingMode(db),{
+  expectedPublicVersionId:company?.publicVersionId,company:company??undefined,packedWeightAvailable,
+ });
 }
 
 export async function productForBuyer<T extends {id:string} & PublicOfferProductFields>(
@@ -53,6 +60,8 @@ type OfferHead = {
   matrix: string;
   publicJson: string | null;
   returnEligible: number;
+  sharedGrams: number | null;
+  updatedAt: number;
   pricingApproved: number;
   eligible: number;
 };
@@ -75,9 +84,10 @@ type OfferProof = {
 };
 
 // Single-product reads and catalogue lists must select and validate the same sources.
-function headProjection(now: number, mode: PricingMode) {
+function headProjection(now: number, mode: PricingMode, packedWeightAvailable: boolean) {
   const pricingSource = mode ? variantPricingPublishedOfferSql('p.id', 'h.current_version_id') : '0';
   return `p.seller_id AS sellerId,h.current_version_id AS versionId,pub.current_version_id AS publicVersionId,
+ p.updated_at AS updatedAt,${packedWeightAvailable?'p.packed_weight_grams':'NULL'} AS sharedGrams,
  pub_dec.public_json AS publicJson,v.matrix_json AS matrix,p.return_eligible AS returnEligible,
  CASE WHEN ${pricingSource} THEN 1 ELSE 0 END AS pricingApproved,CASE WHEN ${publicProductEligibility('p', now)} THEN 1 ELSE 0 END AS eligible
  FROM products p JOIN product_offer_heads h ON h.product_id=p.id JOIN product_offer_versions v ON v.id=h.current_version_id
@@ -99,12 +109,15 @@ async function readPublicOfferSet(
   productId: string,
   now: number,
   mode: PricingMode,
-  expectedPublicVersionId?: string | null,
-  orderingAllowed?: boolean,
-  company?: CompanyOffer,
+  {expectedPublicVersionId,orderingAllowed,company,packedWeightAvailable}:{
+    expectedPublicVersionId?: string | null;
+    orderingAllowed?: boolean;
+    company?: CompanyOffer;
+    packedWeightAvailable?: boolean;
+  },
 ): Promise<PublicOfferSet | null> {
   const head = await db
-    .prepare(`SELECT ${headProjection(now, mode)} WHERE p.id=? AND ${publicProductVisibility('p', now)}`)
+    .prepare(`SELECT ${headProjection(now, mode, packedWeightAvailable ?? await packedWeightSchemaAvailable(db))} WHERE p.id=? AND ${publicProductVisibility('p', now)}`)
     .bind(productId)
     .first<OfferHead>();
   if (!head || (expectedPublicVersionId !== undefined && head.publicVersionId !== expectedPublicVersionId))
@@ -156,9 +169,10 @@ async function readPublicOfferSet(
 function currentHeadCheck(productId: string, head: OfferHead) {
   const pricingApproved = Number(head.pricingApproved) === 1;
   return {
-    sql: `p.id=? AND h.current_version_id=? AND COALESCE(pub.current_version_id,'')=? ${pricingApproved ? 'AND p.return_eligible=?' : ''}`,
+    sql: `p.id=? AND p.updated_at=? AND h.current_version_id=? AND COALESCE(pub.current_version_id,'')=? ${pricingApproved ? 'AND p.return_eligible=?' : ''}`,
     values: [
       productId,
+      head.updatedAt,
       head.versionId,
       head.publicVersionId ?? '',
       ...(pricingApproved ? [head.returnEligible] : []),
@@ -183,7 +197,9 @@ function publicChoices(head:OfferHead,current:OfferRow[],media:OfferMedia[],proo
     : Boolean(head.eligible)&&orderingAllowed;
   const eligible=allowed&&!offer.browseOnly&&row.paused===0&&row.reconfirm===0&&row.confirmedAt!==null;
   const available=company ? Math.min(row.available??0,1) : row.available??0,orderable=eligible&&available>0;
-  return {id:row.id,versionId:head.versionId,sku:row.sku,selection,pricePaisa,compareAtPricePaisa,...(pricing?{pricingRuleVersion:pricing.ruleVersion}:{}),mediaId:offer.mediaId&&allowedMedia.has(offer.mediaId)?offer.mediaId:media[0]?.id??null,available,orderable,availability:orderable?'available':eligible?'out_of_stock':'unavailable_to_order',baseUnit:offer.baseUnit,unitsPerOffer:Number(offer.unitsPerOffer)} satisfies PublicOffer;
+  const grams=offerPackedWeightGrams(offer,head.sharedGrams);
+  const hasMatchedPhoto=Boolean(offer.mediaId&&allowedMedia.has(offer.mediaId));
+  return {id:row.id,versionId:head.versionId,...(grams===null?{}:{packedWeightGrams:grams}),hasMatchedPhoto,sku:row.sku,selection,pricePaisa,compareAtPricePaisa,...(pricing?{pricingRuleVersion:pricing.ruleVersion}:{}),mediaId:hasMatchedPhoto?offer.mediaId:media[0]?.id??null,available,orderable,availability:orderable?'available':eligible?'out_of_stock':'unavailable_to_order',baseUnit:offer.baseUnit,unitsPerOffer:Number(offer.unitsPerOffer)} satisfies PublicOffer;
  });
 
  return {matrix,offers};
@@ -207,7 +223,7 @@ export function publicOfferQueryColumns(query:CatalogueQuery,product='products')
  CASE WHEN ${query.orderingAllowed(product)} THEN 1 ELSE 0 END AS sourceOrderingAllowed`;
 }
 
-// One shop page per group. Even the longest final check uses at most 80
+// One shop page per group. Even the longest final check uses at most 100
 // parameters. Larger lists run one group at a time to bound pool pressure.
 const offerBatchSize = 20;
 type CatalogueSource = PublicOfferQueryFields & { id: string };
@@ -241,8 +257,11 @@ async function readOfferBatch(
         row.id,
         now,
         pricingMode,
-        row.sourcePublicVersionId,
-        Boolean(row.sourceOrderingAllowed),
+        {
+          expectedPublicVersionId:row.sourcePublicVersionId,
+          orderingAllowed:Boolean(row.sourceOrderingAllowed),
+          packedWeightAvailable:catalogue.packedWeightAvailable,
+        },
       ),
     ];
   }
@@ -250,7 +269,7 @@ async function readOfferBatch(
   const ids = [...new Set(rows.map((row) => row.id))];
   const { results } = await db
     .prepare(`
-    SELECT p.id AS productId, ${headProjection(now, pricingMode)}
+    SELECT p.id AS productId, ${headProjection(now, pricingMode, catalogue.packedWeightAvailable)}
     WHERE p.id IN (${ids.map(() => '?').join(',')}) AND ${publicProductVisibility('p', now)}
   `)
     .bind(...ids)

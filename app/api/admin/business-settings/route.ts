@@ -46,7 +46,7 @@ export async function GET(request?:Request): Promise<Response> {
     const database = requireDatabase(env as unknown as { DB?: D1Database });
     const now = Date.now();
     const settings = await Promise.all(
-      businessSettingDefinitions.filter(definition => staff.role === 'super_admin' || (definition.key !== 'price_addition_policy' && !definition.affectedSurfaces.some(surface => surface === 'rider'))).map(async (definition) => ({
+      businessSettingDefinitions.filter(definition => staff.role === 'super_admin' || (definition.key !== 'price_addition_policy' && !definition.key.startsWith('seller_listing_ai_') && !definition.affectedSurfaces.some(surface => surface === 'rider'))).map(async (definition) => ({
         key: definition.key,
         label: definition.label,
         description: definition.description,
@@ -85,6 +85,7 @@ export async function POST(request: Request): Promise<Response> {
     if(request &&hasActorIntentMismatch(request,actor.id))throw new StaffAuthorizationError('The signed-in account changed. Refresh this settings view.',403);
     const body = await requestBody(request);
     const key = parseBusinessSettingKey(body.key);
+    if (key.startsWith('seller_listing_ai_') && actor.role !== 'super_admin') return errorJson({ error: 'Only a Super Admin can change AI listing help.' }, 403);
     if (key === 'price_addition_policy' && actor.role !== 'super_admin') return errorJson({ error: 'Only a Super Admin can change product prices.' }, 403);
     if (key === 'independent_seller_commission_bps' || key === 'managed_sale_linked_platform_retention_bps')
       return errorJson({ error: 'Review and publish both covered routes together in Commission.', href: '/admin/commission#rate-management' }, 409);

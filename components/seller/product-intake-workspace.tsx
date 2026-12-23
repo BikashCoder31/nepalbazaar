@@ -6,12 +6,12 @@ import { ArrowLeft, Eye, Lightbulb, Plus, TriangleAlert, Upload } from 'lucide-r
 import { StepLine } from '@/components/ui/step-line';
 import { WhoseTurn } from '@/components/ui/whose-turn';
 import { calculatePriceGuidance, type PriceScenario } from '@/lib/products/price-guidance';
-import { initialStockPlan, offerMoney, type OfferDraft, type OfferMatrix } from '@/lib/products/offer-contracts';
+import { initialStockPlan, offerMoney, offerPackedWeightGrams, type OfferDraft, type OfferMatrix } from '@/lib/products/offer-contracts';
 import { productPreviewPath } from '@/lib/products/preview-path';
 import { sellerDate, sellerMoney } from '@/lib/seller/presentation';
 import { phaseOneMarketplacePolicy } from '@/lib/marketplace/policy';
 import { ProductReviewReadiness, productReadinessIssues, readinessChecks } from './product-review-readiness';
-import { firstProductStep, groupProductStepIssues, guidedOfferControlId, isPendingCategoryPolicy, productSteps, requiredGuidedProductFields, stepForProductField } from '@/lib/products/guided-product-steps';
+import { firstProductStep, flaggedPhotoNumber, groupProductStepIssues, guidedOfferControlId, isPendingCategoryPolicy, productSteps, requiredGuidedProductFields, stepForProductField } from '@/lib/products/guided-product-steps';
 import { categoryProductDescriptionExample, generalProductDescriptionExample } from '@/lib/products/description-examples';
 import { StartingStock, GuidedBottomBar, GuidedCheck, GuidedReadiness, GuidedStepBar, ProductFieldStatus } from './product-guided-layout';
 import { GuidedProductDetails } from './guided-product-details';
@@ -34,18 +34,19 @@ import {VariantEditor} from './variant-editor';
 import {PriceProfitPreview} from './price-profit-preview';
 import {ProductIntakePreview} from './product-intake-preview';
 import {ProductIntakePhotoPreview} from './product-intake-photo-preview';
-import {ProductIntakeVideoPreview} from './product-intake-video-preview';
+import {canPreviewProductVideo,ProductIntakeVideoPreview} from './product-intake-video-preview';
 import {ProductGiftOccasions} from './product-gift-occasions';
 import { draftOfferPrices, guidedStockCount, isPackSize, offerCount } from '@/lib/products/guided-offers';
 import { optionDetailNames, renameSizeGuideEntries } from '@/lib/products/guided-product-details';
 import {GuidedProductPhoto} from './guided-product-photo';
 import {GuidedProductOffers} from './guided-product-offers';
+import {ListingAiAssistant} from './listing-ai-assistant';
 import {ProductHelpRequest} from './product-help-request';
 import {useProductIntake,type ProductWorkspace} from './use-product-intake';
 import {detailText,productDetailGroups,type CategoryDetailModel,type ProductDetailKey} from '@/lib/products/category-fields';
 import type {IntakeSnapshot} from '@/lib/products/intake-workspace';
 import {maximumProductSubmissionBytes,productFileIssue,productFileSize,productMediaLimitIssue,productUploadMessage} from '@/lib/products/intake-media-limits';
-import {PackedProductWeightInput,packedProductWeightIssue} from './packed-weight-input';
+import {ProductWeightFields,productWeightIssues} from './product-weight-fields';
 import type { DeliveryRates } from '@/lib/checkout/delivery-rates';
 
 type Choice={id:string;nameEn:string};
@@ -93,11 +94,11 @@ function display(value:unknown){if(value===undefined||value===null||value==='')r
 function SnapshotComparison({before,after,categories=[],uploads=[],proposed=false}:{before:IntakeSnapshot;after:IntakeSnapshot;categories?:readonly Choice[];uploads?:readonly {id:string;originalName:string}[];proposed?:boolean}){
  const entries=[...new Set([...Object.keys(before.answers),...Object.keys(after.answers)])].filter(key=>key!=='condition'&&JSON.stringify(before.answers[key as ProductDetailKey])!==JSON.stringify(after.answers[key as ProductDetailKey]));
  const label=(key:string)=>productDetailGroups.flatMap(group=>group.fields).find(field=>field.key===key)?.label??'Product detail',heading=proposed?'Proposed changes':'Your entries';
- const offers=(value:IntakeSnapshot)=>value.offers.offers.map((row,index)=><li key={row.id} className="space-y-1 rounded border p-2"><p className="font-medium">Offer {index+1} · {value.offers.axes.map(axis=>axis.values.find(choice=>choice.id===row.selection[axis.id])?.label??'Choice not provided').join(' · ')||'No options'}</p><p>Entered selling price: {row.price||'Not provided'} · Original price: {row.compareAt||'Not provided'}</p><p>Physical amount: {row.unitsPerOffer||'Not provided'} {row.baseUnit} · Draft quantity: {row.stockIntent||'Not provided'}</p><p>Seller stock code: {row.sku||'Not provided'} · {row.included?'Included':'Excluded'}{row.browseOnly?' · Browse only':''}</p></li>);
- return <div className="space-y-3 text-sm">{before.categoryId!==after.categoryId&&<p>Category: {categories.find(item=>item.id===before.categoryId)?.nameEn??'Not established'} → {categories.find(item=>item.id===after.categoryId)?.nameEn??'Not established'}</p>}{entries.map(key=><div key={key} className="grid gap-2 rounded border p-3 sm:grid-cols-2"><div><p className="font-medium">{proposed?'Current draft':'Saved'} · {label(key)}</p><p className="whitespace-pre-wrap break-words">{display(before.answers[key as ProductDetailKey])}</p></div><div><p className="font-medium">{heading} · {label(key)}</p><p className="whitespace-pre-wrap break-words">{display(after.answers[key as ProductDetailKey])}</p></div></div>)}{JSON.stringify(before.offers)!==JSON.stringify(after.offers)&&<details className="rounded border p-3"><summary>Compare offers and prices</summary><div className="mt-3 grid gap-3 sm:grid-cols-2"><div><p className="mb-2 font-medium">{proposed?'Current draft':'Saved'}</p><ul className="space-y-2">{offers(before)}</ul></div><div><p className="mb-2 font-medium">{heading}</p><ul className="space-y-2">{offers(after)}</ul></div></div></details>}{JSON.stringify(before.mediaIds)!==JSON.stringify(after.mediaIds)&&<div className="rounded border p-3"><p>Saved attachments: {before.mediaIds.map(id=>uploads.find(file=>file.id===id)?.originalName??'Earlier uploaded file').join(', ')||'None'}</p><p>{heading}: {after.mediaIds.map(id=>uploads.find(file=>file.id===id)?.originalName??'Uploaded file').join(', ')||'None'}</p></div>}{JSON.stringify(before.formContext)!==JSON.stringify(after.formContext)&&<div className="space-y-2 rounded border p-3"><p>Saved additional answers</p><ProductIntakeQuestionSummary context={before.formContext}/><p>{heading}</p><ProductIntakeQuestionSummary context={after.formContext}/></div>}{(['originEvidenceReference','licenceReference','note'] as const).filter(key=>before.privateReview[key]!==after.privateReview[key]).map(key=><div key={key} className="rounded border p-3"><p className="font-medium">{key==='originEvidenceReference'?'Origin evidence reference':key==='licenceReference'?'Product licence reference':'Product-review note'}</p><p className="whitespace-pre-wrap break-words">Saved: {before.privateReview[key]||'Not provided'}</p><p className="whitespace-pre-wrap break-words">{heading}: {after.privateReview[key]||'Not provided'}</p></div>)}</div>;
+ const offers=(value:IntakeSnapshot)=>value.offers.offers.map((row,index)=><li key={row.id} className="space-y-1 rounded border p-2"><p className="font-medium">Offer {index+1} · {value.offers.axes.map(axis=>axis.values.find(choice=>choice.id===row.selection[axis.id])?.label??'Choice not provided').join(' · ')||'No options'}</p><p>Entered selling price: {row.price||'Not provided'} · Original price: {row.compareAt||'Not provided'}</p><p>Physical amount: {row.unitsPerOffer||'Not provided'} {row.baseUnit} · Draft quantity: {row.stockIntent||'Not provided'}</p><p>Packed weight · {offerPackedWeightGrams(row,value.packedWeightGrams)??"—"} g{row.packedWeightGrams==null?" (shared)":""}</p><p>Seller stock code: {row.sku||'Not provided'} · {row.included?'Included':'Excluded'}{row.browseOnly?' · Browse only':''}</p></li>);
+ return <div className="space-y-3 text-sm">{before.packedWeightGrams!==after.packedWeightGrams&&<p>Shared packed weight · {before.packedWeightGrams??"—"} g → {after.packedWeightGrams??"—"} g</p>}{before.categoryId!==after.categoryId&&<p>Category: {categories.find(item=>item.id===before.categoryId)?.nameEn??'Not established'} → {categories.find(item=>item.id===after.categoryId)?.nameEn??'Not established'}</p>}{entries.map(key=><div key={key} className="grid gap-2 rounded border p-3 sm:grid-cols-2"><div><p className="font-medium">{proposed?'Current draft':'Saved'} · {label(key)}</p><p className="whitespace-pre-wrap break-words">{display(before.answers[key as ProductDetailKey])}</p></div><div><p className="font-medium">{heading} · {label(key)}</p><p className="whitespace-pre-wrap break-words">{display(after.answers[key as ProductDetailKey])}</p></div></div>)}{JSON.stringify(before.offers)!==JSON.stringify(after.offers)&&<details className="rounded border p-3"><summary>Compare offers and prices</summary><div className="mt-3 grid gap-3 sm:grid-cols-2"><div><p className="mb-2 font-medium">{proposed?'Current draft':'Saved'}</p><ul className="space-y-2">{offers(before)}</ul></div><div><p className="mb-2 font-medium">{heading}</p><ul className="space-y-2">{offers(after)}</ul></div></div></details>}{JSON.stringify(before.mediaIds)!==JSON.stringify(after.mediaIds)&&<div className="rounded border p-3"><p>Saved attachments: {before.mediaIds.map(id=>uploads.find(file=>file.id===id)?.originalName??'Earlier uploaded file').join(', ')||'None'}</p><p>{heading}: {after.mediaIds.map(id=>uploads.find(file=>file.id===id)?.originalName??'Uploaded file').join(', ')||'None'}</p></div>}{JSON.stringify(before.formContext)!==JSON.stringify(after.formContext)&&<div className="space-y-2 rounded border p-3"><p>Saved additional answers</p><ProductIntakeQuestionSummary context={before.formContext}/><p>{heading}</p><ProductIntakeQuestionSummary context={after.formContext}/></div>}{(['originEvidenceReference','licenceReference','note'] as const).filter(key=>before.privateReview[key]!==after.privateReview[key]).map(key=><div key={key} className="rounded border p-3"><p className="font-medium">{key==='originEvidenceReference'?'Origin evidence reference':key==='licenceReference'?'Product licence reference':'Product-review note'}</p><p className="whitespace-pre-wrap break-words">Saved: {before.privateReview[key]||'Not provided'}</p><p className="whitespace-pre-wrap break-words">{heading}: {after.privateReview[key]||'Not provided'}</p></div>)}</div>;
 }
 export function ProductIntakeWorkspace(props:Parameters<typeof ProductIntakeWorkspaceBody>[0]){return <ProductScopeBoundary workspace="seller" key={JSON.stringify([props.actorId??props.initial?.actorId??'current',props.initial?.id??'new'])} actorId={props.actorId??props.initial?.actorId??null}><ProductIntakeWorkspaceBody {...props}/></ProductScopeBoundary>;}
-function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,materialSuggestions=[],initial=null,initialCategoryModel,initialOfferId,actorId,studio=false,pricing,launchPricing=false,profitHelperEnabled=false,tradingName,sellerId,deliveryRates=null,packedWeightAvailable=false,maxPackedWeightGrams,guided=false,returnWindowDays=phaseOneMarketplacePolicy.value.returns.generalRequestWindowDays,returnPolicyEnabled=phaseOneMarketplacePolicy.value.returns.changeOfMindEnabled}:{categories:readonly Choice[];occasions:readonly Choice[];materialSuggestions?:readonly string[];initial?:ProductWorkspace|null;initialCategoryModel:CategoryDetailModel;initialOfferId?:string;actorId?:string;studio?:boolean;pricing?:PriceScenario|null;launchPricing?:import('../../lib/products/price-additions').PricingMode;profitHelperEnabled?:boolean;tradingName?:string|null;sellerId?:string;deliveryRates?:DeliveryRates|null;packedWeightAvailable?:boolean;maxPackedWeightGrams?:number|null;guided?:boolean;returnWindowDays?:number;returnPolicyEnabled?:boolean}){
+function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,materialSuggestions=[],initial=null,initialCategoryModel,initialOfferId,actorId,studio=false,pricing,launchPricing=false,profitHelperEnabled=false,listingAiEnabled=false,tradingName,sellerId,deliveryRates=null,packedWeightAvailable=false,maxPackedWeightGrams,guided=false,returnWindowDays=phaseOneMarketplacePolicy.value.returns.generalRequestWindowDays,returnPolicyEnabled=phaseOneMarketplacePolicy.value.returns.changeOfMindEnabled}:{categories:readonly Choice[];occasions:readonly Choice[];materialSuggestions?:readonly string[];initial?:ProductWorkspace|null;initialCategoryModel:CategoryDetailModel;initialOfferId?:string;actorId?:string;studio?:boolean;pricing?:PriceScenario|null;launchPricing?:import('../../lib/products/price-additions').PricingMode;profitHelperEnabled?:boolean;listingAiEnabled?:boolean;tradingName?:string|null;sellerId?:string;deliveryRates?:DeliveryRates|null;packedWeightAvailable?:boolean;maxPackedWeightGrams?:number|null;guided?:boolean;returnWindowDays?:number;returnPolicyEnabled?:boolean}){
  const publishedForm=usePublishedFormConfig('seller.product-submission'),nameDisplay=fieldDisplay(publishedForm.config,'nameEn'),descriptionDisplay=fieldDisplay(publishedForm.config,'descriptionEn');
  const actor=actorId??initial?.actorId,actorHeaders:Record<string,string>=actor?{'X-Hastabazaar-Actor':actor}:{};
  const [refreshedCategories,setRefreshedCategories]=useState<readonly Choice[] | null>(null);
@@ -128,12 +129,12 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  const categoryModel=category.categoryId===draft.categoryId?category:{...category,categoryId:draft.categoryId,status:'unknown' as const,contract:null,groups:productDetailGroups.map(group=>({...group,recommended:false}))};
  const draftCategoryStatus=categoryModel.status==='unknown'&&selectedCategory
   ? 'unmapped' : categoryModel.status;
- const weightIssue=packedWeightAvailable
-  ? packedProductWeightIssue(draft.packedWeightGrams,draft.invalidPackedWeight,maxPackedWeightGrams):null;
- const packedWeightField=packedWeightAvailable?<PackedProductWeightInput grams={draft.packedWeightGrams}
+ const weightIssues=packedWeightAvailable?productWeightIssues(draft,maxPackedWeightGrams):[];
+ const invalidWeight=!!draft.invalidPackedWeight||!!draft.invalidChoiceWeights;
+ const weightIssue=weightIssues.find(issue=>issue.offerId&&draft.invalidChoiceWeights?.[issue.offerId])??weightIssues[0];
+ const packedWeightField=packedWeightAvailable?<ProductWeightFields draft={draft}
   maxGrams={maxPackedWeightGrams} highlightMissing={stepError===weightIssue?.reason}
-  invalidText={draft.invalidPackedWeight} example={'e.g. '+examples.weight}
-  onChange={(grams,invalid)=>{setStepError(null);editor.changePackedWeight(grams,invalid);}}/>:null;
+  example={'e.g. '+examples.weight} onChange={edit=>{setStepError(null);editor.change(edit);}}/>:null;
  const checks=readinessChecks(draft,categoryModel,editor.saved,!editor.dirty);
  const photos=photoCount(draft,serverUploads);
  const uploadingPhotos=uploads.some(job=>job.file.type.startsWith('image/')&&['waiting','uploading'].includes(job.state));
@@ -142,10 +143,15 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  const attachedBytes=attachedFiles.reduce((total,file)=>total+file.sizeBytes,0);
  const attachedVideos=attachedFiles.filter(file=>file.mimeType==='video/mp4').length;
  const videoPending=uploads.some(job=>job.kind==='video'&&['waiting','uploading'].includes(job.state));
+ const pendingUpload=uploads.some(job=>job.state==='waiting'||job.state==='uploading');
+ const waitForUpload='Wait for your photos and video to finish uploading before you send or leave.';
+ const activeJobs=uploads.filter(job=>(!job.replaces||!removedMedia.has(job.replaces))&&!serverUploads.some(file=>file.requestId===job.requestId&&removedMedia.has(file.id)));
+ const failedUpload=activeJobs.find(job=>job.state==='failed');
  const videoRetry=uploads.some(job=>job.kind==='video'&&job.state==='failed'&&(!job.replaces||!removedMedia.has(job.replaces)));
  const uploadProblems=uploads.filter(job=>job.state==='invalid'&&(!job.replaces||!removedMedia.has(job.replaces)));
  const firstInvalid=uploadProblems[0];
- const mediaProblem=editor.mediaError??(firstInvalid?`${firstInvalid.file.name} — ${firstInvalid.message}`:null);
+ const mediaProblem=editor.mediaError??(firstInvalid?`${firstInvalid.file.name} — ${firstInvalid.message}`:
+  failedUpload?`${failedUpload.file.name} — Retry this file or leave it out.`:null);
  const videoError=uploadProblems.find(job=>job.kind==='video');
  const photoFiles=new Map(uploads.flatMap(job=>job.mediaId&&job.state==='ready'?[[job.mediaId,job.file] as const]:[]));
 
@@ -153,8 +159,9 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   { categoryStatus: draftCategoryStatus, returnEligibility: detailText(draft.answers, 'returnEligible'),
     delivery:{mode:detailText(draft.answers,'madeToOrder'),days:detailText(draft.answers,'preparationDays')} }):[];
  if(guided){
-  if(weightIssue)stepIssues[3].unshift(weightIssue);
+  stepIssues[3].unshift(...weightIssues);
   if(mediaProblem)stepIssues[0].unshift({field:'coverImage',code:'invalid',reason:mediaProblem});
+  else if(pendingUpload)stepIssues[0].unshift({field:'coverImage',code:'missing',reason:waitForUpload});
   if(stepIssues[2].some(issue=>issue.field==='price'&&issue.offerId)){
    stepIssues[2]=stepIssues[2].filter(issue=>issue.field!=='price'||issue.offerId||!['missing','invalid'].includes(issue.code));
   }
@@ -174,6 +181,8 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  const changeNote=editor.saved?.proposal?.sourceNote||latestReview?.note||legacyNote;
  const changeDate=editor.saved?.proposal?.createdAt??latestReview?.createdAt??(legacyNote&&typeof observed?.updated_at==='number'?observed.updated_at:null);
  const targetField=changeNote?productDetailGroups.flatMap(group=>group.fields).find(field=>changeNote.toLocaleLowerCase().includes(field.label.toLocaleLowerCase()))?.key:undefined;
+ const photoCorrection=flaggedPhotoNumber(changeNote??'');
+ const flaggedPhoto=photoCorrection?editor.saved?.submitted?.snapshot.mediaIds.filter(id=>serverUploads.some(file=>file.id===id&&isPhoto(file)))[photoCorrection-1]:undefined;
  const caseState=editor.saved?.case?.state;
  const inReview=caseState==='submitted'||(caseState==='in_review'&&editor.saved?.case?.firstCompleteAt!=null)||caseState==='ready_for_decision';
  const reviewedVersionInShop=!!editor.saved?.publication?.currentVersionId&&caseState==='resolved'&&!editor.dirty;
@@ -259,6 +268,14 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   return ()=>{categoryListRequest.current?.abort();window.removeEventListener('focus',refreshCategories);};
  },[refreshCategories,studio]);
  function showPhotos(offerId?:string){setPhotoOffer(offerId??null);if(guided)moveGuided(0);else setStep(1);requestAnimationFrame(()=>photosSection.current?.scrollIntoView({block:'start'}));}
+ function openCorrection(){
+  if(!photoCorrection)return showDetail(targetField??checks.find(check=>check.issue)?.issue?.field??'descriptionEn');
+  showPhotos();
+  if(flaggedPhoto)requestAnimationFrame(()=>{
+   const button=document.getElementById('studio-photo-'+flaggedPhoto);
+   button?.focus({preventScroll:true});button?.scrollIntoView({block:'center'});
+  });
+ }
  function showOffers(){if(guided){moveGuided(2,{field:'price',reason:'',offerId:photoOffer??undefined});return;}setStep(0);requestAnimationFrame(()=>{
   const field=studio?document.getElementById('studio-offer-price'):null;
   if(field){field.scrollIntoView({block:'center'});field.focus({preventScroll:true});}
@@ -275,8 +292,13 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  }
  function showDetail(field:string){
   if(field==='packedWeightGrams'){
-   if(guided)moveGuided(3,{field,reason:weightIssue?.reason??''});
-   else document.getElementById('intake-packedWeightGrams')?.focus();
+   if(guided)moveGuided(3,weightIssue??{field,reason:''});
+   else {
+    const input=document.getElementById(weightIssue?.offerId?guidedOfferControlId(weightIssue.offerId,field):'intake-packedWeightGrams');
+    const details=input?.closest('details');
+    if(details)details.open=true;
+    input?.focus();
+   }
    return;
   }
   if(field==='publicBase'){document.querySelector('[aria-label="Publication and price requests"]')?.scrollIntoView({block:'start'});return;}if(guided){moveGuided(stepForProductField(field),{field,reason:''});return;}if(field==='coverImage'){showPhotos();return;}if(['offers','price','compareAtPrice','inventoryQuantity','sellerSku'].includes(field)){showOffers();return;}if(['category','categoryId','nameEn','nameNe','descriptionEn','descriptionNe','condition'].includes(field)){setStep(0);requestAnimationFrame(()=>document.getElementById(primaryDetailInputs[field]??'intake-'+field)?.focus());return;}if(studio&&['materials','countryOfOrigin','size','careInstructions','preparationDays','returnEligible','packageSize','unitContents','packQuantity'].includes(field)){
@@ -297,11 +319,13 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   finally{actionFlight.current=false;setOperating(false);}
  }
  async function sendSaved(work: ProductWorkspace, intent:'help'|'review', note: string, confirmInitialStock=false) {
+  if(intent==='review'&&uploading.current.size){setMessage(waitForUpload);return;}
   const current=editor.getCurrent();
   if(current.dirty||current.saved?.versionId!==work.versionId){setMessage('Your draft changed. Save and check the latest version before sending.');return;}
   await runAction({action:'send',requestId:crypto.randomUUID(),expectedRevision:String(work.revision),draftId:work.id,versionId:work.versionId,intent,note,...(confirmInitialStock?{confirmInitialStock:true}:{}),...(work.case?{expectedCaseRevision:String(work.case.revision),expectedCaseId:work.case.caseId}:{}),...(work.case&&(work.case.state==='resolved'||work.case.versionId!==work.versionId)?{replaceVersionId:work.case.versionId}:{})});
  }
  async function sendForReview(deferStock=false) {
+  if(pendingUpload||failedUpload)return;
   if(weightIssue)return showDetail(weightIssue.field);
   if(operating||pendingAction||sent||(guided&&!readyToSend))return;
   const work=await editor.flush();
@@ -322,7 +346,8 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  }
  function moveGuided(next: number, issue?: { field: string; reason: string; offerId?: string; optionId?: string }) {
   setStep(next);
-  const fixMedia=next===0&&!!mediaProblem&&issue?.reason===mediaProblem;
+  const waiting=next===0&&pendingUpload&&issue?.reason===waitForUpload;
+  const fixMedia=waiting||next===0&&!!mediaProblem&&issue?.reason===mediaProblem;
   setStepError(fixMedia?null:issue?.reason??null);
   const field=issue?.field;
   if(field&&next===3&&productDetailGroups.some(group=>group.fields.some(detail=>detail.key===field))){
@@ -330,7 +355,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
    return;
   }
   requestAnimationFrame(()=>{
-   const controls: Record<string,string>={...primaryDetailInputs,coverImage:fixMedia?'guided-media-error':'guided-add-photos',categoryId:'intake-categoryId',
+   const controls: Record<string,string>={...primaryDetailInputs,coverImage:waiting?'guided-media-wait':fixMedia?'guided-media-error':'guided-add-photos',categoryId:'intake-categoryId',
     price:'studio-offer-price',offers:'studio-offer-price',compareAtPrice:'studio-offer-compareAt',inventoryQuantity:'studio-offer-stockIntent',
     materials:'studio-materials',countryOfOrigin:'studio-countryOfOrigin',size:'studio-size',careInstructions:'studio-careInstructions',
     preparationDays:'studio-preparationDays',returnEligible:'studio-returnEligible',condition:'studio-condition',packageSize:'studio-packageSize',occasionIds:'studio-occasionIds',
@@ -339,7 +364,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
    const packField=field==='packQuantity',stockField=field==='inventoryQuantity';
    const priceField=field==='price'||field==='compareAtPrice'||(field==='offers'&&!issue?.offerId);
    const offerId=issue?.offerId??((packField||stockField||priceField)?draft.offers.offers.find(row=>row.included)?.id:undefined);
-   const offerControl=offerId&&guidedOfferControlId(offerId,stockField?'stockIntent'
+   const offerControl=offerId&&guidedOfferControlId(offerId,field==='packedWeightGrams'?field:stockField?'stockIntent'
     :priceField?(field==='compareAtPrice'?'compareAt':'price')
     :packField||(option&&isPackSize(option))?'unitsPerOffer':option?`option-${option.id}`:'card');
    const control=field?document.getElementById(offerControl||controls[field]||'intake-'+field):null;
@@ -361,7 +386,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   moveGuided(step+1);
  }
  async function finishLater() {
-  if(draft.invalidPackedWeight)return showDetail('packedWeightGrams');
+  if(invalidWeight)return showDetail('packedWeightGrams');
   if (await editor.flush()) window.location.assign('/seller/products?status=draft');
  }
  async function proposalDecision(decision:'accept'|'decline'){
@@ -377,7 +402,12 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
    if(issue){setUploads(rows=>rows.map(row=>row.requestId===job.requestId?{...row,state:'invalid',message:issue}:row));return;}
   }
   if(uploading.current.has(job.requestId))return;uploading.current.add(job.requestId);setUploads(rows=>rows.map(row=>row.requestId===job.requestId?{...row,state:'uploading',message:'Uploading…'}:row));
-  try{const work=job.draftId?editor.getCurrent().saved:await editor.flush();if(!work)throw new Error('Save the private draft first; the selected file is retained for retry.');const draftId=job.draftId??work.id;setUploads(rows=>rows.map(row=>row.requestId===job.requestId?{...row,draftId}:row));
+  try{
+   if(job.kind==='video'&&!await canPreviewProductVideo(job.file)){
+    setUploads(rows=>rows.map(row=>row.requestId===job.requestId?{...row,state:'invalid',message:'This device could not play the video. Choose a playable MP4.'}:row));
+    return;
+   }
+   const work=job.draftId?editor.getCurrent().saved:await editor.flush();if(!work)throw new Error('Save the draft first. Your file is still here for retry.');const draftId=job.draftId??work.id;setUploads(rows=>rows.map(row=>row.requestId===job.requestId?{...row,draftId}:row));
    const body=new FormData();body.set('draftId',draftId);body.set('requestId',job.requestId);body.set('file',job.file);
    const response=await fetch('/api/seller/product-intakes/media',{method:'POST',body});
    const result=await response.json().catch(()=>null) as {id?:string;error?:string}|null;
@@ -480,7 +510,8 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
    guidedPrices?.youReceive!=null?`You receive ${sellerMoney(guidedPrices.youReceive)}`:null,
    draftStock!==null?`${draftStock} in this draft`:null].filter(Boolean).join(' · ')||summaries[2],
   [detailText(draft.answers,'unitContents'),detailText(draft.answers,'madeToOrder')==='yes'?'Made to order':null,
-   maxPackedWeightGrams!=null&&draft.packedWeightGrams!=null?`Packed weight ${draft.packedWeightGrams/1000} kg`:null,
+   draft.offers.offers.some(row=>row.included&&row.packedWeightGrams!=null)?'See packed weights by choice':
+    draft.packedWeightGrams!=null?`Packed weight ${draft.packedWeightGrams/1000} kg (${draft.packedWeightGrams} g)`:null,
    summaries[3]].filter(Boolean).join(' · '),
  ];
  const occasionFields=<ProductGiftOccasions occasions={merchandiseOccasions} selectedIds={selectedOccasions}
@@ -523,17 +554,17 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  return <div className="min-w-0 space-y-5 text-[#14213D]" aria-label="Optional product workspace">
   {studio?<header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4DACA] pb-3">
     <div className="flex min-w-0 flex-wrap items-center gap-2">
-      {guided?<button type="button" aria-label="Back to new product choices" disabled={operating||!!pendingAction}
+      {guided?<button type="button" aria-label="Back to new product choices" disabled={pendingUpload||operating||!!pendingAction}
         onClick={()=>void backToStart()} className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-[#EBE2D0] disabled:opacity-50"><ArrowLeft className="size-5" aria-hidden="true" /></button>:
         <Link href="/seller/products" aria-label="Back to products" className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-[#EBE2D0]"><ArrowLeft className="size-5" aria-hidden="true" /></Link>}
       <h1 className="min-w-0 break-words font-heading text-[1.65rem] font-semibold">{guided?'New product':detailText(draft.answers,'nameEn')||'Add product'}</h1>
       {!guided?<WhoseTurn status={changeNote||!inReview&&!reviewedVersionInShop?'your-turn':inReview?'with-hastabazaar':'done'} label={changeNote?'Needs changes':inReview?'In review':reviewedVersionInShop?'Published':'Private draft'} />:null}
-      {guided&&editor.saved&&!editor.dirty&&!sent?<span className="text-sm font-medium text-[#236548]">Draft saved</span>:null}
+      {guided&&editor.saved&&!editor.dirty&&!sent&&!pendingUpload?<span className="text-sm font-medium text-[#236548]">Draft saved</span>:null}
     </div>
     {!guided?<div className="flex min-w-0 flex-wrap items-center gap-2"><span className="text-sm text-[#46536F]">{editor.saved&&!editor.dirty?'Saved as you type':editor.status}</span><button type="button" onClick={()=>void openPreview()} disabled={editor.busy||operating||!!pendingAction} className={buttonClass+' inline-flex items-center gap-2'}><Eye className="size-4" aria-hidden="true" /> Preview</button></div>:null}
     {redesigned && !sent && <div className="flex flex-wrap items-center gap-2">
       {step!==4&&<button type="button" className={buttonClass} disabled={editor.busy||operating||!!pendingAction} onClick={()=>void openHelp()}>Get help with this product</button>}
-      <button type="button" className={buttonClass} disabled={editor.busy||operating||!!pendingAction} onClick={()=>void finishLater()}>Save and finish later</button>
+      <button type="button" className={buttonClass} disabled={pendingUpload||editor.busy||operating||!!pendingAction} onClick={()=>void finishLater()}>Save and finish later</button>
     </div>}
   </header>:null}
   {guided?<GuidedStepBar step={step} complete={stepIssues.map(issues=>issues.length===0)} summaries={summaries} onChange={moveGuided}/>:null}
@@ -542,18 +573,21 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   {changeNote?<section className="flex flex-wrap items-center gap-3 rounded-[0.9rem] bg-[#F7DFDE] p-4 text-[#791C23]" aria-label="Requested product change">
     <TriangleAlert className="size-5 shrink-0" aria-hidden="true" />
     <div className="min-w-0 flex-1 basis-48"><h2 className="font-bold text-[#14213D]">Hastabazaar asked for changes</h2><p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{changeNote}{changeDate?' · '+sellerDate(changeDate):''}</p></div>
-    <button type="button" className="min-h-11 rounded-lg bg-white px-4 py-2 text-sm font-bold" onClick={()=>showDetail(targetField??checks.find(check=>check.issue)?.issue?.field??'descriptionEn')}>Go to the field</button>
+    <button type="button" className="min-h-11 rounded-lg bg-white px-4 py-2 text-sm font-bold" onClick={openCorrection}>Go to the field</button>
   </section>:null}
   {editor.saved?.legacy&&<ProductLegacySource work={editor.saved} mediaIds={draft.mediaIds} onAttach={async id=>{editor.change(old=>({...old,mediaIds:[...old.mediaIds.filter(value=>value!==id),id]}));if(!await editor.flush())throw new Error('The verified copy is retained. Resolve the saved-draft comparison before retrying its attachment.');await editor.refresh();}} onRecorded={async()=>{await editor.refresh();}}/>}
   {!guided||editor.pendingSave&&!editor.busy||editor.comparison?<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"><div><output className="block font-medium">{editor.status}</output>{editor.saved?.savedAt!==null&&editor.saved?.savedAt!==undefined&&<p className="text-xs text-muted-foreground">Last confirmed save <time dateTime={new Date(editor.saved.savedAt).toISOString()}>{sellerTaskTimestamp(editor.saved.savedAt)}</time></p>}{editor.saved?<p className="break-all text-xs text-muted-foreground">Saved reference {editor.saved.id}</p>:<p className="text-sm text-muted-foreground">Start with whatever information you have.</p>}</div><div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} disabled={editor.busy||operating} onClick={()=>void editor.flush()}>{editor.pendingSave?'Retry same save':'Save progress'}</button>{editor.saved&&<button type="button" className={buttonClass} disabled={editor.busy||operating} onClick={()=>void editor.compare()}>Compare saved version</button>}</div></div>:null}
-  {editor.comparison&&<section className="space-y-4 rounded-xl border border-amber-400 bg-amber-50/50 p-5" aria-label="Compare saved draft"><h2 className="font-semibold">Your entries are retained</h2><SnapshotComparison before={editor.comparison} after={draft} categories={categories} uploads={serverUploads}/><div className="flex flex-wrap gap-3"><button type="button" className={buttonClass} disabled={editor.busy} onClick={()=>editor.resolveComparison(true)}>Keep my entries on the current version</button><button type="button" className={buttonClass} disabled={editor.busy} onClick={()=>editor.resolveComparison(false)}>Use saved details</button></div></section>}
+  {editor.comparison&&<section className="space-y-4 rounded-xl border border-amber-400 bg-amber-50/50 p-5" aria-label="Compare saved draft"><h2 className="font-semibold">Your entries are retained</h2><SnapshotComparison before={editor.comparison} after={draft} categories={categories} uploads={serverUploads}/><p className="text-sm">Keeping your entries replaces the saved version with this tab’s answers. Using saved details drops unsaved changes in this tab.</p><div className="flex flex-wrap gap-3"><button type="button" className={buttonClass} disabled={editor.busy} onClick={()=>editor.resolveComparison(true)}>Keep my entries on the current version</button><button type="button" className={buttonClass} disabled={editor.busy} onClick={()=>editor.resolveComparison(false)}>Use saved details</button></div></section>}
   {!guided&&editor.saved?.case&&<section className="space-y-2 rounded-xl border bg-card p-4" aria-label="Assistance progress"><p className="font-medium">{editor.saved.case.state==='waiting_seller'?'The team is waiting for your response':editor.saved.case.state==='details_needed'?'Product assistance is open':editor.saved.case.state.replaceAll('_',' ')}</p><p className="text-sm">First assistance response due {sellerTaskTimestamp(editor.saved.case.triageDueAt)}{editor.saved.case.triagedAt?' · First response recorded':''}</p>{editor.saved.case.reviewDueAt!==null&&<p className="text-sm">First complete-candidate review due {sellerTaskTimestamp(editor.saved.case.reviewDueAt)}</p>}{editor.saved.activity[0]?.note&&<p className="whitespace-pre-wrap text-sm">{editor.saved.activity[0].note}</p>}<details className="text-sm"><summary>Activity on this reference</summary><ol className="mt-3 space-y-2">{editor.saved.activity.map(event=><li key={event.id}>{sellerTaskTimestamp(event.createdAt)} · {event.kind.replaceAll('_',' ')}{event.note?': '+event.note:''}</li>)}</ol></details></section>}
   {proposal&&proposed&&<section aria-label="Proposed product changes" className="space-y-4 rounded-xl border border-primary/40 bg-card p-5"><h2 className="font-heading text-2xl">The team has proposed changes</h2><p className="text-sm">{proposal.sourceNote}</p><SnapshotComparison before={draft} after={proposed} categories={categories} uploads={serverUploads} proposed/><p className="text-sm">Using these changes updates your private draft. You will still review and send the candidate separately.</p><div className="flex flex-wrap gap-3"><button type="button" className={buttonClass} disabled={operating||!!pendingAction} onClick={()=>void proposalDecision('accept')}>Use proposed changes in my draft</button><button type="button" className={buttonClass} disabled={operating||!!pendingAction} onClick={()=>void proposalDecision('decline')}>Decline proposed changes</button></div></section>}
   {!guided&&editor.saved?.publication&&<ProductPublicationOwner work={editor.saved} blocked={operating||!!pendingAction||editor.pendingSave} onRefresh={editor.refresh} onFlush={editor.flush} comparison={editor.saved.publication.current?<SnapshotComparison before={publicPublicationSnapshot(editor.saved.publication.current)} after={draft} categories={categories} uploads={serverUploads}/>:null}/>}
   <nav aria-label="Product entry steps" hidden={studio} className="grid grid-cols-3 gap-2">{['Basics','Photos & details','Review'].map((label,index)=><button key={label} type="button" aria-current={step===index?'step':undefined} onClick={()=>setStep(index)} className={`min-h-12 rounded-lg border px-2 py-3 text-sm ${step===index?'border-primary bg-primary text-primary-foreground':'bg-card'}`}>{index+1}. {label}</button>)}</nav>
   {!studio?<p className="text-sm text-muted-foreground">Every intake field is optional. Save or ask for help at any stage. Publication and ordering depend on separately confirmed product facts.</p>:null}
   <fieldset disabled={operating} className="flex min-w-0 flex-col gap-5">
-  <section hidden={guided?step!==1:!studio&&step!==0} aria-label={guided?"About it":"Product basics"} className={(studio?panelClass+' order-2':'space-y-5')}><h2 ref={guided&&step===1?guidedHeading:undefined} tabIndex={guided?-1:undefined} className="text-lg font-bold">{guided?"About it":"Basics"}</h2><div className="grid gap-4 sm:grid-cols-2"><label className="grid gap-2 text-sm sm:col-span-2"><span>{nameDisplay?.label??'Product name'}{guided&&<ProductFieldStatus required/>}</span><input id="intake-nameEn" aria-label={nameDisplay?.label??'Product name'} aria-required={guided||undefined} placeholder={guided?'e.g. '+examples.name:nameDisplay?.placeholder} className={inputClass+' placeholder:text-muted-foreground'} value={typeof draft.answers.nameEn==='string'?draft.answers.nameEn:''} maxLength={guided?80:12000} onChange={event=>updateAnswer('nameEn',event.target.value)}/>{guided?<span className="text-xs text-[#46536F]">{(draft.answers.nameEn??'').length} / 80</span>:null}</label>
+  <section hidden={guided?step!==1:!studio&&step!==0} aria-label={guided?"About it":"Product basics"} className={(studio?panelClass+' order-2':'space-y-5')}><h2 ref={guided&&step===1?guidedHeading:undefined} tabIndex={guided?-1:undefined} className="text-lg font-bold">{guided?"About it":"Basics"}</h2>
+  {guided&&listingAiEnabled&&<ListingAiAssistant editor={editor} actorId={actor} categories={categories}
+    coverId={attachedPhotos[0]??null} disabled={sent||operating||!!pendingAction||!!editor.comparison}/>}
+  <div className="grid gap-4 sm:grid-cols-2"><label className="grid gap-2 text-sm sm:col-span-2"><span>{nameDisplay?.label??'Product name'}{guided&&<ProductFieldStatus required/>}</span><input id="intake-nameEn" aria-label={nameDisplay?.label??'Product name'} aria-required={guided||undefined} placeholder={guided?'e.g. '+examples.name:nameDisplay?.placeholder} className={inputClass+' placeholder:text-muted-foreground'} value={typeof draft.answers.nameEn==='string'?draft.answers.nameEn:''} maxLength={guided?80:12000} onChange={event=>updateAnswer('nameEn',event.target.value)}/>{guided?<span className="text-xs text-[#46536F]">{(draft.answers.nameEn??'').length} / 80</span>:null}</label>
   <label className="grid gap-2 text-sm">
    <span>Category{guided&&<ProductFieldStatus required/>}</span>
    <select id="intake-categoryId" aria-label="Category" aria-required={guided||undefined}
@@ -639,7 +673,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   </details>)}
   {guided?<p className="text-sm font-medium" aria-live="polite">{photos} of 8 photos attached</p>:null}
   {guided&&mediaProblem?<div id="guided-media-error" tabIndex={-1} role="alert" className="scroll-mt-24 rounded-xl border border-[#A8232E] bg-white p-3 text-sm text-[#A8232E]">
-   <p className="font-semibold">{editor.mediaError??'Check the marked files below. Choose another file or leave it out.'}</p>
+   <p className="font-semibold">{editor.mediaError??(failedUpload?'Retry the marked upload or leave it out.':'Check the marked files below. Choose another file or leave it out.')}</p>
    {editor.mediaError&&<p>Keep this page open until your draft is saved.</p>}
   </div>:null}
   {skippedPhotos.length>0&&<p role="alert" className="wrap-anywhere text-sm text-[#A8232E]">These files did not fit in the 8 photo limit. Replace a photo to use one of them. {skippedPhotos.join(', ')}</p>}
@@ -668,8 +702,8 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   </div>:<>
   <label className="grid gap-2 text-sm">Cover photo<input type="file" accept="image/jpeg,image/png,image/webp" className={inputClass} onChange={event=>{selectFiles(event.target.files,true);event.target.value='';}}/></label><label className="grid gap-2 text-sm">Additional product photos<input type="file" multiple accept="image/jpeg,image/png,image/webp" className={inputClass} onChange={event=>{selectFiles(event.target.files,false);event.target.value='';}}/></label><label className="grid gap-2 text-sm">Product video<input type="file" accept="video/mp4" className={inputClass} onChange={event=>{selectFiles(event.target.files,false);event.target.value='';}}/><span className="text-muted-foreground">One MP4, up to 20 MB and 60 seconds. Keep attached product media within 47 MB.</span></label>
   </>}
-  {(uploads.some(job=>job.state==='waiting'||job.state==='uploading')||serverUploads.some(file=>file.state==='uploading'))&&<output className="block text-sm">Some uploads are not confirmed yet. Saved draft entries remain available; an upload must finish before its attachment can be saved.</output>}
-  {uploads.filter(job=>job.state!=='invalid'&&(!guided||job.state!=='ready')&&(!job.replaces||!removedMedia.has(job.replaces))&&!serverUploads.some(file=>file.requestId===job.requestId&&removedMedia.has(file.id))).map(job=><div key={job.requestId} role={job.state==='failed'?'alert':undefined} className={'rounded-lg border p-3 text-sm '+(job.state==='failed'?'border-[#A8232E] text-[#A8232E]':'')}><p className="break-all font-medium">{job.file.name}</p><p>{job.state==='ready'?'Upload completed. Its attachment is saved when the workspace status says Saved.':job.message}</p>{job.state==='failed'&&<div className="mt-2 space-y-2"><button type="button" className="min-h-11 underline" onClick={()=>void upload(job)}>Retry this file</button><label className="grid gap-2">Choose original file again<input type="file" accept="image/jpeg,image/png,image/webp,video/mp4" onChange={event=>{const file=event.target.files?.[0];if(!file)return;const retry={...job,file};setUploads(rows=>rows.map(row=>row.requestId===job.requestId?retry:row));void upload(retry);event.target.value='';}}/></label></div>}</div>)}
+  {(pendingUpload||serverUploads.some(file=>file.state==='uploading'))&&<output id="guided-media-wait" tabIndex={-1} className="block text-sm">Some uploads are not confirmed yet. Saved draft entries remain available. Wait for your upload to finish before leaving.</output>}
+  {activeJobs.filter(job=>job.state!=='invalid'&&(!guided||job.state!=='ready')).map(job=><div key={job.requestId} role={job.state==='failed'?'alert':undefined} className={'rounded-lg border p-3 text-sm '+(job.state==='failed'?'border-[#A8232E] text-[#A8232E]':'')}><p className="break-all font-medium">{job.file.name}</p><p>{job.state==='ready'?'Upload completed. Its attachment is saved when the workspace status says Saved.':job.message}</p>{job.state==='failed'&&<div className="mt-2 space-y-2"><button type="button" className="min-h-11 underline" onClick={()=>void upload(job)}>Retry this file</button> <button type="button" className="ml-3 min-h-11 underline" onClick={()=>setUploads(rows=>rows.filter(row=>row.requestId!==job.requestId))}>Leave out</button><label className="grid gap-2">Choose original file again<input type="file" accept="image/jpeg,image/png,image/webp,video/mp4" onChange={event=>{const file=event.target.files?.[0];if(!file)return;const retry={...job,file};setUploads(rows=>rows.map(row=>row.requestId===job.requestId?retry:row));void upload(retry);event.target.value='';}}/></label></div>}</div>)}
   <div className={guided?'grid grid-cols-2 gap-2 xl:grid-cols-4':'grid gap-3 sm:grid-cols-2'}>
    {files.filter(file=>!guided||isPhoto(file)||file.state!=='ready').map(file=>{
     const attached=draft.mediaIds.includes(file.id),cover=attachedPhotos[0]===file.id,index=attachedPhotos.indexOf(file.id);
@@ -831,6 +865,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   </section>:null}
   </fieldset>
   {guided&&step===4?<GuidedCheck
+    approved={caseState==='ready_for_decision'}
     stockReview={firstCounts?<StartingStock rows={firstCounts}
       disabled={editor.busy||operating||!!pendingAction||!!editor.comparison||editor.pendingSave}
       onDefer={()=>void sendForReview(true)} />:
@@ -838,16 +873,18 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
       <strong>Starting stock confirmed.</strong> You only need to update it if your counts change.
       {editor.saved?.publication&&<Link className="ml-1 inline-block font-semibold underline" href={'/seller/products/'+encodeURIComponent(editor.saved.publication.productId)+'/availability'}>Manage stock</Link>}</p>:
      sent&&editor.saved?.offers.offers.some(row=>row.included&&!row.browseOnly)?<p className="mt-3 rounded-xl bg-[#F4EFE6] p-3 text-sm">
-      This submission didn’t change your stock. Use Manage stock for any counts you still need to add or change.</p>:null}
+      This submission didn’t change your stock. {editor.saved.publication
+        ? <>Confirm your counts in <Link className="inline-block py-2 font-semibold underline" href={'/seller/products/'+encodeURIComponent(editor.saved.publication.productId)+'/availability'}>Manage stock</Link> before customers can order.</>
+        : 'Once Hastabazaar checks your category, use Manage stock to confirm your counts before customers can order.'}</p>:null}
     categoryToSetUp={categoryModel.status==='unmapped'?selectedCategory?.nameEn||categoryModel.name||'this category':undefined}
     helpRequested={helpRequested} helpReply={helpReply}
     summaries={checkSummaries} issues={stepIssues} sent={sent} onChange={moveGuided}
     busy={editor.busy||operating||!!pendingAction||!!editor.comparison} hasSaved={!!editor.saved}
     onHelp={()=>void openHelp()} onCompare={()=>void editor.compare()}/>:null}
-  {guided?<GuidedBottomBar confirmStock={!!firstCounts} step={step} busy={operating||!!pendingAction||!!editor.comparison} sent={step===4&&sent} canSend={readyToSend&&(!firstProduct||!editor.dirty&&!editor.busy&&!editor.pendingSave)} saved={!!editor.saved&&!editor.dirty&&!editor.pendingSave}
+  {guided?<GuidedBottomBar confirmStock={!!firstCounts} step={step} busy={operating||!!pendingAction||!!editor.comparison} sent={step===4&&sent} canSend={readyToSend&&(!firstProduct||!editor.dirty&&!editor.busy&&!editor.pendingSave)} saved={!!editor.saved&&!editor.dirty&&!editor.pendingSave&&!pendingUpload}
     onFixMedia={mediaProblem?()=>moveGuided(0,{field:'coverImage',reason:mediaProblem}):undefined} mediaBlocksSave={!!editor.mediaError}
-    status={draft.invalidPackedWeight&&weightIssue?weightIssue.reason:editor.status} error={stepError} missing={redesigned?(stepIssues[step]?.length??stepIssues.flat().length):undefined}
-    onBack={()=>moveGuided(step-1)} onNext={nextGuided} onSave={()=>draft.invalidPackedWeight?showDetail('packedWeightGrams'):void editor.flush()}/>:null}
+    status={pendingUpload?waitForUpload:invalidWeight&&weightIssue?weightIssue.reason:editor.status} error={stepError} missing={redesigned?(stepIssues[step]?.length??stepIssues.flat().length):undefined}
+    onBack={()=>moveGuided(step-1)} onNext={nextGuided} onSave={()=>invalidWeight?showDetail('packedWeightGrams'):void editor.flush()}/>:null}
   {!studio?<div className="flex flex-wrap items-center justify-between gap-3 border-t pt-5"><button type="button" className={buttonClass} disabled={editor.busy||operating||!!pendingAction} onClick={()=>void openHelp()}>Get help with this product</button><div className="flex gap-2">{step>0&&<button type="button" className={buttonClass} onClick={()=>setStep(step-1)}>Back</button>}{step<2&&<button type="button" className={buttonClass} onClick={()=>setStep(step+1)}>Continue</button>}</div></div>:null}
   </div>
   {guided?<aside className={redesigned?'min-w-0 space-y-4':'hidden min-w-0 space-y-4 xl:block'} aria-label="Product preview and progress">
@@ -857,7 +894,8 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
         customerStatus={redesigned?(offer?.browseOnly?'For browsing only':draftStock===null?'Stock to add':`${draftStock} in this draft.`):undefined} />
     </section><GuidedReadiness complete={completeSteps} issues={redesigned?stepIssues:undefined} onChange={moveGuided}/>
   </aside>:<aside className="min-w-0 space-y-4" hidden={!studio&&step!==2} aria-label="Review product information">
-    <ProductReviewReadiness checks={weightIssue?[{label:'Packed weight',issue:weightIssue},...checks]:checks} busy={editor.busy||operating||editor.pendingSave||!!pendingAction||!!editor.comparison} onFocus={showDetail} onReview={()=>void sendForReview()} />
+    {pendingUpload||failedUpload?<p className="text-sm">{pendingUpload?waitForUpload:mediaProblem} <button type="button" className="min-h-11 underline" onClick={()=>showPhotos()}>Open photos and video</button></p>:null}
+    <ProductReviewReadiness checks={weightIssue?[{label:'Packed weight',issue:weightIssue},...checks]:checks} busy={pendingUpload||!!failedUpload||editor.busy||operating||editor.pendingSave||!!pendingAction||!!editor.comparison} onFocus={showDetail} onReview={()=>void sendForReview()} />
     <section className={panelClass} aria-labelledby="after-you-send">
       <h2 id="after-you-send" className="font-bold">What happens after you send</h2>
       <StepLine label="Product review progress" className="grid-cols-2 xl:!grid-cols-1" steps={[

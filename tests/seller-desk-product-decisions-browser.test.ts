@@ -78,6 +78,13 @@ void test('desk decisions call the original product, document and payout actions
           await page.getByRole('checkbox',{name:'I reviewed all product details'}).check();
           assert.equal(await approve.isEnabled(),true);
           await page.getByText('Ask the seller to fix a detail',{exact:true}).click();
+          const photoFix=page.getByText('Photo 1 shows a different product',{exact:true}).locator('..').getByRole('button');
+          await photoFix.click();
+          assert.equal(await page.getByRole('button',{name:'Approve anyway'}).isDisabled(),true);
+          assert.match(await page.getByLabel('Note to the seller').inputValue(),/needs evidence\.\nPhoto 1 shows a different product\./);
+          assert.deepEqual(writes,[]);
+          await photoFix.click();
+          assert.equal(await page.getByLabel('Note to the seller').inputValue(),'Checked the listing and found the former price needs evidence.');
           for(const width of [390,768,1024,1440]){
             await page.setViewportSize({width,height:844});
             assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

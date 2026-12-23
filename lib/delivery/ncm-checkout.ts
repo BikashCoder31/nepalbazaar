@@ -1,5 +1,5 @@
 import { ncmParcelPrice, ncmWeightTariff, type NcmWeightTariff } from './ncm-weight-price';
-import { isPackedWeightGrams } from '../shipping/packed-weight';
+import { offerPackedWeightGrams, type OfferDraft } from '../products/offer-contracts';
 import { MAX_CART_LINES } from '../cart/storage';
 import { normalizeDistrict } from '../checkout/nepal-address';
 import type { NcmDeliveryQuote } from '../checkout/reviewed-quote';
@@ -8,7 +8,7 @@ import { activeNcmConnection, ncmSchemaAvailable, suggestNcmBranch, ncmTransacti
 import { locationFields, pickupContact, pickupFingerprint, type PickupLocation } from './ncm-pickup';
 import { reserveNcmUsage } from './ncm-usage';
 
-type ParcelLine = { sellerId: string; productId: string; quantity: number };
+type ParcelLine = { sellerId: string; productId: string; quantity: number; offerId?: string | null; offerVersionId?: string | null };
 type Destination = { district: string; municipality: string; locality: string };
 export type NcmQuoteReason = 'address' | 'bag' | 'pickup' | 'courier';
 export class NcmQuoteError extends Error {
@@ -66,16 +66,35 @@ async function parcelWeights(db: D1Database, ids: string[], lines: readonly Parc
     FROM products WHERE id IN (${productIds.map(() => '?').join(',')})`).bind(...productIds)
     .all<{ id: string; sellerId: string; grams: number | null }>();
   const products = new Map(results.map(row => [row.id, row]));
+  // Read the selected choice from the live listing. Cart snapshots can predate
+  // an audited correction, and a missing choice must never use another weight.
+  const offerIds = [...new Set(lines.flatMap(line => line.offerId ? [line.offerId] : []))];
+  const choices = offerIds.length ? (await db.prepare(`SELECT c.product_id AS productId, c.offer_id AS id,
+      c.version_id AS versionId, c.offer_json AS offer
+    FROM product_offer_current c JOIN product_offer_heads h
+      ON h.product_id=c.product_id AND h.current_version_id=c.version_id
+    WHERE c.offer_id IN (${offerIds.map(() => '?').join(',')})`).bind(...offerIds)
+    .all<{ productId: string; id: string; versionId: string; offer: string }>()).results : [];
+  const byOffer = new Map(choices.map(row => [row.id, row]));
   const totals = new Map<string, number>();
   const missing = new Set<string>();
   for (const line of lines) {
     const row = products.get(line.productId);
     if (!row || row.sellerId !== line.sellerId) throw badBag();
-    if (!isPackedWeightGrams(row.grams)) {
+    let choice: Pick<OfferDraft, 'packedWeightGrams'> = {};
+    if (line.offerId != null || line.offerVersionId != null) {
+      const selected = line.offerId && byOffer.get(line.offerId);
+      if (!selected || selected.productId !== line.productId || selected.versionId !== line.offerVersionId) throw badBag();
+      const offer = JSON.parse(selected.offer) as OfferDraft;
+      if (!offer.included || offer.id !== line.offerId || offer.browseOnly) throw badBag();
+      choice = offer;
+    }
+    const grams = offerPackedWeightGrams(choice, row.grams);
+    if (grams === null) {
       missing.add(row.sellerId);
       continue;
     }
-    const total = (totals.get(row.sellerId) ?? 0) + row.grams * line.quantity;
+    const total = (totals.get(row.sellerId) ?? 0) + grams * line.quantity;
     if (!Number.isSafeInteger(total)) throw badBag();
     totals.set(row.sellerId, total);
   }
@@ -88,10 +107,16 @@ async function parcelWeights(db: D1Database, ids: string[], lines: readonly Parc
 
   // Lock the same weights and owners in the order transaction. A seller may
   // have edited a product while checkout was waiting for a live route price.
-  const guards = () => ncmTransactionGuard(db,
+  const guards = () => [...ncmTransactionGuard(db,
     `(SELECT COUNT(*) FROM products WHERE ${results.map(() =>
-      '(id=? AND seller_id=? AND packed_weight_grams=?)').join(' OR ')})=?`,
-    ...results.flatMap(row => [row.id, row.sellerId, row.grams]), productIds.length);
+      '(id=? AND seller_id=? AND COALESCE(packed_weight_grams,-1)=?)').join(' OR ')})=?`,
+    ...results.flatMap(row => [row.id, row.sellerId, row.grams ?? -1]), productIds.length),
+    ...(choices.length ? ncmTransactionGuard(db,
+      `(SELECT COUNT(*) FROM product_offer_current c JOIN product_offer_heads h
+        ON h.product_id=c.product_id AND h.current_version_id=c.version_id
+        WHERE ${choices.map(() => '(c.offer_id=? AND c.product_id=? AND c.version_id=? AND c.offer_json=?)').join(' OR ')})=?`,
+      ...choices.flatMap(row => [row.id, row.productId, row.versionId, row.offer]), choices.length) : []),
+  ];
   return { totals, guards, tariff };
 }
 

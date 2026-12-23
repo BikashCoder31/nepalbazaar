@@ -12,6 +12,7 @@ import {
   readCookie,
   receiptCookie,
 } from '@/lib/cart/session';
+import { checkoutCartHash } from '@/lib/cart/checkout-scope';
 import { parseCheckoutInput } from '@/lib/checkout/validation';
 import { requireDatabase } from '@/lib/db/d1';
 import {
@@ -75,6 +76,8 @@ export async function POST(request: Request): Promise<Response> {
         { error: 'Reload checkout to review current delivery rates.' },
         409,
       );
+    if (new URL(request.url).searchParams.has('buyNow') && parsed.value.reviewedQuote?.lines.length !== 1)
+      return json({ error: 'Review the current choice and total before placing this order.' }, 409);
     const isFonepay = parsed.value.paymentMethod === 'fonepay';
     const intent = parsed.value.promoCode || parsed.value.paymentMethod==='manual_bank' || isFonepay
       ? {ok:true as const,customer:await requireCustomerIntentApi(request,requireExistingCustomerApi)} : await readOrderCustomerIntent(request);
@@ -85,9 +88,10 @@ export async function POST(request: Request): Promise<Response> {
     const configured = await validateSellerFormSubmission(database, 'commerce.checkout',
       parsed.value.formVersion, parsed.value.customAnswers, parsed.value.idempotencyKey);
     const [cartHash, receiptHash] = await Promise.all([
-      hashOpaqueToken(cartToken),
+      checkoutCartHash(cartToken, request),
       hashOpaqueToken(parsed.value.idempotencyKey),
     ]);
+    if (!cartHash) return json({ error: 'Open the product and choose Buy now again.' }, 409);
     const fonepay = isFonepay ? checkoutFonepay(database,customer?.userId) : null;
     const paymentCapabilities=await readCheckoutPaymentCapabilities(database,{cartHash,customerId:customer?.userId,fonepay});
     const placeOrder = isFonepay ? createFonepayOrder.bind(null, fonepay)

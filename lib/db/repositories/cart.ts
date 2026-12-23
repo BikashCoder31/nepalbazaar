@@ -91,13 +91,12 @@ export async function getCart(
   };
 }
 
-export async function addCartItem(
+export async function prepareProductCartGuards(
   database: D1Database,
-  tokenHash: string,
   productId: string,
   quantity: number,
   now: number,
-): Promise<CartView> {
+) {
   if (
     !Number.isInteger(quantity) ||
     quantity < 1 ||
@@ -116,6 +115,21 @@ export async function addCartItem(
   if (!product || product.inventoryQuantity < 1)
     throw new CartConflictError('This product is currently unavailable.');
   let readiness:D1PreparedStatement[];try{readiness=await sellerOrderReadinessGuards(database,product.sellerId,now);}catch{throw new CartConflictError('This seller is not currently accepting orders for this product.');}
+  return [...readiness, ...cartGuard(database,
+    `EXISTS(SELECT 1 FROM products WHERE id=? AND ${publicProductEligibility('products',now)}
+       AND inventory_quantity >= ?
+       AND NOT EXISTS(SELECT 1 FROM product_offer_heads WHERE product_id=products.id AND inventory_mapped=1))`,
+    [productId, quantity])];
+}
+
+export async function addCartItem(
+  database: D1Database,
+  tokenHash: string,
+  productId: string,
+  quantity: number,
+  now: number,
+): Promise<CartView> {
+  const productGuards = await prepareProductCartGuards(database, productId, quantity, now);
   const cart = await getOrCreateCart(database, tokenHash, now);
   const guard = cartGuard(
     database,
@@ -146,8 +160,7 @@ export async function addCartItem(
   );
   await writeCart(database, cart.id, now, [
     guard[0],
-    ...readiness,
-    ...cartGuard(database,`EXISTS(SELECT 1 FROM products WHERE id=? AND ${publicProductEligibility('products',now)})`,[productId]),
+    ...productGuards,
     database
       .prepare(
         'UPDATE cart_items SET quantity=quantity+?,updated_at=? WHERE cart_id=? AND product_id=?',

@@ -74,7 +74,7 @@ void test('price checks point to each affected choice and leave a valid first pr
   assert.deepEqual(groupProductStepIssues(offerPublicationIssues(checked), 3, matrix)[2], [
     { field: 'price', code: 'missing', offerId: missing.id, reason: 'Choice 3 (Cream). Enter a selling price.' },
     { field: 'compareAtPrice', code: 'invalid', offerId: comparison.id,
-      reason: 'Choice 4 (Green). Price before discount must be higher than your selling price.' },
+      reason: 'Choice 4 (Green). Price before discount must be higher than your selling price. Enter more than NPR 1,250 or leave it blank.' },
   ]);
   missing.price = '1250';
   comparison.compareAt = '';

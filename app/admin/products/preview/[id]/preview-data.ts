@@ -2,10 +2,11 @@ import { staffMutationGuard } from '@/lib/db/repositories/staff-mutation-guard';
 import type { PublicProductRow } from '@/lib/db/repositories/products';
 import { detailText, type ProductDetailKey } from '@/lib/products/category-fields';
 import type { IntakeSnapshot } from '@/lib/products/intake-workspace';
+import { applyPackedWeightCorrections } from '@/lib/products/packed-weight-corrections';
 import { submittedChoicePrice, verifiedPrice } from '@/lib/products/review-choices';
 import { reviewPriceReferences } from '@/lib/products/review-price-references';
 import { variantPricingMode } from '@/lib/products/variant-pricing';
-import { offerMoney } from '@/lib/products/offer-contracts';
+import { offerMoney, offerPackedWeightGrams } from '@/lib/products/offer-contracts';
 import type { ProductPreviewSource } from '@/lib/products/preview-path';
 import { summarizePublicOffers, type PublicOffer } from '@/lib/products/public-offers';
 import { publicProductDetails } from '@/lib/products/truthful-presentation';
@@ -15,6 +16,7 @@ class PreviewPermissionError extends Error {}
 
 interface PreviewSource {
   draftId: string;
+  savedAt: number;
   versionId: string;
   sellerId: string;
   sellerName: string;
@@ -24,7 +26,7 @@ interface PreviewSource {
 
 type ProductMedia = { id: string; altEn: string; mimeType: string };
 
-const sourceColumns = `d.id AS draftId, v.id AS versionId, d.seller_id AS sellerId,
+const sourceColumns = `d.id AS draftId, v.id AS versionId, v.created_at AS savedAt, d.seller_id AS sellerId,
   COALESCE(${publicProfileFieldSql('publicName', 's.id')}, NULLIF(s.trading_name,''), 'Seller') AS sellerName,
   participation.participation_route AS participationRoute,
   v.snapshot_json AS snapshot`;
@@ -106,6 +108,7 @@ export async function readProductPreview(
   const row = await readProductPreviewSource(db, authSubject, id, source);
   if (!row) return null;
   const snapshot = JSON.parse(row.snapshot) as IntakeSnapshot;
+  await applyPackedWeightCorrections(db,row.draftId,snapshot.priceRequest ? 0 : row.savedAt,snapshot);
   const text = (key: ProductDetailKey) => detailText(snapshot.answers, key);
   const name = text('nameEn') || 'Product name not provided';
   const [media, category] = await Promise.all([
@@ -136,6 +139,8 @@ export async function readProductPreview(
     const units = Number(offer.unitsPerOffer);
     return [{
       id: offer.id, versionId: row.versionId, sku: '', selection, pricePaisa,
+      packedWeightGrams: offerPackedWeightGrams(offer,snapshot.packedWeightGrams),
+      hasMatchedPhoto: Boolean(offer.mediaId && mediaIds.has(offer.mediaId)),
       compareAtPricePaisa: original!==null && original>pricePaisa ? original : null, mediaId: offer.mediaId && mediaIds.has(offer.mediaId) ? offer.mediaId : null,
       available: 0, orderable: false, availability: 'unavailable_to_order',
       baseUnit: offer.baseUnit, unitsPerOffer: Number.isSafeInteger(units) && units > 0 ? units : 0,

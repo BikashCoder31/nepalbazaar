@@ -3,7 +3,7 @@
 import { useId, useState } from 'react';
 import { Check, CircleHelp, Plus, X } from 'lucide-react';
 import { ProductDiscount } from '@/components/catalog/product-discount';
-import { maximumOfferOptionTypes, offerMoney, offerPriceErrors, type OfferAxis, type OfferDraft, type OfferMatrix } from '@/lib/products/offer-contracts';
+import { maximumOfferOptionTypes, maximumStockCount, offerMoney, offerPriceErrors, type OfferAxis, type OfferDraft, type OfferMatrix } from '@/lib/products/offer-contracts';
 import {
   addOfferAxis, choiceTypes, draftCustomerPrice, draftOfferPrices, isBlankOfferDetails, isPackSize, newGuidedOffer, offerCount, optionLabelKey,
   packLabel, removeOfferAxis, removeOfferValue, saleMeasures, saleMeasureUnits, setOfferChoice, updateGuidedOffer,
@@ -294,6 +294,75 @@ function NamedChoiceEntry({ axes, matrix, examples, atChoiceLimit, onChange }: {
   </section>;
 }
 
+function SameForAll({ choices, describe, onChange, photos }: {
+  choices: OfferDraft[];
+  describe: (row: OfferDraft) => string;
+  onChange: (edit: OfferEdit) => void;
+  photos: readonly { id: string; label: string }[];
+}) {
+  const [sourceId, setSourceId] = useState(choices[0].id);
+  const source = choices.find(row => row.id === sourceId) ?? choices[0];
+  const [selected, setSelected] = useState<string[]>([]);
+  const [confirmed, setConfirmed] = useState('');
+  const [notice, setNotice] = useState('');
+  const price = offerMoney(source.price);
+  const previous = offerMoney(source.compareAt);
+  const count = offerCount(source.stockIntent);
+  const canCopyCount = count && count <= maximumStockCount && choices.every(row =>
+    !row.browseOnly && row.baseUnit === source.baseUnit && row.unitsPerOffer === source.unitsPerOffer);
+  const fields = {
+    price: price ? 'Your price · ' + sellerMoney(price) : null,
+    compareAt: previous && price && previous > price ? 'Previous price · ' + sellerMoney(previous) : null,
+    mediaId: photos.find(photo => photo.id === source.mediaId)?.label,
+    stockIntent: canCopyCount ? 'Stock · ' + count + ' per choice' : null,
+  };
+  const available = (Object.keys(fields) as (keyof typeof fields)[]).filter(key => fields[key]);
+  const keys = available.filter(key => selected.includes(key));
+  const stock = keys.includes('stockIntent') && count != null;
+  // Consent is bound to the counts and combinations currently on screen.
+  const counts = stock ? JSON.stringify(choices.map(row => [row.id, describe(row), row.unitsPerOffer, row.baseUnit, row.stockIntent])) : '';
+  const reset = () => { setSelected([]); setConfirmed(''); };
+  function apply() {
+    if (!keys.length || (stock && confirmed !== counts)) return;
+    const patch = Object.fromEntries(keys.map(key => [key, source[key]]));
+    onChange(matrix => ({ ...matrix, offers: matrix.offers.map(row =>
+      row.included && row.id !== source.id ? { ...row, ...patch } : row) }));
+    setNotice(`Updated ${choices.length - 1} other ${choices.length === 2 ? 'choice' : 'choices'}. Check each one below.`);
+    reset();
+  }
+  return <details className="min-w-0 rounded-xl border border-[#D7C4A9] bg-[#FAF7F1] px-3 text-sm">
+    <summary className="min-h-11 cursor-pointer py-3 font-semibold">Same for all</summary>
+    <div className="space-y-2 pb-3">
+      <label className={labelClass}>Copy from
+        <select className={fieldClass} value={source.id} onChange={event => {
+          setSourceId(event.target.value); setNotice(''); reset();
+        }}>
+          {choices.map((row, index) => <option key={row.id} value={row.id}>{describe(row) || 'Choice ' + (index + 1)}</option>)}
+        </select>
+      </label>
+      <p>Tick what to replace on all {choices.length} choices. You can change one choice below.</p>
+      {available.map(key => <label key={key} className="flex min-h-11 items-center gap-2">
+        <input type="checkbox" checked={keys.includes(key)} onChange={event => {
+          setNotice('');
+          if (key === 'stockIntent') setConfirmed('');
+          setSelected(event.target.checked ? [...keys, key] : keys.filter(field => field !== key));
+        }}/>{fields[key]}
+      </label>)}
+      {!available.length && <p>Add a price, photo or stock count to this choice first.</p>}
+      {!!count && !canCopyCount && <p>Count each choice separately when pack sizes or ordering rules differ.</p>}
+      {stock && <label className="flex min-h-11 items-start gap-2 rounded-lg bg-[#F7E8C6] p-3 text-[#784B11]">
+        <input className="mt-1" type="checkbox" checked={confirmed === counts}
+          onChange={event => setConfirmed(event.target.checked ? counts : '')}/>
+        I counted {count * choices.length} in total, {count} for each of {choices.length} choices. I counted each item or pack once.
+      </label>}
+      <button className={actionClass} type="button" onClick={apply} disabled={!keys.length || (stock && confirmed !== counts)}>
+        Apply to all {choices.length} choices
+      </button>
+      <output className="block empty:hidden">{notice}</output>
+    </div>
+  </details>;
+}
+
 export function GuidedProductOffers({ matrix, onChange, onPhoto, examples, context, onReturn, photos }: {
   matrix: OfferMatrix;
   onChange: (edit: OfferEdit) => void;
@@ -379,7 +448,7 @@ export function GuidedProductOffers({ matrix, onChange, onPhoto, examples, conte
     return <div className="min-w-0 space-y-1.5">
       <label className={labelClass}>
         <span>Stock code{showHelp&&<ProductFieldStatus />}</span>
-        <input className={fieldClass} placeholder="e.g. MUG-BLUE-02" value={row?.sku??''} maxLength={80}
+        <input id={row?guidedOfferControlId(row.id, 'sku'):undefined} className={fieldClass} placeholder="e.g. MUG-BLUE-02" value={row?.sku??''} maxLength={80}
           aria-describedby={showHelp?stockCodeHelpId:undefined} onChange={event=>editRow(row,{sku:event.target.value})} />
       </label>
       {showHelp&&<p id={stockCodeHelpId} className="text-xs text-muted-foreground">Use your own code to match this item to your stock records.</p>}
@@ -391,7 +460,7 @@ export function GuidedProductOffers({ matrix, onChange, onPhoto, examples, conte
     return {
       code:stockCodeField(row),
       photo:<label className={labelClass}>Photo for this choice
-        <select className={fieldClass} value={row.mediaId??''}
+        <select id={guidedOfferControlId(row.id, 'mediaId')} className={fieldClass} value={row.mediaId??''}
           onChange={event=>change({mediaId:event.target.value||null})}>
           <option value="">Use cover photo</option>
           {photos.map(photo=><option key={photo.id} value={photo.id}>{photo.label}</option>)}
@@ -573,6 +642,7 @@ export function GuidedProductOffers({ matrix, onChange, onPhoto, examples, conte
                 {removeBlanksButton}
               </div>
               <output className="block text-sm text-[#46536F] empty:hidden">{choiceNotice}</output>
+              {active.length > 1 && <SameForAll choices={active} describe={describeChoice} photos={photos} onChange={editChoices}/>}
               {showRemovedPrices&&removedChoices}
               {matrix.offers.map((row,index)=>row.included?renderChoice(row,index):null)}
               {!showRemovedPrices&&removedChoices}

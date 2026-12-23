@@ -44,6 +44,7 @@ registerHooks({ resolve(specifier, context, nextResolve) {
     '@/lib/db/repositories/customers': 'export async function getPublicMakerProfile(){return null}',
     '@/lib/db/repositories/products': `export async function listPublicDiscoveryCategories(){return []};export async function listActiveCategories(){return []};export async function listActiveOccasions(){return []};
       export async function countPublishedProducts(db,filters){globalThis.queryFixtures.productQueries.push(filters);return 0};
+      export async function readPublishedPage(db,filters){globalThis.queryFixtures.productQueries.push(filters);return {total:0,products:[]}};
       export async function listPublishedProducts(db,filters){globalThis.queryFixtures.productQueries.push(filters);return []};
       export async function listSellerProducts(db,id,filters){globalThis.queryFixtures.productQueries.push({id,...filters});return globalThis.queryFixtures.sellerProducts};
       export async function listHomepageProductControls(db,filters){globalThis.queryFixtures.productQueries.push(filters);return {items:[],total:0,pageSize:30}}`,

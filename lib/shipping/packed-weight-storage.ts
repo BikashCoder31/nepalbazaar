@@ -24,12 +24,34 @@ export async function packedWeightSchemaAvailable(db: D1Database): Promise<boole
 }
 
 export async function readPackedParcelPrefill(db: D1Database, orderId: string, sellerId: string) {
-  const rows = await db.prepare(`SELECT i.quantity, p.packed_weight_grams AS grams
+  const rows = await db.prepare(`SELECT i.quantity, p.packed_weight_grams AS sharedGrams, s.snapshot_json AS snapshot
     FROM order_items i LEFT JOIN products p ON p.id=i.product_id AND p.seller_id=i.seller_id
+    LEFT JOIN order_item_offer_snapshots s ON s.order_item_id=i.id
     WHERE i.order_id=? AND i.seller_id=? AND i.fulfillment_status<>'cancelled'`)
-    .bind(orderId, sellerId).all<{ quantity: number; grams: number | null }>();
+    .bind(orderId, sellerId).all<{ quantity: number; sharedGrams: number | null; snapshot: string | null }>();
+  const items = rows.results.map(({sharedGrams,quantity,snapshot}) => ({
+    quantity,sharedGrams,captured:snapshot ? (JSON.parse(snapshot) as {packedWeightGrams?:unknown}).packedWeightGrams : undefined,
+  }));
+  // Older orders and unmapped items may have only the shop's accepted parcel
+  // total. It still applies if none of this shop's items have been cancelled.
+  if (items.some(item => item.captured === undefined)) {
+    const order = await db.prepare(`SELECT o.delivery_rate_snapshot_json AS delivery FROM orders o
+      WHERE o.id=? AND NOT EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=o.id
+        AND i.seller_id=? AND i.fulfillment_status='cancelled')`).bind(orderId,sellerId).first<{delivery:string|null}>();
+    if (order?.delivery) {
+      try {
+        const shipments = JSON.parse(order.delivery)?.ncm?.shipments;
+        const shop = Array.isArray(shipments) ? shipments.filter(row => row?.sellerId === sellerId) : [];
+        if (shop.length === 1 && isPackedWeightGrams(shop[0].packedWeightGrams)) return shop[0].packedWeightGrams;
+      } catch {
+        // A malformed quote cannot establish the parcel weight.
+        return null;
+      }
+    }
+  }
   let total = 0;
-  for (const { grams, quantity } of rows.results) {
+  for (const { captured, quantity, sharedGrams } of items) {
+    const grams = captured === undefined ? sharedGrams : captured;
     if (!isPackedWeightGrams(grams)) return null;
     total += grams * quantity;
   }

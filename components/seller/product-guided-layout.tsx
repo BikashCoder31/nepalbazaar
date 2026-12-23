@@ -70,7 +70,8 @@ export function StartingStock({ rows, disabled, onDefer }: {
   </fieldset>;
 }
 
-export function GuidedCheck({ summaries, issues, sent, busy, hasSaved, onChange, onHelp, onCompare, stockReview, categoryToSetUp, helpRequested, helpReply }: {
+export function GuidedCheck({ summaries, issues, sent, busy, hasSaved, onChange, onHelp, onCompare, stockReview, categoryToSetUp, helpRequested, helpReply, approved }: {
+  approved?: boolean;
   helpReply?: string;
   categoryToSetUp?: string;
   helpRequested?: boolean;
@@ -93,8 +94,8 @@ export function GuidedCheck({ summaries, issues, sent, busy, hasSaved, onChange,
       <p className="mt-1">{!helpReply && 'We’ll reply here. '}You can finish the details and send this product for review.</p>
     </div>}
     {sent ? <div className="mt-4 rounded-xl bg-[#E2E8F4] p-3.5 text-sm text-[#284779]">
-      <output className="block font-bold">Your product is in review.</output>
-      <p className="mt-1 wrap-anywhere">{categoryToSetUp
+      <output className="block font-bold">{approved ? 'Approved' : 'Your product is in review.'}</output>
+      <p className="mt-1 wrap-anywhere">{approved ? 'Hastabazaar will publish this version. Your product will appear in the shop after publication.' : categoryToSetUp
         ? <>Hastabazaar needs to set up <strong>{categoryToSetUp}</strong> before approval. You don’t need to send it again.</>
         : 'We’ll contact you if anything needs changing.'}</p>
     </div> : <p className={`mt-3 rounded-lg p-3 text-sm font-semibold ${missingCount ? 'bg-[#F7E8C6] text-[#784B11]' : 'bg-[#DFECE4] text-[#236548]'}`}>

@@ -5,6 +5,7 @@ import {publicationHead,publicationHeadGuard} from './publication-candidates';
 import {offerGuard,OfferError} from './offer-support';
 import {offerMoney} from './offer-contracts';
 import {getProductIntakeDraft} from './category-contracts';
+import {applyPackedWeightCorrections} from './packed-weight-corrections';
 
 export interface ProductPriceRevisionInput {draftId:string;baseVersionId:string;expectedDraftRevision:string;expectedCaseId:string;expectedCaseRevision:string;replaceVersionId:string;offerId:string;price:string;compareAt?:string;note:string}
 /** Freeze the selected price against accepted facts. The independent private
@@ -24,6 +25,7 @@ export async function submitProductPriceRevision(db:D1Database,ctx:CommandContex
   if(!base)throw new OfferError('An exact accepted public baseline is required. Reconcile this legacy listing before requesting a price-only change.');
   const snapshot=JSON.parse(base.snapshot) as IntakeSnapshot,row=snapshot.offers.offers.find(offer=>offer.id===input.offerId&&offer.included);
   if(!row)throw new OfferError('Choose an included offer from the current public version.',400);
+  await applyPackedWeightCorrections(db,input.draftId,0,snapshot);
   const price=input.price.trim(),comparison=input.compareAt===undefined?row.compareAt:input.compareAt.trim();
   if(comparison!==''&&(offerMoney(comparison)===null||offerMoney(comparison)!<=offerMoney(price)!))throw new OfferError('The proposed original price must remain higher than the selling price; explicitly remove an inapplicable comparison.',400);
   if(row.price===price&&row.compareAt===comparison)throw new OfferError('Enter an actual selling or comparison price change.',400);

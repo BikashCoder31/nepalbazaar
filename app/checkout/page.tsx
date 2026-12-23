@@ -1,6 +1,8 @@
 import {getDeliveryRates} from '@/lib/db/repositories/delivery-rates';
 import {readCheckoutPaymentCapabilities} from '@/lib/checkout/payment-capabilities';
 import {CART_COOKIE,hashOpaqueToken} from '@/lib/cart/session';
+import { buyNowCartHash, isBuyNowReference } from '@/lib/cart/checkout-scope';
+import Link from 'next/link';
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { getWallet } from '@/lib/db/repositories/wallet';
@@ -24,9 +26,21 @@ import { checkoutFonepay } from '@/lib/payments/fonepay-service';
 export const metadata: Metadata = { title: 'Secure checkout' };
 export const dynamic = 'force-dynamic';
 
-export default async function CheckoutPage() {
-  const cookieStore=await cookies(),cartToken=cookieStore.get(CART_COOKIE)?.value;
-  const cartHash=cartToken?await hashOpaqueToken(cartToken):null;
+export default async function CheckoutPage({ searchParams }: {
+  searchParams?: Promise<{ buyNow?: string | string[] }>;
+} = {}) {
+  const buyNow = (await searchParams)?.buyNow;
+  const cookieStore = await cookies();
+  const cartToken = cookieStore.get(CART_COOKIE)?.value;
+  if (buyNow !== undefined && (!isBuyNowReference(buyNow) || !cartToken)) {
+    return <><CheckoutHeader /><main id="main-content" className="mx-auto max-w-xl p-6">
+      <h1 className="text-2xl font-semibold">We can’t find this choice</h1>
+      <p className="mt-2">Open the product and choose Buy now again. Your cart stays as it is.</p>
+      <Link href="/shop" className="inline-flex min-h-11 items-center underline">Back to the shop</Link>
+    </main></>;
+  }
+  const regularHash = cartToken ? await hashOpaqueToken(cartToken) : null;
+  const cartHash = buyNow && regularHash ? await buyNowCartHash(regularHash, buyNow) : regularHash;
   const database=requireDatabase(env as unknown as {DB?:D1Database});
   const [deliveryRates, customer] = await Promise.all([getDeliveryRates(database), getCustomerUser()]);
   const ncm = ncmRateCheckout(env);
@@ -52,6 +66,7 @@ export default async function CheckoutPage() {
         <div className="mt-6">
           <CheckoutForm
             cartScope={cartHash??'no-cart'}
+            buyNow={buyNow}
             paymentCapabilities={paymentCapabilities}
             pricingRuleVersion={await variantPricingMode(database) ? VARIANT_PRICING_RULE_VERSION : undefined}
             serviceFee={await getPlatformServiceFee(database)}

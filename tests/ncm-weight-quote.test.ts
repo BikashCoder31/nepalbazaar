@@ -4,6 +4,10 @@ import { ncmRateFixture } from './helpers/ncm-rate-fixture';
 import { NcmQuoteError, ncmRateCheckout } from '../lib/delivery/ncm-checkout';
 import type { NcmDeliveryQuote } from '../lib/checkout/reviewed-quote';
 import { getOrderReceipt } from '../lib/db/repositories/orders';
+import { getCart } from '../lib/db/repositories/cart';
+import { addOfferCartLine } from '../lib/cart/offer-cart';
+import { correctAdminPackedWeight, readAdminPackedWeight } from '../lib/products/admin-packed-weight';
+import { readPackedParcelPrefill } from '../lib/shipping/packed-weight-storage';
 
 // Use a fictional tariff and the fixture's in-memory database and GET-only courier.
 async function weightedCart(t: TestContext) {
@@ -114,4 +118,70 @@ void test('NCM checkout rechecks the preview, saves both shop fees and replays w
   const receipt = await getOrderReceipt(f.db, order.orderNumber, null, 'customer');
   assert.equal(receipt?.deliveryChargePaisa, 38_008);
   assert.deepEqual(receipt?.shopDeliveryFees?.map(row => row.amountPaisa).sort((a, b) => a - b), [17_008, 21_000]);
+});
+
+void test('two sizes share one parcel and freeze the quoted grams even after staff corrections', async t => {
+  const f = await weightedCart(t);
+  const {env} = await import('cloudflare:workers');
+  const medium = f.cart.items[0];
+  f.weigh(f.first.productId,500);
+  f.weigh(f.second.productId,1000);
+  const correct = async (grams: number) => {
+    const before = await readAdminPackedWeight(f.db,'reviewer',f.productId);
+    const choice = before?.choices?.find(row => row.offerId === 'medium');
+    assert.ok(before && choice);
+    return correctAdminPackedWeight(f.db,'reviewer',f.productId,{
+      offerId:choice.offerId,versionId:choice.versionId,grams,expectedGrams:choice.grams,
+      expectedUpdatedAt:before.updatedAt,reason:'The boxed medium cup was weighed again.',requestId:'correct-medium-'+grams,
+    },env);
+  };
+  await correct(1000);
+  await addOfferCartLine(f.db,f.cartHash,{productId:f.productId,offerId:'large',
+    versionId:medium.offerVersionId!,publicVersionId:medium.publicVersionId!,pricePaisa:100000,quantity:1,
+    requestId:'large-cup-in-same-parcel'},Date.now());
+  const cart = await getCart(f.db,f.cartHash);
+  const lines = cart.items.filter(item => item.sellerId==='registered');
+  assert.equal(lines.length,2);
+  assert.equal(lines.find(item=>item.offerId==='medium')?.selectedOffer?.packedWeightGrams,1000);
+  assert.equal(lines.find(item=>item.offerId==='large')?.selectedOffer?.packedWeightGrams,500);
+  const atLimit = await f.quote(lines);
+  assert.equal(atLimit.quotes[0].packedWeightGrams,1500);
+  assert.equal(atLimit.deliveryPaisa,17000);
+  await f.db.batch(atLimit.guards());
+  await correct(1001);
+  const refreshed = await getCart(f.db,f.cartHash);
+  assert.equal(refreshed.items.find(item=>item.offerId==='medium')?.selectedOffer?.packedWeightGrams,1001);
+  await assert.rejects(f.db.batch(atLimit.guards()));
+  const stale = {...medium,offerVersionId:'old-version'};
+  await assert.rejects(f.quote([stale]),{reason:'bag'});
+  const wrongProduct = {...medium,productId:f.second.productId,sellerId:f.second.sellerId};
+  await assert.rejects(f.quote([wrongProduct]),{reason:'bag'});
+  const extra = await f.quote(lines.map(item => item.offerId==='medium' ? {...item,quantity:2}:item));
+  assert.equal(extra.quotes[0].packedWeightGrams,2502);
+  assert.equal(extra.deliveryPaisa,25517);
+
+  const preview = await import('../app/api/checkout/ncm-quote/route');
+  const response = await preview.POST(f.preview());
+  assert.equal(response.status,200,await response.clone().text());
+  const {quotes,deliveryPaisa} = await response.json() as {quotes:NcmDeliveryQuote[];deliveryPaisa:number};
+  assert.equal(quotes[0].packedWeightGrams,1501);
+  assert.equal(quotes[0].amountPaisa,17008);
+  const reviewedQuote = {...f.body.reviewedQuote,ncmQuotes:quotes,deliveryPaisa,payablePaisa:cart.itemSubtotalPaisa+deliveryPaisa,
+    lines:cart.items.map(({id,sellerId,quantity,pricePaisa,offerId,offerVersionId,publicVersionId,revision}) =>
+      ({id,sellerId,quantity,pricePaisa,...(offerId?{offerId,offerVersionId,publicVersionId,revision}:{})}))};
+  const checkout = await import('../app/api/checkout/route');
+  const result = await checkout.POST(f.request({...f.body,reviewedQuote}));
+  assert.equal(result.status,201,await result.clone().text());
+  const {orderNumber} = await result.json() as {orderNumber:string};
+  const orderId = String(f.sqlite.prepare('SELECT id FROM orders WHERE order_number=?').get(orderNumber)?.id);
+  const prefill = () => readPackedParcelPrefill(f.db,orderId,'registered');
+  assert.equal(await prefill(),1501);
+  await correct(2000);
+  f.weigh(f.productId,250);
+  f.weigh(f.second.productId,3000);
+  assert.equal(await readPackedParcelPrefill(f.db,orderId,'secondary'),1000);
+  assert.equal(await prefill(),1501);
+  f.sqlite.prepare(`UPDATE order_items SET fulfillment_status='cancelled' WHERE order_id=? AND id IN
+    (SELECT order_item_id FROM order_item_offer_snapshots WHERE offer_id='large')`).run(orderId);
+  assert.equal(await prefill(),1001);
 });
