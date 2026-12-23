@@ -132,13 +132,13 @@ export async function SellerOrderDetail({
     progressText = status === 'delivered' ? 'The courier has delivered these items.' : 'These items are no longer going ahead.';
   } else if (canAct) {
     progressTitle = status === 'packing' ? 'Your turn: mark ready for pickup' : 'Your turn: start preparing';
-    progressText = status === 'packing' ? 'Mark ready once the items are packed. Hastabazaar will book the courier.' : 'Use the button when you begin making or packing these items.';
+    progressText = status === 'packing' ? 'Pack and weigh the parcel before you mark it ready. This may send a pickup request straight away.' : 'Use the button when you begin making or packing these items.';
   } else if (codPending) {
     progressText = 'Hastabazaar is confirming this cash-on-delivery order before preparation begins.';
   } else if (!payment) {
     progressText = 'Hastabazaar is reviewing payment before releasing these items for preparation.';
   } else if (status === 'ready_for_pickup') {
-    progressText = bookingMessage || 'Hastabazaar will book pickup with the courier.';
+    progressText = bookingMessage || 'Keep the parcel ready. Hastabazaar staff will check the pickup if needed. You do not need to book a courier.';
   } else if (status === 'dispatched') {
     progressText = courier ? `${courier.courierName} is handling delivery.` : 'The courier is handling delivery.';
   }

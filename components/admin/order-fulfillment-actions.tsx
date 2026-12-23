@@ -35,7 +35,7 @@ const unconfirmedCodLabel = 'Cancel order — customer did not confirm';
 
 const definitions = {
   start_packing: {label:'Start company packing',title:'Start packing these company-store items?',description:'This records when packing starts. The parcel stays here until it is ready.',icon:Send,variant:'default'},
-  ready_for_pickup: {label:'Mark company items ready',title:'Mark these company-store items ready for pickup?',description:'Only confirm when the box is packed. If automatic pickup is on, we’ll ask Nepal Can Move to collect it.',icon:CircleCheckBig,variant:'default'},
+  ready_for_pickup: {label:'Mark company items ready',title:'Mark these company-store items ready for pickup?',description:'Pack and weigh the parcel first. Then open Dispatch to check and book pickup.',icon:CircleCheckBig,variant:'default'},
   dispatch: { label: 'Mark dispatched', title: 'Dispatch this order?', description: 'The customer will see the consignment as dispatched.', icon: Send, variant: 'default' },
   deliver: { label: 'Confirm delivery', title: 'Confirm physical delivery?', description: 'Records the completed delivery. Actual customer collection and company remittance require their separate evidence and records.', icon: CircleCheckBig, variant: 'default' },
   cancel: { label: 'Cancel order', title: 'Cancel this complete order?', description: 'Eligible parcels close and reserved inventory is restored. Custom production already started requires a separate staff review. Readiness and revised amounts are checked before cancellation.', icon: Ban, variant: 'destructive' },

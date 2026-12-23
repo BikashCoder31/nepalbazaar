@@ -41,7 +41,8 @@ export default async function DispatchPage({ searchParams }: { searchParams?: Pr
           pathname,
           title: 'How dispatch works',
           sentences: [
-            'Sellers mark parcels “Ready for pickup”. Book a courier on their website or by phone, then record it here with the booking number.',
+            'A shop parcel may be booked as soon as it is marked ready. Check “Booked, waiting for courier” before you book.',
+            'If a request was interrupted, check with Nepal Can Move (NCM) first. Only book parcels that still need a courier.',
             'Confirm pickup when the courier collects the parcels. Check the cash they collect in Payments.',
           ],
           procedureHref: can(staff, 'support.manage')
