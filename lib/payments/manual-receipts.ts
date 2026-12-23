@@ -11,6 +11,7 @@ import {commandReceipt,type CommandContext} from '../workflows/contracts';
 import {checkoutCommitClock} from '../checkout/commit-policy-guards';
 import {operationalBusinessNotificationStatements} from '../operations/business-notifications';
 import {claimReleaseAuthority,claimReleaseProofStatement,requireClaimReleaseProof,withClaimReleaseAuthority,type ClaimReleaseContext} from './claim-release-authority';
+import {maximumDocumentBytes} from '../sellers/application';
 
 export class ManualPaymentError extends Error{constructor(message:string,readonly status=409){super(message);}}
 /** Explicit validation refusal before this operation dispatches any business write. */
@@ -33,20 +34,58 @@ async function windowRow(db:D1Database,orderId:string){const row=await db.prepar
 async function notice(db:D1Database,context:CommandContext,orderId:string,eventId:string,status:string){return operationalBusinessNotificationStatements(db,{kind:'payment.order',sourceId:orderId,eventId,actorId:context.actorId,now:context.now,status});}
 
 export interface PaymentClaimInput{orderId:string;amountPaisa:number;paymentDate:string;bankReference:string|null;note:string;evidenceIds:string[];}
+const reconciliationHold = "SELECT 1 FROM manual_payment_exceptions WHERE order_id=? AND kind IN('receipt_reversal','cancelled_money','expired_money') AND state<>'resolved'";
+
+export function paymentClaimObjectKey(orderId: string, fileId: string) {
+  return `private/payment-claims/${orderId}/${fileId}`;
+}
+
+// An expired order can still receive a late transfer report. It cannot be reopened by reporting it.
+export async function paymentClaimWriteGuards(db: D1Database, orderId: string, actorId: string, window?: WindowRow) {
+  const row = window ?? await windowRow(db, orderId);
+  if (row.paidAt !== null)
+    throw new ManualPaymentNotAppliedError('Payment is already recorded. Review the order instead of submitting another claim.');
+  const editable = `EXISTS(SELECT 1 FROM manual_payment_windows WHERE order_id=? AND revision=? AND paid_at IS NULL)
+    AND NOT EXISTS(${reconciliationHold})
+    AND NOT EXISTS(SELECT 1 FROM manual_payment_claims WHERE order_id=? AND (current_state='matched' OR HEX(customer_id)<>HEX(?)))`;
+  const values = [orderId, row.revision, orderId, orderId, actorId];
+  if (!await db.prepare('SELECT 1 WHERE ' + editable).bind(...values).first())
+    throw new ManualPaymentNotAppliedError('We need to check this payment. Refresh the order or contact support.');
+  const statements = guard(db, editable, values);
+  if (row.closedAt !== null && await manualPaymentReplacementStorageReady(db)) {
+    const replaced = 'SELECT 1 FROM manual_payment_replacements WHERE original_order_id=?';
+    if (await db.prepare(replaced).bind(orderId).first())
+      throw new ManualPaymentNotAppliedError('This transfer already funded a replacement. Open the replacement order or contact support.');
+    statements.push(...guard(db, `NOT EXISTS(${replaced})`, [orderId]));
+  }
+  return statements;
+}
+
+async function customerClaimFiles(db: D1Database, orderId: string, actorId: string, ids: string[]) {
+  if (!ids.length) return [];
+  const files = await db.prepare(`SELECT id, original_name AS name FROM manual_payment_claim_files
+    WHERE id IN (${ids.map(() => '?').join(',')}) AND HEX(order_id)=HEX(?) AND HEX(uploaded_by)=HEX(?)`)
+    .bind(...ids, orderId, actorId).all<{ id: string; name: string }>();
+  const names = new Map(files.results.map(file => [file.id, file.name]));
+  return ids.map((id, index) => ({ id, name: names.get(id) || 'Saved receipt ' + (index + 1) }));
+}
+
 export async function getCustomerManualPayment(db:D1Database,actorId:string,orderId:string){
  await owner(db,actorId,id(orderId));const exists=await db.prepare('SELECT 1 FROM manual_payment_windows WHERE order_id=?').bind(orderId).first();if(!exists)return null;
  await expireManualPaymentOrder(db,orderId);
  const row=await windowRow(db,orderId),instruction=await getCompanyPaymentInstruction(db,orderId,actorId),claim=await db.prepare('SELECT id,claimed_amount_paisa AS amountPaisa,payment_date AS paymentDate,bank_reference AS bankReference,note,evidence_ids_json AS evidenceIdsJson,current_state AS state,revision,first_submitted_at AS firstSubmittedAt,(SELECT snapshot_json FROM manual_payment_claim_events e WHERE e.claim_id=c.id AND e.revision=c.revision) AS reviewSnapshotJson,(SELECT occurred_at FROM manual_payment_claim_events e WHERE e.claim_id=c.id AND e.revision=c.revision) AS reviewedAt FROM manual_payment_claims c WHERE order_id=? AND customer_id=?').bind(orderId,actorId).first<{id:string;amountPaisa:number;paymentDate:string;bankReference:string|null;note:string;evidenceIdsJson:string;state:string;revision:number;firstSubmittedAt:number;reviewSnapshotJson:string|null;reviewedAt:number|null}>();
  const now=Number((await db.prepare(`SELECT ${checkoutCommitClock(db)} AS now`).first<{now:number}>())!.now),underReview=Boolean(claim&&['submitted','clarified','needs_information'].includes(claim.state));
- const reversal=await db.prepare("SELECT 1 FROM manual_payment_exceptions WHERE order_id=? AND kind IN('receipt_reversal','cancelled_money','expired_money') AND state<>'resolved'").bind(orderId).first();
+ const reversal=await db.prepare(reconciliationHold).bind(orderId).first();
  const state=reversal?'reconciliation_required':row.closureReason==='order_cancelled'?'cancelled':row.paidAt!==null?row.receivedPaisa<row.duePaisa?'reconciliation_required':row.releasedAt!==null?'paid':'paid_pending_release':row.closedAt!==null||now>=row.cutoffAt?'expired':underReview?'under_review':row.receivedPaisa>0?'partially_paid':'awaiting_payment';
  const replacement = row.closedAt !== null && await manualPaymentReplacementStorageReady(db)
   ? await db.prepare(`SELECT o.order_number AS orderNumber
      FROM manual_payment_replacements link JOIN orders o ON o.id=link.replacement_order_id
      WHERE link.original_order_id=? AND o.customer_id=?`).bind(orderId,actorId).first<{orderNumber:string}>()
   : null;
+ const evidenceIds = claim ? JSON.parse(claim.evidenceIdsJson) as string[] : [];
+ const evidenceFiles = await customerClaimFiles(db, row.orderId, actorId, evidenceIds);
  await owner(db,actorId,orderId);
- return {...row,now,state,instruction,replacement,remainingPaisa:Math.max(0,row.duePaisa-row.receivedPaisa),claim:claim?{id:claim.id,amountPaisa:claim.amountPaisa,paymentDate:claim.paymentDate,bankReference:claim.bankReference,note:claim.note,evidenceIds:JSON.parse(claim.evidenceIdsJson) as string[],state:claim.state,revision:claim.revision,firstSubmittedAt:claim.firstSubmittedAt,reviewReason:['needs_information','rejected'].includes(claim.state)?(JSON.parse(claim.reviewSnapshotJson??'{}') as {reason?:string}).reason??null:null,nextUpdateAt:claim.state==='needs_information'&&claim.reviewedAt!==null?claim.reviewedAt+86400000:null}:null};
+ return {...row,now,state,instruction,replacement,remainingPaisa:Math.max(0,row.duePaisa-row.receivedPaisa),claim:claim?{id:claim.id,amountPaisa:claim.amountPaisa,paymentDate:claim.paymentDate,bankReference:claim.bankReference,note:claim.note,evidenceIds,evidenceFiles,state:claim.state,revision:claim.revision,firstSubmittedAt:claim.firstSubmittedAt,reviewReason:['needs_information','rejected'].includes(claim.state)?(JSON.parse(claim.reviewSnapshotJson??'{}') as {reason?:string}).reason??null:null,nextUpdateAt:claim.state==='needs_information'&&claim.reviewedAt!==null?claim.reviewedAt+86400000:null}:null};
 }
 export async function reviewPaymentClaim(db:D1Database,context:CommandContext,input:{orderId:string;action:'needs_information'|'rejected'|'withdrawn';reason:string;expectedWindowRevision:number}){
  id(input.orderId);text(input.reason,10,1000,'review reason');if(!['needs_information','rejected','withdrawn'].includes(input.action))throw new ManualPaymentError('Choose a supported claim review action.',400);
@@ -86,18 +125,31 @@ export async function submitPaymentClaim(db:D1Database,context:ClaimReleaseConte
 async function submitPaymentClaimNative(db:D1Database,context:ClaimReleaseContext,input:PaymentClaimInput){
  id(input.orderId);money(input.amountPaisa);const authority=await owner(db,context.actorId,input.orderId),cmd=await command(db,context,'claim.submitted',input.orderId,input,authority);if(cmd.receipt.replayed)return cmd.receipt.result as {id:string;revision:number};
  const date=text(input.paymentDate,10,10,'payment date'),parsedDate=new Date(date+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(parsedDate.getTime())||parsedDate.toISOString().slice(0,10)!==date||date>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kathmandu'}).format(new Date(context.now)))throw new ManualPaymentNotAppliedError('Enter the actual payment date.',400);
- const bankReference=input.bankReference===null||input.bankReference===''?null:text(input.bankReference,1,160,'bank reference'),noteText=text(input.note,0,2000,'payment note');
- if(!Array.isArray(input.evidenceIds)||input.evidenceIds.length>5||new Set(input.evidenceIds).size!==input.evidenceIds.length)throw new ManualPaymentNotAppliedError('Choose up to five distinct protected evidence files.',400);
- const row=await windowRow(db,input.orderId);if(row.paidAt!==null)throw new ManualPaymentNotAppliedError('Payment is already recorded. Review the order instead of submitting another claim.');
- const checkReplacement = row.closedAt !== null && await manualPaymentReplacementStorageReady(db);
- if (checkReplacement && await db.prepare('SELECT 1 FROM manual_payment_replacements WHERE original_order_id=?').bind(row.orderId).first())
-  throw new ManualPaymentNotAppliedError('This transfer already funded a replacement. Open the replacement order or contact support.');
+ // A saved command above still replays under its original rules, including older reports without a receipt.
+ const bankReference = text(input.bankReference, 1, 160, 'bank reference');
+ if (!/[^\s\p{Cf}]/u.test(bankReference)) throw new ManualPaymentNotAppliedError('Enter the bank reference from your receipt.', 400);
+ const noteText = text(input.note, 0, 2000, 'payment note');
+ if (!Array.isArray(input.evidenceIds) || !input.evidenceIds.length)
+   throw new ManualPaymentNotAppliedError('Upload a receipt for this payment.', 400);
+ if (input.evidenceIds.length > 5 || new Set(input.evidenceIds).size !== input.evidenceIds.length)
+   throw new ManualPaymentNotAppliedError('Choose up to five different receipts.', 400);
+ const row = await windowRow(db, input.orderId);
+ const statements = await paymentClaimWriteGuards(db, row.orderId, context.actorId, row);
  const previous=await db.prepare('SELECT id,revision FROM manual_payment_claims WHERE order_id=?').bind(row.orderId).first<{id:string;revision:number}>();if(context.expectedRevision!==(previous?String(previous.revision):null))throw new ManualPaymentNotAppliedError('The claim changed. Keep your entries and refresh its current version.');
  const claimId=previous?.id??crypto.randomUUID(),revision=previous?previous.revision+1:0,eventId=crypto.randomUUID(),clock=checkoutCommitClock(db),snapshot={...input,bankReference,note:noteText};
- const statements=[...guard(db,'EXISTS(SELECT 1 FROM manual_payment_windows WHERE order_id=? AND revision=? AND paid_at IS NULL)',[row.orderId,row.revision])];
- if (checkReplacement) statements.push(...guard(db,
-  'NOT EXISTS(SELECT 1 FROM manual_payment_replacements WHERE original_order_id=?)',[row.orderId]));
- for(const fileId of input.evidenceIds)statements.push(...guard(db,'EXISTS(SELECT 1 FROM manual_payment_claim_files WHERE id=? AND order_id=? AND uploaded_by=?)',[id(fileId),row.orderId,context.actorId]));
+ // Only completed, content-checked uploads have an immutable file row. Check the exact binding again at commit.
+ const savedReceipt = `EXISTS(SELECT 1 FROM manual_payment_claim_files
+   WHERE id=? AND HEX(id)=HEX(?) AND HEX(order_id)=HEX(?) AND HEX(uploaded_by)=HEX(?)
+     AND HEX(object_key)=HEX(?) AND mime_type IN ('application/pdf','image/jpeg','image/png')
+     AND size_bytes BETWEEN 1 AND ?)`;
+ for (const fileId of input.evidenceIds) {
+   if (text(fileId, 1, 160, 'receipt') !== fileId)
+     throw new ManualPaymentNotAppliedError('Choose a saved receipt for this order.', 400);
+   const values = [fileId, fileId, row.orderId, context.actorId, paymentClaimObjectKey(row.orderId, fileId), maximumDocumentBytes];
+   if (!await db.prepare('SELECT 1 WHERE ' + savedReceipt).bind(...values).first())
+     throw new ManualPaymentNotAppliedError('Choose a receipt you uploaded for this order.', 400);
+   statements.push(...guard(db, savedReceipt, values));
+ }
  if(previous)statements.push(db.prepare(`UPDATE manual_payment_claims SET claimed_amount_paisa=?,payment_date=?,bank_reference=?,note=?,evidence_ids_json=?,current_state='clarified',revision=revision+1,updated_at=${clock} WHERE id=? AND revision=?`).bind(input.amountPaisa,date,bankReference,noteText,JSON.stringify(input.evidenceIds),claimId,previous.revision),...changed(db));
  else statements.push(db.prepare(`INSERT INTO manual_payment_claims(id,order_id,customer_id,claimed_amount_paisa,payment_date,bank_reference,note,evidence_ids_json,first_submitted_at,current_state,revision,updated_at) VALUES(?,?,?,?,?,?,?,?,${clock},'submitted',0,${clock})`).bind(claimId,row.orderId,context.actorId,input.amountPaisa,date,bankReference,noteText,JSON.stringify(input.evidenceIds)));
  statements.push(db.prepare(`INSERT INTO manual_payment_claim_events(id,claim_id,order_id,revision,state,snapshot_json,actor_id,occurred_at,request_id) VALUES(?,?,?,?,?,?,?,${clock},?)`).bind(eventId,claimId,row.orderId,revision,previous?'clarified':'submitted',JSON.stringify(snapshot),context.actorId,context.requestId),db.prepare('UPDATE manual_payment_windows SET revision=revision+1,last_event_id=? WHERE order_id=? AND revision=?').bind(eventId,row.orderId,row.revision),...changed(db),...await notice(db,context,row.orderId,eventId,row.closedAt===null?'claim_received':'late_claim_received'));

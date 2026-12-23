@@ -53,7 +53,7 @@ import {
   type CheckoutPaymentMethod,
 } from '@/lib/checkout/validation';
 import { DELIVERY_ESTIMATE_NOTICE, explainShopDelivery } from '@/lib/checkout/delivery-presentation';
-import { COD_CONFIRMATION_NOTICE } from '@/lib/commerce/order-presentation';
+import { BANK_TRANSFER_REPORT_REQUIREMENTS, COD_CONFIRMATION_NOTICE } from '@/lib/commerce/order-presentation';
 import { companyPublicContacts } from '@/lib/content/company-details';
 import type { NcmQuoteReason } from '@/lib/delivery/ncm-checkout';
 import { normalizeNepalMobile } from '@/lib/auth/nepal-phone';
@@ -1006,8 +1006,8 @@ function ScopedCheckoutForm({
                     <input className="mt-1 size-4 shrink-0 accent-[#14213d]" type="radio" name="paymentMethod" id="checkout-pay-bank" aria-label={bankLabel} value="manual_bank" checked={paymentMethod === 'manual_bank'} onChange={() => setPaymentMethod('manual_bank')} disabled={submitting} />
                     <span><span className="flex items-center gap-2 font-semibold"><Landmark className="size-4" aria-hidden="true" />{bankLabel}</span>
                       <span className="mt-1 block text-sm leading-relaxed text-[#465573]">{paymentCapabilities.bankQr
-                        ? 'Place your order to see the bank QR and account details. Pay once, then report your payment within one hour. Our team will check it.'
-                        : 'Place your order to see the bank details. Transfer the total and report your payment within one hour. Our team will check it.'}</span></span>
+                        ? 'Place your order to see the bank QR and account details.'
+                        : 'Place your order to see the bank details.'} Pay once and report it within one hour. {BANK_TRANSFER_REPORT_REQUIREMENTS} Our team checks that the money arrived.</span></span>
                   </label>
                 ) : null}
                 {paymentCapabilities.fonepay ? (

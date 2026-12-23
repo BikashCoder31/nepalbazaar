@@ -35,9 +35,11 @@ void test('bank email uses its saved deadline and describes only a released paym
   };
   const instructions = buildBusinessEmail(base, origin);
   assert.equal(instructions.subject, 'Hastabazaar · Pay within 18 hours · HB-STORED');
-  const notice = "Payment received? We're checking it by hand. This usually takes a few hours, so you don't need to pay again.";
+  const notice = 'Each report or update needs your bank reference number and a receipt (JPG or PNG screenshot, or PDF).';
   assert.ok(instructions.text.includes(notice), 'An unpaid bank-transfer confirmation explains the manual check.');
-  assert.match(instructions.html, /Payment received\? We&#39;re checking it by hand\./);
+  assert.match(instructions.html, /Our team checks that the money arrived\./);
+  assert.match(instructions.text, /Transfer remarks/);
+  assert.ok(buildBusinessEmail({ ...base, template: 'business.payment.reminder' }, origin).text.includes(notice));
   const alreadyPaid = buildBusinessEmail({ ...base, paidAt: base.issuedAt, released: false }, origin);
   assert.ok(!alreadyPaid.text.includes(notice), 'An already verified transfer hides the waiting notice.');
   assert.match(instructions.text, /NPR 3,729\.50/);
@@ -70,6 +72,10 @@ void test('bank payment updates tell the customer what happened and link to the 
   for (const [subject, text] of cases) {
     const message = buildBusinessEmail({...payment,subject},origin);
     assert.match(message.text,text,subject);
+    if (subject === 'More information needed for your bank transfer') {
+      assert.match(message.text, /bank reference number and a receipt \(JPG or PNG screenshot, or PDF\)/);
+      assert.match(message.text, /Notes are optional\./);
+    }
     assert.match(message.text,subject==='Replacement order paid' ? /\/orders\/HB-STORED/ : /\/account\/payments\/stored-order-1/);
     assert.doesNotMatch(message.text,/A generic update/);
   }

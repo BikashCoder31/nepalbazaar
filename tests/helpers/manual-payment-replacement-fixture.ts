@@ -1,3 +1,4 @@
+import { uploadClaimReceipt } from './payment-claim-receipt';
 import assert from 'node:assert/strict';
 import { getCustomerManualPayment, recordBankReceipt, submitPaymentClaim } from '../../lib/payments/manual-receipts';
 import { manualOrderFixture } from './manual-payment-fixture';
@@ -12,7 +13,7 @@ export async function expiredManualOrderFixture() {
   const bankReference = crypto.randomUUID();
   await submitPaymentClaim(f.db,{actorId:'customer',now,requestId:'original-late-claim',expectedRevision:null},{
     orderId:f.orderId,amountPaisa:f.order.grandTotalPaisa,paymentDate:new Date(now).toISOString().slice(0,10),
-    bankReference,note:'Please review my completed transfer and place the replacement for me.',evidenceIds:[],
+    bankReference,note:'Please review my completed transfer and place the replacement for me.',evidenceIds:[await uploadClaimReceipt(f)],
   });
   async function verifiedReceipt(amount = f.order.grandTotalPaisa, payerUserId:string|null='customer') {
     return recordBankReceipt(f.db,{actorId:'reviewer',now,requestId:'verify-replacement-money',expectedRevision:null},{

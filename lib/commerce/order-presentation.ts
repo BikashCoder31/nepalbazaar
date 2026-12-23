@@ -14,11 +14,14 @@ const titles: Record<string, string> = {
 
 export const COD_CONFIRMATION_NOTICE = "We'll call you to confirm this order before it is prepared.";
 
+export const BANK_TRANSFER_REPORT_REQUIREMENTS =
+  'Each report or update needs your bank reference number and a receipt (JPG or PNG screenshot, or PDF).';
+
 export const ONE_HOUR_BANK_TRANSFER_NOTICE =
-  "Pay and report your bank transfer within 1 hour. We check it by hand, which can take a few hours. Your order stays open meanwhile, so you don't need to pay again.";
+  `Pay and report your bank transfer within 1 hour. ${BANK_TRANSFER_REPORT_REQUIREMENTS} Your order stays open while our team checks that the money arrived. This can take a few hours. If you’ve paid, please don’t pay again.`;
 
 export const BANK_TRANSFER_CONFIRMATION_NOTICE =
-  "Payment received? We're checking it by hand. This usually takes a few hours, so you don't need to pay again.";
+  `${BANK_TRANSFER_REPORT_REQUIREMENTS} Our team checks that the money arrived. This can take a few hours. If you’ve paid, please don’t pay again.`;
 
 export function orderPresentation(
   status: string,

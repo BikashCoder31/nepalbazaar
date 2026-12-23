@@ -1,6 +1,6 @@
 import { emailDate, emailMoney, type EmailActor, type EmailFact, type EmailLayout } from './message-layout';
 import { MANUAL_BANK_TRANSFER_WINDOW_MS } from '../payments/manual-payment-deadline';
-import { BANK_TRANSFER_CONFIRMATION_NOTICE, ONE_HOUR_BANK_TRANSFER_NOTICE } from '../commerce/order-presentation';
+import { BANK_TRANSFER_CONFIRMATION_NOTICE, BANK_TRANSFER_REPORT_REQUIREMENTS, ONE_HOUR_BANK_TRANSFER_NOTICE } from '../commerce/order-presentation';
 import { bankTransferSubjects, reviewMessages } from '../operations/message-event-catalog';
 
 export interface BusinessEmailData {
@@ -38,7 +38,7 @@ const paymentReportUpdates: Readonly<Record<string, { actor: EmailActor; paragra
     action:'View payment report',
   },
   [bankTransferSubjects.needs_information]: {
-    actor:'Your turn', paragraph:'We need more information to match your bank transfer. Open the payment page to read our request and add the requested details.',
+    actor:'Your turn', paragraph:`We need more information to match your bank transfer. Open the payment page to read our request and add the requested details. ${BANK_TRANSFER_REPORT_REQUIREMENTS} Notes are optional.`,
     action:'Update payment report',
   },
   [bankTransferSubjects.rejected]: {
@@ -106,8 +106,8 @@ export function businessEmailLayout(data: BusinessEmailData, link: URL): EmailLa
     data.deadlineAt - data.issuedAt === MANUAL_BANK_TRANSFER_WINDOW_MS;
   if (customer && data.template === 'business.payment.reminder') {
     return layout('Your turn', 'Bank transfer reminder', 'Your bank transfer is due',
-      oneHourWindow ? 'Complete the transfer and report it before the order’s payment deadline.'
-        : 'Open the payment page to see the remaining balance and payment instructions.',
+      (oneHourWindow ? 'Complete the transfer and report it before the order’s payment deadline.'
+        : 'Open the payment page to see the remaining balance and payment instructions.') + ' ' + BANK_TRANSFER_REPORT_REQUIREMENTS,
       'Open payment page', { navy:true, rows: data.deadlineAt == null ? [] : [[oneHourWindow ? 'Pay and report by' : 'Pay by',emailDate(data.deadlineAt,true)]] });
   }
   if (customer && data.template === 'business.payment.order') {
@@ -133,11 +133,11 @@ export function businessEmailLayout(data: BusinessEmailData, link: URL): EmailLa
         oneHourWindow ? 'Pay and report your bank transfer' : amount ? 'Please transfer ' + amount + window : 'Pay by bank transfer',
         oneHourWindow ? confirmationNotice.trim() || 'Open your payment page for the latest status.'
           : 'Sellers start preparing after the transfer is matched and the order is released. Pay by the deadline to keep your order.' + confirmationNotice,
-        'See bank details', { navy: true, note: 'Already paid? Tell us on the payment page so we can match it.',
+        'See bank details', { navy: true, note: 'Find your bank reference number on the receipt. Notes are optional.',
           rows: [
             ...(amount ? [['Amount', amount] as const] : []),
             ...(data.deadlineAt != null ? [[oneHourWindow ? 'Pay and report by' : 'Pay by', emailDate(data.deadlineAt, true)] as const] : []),
-            ...(reference ? [['Remarks / reference', reference] as const] : []),
+            ...(reference ? [['Transfer remarks', reference] as const] : []),
             ['Bank details', 'On the payment page'],
           ] });
     }
@@ -159,7 +159,7 @@ export function businessEmailLayout(data: BusinessEmailData, link: URL): EmailLa
     }
     if (data.subject === bankTransferSubjects.expired) {
       return layout('Done', 'Payment window expired', 'Your payment window closed',
-        'Your order was cancelled when the payment window closed. If you paid, open the payment page and tell support about the transfer. If you haven’t paid, place a new order.',
+        `Your order was cancelled when the payment window closed. If you paid, report the transfer on the payment page for support to review. ${BANK_TRANSFER_REPORT_REQUIREMENTS} If you haven’t paid, place a new order.`,
         'View payment status', { navy: true });
     }
   }
