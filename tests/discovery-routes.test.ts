@@ -39,6 +39,18 @@ void test('production public discovery survives TLS termination in the Node host
     assert.match(text, /^Allow: \/$/m);
     assert.match(text, /^Sitemap: https:\/\/hastabazaar.com\/sitemap.xml$/m);
     assert.doesNotMatch(text, /^Disallow: \/$/m);
+    assert.ok(text.includes('Disallow: /api/\n'));
+    const mediaRules = text.split('\n').filter(line => line.startsWith('Allow: /api'));
+    assert.deepEqual(mediaRules.sort(), [
+      'Allow: /api/categories/image/',
+      'Allow: /api/homepage/hero-media/',
+      'Allow: /api/occasions/image/',
+      'Allow: /api/product-media/',
+    ]);
+    for (const path of ['/api/cart', '/api/analytics/event', '/api/admin/homepage/hero-media']) {
+      const response = await middleware(request('http://hastabazaar.com' + path));
+      assert.equal(response.headers.get('x-robots-tag'), 'noindex, nofollow', path);
+    }
     for (const path of ['/admin', '/seller', '/account', '/checkout', '/security', '/recover-account', '/forgot-password', '/auth', '/local-testing']) {
       assert.ok(text.includes('Disallow: ' + path + '\n'), path);
       assert.equal((await middleware(request('http://hastabazaar.com' + path))).headers.get('x-robots-tag'), 'noindex, nofollow', path);

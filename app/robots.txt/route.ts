@@ -20,5 +20,8 @@ Disallow: /local-testing
 Disallow: /track
 Disallow: /api/
 Allow: /api/product-media/
+Allow: /api/categories/image/
+Allow: /api/homepage/hero-media/
+Allow: /api/occasions/image/
 Sitemap: ${PUBLIC_ORIGIN}/sitemap.xml
 `,{headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'}});}
