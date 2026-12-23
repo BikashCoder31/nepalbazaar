@@ -231,6 +231,11 @@ export async function sellerPickupMessage(
   return 'We are asking Nepal Can Move to collect your parcel. Check here again in a minute.';
 }
 
+export type PickupPolicyClaim = {
+  revision: string;
+  guards: () => Promise<D1PreparedStatement[]>;
+};
+
 // A tracking number and a pickup ticket are separate acknowledgements. Never
 // recreate the shipment after a timeout, even if the pickup response was lost.
 export async function sendSellerPickup(
@@ -242,6 +247,7 @@ export async function sendSellerPickup(
     requestId: string;
     trackingNumber: string;
     vendorReference: string;
+    pickupPolicy?: PickupPolicyClaim;
   },
 ) {
   const { jobId, actorId, requestId, trackingNumber, vendorReference } = input;
@@ -284,7 +290,10 @@ export async function sendSellerPickup(
     WHERE job_id=? AND request_id=? AND state='booked' AND response_json=?`)
       .bind(after, Date.now(), jobId, requestId, before);
   try {
+    // Recovering a tracking number later cannot authorize a missing automatic ticket.
+    const { pickupPolicy } = input;
     if (
+      plan.pickupPolicyRevision !== pickupPolicy?.revision ||
       !contact ||
       !collectsAtDoor(settings.deliveryType) ||
       !settings.assignedBranches.includes(current.pickupBranch) ||
@@ -302,6 +311,7 @@ export async function sendSellerPickup(
     // Reserve before POST. A concurrent request cannot send the same ticket.
     const claim = await db.batch([
       ...authority.statements,
+      ...(pickupPolicy ? await pickupPolicy.guards() : []),
       ...ncmTransactionGuard(
         db,
         `EXISTS(SELECT 1 FROM ncm_bookings b JOIN shipping_jobs j ON j.id=b.job_id
@@ -343,6 +353,12 @@ export async function sendSellerPickup(
     if (claim.at(-1)?.meta.changes !== 1) return;
     let ticket: string;
     try {
+      if (pickupPolicy) await db.batch([
+        ...await pickupPolicy.guards(),
+        ...ncmTransactionGuard(db, `EXISTS(SELECT 1 FROM ncm_bookings WHERE job_id=? AND request_id=?
+          AND actor_id=? AND state='booked' AND ncm_order_id=? AND response_json=?)`,
+          jobId, requestId, actorId, trackingNumber, sending),
+      ]);
       ticket = await connection.client.requestPickup(
         current.pickupBranch,
         message,

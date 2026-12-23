@@ -320,6 +320,7 @@ type PreparationInput = {
   note: string; requestId: string; now: number; itemIds?:readonly string[]; originalProof?:AtomicActionProof;
   packedParcelWeightGrams?: unknown;
   automaticPickup?: boolean;
+  pickupPolicyRevision?: string;
 };
 
 export async function transitionSellerFulfillment(database: D1Database, options: PreparationInput): Promise<void> {
@@ -396,7 +397,7 @@ export async function transitionCompanyPreparation(database: D1Database, options
     buildFormAnswerInsert(database,{formId:'staff.order-fulfillment',requestId:options.requestId,versionId:options.form.versionId,
       subjectType:'order',subjectId:options.orderId,actorId:options.actorId,answers:options.form.answers,now:options.now})];
   // A staff member must check the single company parcel before booking it.
-  const preparation = group.companyOwned ? {...options,automaticPickup:false} : options;
+  const preparation = group.companyOwned ? {...options,automaticPickup:false,pickupPolicyRevision:undefined} : options;
   try { await transitionPreparation(database,preparation,{guards,action,catalogDigest}); }
   catch(error) {
     if(error instanceof Error && /constraint|guard|invalid_form|awaits staff confirmation/i.test(error.message))
@@ -560,7 +561,8 @@ async function transitionPreparation(
         JSON.stringify({ itemStatus: transition.from }),
         JSON.stringify({ itemStatus: transition.to, ...(company ? { sellerId: options.sellerId, catalogDigest: company.catalogDigest } : {}),
           ...(packedParcelWeightGrams === null ? {} : { packedParcelWeightGrams, sellerId: options.sellerId,
-            ...(options.automaticPickup ? { automaticPickup: 1 } : {}) }) }),
+            ...(options.pickupPolicyRevision ? { pickupPolicyRevision: options.pickupPolicyRevision }
+              : options.automaticPickup ? { automaticPickup: 1 } : {}) }) }),
         options.requestId,
         options.now,
         options.orderId,

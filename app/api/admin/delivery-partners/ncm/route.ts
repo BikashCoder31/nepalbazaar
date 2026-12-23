@@ -3,6 +3,8 @@ import { StaffAuthorizationError } from '@/lib/auth/staff';
 import { requireExistingStaffIntentApi } from '@/lib/auth/staff-intent';
 import { requireDatabase } from '@/lib/db/d1';
 import { changeNcmSettings, NcmSettingsError } from '@/lib/delivery/ncm-settings';
+import { changeAutomaticPickup } from '@/lib/delivery/pickup-policy';
+import { ACTOR_INTENT_HEADER } from '@/lib/http/actor-intent';
 import { BodyTooLargeError } from '@/lib/http/bounded-body';
 import { readBoundedJsonObject } from '@/lib/http/form-json-body';
 import { isTrustedMutationRequest } from '@/lib/http/request-security';
@@ -15,12 +17,17 @@ export async function POST(request: Request) {
   try {
     const staff = await requireExistingStaffIntentApi(request, 'order.manage');
     if (staff.role !== 'super_admin') return reply({error: 'Super Admin access is required.'}, 403);
-    const { partnerId, requestId, action, revision, deliveryType, packageName, pickupAddressId, addressUpdatedAt, branch } =
-      await readBoundedJsonObject(request);
+    const body = await readBoundedJsonObject(request);
+    const db = requireDatabase(env as unknown as {DB?: D1Database});
+    if (body.action === 'automatic-pickup') {
+      if (request.headers.get(ACTOR_INTENT_HEADER) !== staff.id)
+        return reply({error: 'Reload the page and check your Super Admin account.'}, 403);
+      return reply(await changeAutomaticPickup(db, env, staff.id, body));
+    }
+    const { partnerId, requestId, action, revision, deliveryType, packageName, pickupAddressId, addressUpdatedAt, branch } = body;
     if (typeof partnerId !== 'string' || typeof requestId !== 'string' ||
       (action !== 'test' && action !== 'refresh' && action !== 'settings' && action !== 'map'))
       return reply({error: 'Check the NCM settings and try again.'}, 400);
-    const db = requireDatabase(env as unknown as {DB?: D1Database});
     return reply(await changeNcmSettings(db, env, staff.id,
       {partnerId, requestId, action, revision, deliveryType, packageName, pickupAddressId, addressUpdatedAt, branch}));
   } catch (error) {

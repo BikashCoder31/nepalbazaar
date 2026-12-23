@@ -3,6 +3,7 @@ import {hasActorIntentMismatch} from '@/lib/http/actor-intent';
 import {readActionProof,prepareActionProof,type ActionReference} from '@/lib/orders/action-recovery';
 import {readBoundedJsonObject} from '@/lib/http/form-json-body';
 import { env } from 'cloudflare:workers';
+import { pickupRevisionForReady } from '@/lib/delivery/pickup-policy';
 import { automaticPickupActor, requestReadyPickup } from '@/lib/delivery/automatic-ncm';
 import { sendPendingOrderUpdates } from '@/lib/email/send-order-updates';
 
@@ -45,6 +46,7 @@ export async function POST(
     reference={actorId:seller.userId,sourceId:id,action,requestId:body.requestId};
     const original=await prepareActionProof(db,reference,seller.authSubject,body,Date.now(),seller.sellerId);
     if(original.replayed){await confirmActor(request,seller);return original.proof?json({ok:true,...original.proof}):json({error:'Original outcome remains unconfirmed.'},503);}
+    const revision = action === 'ready_for_pickup' ? await pickupRevisionForReady(db, env) : undefined;
     beforeWrite=false;
     await transitionSellerFulfillment(
       db,
@@ -58,10 +60,12 @@ export async function POST(
         itemIds:body.itemIds as string[],
         packedParcelWeightGrams: body.packedParcelWeightGrams,
         automaticPickup: Boolean(automaticPickupActor(env)),
+        pickupPolicyRevision: revision,
         now: Date.now(), originalProof:original.atomic,
       },
     );
-    if (action === 'ready_for_pickup') await requestReadyPickup(db,env,body.requestId);
+    if (action === 'ready_for_pickup') await requestReadyPickup(db, env, body.requestId, revision
+      ? {revision, orderId: id, sellerId: seller.sellerId, actorId: seller.userId} : undefined);
     await sendPendingOrderUpdates({ orderId: id });
     const proof=await readActionProof(db,reference,seller.authSubject);
     await confirmActor(request,seller);
