@@ -46,7 +46,7 @@ import { listReturnsForCustomerReceipt } from '@/lib/db/repositories/returns';
 import { listComplaintsForCustomerReceipt } from '@/lib/db/repositories/complaints';
 import { getCustomerUser } from '@/lib/auth/customer';
 import { MANUAL_BANK_TRANSFER_WINDOW_MS, MANUAL_PAYMENT_REVIEW_WITHOUT_DEADLINE } from '@/lib/payments/manual-payment-deadline';
-import { BANK_TRANSFER_CONFIRMATION_NOTICE, COD_CONFIRMATION_NOTICE, ONE_HOUR_BANK_TRANSFER_NOTICE, orderPresentation } from '@/lib/commerce/order-presentation';
+import { BANK_TRANSFER_CONFIRMATION_NOTICE, BANK_TRANSFER_REPORT_REQUIREMENTS, COD_CONFIRMATION_NOTICE, ONE_HOUR_BANK_TRANSFER_NOTICE, orderPresentation } from '@/lib/commerce/order-presentation';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Your order' };
@@ -270,10 +270,12 @@ export default async function OrderReceiptPage({
                 'We received your order. Staff will confirm it with you before your makers begin packing. You can still cancel eligible items.'}</p> : null}
               {receipt.status === 'cancelled' ? <p className="mt-2 text-sm">This order was cancelled and no payment is due.</p> : null}
               {isBankTransfer && receipt.paymentStatus === 'unpaid' && receipt.status === 'placed'
-                ? <p className="mt-3 rounded-xl bg-[#F1E4C5] px-3 py-2.5 text-sm leading-relaxed text-[#344766]">{bank?.paymentCutoff === MANUAL_PAYMENT_REVIEW_WITHOUT_DEADLINE
-                    ? 'Your order stays open while Hastabazaar verifies your transfer.'
-                    : bank && bank.paymentDeadline != null && bank.paymentDeadline - bank.paymentIssued === MANUAL_BANK_TRANSFER_WINDOW_MS
-                      ? ONE_HOUR_BANK_TRANSFER_NOTICE : BANK_TRANSFER_CONFIRMATION_NOTICE}</p>
+                ? <p className="mt-3 rounded-xl bg-[#F1E4C5] px-3 py-2.5 text-sm leading-relaxed text-[#344766]">{bankDue && bank?.claimStatus === 'needs_information'
+                    ? `We need more details to check your transfer. ${BANK_TRANSFER_REPORT_REQUIREMENTS} You don’t need to pay again.`
+                    : bank?.paymentCutoff === MANUAL_PAYMENT_REVIEW_WITHOUT_DEADLINE
+                      ? 'Your order stays open while Hastabazaar verifies your transfer.'
+                      : bank && bank.paymentDeadline != null && bank.paymentDeadline - bank.paymentIssued === MANUAL_BANK_TRANSFER_WINDOW_MS
+                        ? ONE_HOUR_BANK_TRANSFER_NOTICE : BANK_TRANSFER_CONFIRMATION_NOTICE}</p>
                 : null}
               {bankDue && bankHref ? <Link href={bankHref} className={`${solidLink} mt-3`}>{bank?.claimStatus === 'needs_information' ? 'Update payment' : 'How to pay'}</Link> : null}
               {canOpenFonepay ? <Link href={`/account/fonepay/${encodeURIComponent(orderNumber)}`} className={`${solidLink} mt-3`}>View Fonepay payment</Link> : null}

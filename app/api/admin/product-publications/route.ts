@@ -5,6 +5,8 @@ import {reviewPriceReference,type PriceReferenceEvidence} from '@/lib/products/p
 import {captureOrderablePriceObservation} from '@/lib/products/orderable-price-history';
 import {offerMoney,physicalOfferIdentity} from '@/lib/products/offer-contracts';
 import {env} from 'cloudflare:workers';
+import {ncmRateCheckout} from '@/lib/delivery/ncm-checkout';
+import {ncmWeightTariff} from '@/lib/delivery/ncm-weight-price';
 import {requireStaffApi,StaffAuthorizationError} from '@/lib/auth/staff';
 import {requireDatabase} from '@/lib/db/d1';
 import {readBoundedJsonObject} from '@/lib/http/form-json-body';
@@ -49,6 +51,10 @@ export async function POST(request:Request){const boundary=productMutationBounda
   const actor=await requireStaffApi(body.action==='publish_approved'?'product.publish':'product.review');
   if(body.action==='approve_and_publish'&&(await requireStaffApi('product.publish')).id!==actor.id)throw new StaffAuthorizationError('The signed-in staff account changed. Reload this exact candidate.',403);
   const ctx=intakeCommand(body,actor.id,request),{requestId,expectedRevision,...input}=body;void requestId;void expectedRevision;
-  boundary.begin();return intakeReply(await reviewProductPublication(requireDatabase(env as unknown as {DB?:D1Database}),ctx,input as unknown as PublicationDecisionInput));
+  boundary.begin();return intakeReply(await reviewProductPublication(requireDatabase(env as unknown as {DB?:D1Database}),ctx,input as unknown as PublicationDecisionInput,()=>{
+   if(!ncmRateCheckout(env))return undefined;
+   try{return ncmWeightTariff(env)?.maxGrams;}
+   catch{throw new CategoryContractError('Ask the site team to check delivery prices before approval.',503);}
+  }));
  }catch(error){return failure(error,boundary.phase);}
 }

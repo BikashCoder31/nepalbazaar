@@ -1,5 +1,5 @@
 import { publicProductVisibility } from '../products/eligibility';
-import { currentProductMediaOrder, currentProductMediaSql } from '../products/publication-media';
+import { productSearch, productSearchHref, searchPhotoSql } from './product-search';
 import { publicProductName } from '../products/truthful-presentation';
 import { publicProfileFieldSql } from '../sellers/public-profile-sql';
 
@@ -10,44 +10,62 @@ export type SearchSuggestion = {
   imageId?: string | null;
 };
 
-const escapedLike = (value: string) => value.replace(/[!%_]/g, '!$&');
+type SuggestionRow = {
+  kind: SearchSuggestion['kind'];
+  destination: string;
+  title: string;
+  imageId: string | null;
+  colourId: string | null;
+  colourName: string | null;
+};
 
-/** Read public listings and the public categories and shops attached to them. */
+/** Rank product, category and maker suggestions from one visible set, with one
+ * round trip and photo lookups for at most the five shortlisted products. */
 export async function readSearchSuggestions(db: D1Database, raw: string): Promise<SearchSuggestion[]> {
-  const query = raw.trim().slice(0, 100);
-  if (query.length < 2) return [];
+  const search = productSearch(db, raw);
+  if (search.query.length < 2) return [];
 
-  const pattern = `%${escapedLike(query)}%`;
-  const prefix = `${escapedLike(query)}%`;
-  const name = publicProfileFieldSql('publicName');
-  const scope = publicProductVisibility();
-  const productMatches = `(products.name_en LIKE ? ESCAPE '!' OR products.name_ne LIKE ? ESCAPE '!'
-    OR products.materials LIKE ? ESCAPE '!' OR ${name} LIKE ? ESCAPE '!')`;
-  const listingSource = `FROM products INNER JOIN categories ON categories.id=products.category_id
-    INNER JOIN seller_profiles ON seller_profiles.id=products.seller_id WHERE (${scope})`;
-  const [products, categories, makers] = await Promise.all([
-    db.prepare(`SELECT products.slug, products.name_en AS title, (SELECT product_media.id FROM product_media
-      WHERE product_media.product_id=products.id AND ${currentProductMediaSql('product_media')}
-      ORDER BY ${currentProductMediaOrder('product_media')} LIMIT 1) AS imageId
-      ${listingSource} AND ${productMatches}
-      ORDER BY CASE WHEN products.name_en LIKE ? ESCAPE '!' THEN 0 ELSE 1 END,
-        products.published_at DESC, products.id ASC LIMIT 5`)
-      .bind(pattern, pattern, pattern, pattern, prefix)
-      .all<{ slug: string; title: string; imageId: string | null }>(),
-    db.prepare(`SELECT DISTINCT categories.slug, categories.name_en AS title ${listingSource}
-      AND (${productMatches} OR categories.name_en LIKE ? ESCAPE '!' OR categories.name_ne LIKE ? ESCAPE '!')
-      ORDER BY title, categories.slug LIMIT 3`)
-      .bind(pattern, pattern, pattern, pattern, pattern, pattern)
-      .all<{ slug: string; title: string }>(),
-    db.prepare(`SELECT DISTINCT seller_profiles.id, ${name} AS title ${listingSource}
-      AND ${name} IS NOT NULL AND ${productMatches} ORDER BY title, seller_profiles.id LIMIT 3`)
-      .bind(pattern, pattern, pattern, pattern)
-      .all<{ id: string; title: string }>(),
-  ]);
+  const maria = (db as D1Database & { dialect?: string }).dialect === 'mariadb';
+  const { results } = await db.prepare(`WITH ${search.cte ? search.cte + ',' : ''}
+    visible AS ${maria ? '' : 'MATERIALIZED'} (
+      SELECT products.id, products.slug, products.name_en AS title, products.published_at,
+        categories.name_en AS categoryName, categories.slug AS categorySlug,
+        seller_profiles.id AS makerId, ${publicProfileFieldSql('publicName')} AS makerName,
+        ${search.colours ? 'colour.axisId, colour.valueId, colour.label' : 'NULL AS axisId, NULL AS valueId, NULL AS label'},
+        ${search.predicate} AS productMatch,
+        (${search.field('categories.name_en')} LIKE ? ESCAPE '\\' OR ${search.field('categories.name_ne')} LIKE ? ESCAPE '\\') AS categoryMatch,
+        ${search.titleRank} AS titleRank
+      FROM products JOIN categories ON categories.id=products.category_id
+      JOIN seller_profiles ON seller_profiles.id=products.seller_id
+      ${search.join}
+      WHERE products.status='published' AND ${publicProductVisibility()}
+    ), product_picks AS (
+      SELECT * FROM visible WHERE productMatch ORDER BY titleRank, published_at DESC, id LIMIT 5
+    ), category_picks AS (
+      SELECT DISTINCT categoryName, categorySlug FROM visible WHERE productMatch OR categoryMatch
+      ORDER BY categoryName, categorySlug LIMIT 3
+    ), maker_picks AS (
+      SELECT DISTINCT makerName, makerId FROM visible WHERE productMatch AND makerName IS NOT NULL
+      ORDER BY makerName, makerId LIMIT 3
+    )
+    SELECT 'product' AS kind, colour.slug AS destination, colour.title, ${searchPhotoSql(db, search.colours)} AS imageId,
+      colour.valueId AS colourId, colour.label AS colourName, 0 AS section, colour.titleRank AS titleRank,
+      colour.published_at AS publishedAt, colour.id AS tieBreak
+    FROM product_picks colour JOIN products ON products.id=colour.id
+    UNION ALL SELECT 'category',categorySlug,categoryName,NULL,NULL,NULL,1,0,0,categorySlug FROM category_picks
+    UNION ALL SELECT 'maker',makerId,makerName,NULL,NULL,NULL,2,0,0,makerId FROM maker_picks
+    ORDER BY section, titleRank, publishedAt DESC, title, tieBreak`)
+    .bind(...search.cteBindings, ...search.bindings, search.pattern, search.pattern, ...search.rankBindings)
+    .all<SuggestionRow>();
 
-  return [
-    ...products.results.map(({ slug, title, imageId }) => ({ kind: 'product' as const, label: publicProductName(title), href: `/products/${encodeURIComponent(slug)}`, imageId })),
-    ...categories.results.map(({ slug, title }) => ({ kind: 'category' as const, label: title, href: `/shop?${new URLSearchParams({ category: slug })}` })),
-    ...makers.results.map(({ id, title }) => ({ kind: 'maker' as const, label: title, href: `/makers/${encodeURIComponent(id)}` })),
-  ];
+  return results.map(({ kind, destination, title, imageId, colourId, colourName }) => {
+    if (kind === 'product') return {
+      kind, label: publicProductName(title) + (colourName ? ' · ' + colourName : ''),
+      href: productSearchHref(destination, colourId), imageId,
+    };
+    return {
+      kind, label: title, href: kind === 'category'
+        ? '/shop?' + new URLSearchParams({ category: destination }) : '/makers/' + encodeURIComponent(destination),
+    };
+  });
 }

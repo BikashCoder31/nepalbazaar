@@ -1,8 +1,18 @@
 import { detailText, type CategoryDetailModel, type ProductDetailAnswers, type ReadinessIssue } from './category-fields';
 import { offerCount } from './guided-offers';
-import { maximumStockCount, offerChoiceName, type OfferMatrix } from './offer-contracts';
+import { maximumStockCount, offerChoiceName, offerMoney, type OfferMatrix } from './offer-contracts';
 
 export const productSteps = ['Photos', 'About it', 'Price & stock', 'Details & delivery', 'Check & send'] as const;
+
+// The normal review note is retained with the submitted version. Resolve
+// photo numbers against that version even if the seller reordered the draft.
+export const unrelatedPhotoCorrection = (number: number) =>
+  `Photo ${number} shows a different product. Please replace it with a photo of this item.`;
+
+export function flaggedPhotoNumber(note: string) {
+  const match = note.match(/\bPhoto (\d+) shows a different product\./i);
+  return match ? Number(match[1]) : null;
+}
 
 export function usesGuidedProductEditor(workspace: { legacy: unknown; publication: { currentVersionId: string | null } | null } | null) {
   return !workspace?.legacy && !workspace?.publication?.currentVersionId;
@@ -26,9 +36,9 @@ export function guidedOfferControlId(offerId: string, part: string) {
   return `studio-offer-${offerId}-${part}`;
 }
 
-export function firstDraftStockIssue(matrix: OfferMatrix, { allowMissing = false } = {}): ReadinessIssue | undefined {
+function* draftStockIssues(matrix: OfferMatrix, { allowMissing = false } = {}): Generator<ReadinessIssue> {
   if (!allowMissing && !matrix.offers.some(offer => offer.included)) {
-    return { field: 'inventoryQuantity', reason: 'Enter a whole number of 1 or more for items ready to sell.', code: 'missing' };
+    yield { field: 'inventoryQuantity', reason: 'Enter a whole number of 1 or more for items ready to sell.', code: 'missing' };
   }
   for (const [index, offer] of matrix.offers.entries()) {
     if (!offer.included || offer.browseOnly || (allowMissing && !offer.stockIntent.trim())) continue;
@@ -37,13 +47,18 @@ export function firstDraftStockIssue(matrix: OfferMatrix, { allowMissing = false
     const name = offerChoiceName(matrix.axes.map(axis => axis.values.find(value => value.id === offer.selection[axis.id])?.label ?? ''), index);
     const amount = offer.baseUnit !== 'piece' || Number(offer.unitsPerOffer) > 1 ? 'pack' : 'item';
     if (count !== null && count > maximumStockCount) {
-      return { field: 'inventoryQuantity', reason: `${name} can have at most ${maximumStockCount.toLocaleString('en')} ${amount}s.`, code: 'invalid', offerId: offer.id };
+      yield { field: 'inventoryQuantity', reason: `${name} can have at most ${maximumStockCount.toLocaleString('en')} ${amount}s.`, code: 'invalid', offerId: offer.id };
+      continue;
     }
     const reason = matrix.axes.length
       ? `${name} needs at least 1 ${amount} ready to sell.`
       : `Enter a whole number of 1 or more for ${amount}s ready to sell.`;
-    return { field: 'inventoryQuantity', reason, code: offer.stockIntent ? 'invalid' : 'missing', offerId: offer.id };
+    yield { field: 'inventoryQuantity', reason, code: offer.stockIntent ? 'invalid' : 'missing', offerId: offer.id };
   }
+}
+
+export function firstDraftStockIssue(matrix: OfferMatrix, options?: { allowMissing?: boolean }): ReadinessIssue | undefined {
+  return draftStockIssues(matrix, options).next().value;
 }
 
 export function groupProductStepIssues(publication: readonly ReadinessIssue[], photoCount: number, offers: OfferMatrix,
@@ -56,6 +71,14 @@ export function groupProductStepIssues(publication: readonly ReadinessIssue[], p
   });
   for (const issue of publication) {
     if (issue.field === 'coverImage' || issue.code === 'eligibility' || (details && isPendingCategoryPolicy(issue, details.categoryStatus))) continue;
+    if (issue.field === 'compareAtPrice' && issue.offerId) {
+      const row = offers.offers.find(item => item.id === issue.offerId);
+      const price = row && offerMoney(row.price);
+      if (price && row && offerMoney(row.compareAt) !== null) {
+        groups[2].push({ ...issue, reason: issue.reason + ` Enter more than NPR ${(price / 100).toLocaleString('en')} or leave it blank.` });
+        continue;
+      }
+    }
     groups[stepForProductField(issue.field)].push(issue);
   }
   if (details && !['yes', 'no'].includes(details.returnEligibility) && !groups[1].some(issue => issue.field === 'returnEligible')) {
@@ -70,8 +93,9 @@ export function groupProductStepIssues(publication: readonly ReadinessIssue[], p
       groups[3].push({ field:'preparationDays',reason:'Enter the number of days before you can send the item.',code:days?'invalid':'missing' });
     }
   }
-  const stock = firstDraftStockIssue(offers);
-  if (stock && !groups[2].some(issue => issue.reason === stock.reason)) groups[2].push(stock);
+  for (const stock of draftStockIssues(offers)) {
+    if (!groups[2].some(issue => issue.reason === stock.reason && issue.offerId === stock.offerId)) groups[2].push(stock);
+  }
   return groups;
 }
 

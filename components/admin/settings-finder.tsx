@@ -17,6 +17,7 @@ const sections: { title: string; rows: Row[] }[] = [
   { title: 'Shop settings', rows: [
     { name: 'Selling fees & payments', detail: 'Seller fees, payment day and waiting time', href: '/admin/business-settings', icon: Coins, keywords: 'commission business settings' },
     { name: 'Edit forms', detail: 'Preview and change questions', href: '/admin/forms', icon: NotebookPen },
+    { name: 'AI listing help', detail: 'Optional writing help and daily limits for sellers', href: '/admin/business-settings?setting=seller_listing_ai_enabled', icon: Sparkles, keywords: 'seller product budget' },
     { name: 'AI replies in Help', detail: 'Regular Help stays available', href: '/admin/business-settings?setting=support_ai_replies_enabled', icon: Sparkles, status: 'ai' },
     { name: 'Delivery charges', detail: 'How much customers pay for delivery', href: '/admin/delivery-rates', icon: Truck },
   ] },

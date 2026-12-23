@@ -1,4 +1,5 @@
 'use client';
+import { checkoutPath } from '@/lib/cart/checkout-scope';
 import {ACTOR_INTENT_HEADER} from '@/lib/http/actor-intent';
 import {canonicalKey} from '@/lib/forms/field-keys';
 import { SellerDisclosure } from './seller-disclosure';
@@ -52,7 +53,7 @@ import {
   type CheckoutPaymentMethod,
 } from '@/lib/checkout/validation';
 import { DELIVERY_ESTIMATE_NOTICE, explainShopDelivery } from '@/lib/checkout/delivery-presentation';
-import { COD_CONFIRMATION_NOTICE } from '@/lib/commerce/order-presentation';
+import { BANK_TRANSFER_REPORT_REQUIREMENTS, COD_CONFIRMATION_NOTICE } from '@/lib/commerce/order-presentation';
 import { companyPublicContacts } from '@/lib/content/company-details';
 import type { NcmQuoteReason } from '@/lib/delivery/ncm-checkout';
 import { normalizeNepalMobile } from '@/lib/auth/nepal-phone';
@@ -61,9 +62,10 @@ import type { CheckoutPromoQuote } from '@/lib/incentives/types';
 import { normalizePromoCode } from '@/lib/incentives/promo-policy';
 import {calculateBenefitTotals} from '@/lib/incentives/benefit-combinations';
 import type { ReferralCampaign } from '@/lib/db/repositories/wallet';
-import { parseReviewedCheckoutQuote, type NcmDeliveryQuote, type ReviewedCheckoutQuote } from '@/lib/checkout/reviewed-quote';
+import { parseNcmParcelWeight, parseReviewedCheckoutQuote, type NcmDeliveryQuote, type ReviewedCheckoutQuote } from '@/lib/checkout/reviewed-quote';
+import { packedWeightLabel } from '@/lib/shipping/packed-weight';
 
-type CartData = import('@/lib/db/repositories/cart').CartView;
+type CartData = import('@/lib/db/repositories/cart').CartView & { buyNow?: string; inCartQuantity?: number };
 
 const checkoutBaseKeys = [
   'paymentMethod','customerEmail', 'customerPhone', 'recipientEmail', 'recipientName',
@@ -119,6 +121,18 @@ function money(paisa: number): string {
   return formatPaisaExact(paisa).replace(/\.00$/, '');
 }
 
+export function CheckoutParcelWeight({ quote }: { quote?: NcmDeliveryQuote }) {
+  if (quote?.packedWeightGrams === undefined || quote.basePaisa === undefined) return null;
+  const grams = quote.packedWeightGrams;
+  const extra = quote.amountPaisa - quote.basePaisa;
+  return (
+    <p className="text-sm leading-5 text-[#465573]">
+      Estimated packed weight {grams < 1000 ? `${grams} g` : packedWeightLabel(grams)}.
+      {extra > 0 ? ` Delivery includes ${money(extra)} for extra weight.` : null}
+    </p>
+  );
+}
+
 import type {CheckoutPaymentCapabilities} from '@/lib/checkout/payment-capabilities';
 import { serviceFeeSnapshot, INITIAL_PLATFORM_SERVICE_FEE, type PlatformServiceFeeSnapshot } from '@/lib/checkout/platform-service-fee';
 
@@ -131,7 +145,7 @@ export function CheckoutForm(props:Omit<Parameters<typeof ScopedCheckoutForm>[0]
 }
 
 function ScopedCheckoutForm({
-  attemptScope,isCurrentScope,
+  attemptScope,isCurrentScope,buyNow,
   paymentCapabilities={cod:false,manual_bank:false,state:'unknown'},
   pricingRuleVersion,
   serviceFee = serviceFeeSnapshot(INITIAL_PLATFORM_SERVICE_FEE, null),
@@ -154,6 +168,7 @@ function ScopedCheckoutForm({
   attemptScope:string;
   isCurrentScope:()=>boolean;
   cartScope?:string;
+  buyNow?:string;
   paymentCapabilities?:CheckoutPaymentCapabilities;
   pricingRuleVersion?: ReviewedCheckoutQuote['lines'][number]['pricingRuleVersion'];
   serviceFee?: PlatformServiceFeeSnapshot;
@@ -300,10 +315,12 @@ function ScopedCheckoutForm({
 
   useEffect(() => {
     let active = true;
-    void fetch('/api/cart', { cache: 'no-store' })
+    void fetch(checkoutPath('/api/cart', buyNow), { cache: 'no-store' })
       .then(async (response) => {
-        if (!response.ok) throw new Error('Cart could not be loaded.');
+        if (!response.ok) throw new Error(buyNow ? 'We couldn’t load this choice. Open the product and try again.' : 'Cart could not be loaded.');
         const nextCart = (await response.json()) as CartData;
+        if (nextCart.buyNow !== buyNow || (buyNow && nextCart.items.length > 1))
+          throw new Error('We couldn’t match this checkout to your choice. Please try again.');
         if (active) setCart(nextCart);
       })
       .catch(
@@ -318,7 +335,7 @@ function ScopedCheckoutForm({
     return () => {
       active = false;
     };
-  }, [loadAttempt]);
+  }, [loadAttempt, buyNow]);
 
   const estimatedDelivery = useMemo(
     () =>
@@ -349,7 +366,7 @@ function ScopedCheckoutForm({
   useEffect(() => {
     if (!ncmQuoteRequest) return;
     const controller = new AbortController();
-    fetch(ncmQuotesEnabled ? '/api/checkout/ncm-quote' : '/api/checkout/ncm-demo-quote', {
+    fetch(checkoutPath(ncmQuotesEnabled ? '/api/checkout/ncm-quote' : '/api/checkout/ncm-demo-quote', buyNow), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       signal: controller.signal, body: JSON.stringify(ncmQuoteRequest.address),
     }).then(async response => {
@@ -363,10 +380,11 @@ function ScopedCheckoutForm({
           request: ncmQuoteRequest,
           error: typeof result?.error === 'string' ? result.error : 'We could not check delivery fees. Please try again.',
           reason: reason === 'pickup' || reason === 'address' || reason === 'bag' ? reason : 'courier',
-          sellerIds: reason === 'pickup' && Array.isArray(result?.sellerIds) ? result.sellerIds : [],
+          sellerIds: (reason === 'pickup' || reason === 'bag') && Array.isArray(result?.sellerIds) ? result.sellerIds : [],
         });
         return;
       }
+      if (ncmQuotesEnabled) result.quotes.forEach(parseNcmParcelWeight);
       if (!controller.signal.aborted) setNcmQuoteResult({
         request: ncmQuoteRequest, quote: { quotes: result.quotes, deliveryPaisa: result.deliveryPaisa },
       });
@@ -377,7 +395,7 @@ function ScopedCheckoutForm({
       });
     });
     return () => controller.abort();
-  }, [ncmQuoteRequest, ncmQuotesEnabled]);
+  }, [ncmQuoteRequest, ncmQuotesEnabled, buyNow]);
   const currentNcmQuote = ncmQuoteResult?.request === ncmQuoteRequest ? ncmQuoteResult : undefined;
   const delivery = !useCourierRates ? estimatedDelivery : estimatedDelivery && currentNcmQuote?.quote
     ? { ...estimatedDelivery, chargePaisa: currentNcmQuote.quote.deliveryPaisa } : null;
@@ -527,7 +545,7 @@ function ScopedCheckoutForm({
       }
       checkoutIntent.current = intent;
       setAttemptRevision(value=>value+1);
-      const response = await fetch('/api/checkout', {
+      const response = await fetch(checkoutPath('/api/checkout', buyNow), {
         method: 'POST',
         headers: { 'content-type': 'application/json', [ACTOR_INTENT_HEADER]:customerId??'' },
         body: JSON.stringify(parsed.value),
@@ -588,7 +606,7 @@ function ScopedCheckoutForm({
     return (
       <div className="rounded-3xl border bg-card p-8">
         <p role={error ? 'alert' : undefined} className="font-semibold">
-          {error || 'Your cart is empty.'}
+          {error || (buyNow ? 'This Buy now checkout has ended. Check your orders before trying again.' : 'Your cart is empty.')}
         </p>
         {error ? (
           <Button
@@ -601,6 +619,7 @@ function ScopedCheckoutForm({
             Try loading again
           </Button>
         ) : null}
+        {buyNow && <Link className="mr-4 inline-flex min-h-11 items-center underline" href="/account/orders">Check my orders</Link>}
         <Button nativeButton={false} render={<Link href="/shop" />} className="mt-5 rounded-full">
           Return to collection
         </Button>
@@ -608,8 +627,11 @@ function ScopedCheckoutForm({
     );
 
   const recoveryOnly = cart.items.length === 0 && retainedAttempt;
+  const choice = buyNow ? cart.items[0] : undefined;
+  const reviewPath = choice ? `/products/${encodeURIComponent(choice.slug)}${choice.offerId ? '?offer=' + encodeURIComponent(choice.offerId) : ''}` : '/cart';
   const parcels = groupCheckoutParcels(cart.items);
   const affectedShops = parcels.filter(parcel => currentNcmQuote?.sellerIds?.includes(parcel.sellerId));
+  const quoteForShop = (sellerId: string) => currentNcmQuote?.quote?.quotes.find(row => row.sellerId === sellerId);
   const deliveryBySeller = currentNcmQuote?.quote ? new Map(currentNcmQuote.quote.quotes.map(quote => [quote.sellerId, quote.amountPaisa])) : undefined;
   const parcelCash = delivery && total !== null && !cart.hasUnavailableItems
     ? checkoutParcelCash(parcels, {
@@ -651,6 +673,20 @@ function ScopedCheckoutForm({
       onInput={event => { if (issue?.id === (event.target as HTMLElement).id) setIssue(null); }}
       className="customer-form min-w-0 text-[#14213d] max-md:[&_button[data-slot=button]]:min-h-11 [&_:focus]:scroll-mt-40 [&_[role=checkbox]:focus]:outline-2 [&_[role=checkbox]:focus]:outline-offset-2">
       <FormGuide formId="commerce.checkout" />
+      {choice && <section aria-label="Buy now" className="mb-5 rounded-xl border border-[#e3d6c3] bg-white px-4 py-3 text-sm lg:mr-[36%]">
+        <h2 className="wrap-anywhere text-base font-semibold">
+          Buy now · {choice.quantity} × {choice.nameEn}
+          {choice.selectedOffer?.selection.map(option => ' · ' + option.value)}
+        </h2>
+        <p className="mt-1">{cart.inCartQuantity
+          ? `You already have ${cart.inCartQuantity} of this choice in your cart. That count will stay the same.`
+          : 'Only this choice is in your order. Your cart stays as it is.'}</p>
+        {cart.hasUnavailableItems && <p role="alert" className="mt-1 text-destructive">{choice.unavailableReason || 'This item is no longer available in that quantity. Choose again.'}</p>}
+        <div className="flex flex-wrap gap-x-5">
+          <Link className={fixLink} href={reviewPath}>{cart.hasUnavailableItems ? 'Choose again' : 'View choice'}</Link>
+          <Link className={fixLink} href="/cart">Back to cart</Link>
+        </div>
+      </section>}
       {legacyAttempt && !legacyAcknowledged ? <p role="alert" className="mb-4 rounded-xl border bg-white p-4">A prior order attempt could not be matched safely to this account and cart. Check your orders before explicitly starting a new attempt.</p> : null}
       {retainedAttempt && !submitting ? (
         <section aria-live="polite" className="mb-4 space-y-1 rounded-xl border border-[#dec795] bg-[#fff8eb] p-4">
@@ -711,6 +747,7 @@ function ScopedCheckoutForm({
               <div hidden={contactsVerified} id="checkout-contact" tabIndex={-1}
                 className="mt-3 [&_[data-contact-action]:focus]:outline-2 [&_[data-contact-action]:focus]:outline-offset-2 [&_[data-contact-action]:focus]:outline-[#a8232e]">
                 <ContactVerificationPanel key={`${customerId ?? 'guest'}:${customerEmail ?? ''}:${customerPhone ?? ''}:${contactReload}`}
+                  checkoutPath={checkoutPath('/checkout', buyNow)}
                   ownerKey={customerId} initialStatus={contactStatus} allowMissingPhone contactPolicy={contactPolicy}
                   onStatusChange={status => {
                     setCurrentContacts(status);
@@ -904,7 +941,7 @@ function ScopedCheckoutForm({
             {delivery ? (
               <div className="min-w-0 divide-y divide-[#e3d6c3] rounded-xl border border-[#e3d6c3] bg-white">
                 {parcels.map((parcel, index) => {
-                  const quote = currentNcmQuote?.quote?.quotes.find(row => row.sellerId === parcel.sellerId);
+                  const quote = quoteForShop(parcel.sellerId);
                   const preparation = parcel.preparationDays ?? delivery.preparationDays;
                   const min = preparation + delivery.transitMinDays, max = preparation + delivery.transitMaxDays;
                   return (
@@ -914,6 +951,7 @@ function ScopedCheckoutForm({
                         <div className="min-w-0 wrap-anywhere">
                           <p className="font-semibold">Parcel {index + 1} · {parcel.sellerName}</p>
                           <p className="text-sm text-[#465573]">{quote ? `${quote.originBranch} to ${quote.destinationBranch}` : `Courier delivery to ${district}`}</p>
+                          {ncmQuotesEnabled ? <CheckoutParcelWeight quote={quote} /> : null}
                           <p className="text-sm text-[#205d42]">{paymentMethod !== 'cod' ? `Estimated ${min}–${max} days after payment is verified` : `Estimated arrival: ${formatParcelEstimate(estimateFrom, min, max)}`}</p>
                         </div>
                       </div>
@@ -938,12 +976,14 @@ function ScopedCheckoutForm({
                       <Button type="button" variant="outline" className="min-h-11" onClick={() => setNcmQuoteAttempt(attempt => attempt + 1)}>Try again</Button> : null}
                   {currentNcmQuote.reason !== 'bag' ? <Link href="/contact-us" className={fixLink}>Contact us</Link> : null}
                   {currentNcmQuote.reason === 'pickup' || currentNcmQuote.reason === 'bag'
-                    ? <Link href="/cart" className={fixLink}>Review your bag</Link> : null}
+                    ? <Link href={reviewPath} className={fixLink}>{choice ? 'Review this choice' : 'Review your bag'}</Link> : null}
+                  {currentNcmQuote.reason === 'bag' && affectedShops.length > 0 ?
+                    <Link href="/contact-us#contact-form-heading" className={fixLink}>Ask for delivery help</Link> : null}
                 </div>
               </div>
             ) : null}
             {!delivery && !recoveryOnly && !ncmQuoteRequest && !quoteChanged ? (
-              cart.hasUnavailableItems ? <Link href="/cart" className={fixLink}>Review unavailable items in your cart</Link>
+              cart.hasUnavailableItems ? <Link href={reviewPath} className={fixLink}>{choice ? 'Choose again' : 'Review unavailable items in your cart'}</Link>
                 : <button type="button" className={fixLink} onClick={() => showStep(2, 'municipality')}>Check your delivery address</button>
             ) : null}
             {delivery ? <p className="text-xs leading-relaxed text-[#465573]">{ncmQuotesEnabled
@@ -966,8 +1006,8 @@ function ScopedCheckoutForm({
                     <input className="mt-1 size-4 shrink-0 accent-[#14213d]" type="radio" name="paymentMethod" id="checkout-pay-bank" aria-label={bankLabel} value="manual_bank" checked={paymentMethod === 'manual_bank'} onChange={() => setPaymentMethod('manual_bank')} disabled={submitting} />
                     <span><span className="flex items-center gap-2 font-semibold"><Landmark className="size-4" aria-hidden="true" />{bankLabel}</span>
                       <span className="mt-1 block text-sm leading-relaxed text-[#465573]">{paymentCapabilities.bankQr
-                        ? 'Place your order to see the bank QR and account details. Pay once, then report your payment within one hour. Our team will check it.'
-                        : 'Place your order to see the bank details. Transfer the total and report your payment within one hour. Our team will check it.'}</span></span>
+                        ? 'Place your order to see the bank QR and account details.'
+                        : 'Place your order to see the bank details.'} Pay once and report it within one hour. {BANK_TRANSFER_REPORT_REQUIREMENTS} Our team checks that the money arrived.</span></span>
                   </label>
                 ) : null}
                 {paymentCapabilities.fonepay ? (
@@ -994,7 +1034,7 @@ function ScopedCheckoutForm({
                   </span>
                   <Switch id="checkout-use-credit" aria-labelledby="checkout-use-credit-label" aria-describedby="checkout-use-credit-help" checked={useWallet} onCheckedChange={setUseWallet} disabled={!walletBalancePaisa || submitting} />
                 </label>
-                <CheckoutPromoControl key={cart.itemSubtotalPaisa} subtotalPaisa={cart.itemSubtotalPaisa} referralCode={referralCode} onQuote={setPromoQuote}
+                <CheckoutPromoControl buyNow={buyNow} key={cart.itemSubtotalPaisa} subtotalPaisa={cart.itemSubtotalPaisa} referralCode={referralCode} onQuote={setPromoQuote}
                   onPending={pending => setPromoPendingFor({ subtotalPaisa: cart.itemSubtotalPaisa, pending })} disabled={submitting} />
                 <details open={initialReferralCode ? true : undefined}>
                   <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold text-[#a8232e] underline underline-offset-2">Have a friend’s referral code?</summary>
@@ -1096,8 +1136,7 @@ function ScopedCheckoutForm({
             role="alert"
             className="mt-4 rounded-xl bg-destructive/10 p-4 text-sm text-destructive"
           >
-            An item’s availability changed. Return to your cart to update it
-            before placing the order.
+            {choice ? 'This choice changed. Open the product and choose again.' : 'An item’s availability changed. Return to your cart to update it before placing the order.'}
           </p>
         ) : null}
         {activeStep === 4 && fieldGuide}
@@ -1121,7 +1160,7 @@ function ScopedCheckoutForm({
               onClick={() => showStep(4, 'checkout-terms')}>Review and accept the terms to continue</button> : null}
             {!policyContext ? <p>Reload checkout to get the latest terms.</p> : null}
             {cart.hasUnavailableItems || !paymentCapabilities[paymentMethod] || total === null
-              ? <Link className={fixLink} href="/cart">Review your cart before paying</Link>
+              ? <Link className={fixLink} href={reviewPath}>{choice ? 'Review this choice before paying' : 'Review your cart before paying'}</Link>
               : currentNcmQuote?.error
                 ? <button type="button" className={fixLink} onClick={() => showStep(3)}>Check delivery options</button>
               : !quoteChanged && ((!delivery && !ncmQuoteRequest) || (paymentMethod === 'fonepay' && fonepayOutOfRange))
@@ -1158,7 +1197,7 @@ function ScopedCheckoutForm({
         </div>
         <aside className={`${card} min-w-0 p-5 sm:p-6 lg:-mt-[4.5rem]`}>
           <h2 className="text-lg font-semibold">{recoveryOnly ? 'Check your last order' : `Your order · ${cart.itemCount} ${cart.itemCount === 1 ? 'item' : 'items'}`}</h2>
-          {recoveryOnly ? <p className="mt-3 text-sm leading-relaxed text-[#465573]">Your cart is empty. Check your orders before trying again.</p> : (
+          {recoveryOnly ? <p className="mt-3 text-sm leading-relaxed text-[#465573]">{buyNow ? 'This Buy now checkout has ended.' : 'Your cart is empty.'} Check your orders before trying again.</p> : (
             <>
               <div className="mt-5 space-y-4">
                 {parcels.map((parcel, index) => {
@@ -1170,6 +1209,7 @@ function ScopedCheckoutForm({
                         <h3 id={`checkout-summary-parcel-${index}`} className="wrap-anywhere">Parcel {index + 1} · {parcel.sellerName}</h3>
                         {quoteCharge !== undefined ? <span>Delivery {money(quoteCharge)}</span> : null}
                       </div>
+                      {ncmQuotesEnabled ? <CheckoutParcelWeight quote={quoteForShop(parcel.sellerId)} /> : null}
                       <ul className="space-y-2">
                         {parcel.items.map(item => (
                           <li key={item.id} className="grid min-w-0 grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-2 text-sm">
@@ -1213,7 +1253,7 @@ function ScopedCheckoutForm({
               </dl>
             </>
           )}
-          <Link href="/cart" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-[#a8232e] underline">Edit your cart</Link>
+          <Link href={reviewPath} className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-[#a8232e] underline">{choice ? 'Change this choice' : 'Edit your cart'}</Link>
         </aside>
       </div>
     </form>
@@ -1254,7 +1294,8 @@ function FieldLabel({ htmlFor, required, children }: { htmlFor: string; required
 }
 
 /** Mounted only for authenticated checkout. Guests do not load quote configuration. */
-function CheckoutPromoControl({ subtotalPaisa, referralCode, onQuote, onPending, disabled }: {
+function CheckoutPromoControl({ buyNow, subtotalPaisa, referralCode, onQuote, onPending, disabled }: {
+ buyNow?:string;
  subtotalPaisa:number; referralCode:string; onQuote:(quote:CheckoutPromoQuote|null)=>void; onPending:(pending:boolean)=>void; disabled:boolean;
 }) {
  const published=usePublishedFormConfig('commerce.promo-quote');
@@ -1269,7 +1310,7 @@ function CheckoutPromoControl({ subtotalPaisa, referralCode, onQuote, onPending,
   try{normalized=normalizePromoCode(code);}catch{setMessage('Use 3–32 letters, numbers, hyphens or underscores.');return;}
   const token=++generation.current;setLoading(true);onPending(true);setMessage('');
   try{
-   const response=await fetch('/api/checkout/promo',{method:'POST',headers:{'content-type':'application/json'},
+   const response=await fetch(checkoutPath('/api/checkout/promo', buyNow),{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({code:normalized,formVersion:published.config.version,customAnswers:[]})});
    const decoded:unknown=await response.json();
    if(token!==generation.current)return;

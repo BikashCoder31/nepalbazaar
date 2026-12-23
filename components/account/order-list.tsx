@@ -4,6 +4,7 @@ import { Clock3, Landmark, Package, Search, Star } from 'lucide-react';
 import { CustomerActingChip } from '@/components/storefront/customer-acting-chip';
 import { CustomerParcelProgress } from '@/components/storefront/customer-parcel-progress';
 import { CustomerYourTurnCard } from '@/components/storefront/customer-your-turn-card';
+import { BANK_TRANSFER_REPORT_REQUIREMENTS } from '@/lib/commerce/order-presentation';
 import { formatPaisaExact } from '@/lib/marketplace/money-display';
 import {
   customerOrderTabs,
@@ -54,9 +55,9 @@ export function CustomerOrderList({ orders, tab, query }: {
           ))}
           {payments.map(order => (
             <CustomerYourTurnCard key={order.id} icon={<Landmark className="size-5" />}
-              title={order.claimStatus === 'needs_information' ? `Update your payment for ${order.orderNumber}` :
+              title={order.claimStatus === 'needs_information' ? `Update your payment report for ${order.orderNumber}` :
                 order.remainingPaisa !== null ? `Transfer ${formatPaisaExact(order.remainingPaisa)} for ${order.orderNumber}` : `View bank transfer for ${order.orderNumber}`}
-              description={order.claimStatus === 'needs_information' ? 'We need a little more information to check your transfer.' : order.paymentDeadline ? `Pay by ${customerDateTime(order.paymentDeadline)} Nepal time.` : undefined}
+              description={order.claimStatus === 'needs_information' ? BANK_TRANSFER_REPORT_REQUIREMENTS : order.paymentDeadline ? `Pay by ${customerDateTime(order.paymentDeadline)} Nepal time.` : undefined}
               action={<Link href={paymentPath(order)} className={primary}>{order.claimStatus === 'needs_information' ? 'Update payment' : 'How to pay'}</Link>} />
           ))}
         </section>

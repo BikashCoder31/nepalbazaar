@@ -175,19 +175,24 @@ export function DispatchWorkspace({
               <h2 className="text-lg font-semibold">Book a courier pickup</h2>
               <p className="text-sm text-[#46536F]">
                 {lane === 'ready'
-                  ? 'Tick the parcels one courier will collect. Parcels from the same seller go together.'
+                  ? 'Tick only the parcels that still need a booking. Parcels from the same seller go together.'
                   : 'Booking happens from “Ready for pickup”. Open an order to see its courier details.'}
               </p>
             </section>
           )}
           <section className={`${dispatchPanel} space-y-2 p-5 text-sm`}>
-            <h2 className="font-semibold">{ncm ? 'Booking by hand' : 'Booked by hand for now'}</h2>
+            <h2 className="font-semibold">Check before you book</h2>
             <p className="text-[#46536F]">
-              Book by phone or on the courier’s website, then enter the booking number here.
+              If a request was interrupted, refresh this page and check with NCM. If the parcel is already booked,
+              use its order number to check pickup. Do not book it again.
+            </p>
+            <p className="text-[#46536F]">
+              {ncm ? 'For an unbooked parcel, choose “Book with NCM” to review it here. ' : null}
+              To book by hand, call the courier or use their website. Then enter the booking number here.
               {partners === null ? ' Delivery partner settings are available after the database update.' : null}
             </p>
             {canManagePartners && partners !== null ? (
-              <Link href="/admin/orders/delivery-partners" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Manage delivery partners</Link>
+              <Link href="/admin/orders/delivery-partners" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Manage delivery partners and automatic pickup</Link>
             ) : null}
           </section>
         </aside>

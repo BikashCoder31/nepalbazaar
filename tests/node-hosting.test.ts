@@ -347,6 +347,8 @@ for (const operation of ['count', 'list'] as const) {
     let emittedBindings: unknown[] = [];
     const database = {
       prepare(sql: string) {
+        if (/^PRAGMA table_info\((products|seller_parcel_weights)\)$/.test(sql))
+          return { all: async () => ({ results: [] }) };
         // This query-shape test has no database. Supply the now-required explicit
         // fictional published fee fact instead of returning a catalogue count as settings JSON.
         if(/^\s*SELECT\s+id,\s*setting_key AS settingKey/.test(sql))return {bind(settingKey:string){

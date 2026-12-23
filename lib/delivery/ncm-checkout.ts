@@ -1,3 +1,5 @@
+import { ncmParcelPrice, ncmWeightTariff, type NcmWeightTariff } from './ncm-weight-price';
+import { offerPackedWeightGrams, type OfferDraft } from '../products/offer-contracts';
 import { MAX_CART_LINES } from '../cart/storage';
 import { normalizeDistrict } from '../checkout/nepal-address';
 import type { NcmDeliveryQuote } from '../checkout/reviewed-quote';
@@ -6,6 +8,7 @@ import { activeNcmConnection, ncmSchemaAvailable, suggestNcmBranch, ncmTransacti
 import { locationFields, pickupContact, pickupFingerprint, type PickupLocation } from './ncm-pickup';
 import { reserveNcmUsage } from './ncm-usage';
 
+type ParcelLine = { sellerId: string; productId: string; quantity: number; offerId?: string | null; offerVersionId?: string | null };
 type Destination = { district: string; municipality: string; locality: string };
 export type NcmQuoteReason = 'address' | 'bag' | 'pickup' | 'courier';
 export class NcmQuoteError extends Error {
@@ -44,14 +47,81 @@ export function ncmRateCheckout(runtime: unknown, deliveryTest = false) {
   return {
     kind: 'ncm' as const,
     canCollectCod: (db: D1Database) => canCollectCod(db, runtime),
-    quote: (db: D1Database, ids: readonly string[], destination: Destination, requireCod = false) =>
-      quote(db, runtime, ids, destination, requireCod),
+    quote: (db: D1Database, ids: readonly string[], destination: Destination, requireCod = false,
+      lines?: readonly ParcelLine[]) => quote(db, runtime, ids, destination, requireCod, lines),
   };
 }
 
 export type NcmRateCheckout = NonNullable<ReturnType<typeof ncmRateCheckout>>;
 
-async function quote(db: D1Database, runtime: unknown, sellerIds: readonly string[], address: Destination, requireCod: boolean) {
+// One packed weight per sellable item or pack. Stock and pieces per pack
+// are not multipliers. A shop shares one parcel across all its cart lines.
+async function parcelWeights(db: D1Database, ids: string[], lines: readonly ParcelLine[] | undefined, tariff: NcmWeightTariff) {
+  const badBag = () => new NcmQuoteError('Your bag changed. Check the items and try again.', 'bag');
+  if (!lines?.length || lines.length > MAX_CART_LINES || lines.some(line =>
+    !line.productId || !ids.includes(line.sellerId) || !Number.isSafeInteger(line.quantity) || line.quantity < 1))
+    throw badBag();
+  const productIds = [...new Set(lines.map(line => line.productId))];
+  const { results } = await db.prepare(`SELECT id, seller_id AS sellerId, packed_weight_grams AS grams
+    FROM products WHERE id IN (${productIds.map(() => '?').join(',')})`).bind(...productIds)
+    .all<{ id: string; sellerId: string; grams: number | null }>();
+  const products = new Map(results.map(row => [row.id, row]));
+  // Read the selected choice from the live listing. Cart snapshots can predate
+  // an audited correction, and a missing choice must never use another weight.
+  const offerIds = [...new Set(lines.flatMap(line => line.offerId ? [line.offerId] : []))];
+  const choices = offerIds.length ? (await db.prepare(`SELECT c.product_id AS productId, c.offer_id AS id,
+      c.version_id AS versionId, c.offer_json AS offer
+    FROM product_offer_current c JOIN product_offer_heads h
+      ON h.product_id=c.product_id AND h.current_version_id=c.version_id
+    WHERE c.offer_id IN (${offerIds.map(() => '?').join(',')})`).bind(...offerIds)
+    .all<{ productId: string; id: string; versionId: string; offer: string }>()).results : [];
+  const byOffer = new Map(choices.map(row => [row.id, row]));
+  const totals = new Map<string, number>();
+  const missing = new Set<string>();
+  for (const line of lines) {
+    const row = products.get(line.productId);
+    if (!row || row.sellerId !== line.sellerId) throw badBag();
+    let choice: Pick<OfferDraft, 'packedWeightGrams'> = {};
+    if (line.offerId != null || line.offerVersionId != null) {
+      const selected = line.offerId && byOffer.get(line.offerId);
+      if (!selected || selected.productId !== line.productId || selected.versionId !== line.offerVersionId) throw badBag();
+      const offer = JSON.parse(selected.offer) as OfferDraft;
+      if (!offer.included || offer.id !== line.offerId || offer.browseOnly) throw badBag();
+      choice = offer;
+    }
+    const grams = offerPackedWeightGrams(choice, row.grams);
+    if (grams === null) {
+      missing.add(row.sellerId);
+      continue;
+    }
+    const total = (totals.get(row.sellerId) ?? 0) + grams * line.quantity;
+    if (!Number.isSafeInteger(total)) throw badBag();
+    totals.set(row.sellerId, total);
+  }
+  if (missing.size) throw new NcmQuoteError(
+    'The shop needs to save the packed weight. Ask us for help or remove the items from this shop and try again.', 'bag', [...missing]);
+  if (totals.size !== ids.length) throw badBag();
+  const heavy = ids.filter(id => totals.get(id)! > tariff.maxGrams);
+  if (heavy.length) throw new NcmQuoteError(
+    `One shop’s parcel is over ${tariff.maxGrams / 1000} kg. Choose fewer items from that shop or ask us for help.`, 'bag', heavy);
+
+  // Lock the same weights and owners in the order transaction. A seller may
+  // have edited a product while checkout was waiting for a live route price.
+  const guards = () => [...ncmTransactionGuard(db,
+    `(SELECT COUNT(*) FROM products WHERE ${results.map(() =>
+      '(id=? AND seller_id=? AND COALESCE(packed_weight_grams,-1)=?)').join(' OR ')})=?`,
+    ...results.flatMap(row => [row.id, row.sellerId, row.grams ?? -1]), productIds.length),
+    ...(choices.length ? ncmTransactionGuard(db,
+      `(SELECT COUNT(*) FROM product_offer_current c JOIN product_offer_heads h
+        ON h.product_id=c.product_id AND h.current_version_id=c.version_id
+        WHERE ${choices.map(() => '(c.offer_id=? AND c.product_id=? AND c.version_id=? AND c.offer_json=?)').join(' OR ')})=?`,
+      ...choices.flatMap(row => [row.id, row.productId, row.versionId, row.offer]), choices.length) : []),
+  ];
+  return { totals, guards, tariff };
+}
+
+async function quote(db: D1Database, runtime: unknown, sellerIds: readonly string[], address: Destination,
+    requireCod: boolean, lines?: readonly ParcelLine[]) {
   const ids = [...new Set(sellerIds)].sort();
   const district = normalizeDistrict(address.district);
   if (!district) throw new NcmQuoteError('Check the district in your delivery address.', 'address');
@@ -87,6 +157,15 @@ async function quote(db: D1Database, runtime: unknown, sellerIds: readonly strin
   if (affected.length || results.length !== ids.length || bySeller.size !== ids.length)
     throw new NcmQuoteError('Hastabazaar needs to check the shop’s pickup address, phone or courier branch. Keep your address as it is. Contact us for help or remove the affected items from your bag.', 'pickup', affected);
 
+  let parcels;
+  try {
+    const tariff = ncmWeightTariff(runtime);
+    parcels = tariff ? await parcelWeights(db, ids, lines, tariff) : undefined;
+  } catch (error) {
+    if (error instanceof NcmQuoteError) throw error;
+    throw new NcmQuoteError('Hastabazaar needs to check the delivery price settings. Please contact us before you pay.');
+  }
+
   // A rate lookup depends on the route. Even if two shops use one branch,
   // allocate one full returned rate to each independent pickup.
   const branches = [...new Set(results.map(row => row.pickupBranch))];
@@ -102,7 +181,15 @@ async function quote(db: D1Database, runtime: unknown, sellerIds: readonly strin
   }
   const quotes: NcmDeliveryQuote[] = ids.map(sellerId => {
     const originBranch = bySeller.get(sellerId)!.pickupBranch;
-    return { sellerId, originBranch, destinationBranch, amountPaisa: rates.get(originBranch)! };
+    const basePaisa = rates.get(originBranch)!;
+    if (!parcels) return { sellerId, originBranch, destinationBranch, amountPaisa: basePaisa };
+    const packedWeightGrams = parcels.totals.get(sellerId)!;
+    try {
+      return { sellerId, originBranch, destinationBranch, packedWeightGrams, basePaisa,
+        amountPaisa: ncmParcelPrice(basePaisa, packedWeightGrams, parcels.tariff) };
+    } catch {
+      throw new NcmQuoteError(unavailable);
+    }
   });
   const deliveryPaisa = quotes.reduce((sum, row) => sum + row.amountPaisa, 0);
   if (!Number.isSafeInteger(deliveryPaisa)) throw new NcmQuoteError(unavailable);
@@ -112,6 +199,7 @@ async function quote(db: D1Database, runtime: unknown, sellerIds: readonly strin
   return {
     quotes, deliveryPaisa, snapshot: { partnerId, deliveryType: settings.deliveryType, shipments },
     guards: () => [
+      ...(parcels?.guards() ?? []),
       ...ncmTransactionGuard(db, `EXISTS(SELECT 1 FROM ncm_partner_settings n JOIN delivery_partners p ON p.id=n.partner_id
         WHERE p.id=? AND p.status='in_use' AND p.booking_mode='api' AND LOWER(TRIM(p.name))='nepal can move'
         ${requireCod ? `AND p.collects_cod=1 AND (SELECT COUNT(*) FROM delivery_partners WHERE ${activePartner})=1` : ''}

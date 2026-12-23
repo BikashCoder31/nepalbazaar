@@ -1,3 +1,4 @@
+import { uploadClaimReceipt } from './helpers/payment-claim-receipt';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {manualOrderFixture} from './helpers/manual-payment-fixture';
@@ -9,7 +10,7 @@ import {isCurrentOperationalNotice} from '../lib/operations/event-catalog';
 
 type Fixture=Awaited<ReturnType<typeof manualOrderFixture>>;
 function clock(f:Fixture,initial:number){let current=initial;f.sqlite.function('strftime',{varargs:true},(...args)=>{const format=String(args[0]);if(format==='%s')return String(Math.floor(current/1000));if(format==='%f')return (current%60000/1000).toFixed(3).padStart(6,'0');throw new Error('Unexpected fixture time format '+format);});return (value:number)=>{current=value;};}
-const claim=(f:Fixture)=>({orderId:f.orderId,amountPaisa:f.order.grandTotalPaisa,paymentDate:new Date(f.now).toISOString().slice(0,10),bankReference:null,note:'',evidenceIds:[]});
+const claim=async(f:Fixture)=>({orderId:f.orderId,amountPaisa:f.order.grandTotalPaisa,paymentDate:new Date(f.now).toISOString().slice(0,10),bankReference:'FICTIONAL-BANK-REFERENCE',note:'',evidenceIds:[await uploadClaimReceipt(f)]});
 const credit=(f:Fixture,amount=f.order.grandTotalPaisa)=>({accountVersionId:f.accountVersionId,transactionIdentity:crypto.randomUUID(),bankAt:f.now,amountMinor:amount,currency:'NPR',payerReference:'Fictional independently checked buyer context',payerUserId:'customer',evidenceReference:'FICTIONAL-COMPLETED-CREDIT',completedCreditConfirmed:true,conflictUserIds:[],reason:'Independently verify actual completed credit in this isolated fixture.'});
 const ctx=(requestId:string,expectedRevision:string|null,now=Date.now())=>({actorId:'reviewer',requestId,expectedRevision,now});
 
@@ -28,7 +29,7 @@ void test('historical claim at cutoff minus one qualifies once; expiry restores 
  const f=await manualOrderFixture({walletPaisa:10000});try{
   historicalWindow(f);
   const window=f.sqlite.prepare('SELECT deadline_at,buffer_end_at FROM manual_payment_windows').get()!,deadline=Number(window.deadline_at),buffer=Number(window.buffer_end_at),set=clock(f,deadline-1);
-  await submitPaymentClaim(f.db,{actorId:'customer',requestId:'pre-cutoff',expectedRevision:null,now:deadline-1},claim(f));
+  await submitPaymentClaim(f.db,{actorId:'customer',requestId:'pre-cutoff',expectedRevision:null,now:deadline-1},await claim(f));
   assert.equal(f.sqlite.prepare('SELECT cutoff_at FROM manual_payment_cutoffs').get()!.cutoff_at,buffer);
   set(deadline);assert.equal((await expireManualPaymentOrder(f.db,f.orderId)).state,'open');
   assert.equal(f.sqlite.prepare("SELECT reserved FROM offer_stock WHERE offer_id='medium'").get()!.reserved,1);
@@ -43,7 +44,7 @@ void test('historical claim at cutoff minus one qualifies once; expiry restores 
 void test('a backdated caller cannot qualify a claim first saved at cutoff; late money does not reopen the order',async()=>{
  const f=await manualOrderFixture();try{
   const deadline=Number(f.sqlite.prepare('SELECT deadline_at FROM manual_payment_cutoffs').get()!.deadline_at);clock(f,deadline);
-  await submitPaymentClaim(f.db,{actorId:'customer',requestId:'late-claim',expectedRevision:null,now:deadline-1},claim(f));
+  await submitPaymentClaim(f.db,{actorId:'customer',requestId:'late-claim',expectedRevision:null,now:deadline-1},await claim(f));
   assert.equal(f.sqlite.prepare('SELECT cutoff_at FROM manual_payment_cutoffs').get()!.cutoff_at,deadline);
   const receipt=await recordBankReceipt(f.db,ctx('late-credit',null,deadline),credit(f));
   await assert.rejects(allocateBankReceipt(f.db,ctx('late-allocation','0',deadline-1),{receiptId:receipt.id,orderId:f.orderId,amountPaisa:f.order.grandTotalPaisa,expectedWindowRevision:1,matchingBasis:'Independent original order attribution, but confirmed too late.',exceptionApproval:null}));
@@ -93,7 +94,7 @@ void test('one fifteen-minute reminder uses the shared channels and becomes stal
   assert.equal(new Set(messages.map(message=>message.requestId)).size,messages.length);
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM manual_payment_reminders WHERE order_id=?').get(f.orderId)!.n,1);
   for(const message of messages)assert.equal(await isCurrentOperationalNotice(f.db,message as never,at),true);
-  await submitPaymentClaim(f.db,{actorId:'customer',requestId:'reminder-following-claim',expectedRevision:null,now:at},claim(f));
+  await submitPaymentClaim(f.db,{actorId:'customer',requestId:'reminder-following-claim',expectedRevision:null,now:at},await claim(f));
   for(const message of messages)assert.equal(await isCurrentOperationalNotice(f.db,message as never,at),false);
   assert.equal((await processManualPaymentWindows(f.db)).reminded,0);
  }finally{f.dispose();}
@@ -119,7 +120,7 @@ void test('authenticated payment read enforces elapsed expiry even when schedule
 void test('a timely payment report keeps its stock through delayed verification and credits the original order',async()=>{
  const f=await manualOrderFixture();try{
   const deadline=f.now+3600000,lateReview=deadline+3*86400000,set=clock(f,deadline-1);
-  const saved=await submitPaymentClaim(f.db,{actorId:'customer',requestId:'report-before-deadline',expectedRevision:null,now:deadline-1},claim(f));
+  const saved=await submitPaymentClaim(f.db,{actorId:'customer',requestId:'report-before-deadline',expectedRevision:null,now:deadline-1},await claim(f));
   set(lateReview);
   assert.equal((await processManualPaymentWindows(f.db)).expired,0);
   assert.equal((await getCustomerManualPayment(f.db,'customer',f.orderId))!.state,'under_review');
@@ -153,7 +154,7 @@ void test('a timely payment report keeps its stock through delayed verification 
   assert.equal(await isCurrentOperationalNotice(f.db,clarification[0] as never,lateReview),true);
   await capture('More information needed for your bank transfer',/add the requested details/,lateReview);
   await submitPaymentClaim(f.db,{actorId:'customer',requestId:'report-clarification',expectedRevision:String(review.revision),now:lateReview},
-   {...claim(f),bankReference:'TRANSFER-IN-FIRST-HOUR'});
+   {...await claim(f),bankReference:'TRANSFER-IN-FIRST-HOUR'});
   const amount=f.order.grandTotalPaisa;
   const bank=await recordBankReceipt(f.db,ctx('confirmed-after-deadline',null,lateReview),{...credit(f),bankAt:deadline-1});
   await allocateBankReceipt(f.db,ctx('allocate-after-deadline','0',lateReview),{
@@ -170,7 +171,7 @@ void test('a timely payment report keeps its stock through delayed verification 
 void test('a timely report cannot pay the original order with a transfer made after its deadline',async()=>{
  const f=await manualOrderFixture();try{
   const deadline=f.now+3600000,lateReview=deadline+86400000,set=clock(f,deadline-1);
-  await submitPaymentClaim(f.db,{actorId:'customer',requestId:'report-before-deadline',expectedRevision:null,now:deadline-1},claim(f));
+  await submitPaymentClaim(f.db,{actorId:'customer',requestId:'report-before-deadline',expectedRevision:null,now:deadline-1},await claim(f));
   set(lateReview);
   const bank=await recordBankReceipt(f.db,ctx('late-bank-transfer',null,lateReview),{...credit(f),bankAt:deadline});
   await assert.rejects(allocateBankReceipt(f.db,ctx('late-bank-allocation','0',lateReview),{
@@ -186,13 +187,13 @@ for(const action of ['rejected','withdrawn'] as const) {
  void test(`a ${action} report no longer holds an overdue order and a late report cannot resume review on it`,async()=>{
   const f=await manualOrderFixture();try{
    const deadline=f.now+3600000,set=clock(f,deadline-1);
-   await submitPaymentClaim(f.db,{actorId:'customer',requestId:'original-timely-report',expectedRevision:null,now:deadline-1},claim(f));
+   await submitPaymentClaim(f.db,{actorId:'customer',requestId:'original-timely-report',expectedRevision:null,now:deadline-1},await claim(f));
    set(deadline+1);
    assert.equal((await expireManualPaymentOrder(f.db,f.orderId)).state,'open');
    await reviewPaymentClaim(f.db,{...ctx('end-payment-report','0',deadline+1),actorId:action==='withdrawn'?'customer':'reviewer'},{
     orderId:f.orderId,action,reason:'The buyer did not complete the transfer associated with this report.',expectedWindowRevision:1,
    });
-   await submitPaymentClaim(f.db,{actorId:'customer',requestId:'report-after-cutoff',expectedRevision:'1',now:deadline+1},claim(f));
+   await submitPaymentClaim(f.db,{actorId:'customer',requestId:'report-after-cutoff',expectedRevision:'1',now:deadline+1},await claim(f));
    assert.equal((await processManualPaymentWindows(f.db)).expired,1);
    assert.equal(f.sqlite.prepare("SELECT reserved FROM offer_stock WHERE offer_id='medium'").get()!.reserved,0);
   }finally{f.dispose();}

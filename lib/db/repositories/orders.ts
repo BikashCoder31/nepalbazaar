@@ -27,6 +27,7 @@ import { matchesCompanyDelivery, readCompanySale } from '../../checkout/company-
 import { buildVariantOrderPricingSnapshot, companySaleCommission } from '../../checkout/variant-order-pricing';
 import { prepareOrderItemPricingSnapshot, readOriginalBuyerLinePricing } from './order-item-pricing-snapshots';
 import {prepareOfferReservation} from '../../products/offer-inventory';
+import {packedWeightSchemaAvailable} from '../../shipping/packed-weight-storage';
 import type {OrderOfferSnapshot} from '../../products/offer-order-contract';
 import {sellerOrderReadinessGuards} from '../../sellers/order-readiness-guards';
 import { orderQueueWhere, type AdminQueueFilters } from '../../admin/queue-filters';
@@ -432,11 +433,13 @@ async function createCodOrderAttempt(
       (testScope === 'eligible' && (!fonepay || ncmCheckout?.kind !== 'ncm')))
     throw new CheckoutUnavailableError('This shop is testing delivery. Remove its items to order from other shops.');
   if(items.length!==cart.items.length)throw new CheckoutConflictError('Your cart changed. Review every item before placing an order.');
-  for(const item of items.filter(row=>row.offerId)) {
+  const offerItems = items.filter(row=>row.offerId);
+  const weightsAvailable = offerItems.length>0 && await packedWeightSchemaAvailable(database);
+  for(const item of offerItems) {
     const line=cart.items.find(row=>row.id===item.id);
     if(!customerId||!line?.selectedOffer||!line.pricePaisa||!item.offerVersionId)throw new CheckoutConflictError('Review the exact selected option before checkout.');
     try {
-      item.reservation=await prepareOfferReservation(database,{actorId:customerId,requestId:`checkout-reserve-${input.idempotencyKey}-${item.id}`,expectedRevision:null,now},{offerId:item.offerId!,versionId:item.offerVersionId,quantity:item.quantity,reservationId:crypto.randomUUID()},testScope === 'eligible' ? customerId : null);
+      item.reservation=await prepareOfferReservation(database,{actorId:customerId,requestId:`checkout-reserve-${input.idempotencyKey}-${item.id}`,expectedRevision:null,now},{offerId:item.offerId!,versionId:item.offerVersionId,quantity:item.quantity,reservationId:crypto.randomUUID()},testScope === 'eligible' ? customerId : null,weightsAvailable);
     } catch {throw new CheckoutConflictError('The selected option or stock changed. Keep your details and review the cart.');}
     const snapshot=item.reservation.result.snapshot;
     if (Number(item.variantPricingEligible) === 1 && item.publicVersionId && snapshot.publicVersionId === item.publicVersionId) {
@@ -598,7 +601,7 @@ async function createCodOrderAttempt(
   if (!estimate)
     throw new CheckoutConflictError('Enter your delivery district.');
   // Verify cash collection on the new order's quote after replay, and again in its batch.
-  const courier = ncmCheckout?.kind === 'ncm' ? await ncmCheckout.quote(database, sellerIds, input.address, method === 'cod') : undefined;
+  const courier = ncmCheckout?.kind === 'ncm' ? await ncmCheckout.quote(database, sellerIds, input.address, method === 'cod', items) : undefined;
   if (testScope === 'eligible' && (courier?.quotes.length !== 1 ||
       courier.quotes[0].sellerId !== target?.deliverySellerId || courier.snapshot.deliveryType !== 'Door2Door'))
     throw new CheckoutUnavailableError('Check the delivery address and get a fresh delivery price before paying.');

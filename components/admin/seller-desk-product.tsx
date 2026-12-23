@@ -8,6 +8,7 @@ import { ProductPublicationFacts } from '@/components/products/product-publicati
 import { UnverifiedDiscountNotice } from './discount-omission-option';
 import { ProductReviewConfirmation } from './product-review-confirmation';
 import { toggleSellerDeskFix } from './seller-desk-fix-note';
+import { unrelatedPhotoCorrection } from '@/lib/products/guided-product-steps';
 
 type Review = Awaited<ReturnType<typeof getProductPublicationReview>>;
 const primary = 'admin-decision min-h-11';
@@ -26,11 +27,13 @@ export function SellerDeskProduct({ view, caseId, disabled, reason, setReason, r
   const checks=[
     {title:'Product details and choices',sentence:'Please check the product details and offers so they describe the same item.'},
     {title:'Cover photo',sentence:'Please add a cover photo that shows the actual product.'},
+    ...candidate.mediaIds.filter(id=>view.uploads.some(file=>file.id===id&&file.mimeType.startsWith('image/')))
+      .map((_,index)=>({title:`Photo ${index+1} shows a different product`,sentence:unrelatedPhotoCorrection(index+1)})),
   ];
   function fixButton(sentence:string) {
     const active=marked.includes(sentence);
     return <button type="button" aria-pressed={active} className={'min-h-11 shrink-0 rounded-lg border px-3 text-sm font-semibold '+(active?'border-[#A8232E] bg-[#F8E1DE] text-[#861923]':'border-[#D3C5AD]')} onClick={()=>{
-      const next=toggleSellerDeskFix(marked,reason,sentence);setMarked(next.marked);setReason(next.note);
+      const next=toggleSellerDeskFix(marked,reason,sentence);setMarked(next.marked);setReason(next.note);setReviewedAll(false);
     }}>{active?'Will ask to fix':'Ask to fix'}</button>;
   }
   const fullReview='/admin/products/publications/'+encodeURIComponent(caseId);

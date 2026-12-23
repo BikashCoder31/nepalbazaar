@@ -5,6 +5,8 @@ import { useState, type ReactNode } from 'react';
 import { taskDuration, taskTime } from '@/lib/admin/task-time';
 import { formatPaisaExact } from '@/lib/marketplace/money-display';
 import { detailText } from '@/lib/products/category-fields';
+import { unrelatedPhotoCorrection } from '@/lib/products/guided-product-steps';
+import { offerPackedWeightGrams } from '@/lib/products/offer-contracts';
 import {
   choiceContents,
   choiceOptions,
@@ -25,12 +27,14 @@ export function SubmissionSummary({
   view,
   caseId,
   actions,
+  photoReview,
   compact = false,
   approved = false,
 }: {
   view: Review;
   caseId: string;
   actions?: ReactNode;
+  photoReview?: { note: string; onChange: (note: string) => void };
   compact?: boolean;
   approved?: boolean;
 }) {
@@ -48,6 +52,11 @@ export function SubmissionSummary({
   );
   const [selected, choose] = useState<string>();
   const photo = selected && photos.includes(selected) ? selected : photos[0];
+  const photoNumber = photos.indexOf(photo) + 1;
+  const correction = unrelatedPhotoCorrection(photoNumber);
+  const hasCorrection = photoReview?.note.split('\n').includes(correction);
+  const nextNote = hasCorrection ? photoReview?.note.split('\n').filter(line => line !== correction).join('\n') ?? ''
+    : [photoReview?.note, correction].filter(Boolean).join('\n');
   const image = (id: string) =>
     '/api/seller/product-intakes/media/' +
     encodeURIComponent(id) +
@@ -104,7 +113,7 @@ export function SubmissionSummary({
         className={
           panel +
           ' flex min-w-0 flex-wrap items-center ' +
-          (compact ? 'gap-3 p-3' : 'gap-4 p-4 @xl:gap-6 @xl:p-[22px]')
+          (compact ? 'gap-3 px-3 py-2' : 'gap-4 p-4 @xl:gap-6 @xl:p-[22px]')
         }
       >
         {photo && (
@@ -221,6 +230,17 @@ export function SubmissionSummary({
               })}
             </div>
           )}
+          {photo && view.canReview && photoReview && <details className="text-sm">
+            <summary className="min-h-11 cursor-pointer py-3 font-semibold">Does photo {photoNumber} show a different product?</summary>
+            <p>{correction}</p>
+            <button type="button" className="min-h-11 font-semibold underline disabled:opacity-50"
+              disabled={nextNote.length > 1000} aria-pressed={hasCorrection}
+              onClick={() => photoReview.onChange(nextNote)}>
+              {hasCorrection ? 'Remove from review note' : 'Add to review note'}
+            </button>
+            <p>{nextNote.length > 1000 ? 'Shorten your review note first.' :
+              'Check the note, then ask for changes below. Nothing is sent yet.'}</p>
+          </details>}
         </div>
       </div>
       <section className={panel}>
@@ -272,6 +292,7 @@ export function SubmissionSummary({
           </thead>
           <tbody className="block divide-y @3xl:table-row-group">
             {included.map((row) => {
+              const grams = offerPackedWeightGrams(row, snapshot.packedWeightGrams);
               const stock = stockByOffer.get(row.id);
               const prices = submittedChoicePrice(row, answers, variantPricing);
               const reference = omit.includes(row.id)
@@ -299,7 +320,9 @@ export function SubmissionSummary({
                   {options.map((option, index) => (
                     <td
                       key={option.id}
-                      className="col-span-full font-semibold first:pl-4"
+                      className={compact && options.length === 1
+                        ? 'col-span-2 font-semibold @3xl:first:pl-4'
+                        : 'col-span-full font-semibold first:pl-4'}
                     >
                       <span className="@3xl:hidden">{option.name} · </span>
                       {index === 0 && rowPhoto && photos.length > 1 ? (
@@ -327,8 +350,9 @@ export function SubmissionSummary({
                       )}
                     </td>
                   ))}
-                  <td className="col-span-2">
+                  <td className={compact ? (options.length === 1 ? 'col-span-1' : 'col-span-full') : 'col-span-2'}>
                     {choiceContents(row)}
+                    {grams !== null && <small className="block">Packed · {grams} g ({grams / 1000} kg)</small>}
                     {row.browseOnly && (
                       <small className="block text-muted-foreground">
                         Browse only
@@ -336,12 +360,12 @@ export function SubmissionSummary({
                     )}
                   </td>
                   {view.canReview && (
-                    <td>
-                      <span className="block text-xs @3xl:hidden">
-                        Submitted stock
+                    <td className={compact ? 'col-span-full' : undefined}>
+                      <span className={compact ? 'text-xs @3xl:hidden' : 'block text-xs @3xl:hidden'}>
+                        Submitted stock{' '}
                       </span>
                       {row.stockIntent || 'Not provided'}
-                      {!row.browseOnly && <small className="block text-muted-foreground">
+                      {!row.browseOnly && <small className={compact ? 'ml-3 inline-block text-muted-foreground @3xl:ml-0 @3xl:block' : 'block text-muted-foreground'}>
                         {!stock || stock.needsReconfirmation || stock.revision === null
                           ? 'Waiting for the seller to confirm'
                           : 'Confirmed · ' + stock.available + (stock.reserved ? ' · Reserved · ' + stock.reserved : '') + (stock.paused ? ' · Paused' : '')}

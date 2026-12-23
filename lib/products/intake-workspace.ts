@@ -1,3 +1,4 @@
+import { applyPackedWeightCorrections, showCurrentPackedWeights } from './packed-weight-corrections';
 import { routeNewReviewTask } from '../workflows/review-tasks';
 import {getLegacyProductObservation} from './legacy-observation';
 import {prepareProductPublicationCandidate,prepareIncompleteProductCandidate} from './publication-candidates';
@@ -8,7 +9,7 @@ import {digestFormRequest} from '../forms/submission';
 import {CategoryContractError,getProductIntakeDraft,prepareProductIntakeDraft,getCategoryDetailGroups,readCategoryReviewSubmission} from './category-contracts';
 import {evaluateCategoryReadiness,type ProductDetailAnswers} from './category-fields';
 import {firstReviewStockStatements} from './offer-inventory';
-import {initialStockPlan,offerPublicationIssues,retainOfferMatrix,validateOfferMatrix,physicalOfferIdentity,type OfferMatrix} from './offer-contracts';
+import {initialStockPlan,offerPublicationIssues,retainOfferMatrix,validateOfferMatrix,physicalOfferIdentity,packedWeightIssue,type OfferMatrix} from './offer-contracts';
 import {offerGuard} from './offer-support';
 import type {ProductPublication} from './publication-contract';
 import type {ProductPriceRevisionInput} from './price-revision';
@@ -72,7 +73,7 @@ export async function prepareProductWorkspace(db:D1Database,ctx:CommandContext,i
  if(receipt.replayed)return {result:receipt.result as WorkspaceResult,statements:[] as D1PreparedStatement[],replayed:true,source,payload};
  if(details.replayed)throw new CategoryContractError('The paired workspace outcome needs reconciliation; keep and retry the original request.',503);
  const versionId=crypto.randomUUID(),result={...details.result,versionId};
- const existing=await db.prepare('SELECT v.snapshot_json AS snapshot FROM product_intake_workspace_heads h JOIN product_intake_workspace_versions v ON v.id=h.version_id WHERE h.draft_id=?').bind(result.id).first<{snapshot:string}>();
+ const existing=await db.prepare('SELECT v.created_at AS savedAt,v.snapshot_json AS snapshot FROM product_intake_workspace_heads h JOIN product_intake_workspace_versions v ON v.id=h.version_id WHERE h.draft_id=?').bind(result.id).first<{savedAt:number;snapshot:string}>();
  const earlier=existing?JSON.parse(existing.snapshot) as IntakeSnapshot:null;
  const previousRemovals=new Set(earlier?.removedMediaIds);
  const attached=new Set(mediaIds);
@@ -92,8 +93,17 @@ export async function prepareProductWorkspace(db:D1Database,ctx:CommandContext,i
   if(input.packedWeightGrams!==null&&!isPackedWeightGrams(input.packedWeightGrams))throw new CategoryContractError(packedWeightRange,400);
   packedWeightGrams=input.packedWeightGrams;
  }
- const snapshot:IntakeSnapshot={formContext:form.context,categoryId:input.categoryId,answers:details.payload.answers,offers,mediaIds,privateReview:review,
+ const snapshot:IntakeSnapshot={formContext:form.context,categoryId:input.categoryId,answers:details.payload.answers,offers:structuredClone(offers),mediaIds,privateReview:review,
   ...(removedMediaIds.length?{removedMediaIds}:{}),...(packedWeightGrams===undefined?{}:{packedWeightGrams})};
+ if(existing && earlier){
+  // An old editor can omit the new field. Explicit null switches a row back to the shared weight.
+  const prior = new Map(earlier.offers.offers.map(row=>[row.id,row.packedWeightGrams]));
+  for(const row of snapshot.offers.offers){
+   const saved = prior.get(row.id);
+   if(row.packedWeightGrams===undefined && saved!=null)row.packedWeightGrams=saved;
+  }
+  await applyPackedWeightCorrections(db,result.id,existing.savedAt,snapshot,earlier);
+ }
  const statements=[...details.statements,...form.statements,...removedGuards,...await mediaGuard(db,result.id,ctx.actorId,mediaIds),db.prepare('INSERT INTO product_intake_workspace_versions(id,draft_id,revision,snapshot_json,created_by,created_at) VALUES(?,?,?,?,?,?)').bind(versionId,result.id,result.revision,JSON.stringify(snapshot),ctx.actorId,ctx.now),existing?db.prepare('UPDATE product_intake_workspace_heads SET version_id=? WHERE draft_id=?').bind(versionId,result.id):db.prepare('INSERT INTO product_intake_workspace_heads(draft_id,version_id) VALUES(?,?)').bind(result.id,versionId),receipt.insert(result)];
  return {result,statements,replayed:false,source,payload};
 }
@@ -110,8 +120,11 @@ export async function getProductWorkspace(db:D1Database,actorId:string,id:string
  const proposal=work?.activeProposalId?await db.prepare("SELECT id,base_version_id AS baseVersionId,patch_json AS patch,source_note AS sourceNote,created_at AS createdAt FROM product_intake_proposals WHERE id=? AND case_id=? AND state='pending'").bind(work.activeProposalId,work.caseId).first<{id:string;baseVersionId:string;patch:string;sourceNote:string;createdAt:number}>():null;
  const activity=work?(await db.prepare('SELECT id,kind,version_id AS versionId,detail_json AS detail,created_at AS createdAt FROM product_intake_events WHERE case_id=? ORDER BY created_at DESC,id DESC LIMIT 100').bind(work.caseId).all<{id:string;kind:string;versionId:string;detail:string;createdAt:number}>()).results.map(event=>{const detail=JSON.parse(event.detail) as Record<string,unknown>;return {id:event.id,kind:event.kind,...(event.kind==='received'&&event.versionId===work.versionId&&detail.confirmedInitialStock===true?{confirmedInitialStock:true}:{}),createdAt:event.createdAt,note:typeof detail.sellerMessage==='string'?detail.sellerMessage:typeof detail.note==='string'?detail.note:typeof detail.nextAction==='string'?detail.nextAction:''};}):[];
  const publicSource=await db.prepare('SELECT l.product_id AS productId,l.base_version_id AS baseVersionId,h.current_version_id AS currentVersionId,h.revision,h.pending_version_id AS pendingVersionId,p.slug,p.status,d.public_json AS publicJson FROM product_publication_links l JOIN product_publication_heads h ON h.product_id=l.product_id JOIN products p ON p.id=l.product_id LEFT JOIN product_publication_decisions d ON d.id=h.current_publication_id WHERE l.draft_id=?').bind(id).first<{productId:string;baseVersionId:string|null;currentVersionId:string|null;revision:number;pendingVersionId:string|null;slug:string;status:string;publicJson:string|null}>();
+ if(publicSource && head)await applyPackedWeightCorrections(db,id,head.savedAt,snapshot);
  const publication=publicSource?{productId:publicSource.productId,baseVersionId:publicSource.baseVersionId,currentVersionId:publicSource.currentVersionId,revision:publicSource.revision,pendingVersionId:publicSource.pendingVersionId,slug:publicSource.slug,status:publicSource.status,current:publicSource.publicJson?JSON.parse(publicSource.publicJson) as ProductPublication:null,needsRebase:publicSource.baseVersionId!==publicSource.currentVersionId}:null,guidance=await readiness(db,snapshot,id,actorId);
  if(publication?.needsRebase){guidance.publication.push({field:'publicBase',reason:'The shop page changed after you saved this draft. Compare both versions and confirm the changes before sending it again.',code:'policy'});guidance.reviewReady=false;guidance.publicationReady=false;}
+ if(publication?.current&&publication.currentVersionId)
+  await showCurrentPackedWeights(db,publication.productId,publication.currentVersionId,publication.current);
  const legacy=await getLegacyProductObservation(db,id);
  // Older intake callers leave draft stock unset and confirm it through the separate inventory workflow.
  const stockIssue=usesGuidedProductEditor({legacy,publication})?firstDraftStockIssue(snapshot.offers,{allowMissing:true}):undefined;
@@ -120,10 +133,10 @@ export async function getProductWorkspace(db:D1Database,actorId:string,id:string
  return {legacy,actorId,...draft,...snapshot,publication,categoryReviewPending,savedAt:head?.revision===draft.revision?head.savedAt:null,versionId:head?.revision===draft.revision?head.id:null,guidance,uploads,proposal:proposal?{...proposal,patch:JSON.parse(proposal.patch) as {answers?:ProductDetailAnswers;categoryId?:string|null;offers?:OfferMatrix;mediaIds?:string[]}}:null,activity,case:work,submitted:work&&frozen?{versionId:work.versionId,kind:frozen.kind,snapshot:JSON.parse(frozen.snapshot) as IntakeSnapshot}:null};
 }
 export interface ProductIntakeSubmission {confirmInitialStock?:true;draftId:string;versionId:string;intent:'review'|'help';note:string;replaceVersionId?:string|null;expectedCaseRevision?:string|null;expectedCaseId?:string|null}
-export async function submitProductIntake(db:D1Database,ctx:CommandContext,input:ProductIntakeSubmission){return submitIntakeVersion(db,ctx,input,false);}
+export async function submitProductIntake(db:D1Database,ctx:CommandContext,input:ProductIntakeSubmission,parcelLimit?:()=>number|undefined){return submitIntakeVersion(db,ctx,input,false,parcelLimit);}
 /** Only a server-retained price snapshot may take this path; it never becomes the private editing head. */
 export async function submitRetainedPriceIntake(db:D1Database,ctx:CommandContext,input:ProductIntakeSubmission){return submitIntakeVersion(db,ctx,input,true);}
-async function submitIntakeVersion(db:D1Database,ctx:CommandContext,input:ProductIntakeSubmission,reviewOnly:boolean){
+async function submitIntakeVersion(db:D1Database,ctx:CommandContext,input:ProductIntakeSubmission,reviewOnly:boolean,parcelLimit?:()=>number|undefined){
  let workspace=await getProductWorkspace(db,ctx.actorId,input.draftId);if(!['review','help'].includes(input.intent)||typeof input.note!=='string'||input.note.length>4000)throw new CategoryContractError('Use the existing draft and a bounded ordinary product note.',400);
  const source={action:'product.intake.received',subjectType:'product_intake',subjectId:input.draftId},receipt=await commandReceipt(db,ctx,source,input);if(receipt.replayed)return receipt.result as {caseId:string;versionId:string;state:string;revision:number};
  if(reviewOnly){
@@ -133,6 +146,12 @@ async function submitIntakeVersion(db:D1Database,ctx:CommandContext,input:Produc
  }
  // A retained price request has its own immutable facts; a later private edit does not replace them.
  if(!workspace.versionId||!reviewOnly&&ctx.expectedRevision!==String(workspace.revision)||workspace.versionId!==input.versionId)throw new CategoryContractError('The saved draft changed. Compare and explicitly send the current version.');
+ // Use the saved version, after replay. Unfinished drafts and requests for help stay available.
+ if(input.intent==='review' && parcelLimit){
+  const maxGrams=parcelLimit();
+  const weightIssue=maxGrams===undefined?null:packedWeightIssue(workspace.offers,workspace.packedWeightGrams,maxGrams);
+  if(weightIssue)throw new CategoryContractError(weightIssue,400);
+ }
  if(workspace.publication?.needsRebase&&input.intent==='review')throw new CategoryContractError('The shop page changed. Compare it with your draft and confirm the new version before you send it again. You can still ask for help.');
  if(input.confirmInitialStock!==undefined&&(input.confirmInitialStock!==true||input.intent!=='review'||reviewOnly))
   throw new CategoryContractError('Only the seller can confirm stock when sending a new product for review.',400);

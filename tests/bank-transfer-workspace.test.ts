@@ -1,3 +1,4 @@
+import { uploadClaimReceipt } from './helpers/payment-claim-receipt';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { manualOrderFixture } from './helpers/manual-payment-fixture';
@@ -36,7 +37,7 @@ void test('guided match leaves a paid order ready for one reviewed release and s
     assert.equal((await readBankTransferQueue(f.db, 'reviewer')).counts.waiting, 1);
     const claim = await submitPaymentClaim(f.db, { ...command('guided-claim', null), actorId: 'customer' }, {
       orderId: f.orderId, amountPaisa: f.order.grandTotalPaisa, paymentDate: new Date(f.now).toISOString().slice(0, 10),
-      bankReference: 'FICT-CLAIM-REFERENCE', note: '', evidenceIds: [],
+      bankReference: 'FICT-CLAIM-REFERENCE', note: '', evidenceIds: [await uploadClaimReceipt(f)],
     });
     const claimNotices = f.sqlite.prepare(`SELECT recipient_user_id,channel FROM notification_messages
       WHERE template_key='business.payment.order' AND related_id=? AND subject_en='Check a bank transfer claim'

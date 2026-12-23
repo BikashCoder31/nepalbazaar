@@ -1,3 +1,4 @@
+import { applyPackedWeightCorrections, showCurrentPackedWeights } from './packed-weight-corrections';
 import {productReviewContext} from './review-context';
 import {reviewPriceReferences} from './review-price-references';
 import {getProductStockAllocations} from './stock-summary';
@@ -13,7 +14,7 @@ import {detailText} from './category-fields';
 import {compileProductPublication,type ProductPublication} from './publication-contract';
 import {approvedPriceReference} from './price-references';
 import {orderablePriceObservations} from './orderable-price-history';
-import {physicalOfferIdentity,validOfferId} from './offer-contracts';
+import {packedWeightIssue,physicalOfferIdentity,validOfferId} from './offer-contracts';
 import {prepareDiscountPublicationStatements} from './discount-advisory-store';
 import {publicationSellerEligibility} from './eligibility';
 import {productAvailabilityState,availabilityStateGuard} from './availability-state';
@@ -24,9 +25,9 @@ import { packedWeightSchemaAvailable } from '../shipping/packed-weight-storage';
 export {rebaseProductWorkspace} from './publication-candidates';
 export {submitProductPriceRevision,getRetainedProductPriceRequests} from './price-revision';
 
-type Candidate={versionId:string;productId:string;caseId:string;workspaceVersionId:string;offerVersionId:string;categoryVersionId:string;baseVersionId:string|null;draftId:string;sellerId:string;ownerId:string;snapshotJson:string;caseRevision:number;caseState:string;caseVersionId:string};
+type Candidate={savedAt:number;versionId:string;productId:string;caseId:string;workspaceVersionId:string;offerVersionId:string;categoryVersionId:string;baseVersionId:string|null;draftId:string;sellerId:string;ownerId:string;snapshotJson:string;caseRevision:number;caseState:string;caseVersionId:string};
 async function candidateSource(db:D1Database,caseId:string,versionId?:string){
- return db.prepare(`SELECT c.id AS versionId,c.product_id AS productId,c.case_id AS caseId,c.workspace_version_id AS workspaceVersionId,c.offer_version_id AS offerVersionId,c.category_version_id AS categoryVersionId,c.base_version_id AS baseVersionId,ic.draft_id AS draftId,d.seller_id AS sellerId,d.owner_id AS ownerId,v.snapshot_json AS snapshotJson,ic.revision AS caseRevision,ic.state AS caseState,ic.version_id AS caseVersionId
+ return db.prepare(`SELECT v.created_at AS savedAt,c.id AS versionId,c.product_id AS productId,c.case_id AS caseId,c.workspace_version_id AS workspaceVersionId,c.offer_version_id AS offerVersionId,c.category_version_id AS categoryVersionId,c.base_version_id AS baseVersionId,ic.draft_id AS draftId,d.seller_id AS sellerId,d.owner_id AS ownerId,v.snapshot_json AS snapshotJson,ic.revision AS caseRevision,ic.state AS caseState,ic.version_id AS caseVersionId
  FROM product_publication_candidates c JOIN product_intake_cases ic ON ic.id=c.case_id JOIN product_intake_drafts d ON d.id=ic.draft_id JOIN product_intake_workspace_versions v ON v.id=c.workspace_version_id JOIN product_publication_heads h ON h.product_id=c.product_id
  WHERE c.case_id=? AND ${versionId?'c.id=?':'c.workspace_version_id=ic.version_id'} ORDER BY CASE WHEN c.id=h.pending_version_id THEN 2 WHEN c.id=h.current_version_id THEN 1 ELSE 0 END DESC,c.created_at DESC,c.id DESC LIMIT 1`).bind(...(versionId?[caseId,versionId]:[caseId])).first<Candidate>();
 }
@@ -43,11 +44,15 @@ export async function getProductPublicationReview(db:D1Database,actorId:string,c
  const current=head.currentPublicationId?await db.prepare('SELECT public_json AS snapshot FROM product_publication_decisions WHERE id=?').bind(head.currentPublicationId).first<{snapshot:string}>():null;
  const approval=await db.prepare("SELECT id,public_json AS snapshot,review_json AS review FROM product_publication_decisions WHERE version_id=? AND action IN ('approve_only','approve_and_publish') ORDER BY created_at DESC,id DESC LIMIT 1").bind(candidate.versionId).first<{id:string;snapshot:string;review:string}>();
  const currentValue=current?JSON.parse(current.snapshot) as ProductPublication:null;
+ if(currentValue&&head.currentVersionId)await showCurrentPackedWeights(db,candidate.productId,head.currentVersionId,currentValue);
  const currentUploads=(await db.prepare('SELECT id,mime_type AS mimeType,original_name AS originalName FROM product_media WHERE product_id=?').bind(candidate.productId).all<{id:string;mimeType:string;originalName:string}>()).results.filter(file=>currentValue?.mediaIds.includes(file.id));
  let snapshot=original;
+ if(head.pendingVersionId===candidate.versionId)
+  await applyPackedWeightCorrections(db,candidate.draftId,original.priceRequest?0:candidate.savedAt,original);
  if(!canReview){
   if(!approval)throw new PublicationPermissionError('This candidate needs an exact recorded approval before a publishing-only account can inspect it.');
   snapshot=publicPublicationSnapshot(JSON.parse(approval.snapshot) as ProductPublication);
+  if(original.packedWeightGrams!=null)snapshot.packedWeightGrams=original.packedWeightGrams;
  }
  const category=await getCategoryDetailGroups(db,snapshot.categoryId),offer=await offerHead(db,candidate.productId);
  const uploads=(await db.prepare('SELECT id,mime_type AS mimeType,original_name AS originalName FROM product_intake_media WHERE draft_id=? AND state=\'ready\'').bind(candidate.draftId).all<{id:string;mimeType:string;originalName:string}>()).results.filter(file=>snapshot.mediaIds.includes(file.id));
@@ -92,7 +97,7 @@ function publicProductUpdate(db:D1Database,productId:string,publicValue:ProductP
  if(packedWeightGrams!==undefined)columns.packed_weight_grams=packedWeightGrams;
  return db.prepare(`UPDATE products SET origin_evidence_status=CASE WHEN country_of_origin=? AND producer=? AND origin_evidence_reference IS ? THEN origin_evidence_status WHEN ?<>'' THEN 'seller_declared' ELSE 'unverified' END,${Object.keys(columns).map(key=>key+'=?').join(',')},published_at=COALESCE(published_at,?) WHERE id=?`).bind(text('countryOfOrigin'),text('producer'),originReference,text('countryOfOrigin'),...Object.values(columns),ctx.now,productId);
 }
-export async function reviewProductPublication(db:D1Database,ctx:CommandContext,input:PublicationDecisionInput){
+export async function reviewProductPublication(db:D1Database,ctx:CommandContext,input:PublicationDecisionInput,parcelLimit?:()=>number|undefined){
  if(!input||Object.keys(input).some(key=>!['caseId','versionId','expectedCaseRevision','action','reason','checks','omitDiscountOfferIds'].includes(key))||!['approve_only','approve_and_publish','publish_approved','request_changes','reject'].includes(input.action))throw new OfferError('Choose the exact submitted candidate and a supported review decision.',400);
  const omit=input.omitDiscountOfferIds;
  if(omit!==undefined&&(!['approve_only','approve_and_publish'].includes(input.action)||!Array.isArray(omit)||!omit.length||omit.length>500||omit.some(id=>!validOfferId(id))||new Set(omit).size!==omit.length))throw new OfferError('Identify the exact choices with unverified discounts to leave out when approving.',400);
@@ -114,6 +119,12 @@ export async function reviewProductPublication(db:D1Database,ctx:CommandContext,
  const referenceIds:string[]=[];
  const omittedDiscountOfferIds=new Set<string>();
  if(approving){
+  // Price-only edits and older saved versions must keep staff corrections.
+  // The original version remains frozen for review history.
+  await applyPackedWeightCorrections(db,candidate.draftId,snapshot.priceRequest?0:candidate.savedAt,snapshot);
+  const maxGrams=parcelLimit?.();
+  const weightIssue=maxGrams===undefined?null:packedWeightIssue(snapshot.offers,snapshot.packedWeightGrams,maxGrams);
+  if(weightIssue)throw new OfferError(`Ask the seller to check the packed weight before approval. ${weightIssue}`);
   if(category.versionId!==candidate.categoryVersionId)throw new OfferError('The applicable category policy changed. Preserve this draft and explicitly submit it against the current policy.');
   let prior:{review:string;publicValue:string}|null=null;
   if(input.action==='publish_approved'){
@@ -171,7 +182,7 @@ export async function reviewProductPublication(db:D1Database,ctx:CommandContext,
    const current=omittedDiscountOfferIds.has(row.id)?{...row,compareAt:''}:row;
    statements.push(db.prepare('INSERT INTO product_offer_current(offer_id,product_id,version_id,offer_json) VALUES(?,?,?,?)').bind(row.id,candidate.productId,candidate.offerVersionId,JSON.stringify(current)));
   }
-  const weight=snapshot.packedWeightGrams;
+  const weight=snapshot.priceRequest ? undefined : snapshot.packedWeightGrams;
   const packedWeightGrams=(weight===null||isPackedWeightGrams(weight))&&await packedWeightSchemaAvailable(db)?weight:undefined;
   if(packedWeightGrams!==undefined)statements.push(db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,reason,next_json,request_id,created_at)
     SELECT ?,?,'product.packed_weight.published','product',id,?,?,?,? FROM products

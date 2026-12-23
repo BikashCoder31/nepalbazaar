@@ -4,6 +4,7 @@ import { AdminPageTitle } from '@/components/admin/page-help';
 import { DeliveryRateSettings } from '@/components/admin/delivery-rate-settings';
 import { taskTime } from '@/lib/admin/task-time';
 import { requireStaffPage } from '@/lib/auth/staff';
+import { ncmWeightTariff } from '@/lib/delivery/ncm-weight-price';
 import { ncmRateCheckout } from '@/lib/delivery/ncm-checkout';
 import { deliveryChargeForStores } from '@/lib/checkout/delivery-rates';
 import { requireDatabase } from '@/lib/db/d1';
@@ -11,6 +12,23 @@ import { getDeliveryRates } from '@/lib/db/repositories/delivery-rates';
 import { formatPaisaExact } from '@/lib/marketplace/money-display';
 
 export const dynamic = 'force-dynamic';
+
+function ParcelPricing() {
+  let tariff;
+  try {
+    tariff = ncmWeightTariff(env);
+  } catch {
+    return <p role="alert">We can’t price delivery. Ask the site manager to check HB_NCM_WEIGHT_TARIFF in cPanel.</p>;
+  }
+  if (!tariff) return <p>Checkout uses the route price alone. Ask the site manager to set up packed weights in cPanel.</p>;
+  return <>
+    <p>Each shop sends one parcel. The route price covers the first {tariff.includedGrams / 1000} kg.
+      Each extra kg adds {tariff.extraBpsPerKg / 100}% of that price. A half kg adds half as much.</p>
+    <p>Checkout adds up the packed weights for each shop. The limit is {tariff.maxGrams / 1000} kg per parcel.
+      If a weight is missing, ask the seller to fill in <strong>Packed weight</strong> under Details &amp; delivery.</p>
+    <p>Check the packed parcel before booking. Keep the amount the buyer agreed to pay.</p>
+  </>;
+}
 
 export default async function DeliveryRatesPage() {
   const staff = await requireStaffPage('/admin/delivery-rates');
@@ -31,7 +49,8 @@ export default async function DeliveryRatesPage() {
     <section className="space-y-2 rounded-2xl border bg-card p-5">
       {ncmRateCheckout(env) ? <>
         <h2 className="font-heading text-xl">Nepal Can Move sets the delivery fees</h2>
-        <p>Each shop sends one parcel. Checkout checks the price from each shop to the buyer. If a price is missing, checkout waits.</p>
+        <p>Checkout checks the price from each shop to the buyer. If a price is missing, checkout waits.</p>
+        <ParcelPricing />
         <p>The rates below apply only to manual delivery. Changing them will not change Nepal Can Move prices.</p>
       </> : <>
       <h2 className="font-heading text-xl">How much will the buyer pay?</h2>

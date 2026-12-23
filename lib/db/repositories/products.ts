@@ -1,6 +1,9 @@
 import { productReviewTaskInsert, routeNewReviewTask } from '../../workflows/review-tasks';
 import { independentProductStaffSql } from '../../products/party-scope';
 import { maximumProductGiftOccasions } from '../../products/gift-occasion-policy';
+import { productSearch, searchPhotoSql } from '../../catalog/product-search';
+import { detailOption } from '../../products/guided-product-details';
+import { summarizePublicOffers } from '../../products/offer-price-display';
 import { categoryOrderSql } from '../../catalog/taxonomy';
 import { taxonomyPlaceholderSql } from '../../catalog/taxonomy-image-storage';
 import {formAnswerSourceSql} from '../../forms/answer-proof';
@@ -1433,6 +1436,7 @@ export async function reviewProduct(
 }
 
 export interface PublicProductRow extends Partial<PublicSellingIdentity>,PublicOfferProductFields {
+  matchedColour?: { id: string; label: string };
   purchasable: boolean;
   sku?: string;
   sellerSku?: string | null;
@@ -2013,88 +2017,43 @@ export async function setHomepageProductVisibility(
   return { hidden: options.hidden, version: nextVersion };
 }
 
-function appendCollectionDispatchAndPriceFilters(
-  filters: PublicCatalogueFilters,
-  catalogue: Awaited<ReturnType<typeof publicCatalogueQuery>>,
-  conditions: string[],
-  bindings: Array<string | number>,
-) {
+type PublicQuery = Awaited<ReturnType<typeof publicCatalogueQuery>>;
+
+const productSource = `FROM products
+  INNER JOIN seller_profiles ON seller_profiles.id = products.seller_id
+  INNER JOIN categories ON categories.id = products.category_id`;
+
+/** Counts, pages, suggested alternatives and independent listings share the exact
+ * same visibility, terms, price, stock and search criteria. */
+function publishedFilters(database: D1Database, filters: PublicCatalogueFilters, catalogue: PublicQuery) {
+  const search = productSearch(database, filters.query);
+  const price = catalogue.price('products', search.colours);
+  const conditions = ["products.status='published'", publicProductVisibility('products', catalogue.now), 'categories.is_active=1'];
+  const bindings: Array<string | number> = [];
   if (filters.productIds !== undefined) {
     const ids = [...new Set(filters.productIds)];
     if (ids.length > 24) throw new RangeError('A collection may contain up to 24 products.');
     conditions.push(ids.length ? `products.id IN (${ids.map(() => '?').join(', ')})` : '1 = 0');
     bindings.push(...ids);
   }
-  if (filters.maximumPricePaisa !== undefined) {
-    if (!Number.isSafeInteger(filters.maximumPricePaisa) || filters.maximumPricePaisa < 0 || filters.maximumPricePaisa > 100_000_000_000)
-      throw new RangeError('Maximum price must be valid integer paisa.');
-    conditions.push(`${catalogue.price()} <= ?`);
-    bindings.push(filters.maximumPricePaisa);
+  for (const [name, value, operator] of [['Minimum', filters.minimumPricePaisa, '>='], ['Maximum', filters.maximumPricePaisa, '<=']] as const) {
+    if (value === undefined) continue;
+    if (!Number.isSafeInteger(value) || value < 0 || value > 100_000_000_000)
+      throw new RangeError(`${name} price must be valid integer paisa.`);
+    conditions.push(`${price} ${operator} ?`);
+    bindings.push(value);
   }
   if (filters.readyToDispatch) {
     conditions.push(`(products.made_to_order = 0 AND products.preparation_days = 0
-      AND ${catalogue.stock()} > 0 AND (${catalogue.purchasable()}))`);
+      AND ${catalogue.stock('products', search.colours)} > 0 AND (${catalogue.purchasable('products', search.colours)}))`);
   }
-}
-
-export async function listPublishedProducts(
-  database: D1Database,
-  filters: PublicCatalogueFilters = {},
-  request = new PublicCatalogueRequest(database),
-): Promise<readonly PublicProductRow[]> {
-  const catalogue = await request.read(database);
-  const limit = filters.limit ?? 60;
-  if (!Number.isInteger(limit) || limit < 1 || limit > 120) {
-    throw new RangeError(
-      'Catalogue limit must be an integer from 1 through 120.',
-    );
-  }
-  const page = filters.page ?? 1;
-  if (!Number.isInteger(page) || page < 1 || page > 10_000)
-    throw new RangeError('Catalogue page must be a positive integer.');
-  const sort = filters.sort ?? 'newest';
-  const orderBy = {
-    relevance: 'products.published_at DESC, products.id ASC',
-    newest: 'products.published_at DESC, products.id ASC',
-    'price-low': `${catalogue.price()} IS NULL, ${catalogue.price()} ASC, products.id ASC`,
-    'price-high': `${catalogue.price()} DESC, products.id ASC`,
-    name: 'products.name_en COLLATE NOCASE ASC, products.id ASC',
-  }[sort];
-  if (!orderBy) throw new RangeError('Catalogue sort is invalid.');
-  const conditions = [
-    `${publicProductVisibility()}`,
-    `categories.is_active = 1`,
-  ];
-  const bindings: Array<string | number> = [];
-  if (filters.minimumPricePaisa !== undefined) {
-    if (!Number.isSafeInteger(filters.minimumPricePaisa) || filters.minimumPricePaisa < 0 || filters.minimumPricePaisa > 100_000_000_000)
-      throw new RangeError('Minimum price must be valid integer paisa.');
-    conditions.push(`${catalogue.price()} >= ?`);
-    bindings.push(filters.minimumPricePaisa);
-  }
-  appendCollectionDispatchAndPriceFilters(filters, catalogue, conditions, bindings);
   if (filters.sellerId) {
     conditions.push('products.seller_id = ?');
     bindings.push(filters.sellerId);
   }
-  const query = filters.query?.trim().slice(0, 100);
-  if (query) {
-    const pattern = `%${escapeLike(query)}%`;
-    conditions.push(`(
-      products.name_en LIKE ? ESCAPE '\\' OR products.name_ne LIKE ? ESCAPE '\\'
-      OR products.description_en LIKE ? ESCAPE '\\' OR products.description_ne LIKE ? ESCAPE '\\'
-      OR products.producer LIKE ? ESCAPE '\\' OR products.materials LIKE ? ESCAPE '\\'
-      OR seller_profiles.trading_name LIKE ? ESCAPE '\\'
-    )`);
-    bindings.push(
-      pattern,
-      pattern,
-      pattern,
-      pattern,
-      pattern,
-      pattern,
-      pattern,
-    );
+  if (search.query) {
+    conditions.push(search.predicate);
+    bindings.push(...search.bindings);
   }
   const categorySlugs = [...new Set(filters.categorySlugs ?? [])].slice(0, 10);
   if (categorySlugs.length > 0) {
@@ -2114,6 +2073,66 @@ export async function listPublishedProducts(
     )`);
     bindings.push(...occasionSlugs);
   }
+  return {
+    withClause: catalogue.withClause + (search.cte ? ', ' + search.cte : ''),
+    source: `${productSource} ${search.join} WHERE ${conditions.join(' AND ')}`,
+    search, price, bindings,
+  };
+}
+
+export async function countPublishedProducts(
+  database: D1Database,
+  filters: Omit<PublicCatalogueFilters, 'limit' | 'page' | 'sort'> = {},
+  request = new PublicCatalogueRequest(database),
+): Promise<number> {
+  const query = publishedFilters(database, filters, await request.read(database));
+  const row = await database.prepare(`${query.withClause} SELECT COUNT(*) AS count ${query.source}`)
+    .bind(...query.search.cteBindings, ...query.bindings).first<{ count: number }>();
+  return row?.count ?? 0;
+}
+
+export async function listPublishedProducts(
+  database: D1Database,
+  filters: PublicCatalogueFilters = {},
+  request = new PublicCatalogueRequest(database),
+): Promise<readonly PublicProductRow[]> {
+  return (await publishedResults(database, filters, request, false)).products;
+}
+
+export function readPublishedPage(
+  database: D1Database,
+  filters: PublicCatalogueFilters,
+  request = new PublicCatalogueRequest(database),
+) {
+  return publishedResults(database, filters, request, true);
+}
+
+async function publishedResults(
+  database: D1Database,
+  filters: PublicCatalogueFilters,
+  request: PublicCatalogueRequest,
+  withTotal: boolean,
+): Promise<{ total: number; products: readonly PublicProductRow[] }> {
+  const catalogue = await request.read(database);
+  const { withClause, source, search, price, bindings } = publishedFilters(database, filters, catalogue);
+  const limit = filters.limit ?? 60;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 120) {
+    throw new RangeError(
+      'Catalogue limit must be an integer from 1 through 120.',
+    );
+  }
+  const page = filters.page ?? 1;
+  if (!Number.isInteger(page) || page < 1 || page > 10_000)
+    throw new RangeError('Catalogue page must be a positive integer.');
+  const sort = filters.sort ?? 'newest';
+  const orderBy = {
+    relevance: 'products.published_at DESC, products.id ASC',
+    newest: 'products.published_at DESC, products.id ASC',
+    'price-low': `${price} IS NULL, ${price} ASC, products.id ASC`,
+    'price-high': `${price} DESC, products.id ASC`,
+    name: 'products.name_en COLLATE NOCASE ASC, products.id ASC',
+  }[sort];
+  if (!orderBy) throw new RangeError('Catalogue sort is invalid.');
   const promotionOrder =
     sort === 'newest'
       ? `CASE WHEN EXISTS (
@@ -2124,24 +2143,36 @@ export async function listPublishedProducts(
       AND featured_promotion.ends_at > ?
   ) THEN 0 ELSE 1 END, `
       : '';
-  if (sort === 'newest') bindings.push(catalogue.now, catalogue.now);
-  const relevanceOrder = sort === 'relevance' && query
-    ? `CASE WHEN LOWER(products.name_en) = LOWER(?) OR LOWER(products.name_ne) = LOWER(?) THEN 0
-      WHEN products.name_en LIKE ? ESCAPE '!' OR products.name_ne LIKE ? ESCAPE '!' THEN 1
-      WHEN products.name_en LIKE ? ESCAPE '!' OR products.name_ne LIKE ? ESCAPE '!' THEN 2 ELSE 3 END, `
-    : '';
-  if (relevanceOrder && query) {
-    const escaped = query.replace(/[!%_]/g, '!$&');
-    bindings.push(query, query, escaped + '%', escaped + '%', '%' + escaped + '%', '%' + escaped + '%');
-  }
+  const relevance = sort === 'relevance' && search.query;
+  const order = promotionOrder + (relevance ? search.titleRank + ', ' : '') + orderBy;
+  const orderValues = sort === 'newest' ? [catalogue.now, catalogue.now] : relevance ? search.rankBindings : [];
+  const offset = (page - 1) * limit;
+
+  // Rank IDs only. The expensive permission checks, media and descriptions are
+  // projected only for this page. Clamp a stale page link to the last page.
+  const colour = search.colours ? 'colour.valueId' : 'NULL';
+  const selection = withTotal
+    ? `, ranked_products AS (
+        SELECT products.id, ${colour} AS colourId, COUNT(*) OVER () AS total,
+          ROW_NUMBER() OVER (ORDER BY ${order}) AS rowNumber ${source}
+      ), selected_products AS (
+        SELECT * FROM ranked_products
+        WHERE rowNumber > CASE WHEN total <= ? THEN total-1-((total-1) % ?) ELSE ? END
+        ORDER BY rowNumber LIMIT ?
+      )` : '';
+  const values = withTotal
+    ? [...orderValues, ...bindings, offset, limit, offset, limit]
+    : [...bindings, ...orderValues, limit, offset];
   const result = await database
-    .prepare(
-      `${catalogue.withClause} SELECT ${publicSellingIdentityColumns(catalogue.now)}, ${publicOfferQueryColumns(catalogue)}, CASE WHEN ${catalogue.purchasable()} THEN 1 ELSE 0 END AS purchasable, products.id, products.slug, products.name_en AS nameEn,
+    .prepare(`${withClause}${selection}
+      SELECT ${withTotal ? 'selected_products.total, selected_products.colourId' : `${colour} AS colourId`},
+        ${publicSellingIdentityColumns(catalogue.now)}, ${publicOfferQueryColumns(catalogue)},
+        products.id, products.slug, products.name_en AS nameEn,
         products.seller_id AS sellerId,
         products.name_ne AS nameNe, products.description_en AS descriptionEn,
-        ${catalogue.price()} AS pricePaisa,
+        products.price_paisa AS pricePaisa,
         products.compare_at_price_paisa AS compareAtPricePaisa,
-        ${catalogue.stock()} AS inventoryQuantity,
+        products.inventory_quantity AS inventoryQuantity,
         products.producer, products.country_of_origin AS countryOfOrigin,
         products.origin_evidence_status AS originEvidenceStatus, products.origin_evidence_reference AS originEvidenceReference,
         products.materials, products.origin_story AS originStory, products.dimensions,
@@ -2156,80 +2187,39 @@ export async function listPublishedProducts(
         products.expires_at AS expiresAt,
         ${publicProfileFieldSql('publicName')} AS tradingName,
         categories.name_en AS categoryName,
-        (SELECT product_media.id FROM product_media
-          WHERE product_media.product_id = products.id AND ${currentProductMediaSql('product_media')}
-          ORDER BY ${currentProductMediaOrder('product_media')} ASC LIMIT 1) AS primaryMediaId
-       FROM products
-       INNER JOIN seller_profiles ON seller_profiles.id = products.seller_id
-       INNER JOIN categories ON categories.id = products.category_id
-       WHERE ${conditions.join('\n         AND ')}
-       ORDER BY ${promotionOrder}${relevanceOrder}${orderBy} LIMIT ? OFFSET ?`,
-    )
-    .bind(...bindings, limit, (page - 1) * limit)
-    .all<PublicProductRow & PublicOfferQueryFields>();
-  return attachPublicOfferRows(database,result.results.map(product=>publicProductDetails(product)),catalogue);
-}
-
-export async function countPublishedProducts(
-  database: D1Database,
-  filters: Omit<PublicCatalogueFilters, 'limit' | 'page' | 'sort'> = {},
-  request = new PublicCatalogueRequest(database),
-): Promise<number> {
-  const catalogue = await request.read(database);
-  const conditions = [
-    `${publicProductVisibility()}`,
-    `categories.is_active = 1`,
-  ];
-  const bindings: Array<string | number> = [];
-  if (filters.minimumPricePaisa !== undefined) {
-    if (!Number.isSafeInteger(filters.minimumPricePaisa) || filters.minimumPricePaisa < 0 || filters.minimumPricePaisa > 100_000_000_000)
-      throw new RangeError('Minimum price must be valid integer paisa.');
-    conditions.push(`${catalogue.price()} >= ?`);
-    bindings.push(filters.minimumPricePaisa);
+        ${searchPhotoSql(database)} AS primaryMediaId
+        ${withTotal
+          ? `${productSource} INNER JOIN selected_products ON selected_products.id=products.id ORDER BY selected_products.rowNumber`
+          : `${source} ORDER BY ${order} LIMIT ? OFFSET ?`}`)
+    .bind(...search.cteBindings, ...values)
+    .all<PublicProductRow & PublicOfferQueryFields & { total?: number; colourId: string | null }>();
+  // Mapped listings get their actual price, stock and purchase permissions in
+  // the shared offer batch. Unmapped listings use the product's own facts.
+  const products = await attachPublicOfferRows(database, result.results.map(({ total: _total, ...product }) =>
+    publicProductDetails({ ...product, purchasable: Boolean(product.sourceOrderingAllowed) })), catalogue);
+  const cards: PublicProductRow[] = [];
+  for (const { colourId, ...product } of products) {
+    if (!colourId) {
+      cards.push(product);
+      continue;
+    }
+    const set = product.offerSet;
+    const axis = set && detailOption(set.axes, 'colour');
+    const choice = axis?.values.find(value => value.id === colourId);
+    if (!axis || !choice || !set) continue;
+    const offers = set.offers.filter(offer => offer.selection.some(item => item.axisId === axis.id && item.valueId === choice.id));
+    if (!offers.length) continue;
+    const display = summarizePublicOffers(offers);
+    const available = offers.filter(offer => offer.orderable);
+    const picture = available.find(offer => offer.hasMatchedPhoto) ?? offers.find(offer => offer.hasMatchedPhoto);
+    cards.push({
+      ...product, matchedColour: choice, primaryMediaId: picture?.mediaId ?? null,
+      pricePaisa: display.pricePaisa, priceFrom: display.from, maximumPricePaisa: display.maximumPricePaisa,
+      compareAtPricePaisa: display.compareAtPricePaisa, purchasable: available.length > 0,
+      inventoryQuantity: available.reduce((sum, offer) => sum + offer.available, 0),
+    });
   }
-  appendCollectionDispatchAndPriceFilters(filters, catalogue, conditions, bindings);
-  if (filters.sellerId) {
-    conditions.push('products.seller_id = ?');
-    bindings.push(filters.sellerId);
-  }
-  const query = filters.query?.trim().slice(0, 100);
-  if (query) {
-    const pattern = `%${escapeLike(query)}%`;
-    conditions.push(`(products.name_en LIKE ? ESCAPE '\\' OR products.name_ne LIKE ? ESCAPE '\\'
-      OR products.description_en LIKE ? ESCAPE '\\' OR products.description_ne LIKE ? ESCAPE '\\'
-      OR products.producer LIKE ? ESCAPE '\\' OR products.materials LIKE ? ESCAPE '\\'
-      OR seller_profiles.trading_name LIKE ? ESCAPE '\\')`);
-    bindings.push(
-      pattern,
-      pattern,
-      pattern,
-      pattern,
-      pattern,
-      pattern,
-      pattern,
-    );
-  }
-  const categorySlugs = [...new Set(filters.categorySlugs ?? [])].slice(0, 10);
-  if (categorySlugs.length) {
-    conditions.push(
-      `categories.slug IN (${categorySlugs.map(() => '?').join(', ')})`,
-    );
-    bindings.push(...categorySlugs);
-  }
-  const occasionSlugs = [...new Set(filters.occasionSlugs ?? [])].slice(0, 11);
-  if (occasionSlugs.length) {
-    conditions.push(
-      `EXISTS (SELECT 1 FROM product_occasions INNER JOIN occasions ON occasions.id = product_occasions.occasion_id WHERE product_occasions.product_id = products.id AND occasions.is_active = 1 AND occasions.slug IN (${occasionSlugs.map(() => '?').join(', ')}))`,
-    );
-    bindings.push(...occasionSlugs);
-  }
-  const row = await database
-    .prepare(
-      `${catalogue.withClause} SELECT COUNT(*) AS count FROM products INNER JOIN seller_profiles ON seller_profiles.id = products.seller_id INNER JOIN categories ON categories.id = products.category_id WHERE ${conditions.join(' AND ')}`,
-    )
-    .bind(...bindings)
-    .first<{ count: number }>();
-  return row?.count ?? 0;
+  return { products: cards, total: result.results[0]?.total ?? cards.length };
 }
 
 export async function getPublishedProductBySlug(

@@ -32,6 +32,7 @@ export function usePaymentAttempt(options:Options){
  const [pending,setPending]=useState(()=>restored(options)),pendingRef=useRef(pending),[busy,setBusy]=useState(false),busyRef=useRef(false),[message,setMessage]=useState(''),[denied,setDenied]=useState(false),active=useRef(true);
  useLayoutEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
  const {storageKey}=options;
+ const [incompleteUpload,setIncompleteUpload]=useState<string|null>(null);
  useEffect(()=>{try{const saved=pendingRef.current;sessionStorage.setItem(storageKey,JSON.stringify(saved?persisted(saved):null));if(!saved)sessionStorage.removeItem(storageKey);}catch{/* Original opaque reference and private bytes remain in RAM. */}},[storageKey]);
  function update(next:Pending|null){pendingRef.current=next;setPending(next);try{if(next)sessionStorage.setItem(storageKey,JSON.stringify(persisted(next)));else sessionStorage.removeItem(storageKey);}catch{/* Keep the same in-memory attempt and never reconstruct it after a reload. */}}
  async function responseBody(response:Response){
@@ -47,7 +48,9 @@ export function usePaymentAttempt(options:Options){
  async function recover(){
   if(busyRef.current||!active.current)return null;const attempt=pendingRef.current;if(!attempt)return null;
   if(!attempt.reference||attempt.blocked){setMessage('The original reference is unreadable or belongs to another account. Its outcome remains unconfirmed.');return null;}
-  busyRef.current=true;setBusy(true);try{const outcome=await lookup(attempt.reference);if(!active.current)return null;if(outcome)return recorded(outcome);setDenied(false);setMessage('The original outcome remains unconfirmed. Keep this reference; no replacement request has been created.');return null;}catch(error){if(active.current)setMessage(error instanceof Error?error.message:'The original outcome remains unconfirmed.');return null;}finally{busyRef.current=false;if(active.current)setBusy(false);}
+  busyRef.current=true;setBusy(true);try{const outcome=await lookup(attempt.reference);if(!active.current)return null;if(outcome)return recorded(outcome);
+   if(options.action==='upload'&&!attempt.body&&!attempt.unclaimed)setIncompleteUpload(attempt.reference.requestId);
+   setDenied(false);setMessage('The original outcome remains unconfirmed. Keep this reference; no replacement request has been created.');return null;}catch(error){if(active.current)setMessage(error instanceof Error?error.message:'The original outcome remains unconfirmed.');return null;}finally{busyRef.current=false;if(active.current)setBusy(false);}
  }
  async function send(create:(requestId:string)=>string|FormData){
   if(busyRef.current||denied||!active.current)return null;let attempt=pendingRef.current;if(attempt&&!attempt.body){setMessage('Check the original saved outcome. Private request values are not restored after reload.');return null;}
@@ -60,5 +63,31 @@ export function usePaymentAttempt(options:Options){
    const outcome=await lookup(reference);if(!active.current)return null;if(!outcome)throw new Error('The original outcome remains unconfirmed.');return recorded(outcome);
   }catch(error){if(active.current){const retained=pendingRef.current;if(retained&&dispatched)update({...retained,unknown:true});setMessage(error instanceof Error?error.message:'The original outcome remains unconfirmed.');}return null;}finally{busyRef.current=false;if(active.current)setBusy(false);}
  }
- return{pending:pending!==null,canRetry:!!pending?.body,busy,message,setMessage,denied,send,recover};
+ // A reload can lose the local file after private storage succeeded. Resume only
+ // the checked, actor-bound upload. Never reconstruct a claim or create a new ID.
+ function resumable(attempt:Pending|null) {
+  return options.action==='upload'&&!denied&&attempt&&!attempt.blocked&&!attempt.unclaimed&&
+    !attempt.body&&attempt.reference?.requestId===incompleteUpload ? attempt.reference : null;
+ }
+ async function resumeUpload(){
+  const reference=resumable(pendingRef.current);
+  if(!reference||busyRef.current||!active.current)return null;
+  busyRef.current=true;setBusy(true);setMessage('');
+  try{
+   const body=new FormData();
+   body.set('requestId',reference.requestId);
+   const response=await fetch(options.endpoint,{method:'POST',headers:{[ACTOR_INTENT_HEADER]:options.actorId},body});
+   await responseBody(response);
+   if(!active.current)return null;
+   const outcome=await lookup(reference);
+   if(!active.current)return null;
+   if(outcome)return recorded(outcome);
+   setMessage('We could not find the saved receipt.');
+   return null;
+  }catch(error){
+   if(active.current)setMessage(error instanceof Error?error.message:'We could not confirm the receipt. Please check again.');
+   return null;
+  }finally{busyRef.current=false;if(active.current)setBusy(false);}
+ }
+ return{canResumeUpload:!!resumable(pending),resumeUpload,pending:pending!==null,canRetry:!!pending?.body,busy,message,setMessage,denied,send,recover};
 }

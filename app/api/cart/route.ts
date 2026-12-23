@@ -1,5 +1,8 @@
 import {addOfferCartLine,type UpdateOfferCartChoice} from '@/lib/cart/offer-cart';
 import { env } from 'cloudflare:workers';
+import { savedQuantity, startBuyNow } from '@/lib/cart/buy-now';
+import { buyNowCartHash, checkoutCartHash, isBuyNowReference } from '@/lib/cart/checkout-scope';
+import { consumePublicRequestRateLimit, rateLimitJson } from '@/lib/http/rate-limit';
 import { companySaleTarget } from '@/lib/checkout/company-sale-sql';
 
 import { recordRequestTrafficEvent } from '@/lib/analytics/request';
@@ -90,6 +93,17 @@ async function buyerIdForCart() {
 }
 
 export async function GET(request: Request): Promise<Response> {
+  const buyNow = new URL(request.url).searchParams.get('buyNow');
+  if (buyNow !== null) {
+    const token = readCookie(request, CART_COOKIE);
+    const scopedHash = token && await checkoutCartHash(token, request);
+    if (!scopedHash) return json({ error: 'Open the product and choose Buy now again.' }, 409);
+    const db = database();
+    const cart = await getCart(db, scopedHash, await buyerIdForCart());
+    const inCartQuantity = cart.items.length
+      ? await savedQuantity(db, await hashOpaqueToken(token), cart.items[0]) : 0;
+    return json({ ...cart, buyNow, inCartQuantity });
+  }
   const identity = await cartIdentity(request);
   return json(await getCart(database(), identity.hash, await buyerIdForCart()), 200, identity.cookie);
 }
@@ -97,11 +111,13 @@ export async function GET(request: Request): Promise<Response> {
 export async function POST(request: Request): Promise<Response> {
   if (!isTrustedMutationRequest(request))
     return rejectedOrigin(request);
+  if (new URL(request.url).searchParams.has('buyNow'))
+    return json({ error: 'Open the product to change a Buy now order.' }, 400);
   const identity = await cartIdentity(request);
   try {
     const submitted: unknown = await request.json();
     if (!submitted || typeof submitted !== 'object' || Array.isArray(submitted) ||
-      Object.keys(submitted).some(key=>!['productId','quantity','offerId','versionId','publicVersionId','pricePaisa','requestId'].includes(key)))
+      Object.keys(submitted).some(key=>!['productId','quantity','offerId','versionId','publicVersionId','pricePaisa','requestId','buyNow'].includes(key)))
       return json({ error: 'Choose a product, an exact option when required, and its quantity.' }, 400, identity.cookie);
     const body = submitted as Record<string, unknown>;
     const productId = typeof body.productId === 'string' ? body.productId : '';
@@ -112,12 +128,33 @@ export async function POST(request: Request): Promise<Response> {
         identity.cookie,
       );
     const db = database();
-    const offered=Object.hasOwn(body,'offerId');
-    if(!offered&&Object.keys(body).some(key=>!['productId','quantity'].includes(key)))return json({error:'An exact offer is required for these cart fields.'},400,identity.cookie);
+    const offered = Object.hasOwn(body, 'offerId');
+    const reference = body.buyNow;
+    const allowed = reference === undefined ? ['productId', 'quantity'] : ['productId', 'quantity', 'pricePaisa', 'buyNow'];
+    if (!offered && Object.keys(body).some(key => !allowed.includes(key)))
+      return json({ error: 'An exact offer is required for these cart fields.' }, 400, identity.cookie);
     if(offered&&(typeof body.offerId!=='string'||typeof body.versionId!=='string'||(typeof body.publicVersionId!=='string'&&body.publicVersionId!==null)||typeof body.pricePaisa!=='number'||typeof body.quantity!=='number'||typeof body.requestId!=='string'))return json({error:'Review the exact option and its current price.'},400,identity.cookie);
     const buyerId=offered ? await buyerIdForCart() : null;
     const now=Date.now();
-    if(offered)await addOfferCartLine(db,identity.hash,{productId,offerId:body.offerId as string,versionId:body.versionId as string,publicVersionId:body.publicVersionId as string|null,pricePaisa:body.pricePaisa as number,quantity:body.quantity as number,requestId:body.requestId as string},now,buyerId);
+    const choice = offered ? { productId, offerId: body.offerId as string, versionId: body.versionId as string,
+      publicVersionId: body.publicVersionId as string | null, pricePaisa: body.pricePaisa as number,
+      quantity: body.quantity as number, requestId: body.requestId as string } : null;
+    if (reference !== undefined) {
+      if (!isBuyNowReference(reference) || (choice && choice.requestId !== reference) ||
+          typeof body.pricePaisa !== 'number' || typeof body.quantity !== 'number')
+        return json({ error: 'Check your choice, price and quantity again.' }, 400, identity.cookie);
+      // Establish the anonymous cookie before the first write. If that reply
+      // never reaches the browser, there is no orphan checkout to duplicate.
+      if (identity.cookie) return json({ confirmCookie: true }, 202, identity.cookie);
+      const rate = await consumePublicRequestRateLimit(db, request, {
+        scope: 'buy-now', limit: 30, windowMs: 60_000,
+      });
+      if (!rate.allowed) return rateLimitJson(rate);
+      await startBuyNow(db, await buyNowCartHash(identity.hash, reference),
+        choice ?? { productId, pricePaisa: body.pricePaisa, quantity: body.quantity }, now, buyerId);
+      return json({ buyNow: reference }, 200, identity.cookie);
+    }
+    if (choice) await addOfferCartLine(db, identity.hash, choice, now, buyerId);
     const cart=offered?await getCart(db,identity.hash,buyerId):await addCartItem(db,identity.hash,productId,parseQuantity(body.quantity),now);
     const response = json(cart, 200, identity.cookie);
     try {
@@ -149,6 +186,8 @@ export async function POST(request: Request): Promise<Response> {
 export async function PATCH(request: Request): Promise<Response> {
   if (!isTrustedMutationRequest(request))
     return rejectedOrigin(request);
+  if (new URL(request.url).searchParams.has('buyNow'))
+    return json({ error: 'Open the product to change a Buy now order.' }, 400);
   const identity = await cartIdentity(request);
   try {
     const submitted:unknown=await request.json();if(!submitted||typeof submitted!=='object'||Array.isArray(submitted)||Object.keys(submitted).some(key=>!['itemId','quantity','revision','requestId','refresh'].includes(key)))return json({error:'Use the saved cart line and current quantity.'},400,identity.cookie);
@@ -188,6 +227,8 @@ export async function PATCH(request: Request): Promise<Response> {
 export async function DELETE(request: Request): Promise<Response> {
   if (!isTrustedMutationRequest(request))
     return rejectedOrigin(request);
+  if (new URL(request.url).searchParams.has('buyNow'))
+    return json({ error: 'Open the product to change a Buy now order.' }, 400);
   const identity = await cartIdentity(request);
   try {
     const body = (await request.json()) as Record<string, unknown>;

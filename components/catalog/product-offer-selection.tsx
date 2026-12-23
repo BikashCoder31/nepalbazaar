@@ -1,99 +1,82 @@
 'use client';
-import {createContext,useContext,useId,useMemo,useState,useSyncExternalStore,type ReactNode} from 'react';
-import {notifyPublicCartStorage,usePublicCartStorage} from '@/hooks/use-public-cart-storage';
-import {readPendingOfferCartAction} from '@/lib/cart/public-cart-reference';
-import type {PublicOffer,PublicOfferSet} from '@/lib/products/public-offers';
-import {ProductDiscount} from './product-discount';
-import { colourSwatch, detailOption } from '@/lib/products/guided-product-details';
-type Choice={valueId:string;name:string;value:string};
-type Choices=Record<string,Choice>;
-interface Selection {set:PublicOfferSet|null;selected:PublicOffer|null;choices:Choices;choose:(axisId:string,valueId:string)=>void;clear:()=>void;hydrated:boolean;retainedOfferId:string|null;busy:boolean;setBusy:(busy:boolean)=>void;}
 
-function matchesChoices(offer: PublicOffer, choices: Choices) {
-  return Object.entries(choices).every(([axisId, choice]) =>
-    offer.selection.some(entry => entry.axisId === axisId && entry.valueId === choice.valueId),
-  );
-}
+import { createContext, useContext, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Check } from 'lucide-react';
+import { notifyPublicCartStorage, usePublicCartStorage } from '@/hooks/use-public-cart-storage';
+import { readPendingOfferCartAction } from '@/lib/cart/public-cart-reference';
+import {
+  chooseOption, currentSelection, optionChoices, restoreSelection, selectionSummary,
+  type BuyerSelection, type RequestedChoice,
+} from '@/lib/products/buyer-offer-selection';
+import { colourSwatch, detailOption, sizeGuideEntry } from '@/lib/products/guided-product-details';
+import type { PublicOfferSet } from '@/lib/products/public-offers';
+import { packedWeightLabel } from '@/lib/shipping/packed-weight';
+import { formatPaisaExact } from '@/lib/marketplace/money-display';
+import { ProductDiscount } from './product-discount';
 
-function keepCompatibleChoices(set: PublicOfferSet, choices: Choices, axisId: string) {
-  const newest = { [axisId]: choices[axisId] };
-  const candidates = set.offers.filter(offer => matchesChoices(offer, newest));
-  if (!candidates.length || candidates.some(offer => matchesChoices(offer, choices))) return choices;
+type Selection = BuyerSelection & ReturnType<typeof selectionSummary> & {
+  set: PublicOfferSet | null;
+  choose: (axisId: string, valueId: string) => void;
+  clear: () => void;
+  hydrated: boolean;
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+  quantity: number;
+  setQuantity: (quantity: number) => void;
+};
 
-  // Keep the newest choice and as many of the buyer's other picks as can be bought together.
-  // Leave cleared fields for the buyer to choose, even when only one value fits.
-  let compatible = newest;
-  let bestScore = -1;
-  for (const offer of candidates) {
-    const kept = offer.selection.filter(entry => choices[entry.axisId]?.valueId === entry.valueId);
-    const score = kept.length + (offer.orderable ? set.axes.length : 0);
-    if (score <= bestScore) continue;
-    compatible = Object.fromEntries(kept.map(entry => [entry.axisId, choices[entry.axisId]]));
-    bestScore = score;
-  }
-  return compatible;
-}
-
-function optionChoices(set: PublicOfferSet, axis: PublicOfferSet['axes'][number], choices: Choices, showStock: boolean) {
-  const otherChoices = { ...choices };
-  delete otherChoices[axis.id];
-  return axis.values.flatMap(value => {
-    const offers = set.offers.filter(offer =>
-      offer.selection.some(entry => entry.axisId === axis.id && entry.valueId === value.id),
-    );
-    if (!offers.length) return [];
-    const matching = offers.filter(offer => matchesChoices(offer, otherChoices));
-    const statusOffers = matching.length ? matching : offers;
-    const available = !showStock || statusOffers.some(offer => offer.orderable);
-    const soldOut = !available && statusOffers.every(offer => offer.availability === 'out_of_stock');
-    return [{ ...value, fits: matching.length > 0, available, note: available ? '' : soldOut ? 'Sold out' : 'Unavailable to order' }];
-  });
-}
-
-function ProductOptionField({ set, axis, context, swatches, showStock }: {
+function ProductOptionField({ set, axis, context, showStock }: {
   set: PublicOfferSet;
   axis: PublicOfferSet['axes'][number];
   context: Selection;
-  swatches: boolean;
   showStock: boolean;
 }) {
   const choice = context.choices[axis.id];
   const options = optionChoices(set, axis, context.choices, showStock);
   const available = options.filter(value => value.fits && value.available);
   const unavailable = options.filter(value => value.fits && !value.available);
-  const alternatives = options.filter(value => !value.fits);
+  const alternatives = options.filter(value => !value.fits && !value.disabled);
+  const notOffered = options.filter(value => value.disabled);
   const retained = choice && !options.some(value => value.id === choice.valueId);
   const hintId = useId();
   const showHint = !choice && available.length > 0 && available.length <= 4 && available.length < options.length;
   const label = axis.label.toLowerCase();
+  const swatches = Boolean(detailOption([axis], 'colour'));
+  const sizes = Boolean(detailOption([axis], 'size')) && set.axes.length <= 2 && options.length <= 8;
 
-  if (swatches) {
+  if (swatches || sizes) {
     return (
       <fieldset className="min-w-0 space-y-2">
         <legend className="text-sm font-semibold">{axis.label}</legend>
         <div className="flex flex-wrap gap-2">
-          {[...available, ...unavailable, ...alternatives].map(value => (
-            <button
-              key={value.id}
-              type="button"
-              aria-pressed={choice?.valueId === value.id}
-              aria-label={value.fits ? undefined : [value.label, value.note, 'Changes your other choices'].filter(Boolean).join(' · ')}
-              onClick={() => context.choose(axis.id, value.id)}
-              className={'inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg border px-2.5 text-left text-sm aria-pressed:border-[#14213D] aria-pressed:bg-[#F6F1E8] ' + (value.fits ? '' : 'border-dashed text-muted-foreground')}
-            >
-              <span className="size-4 shrink-0 rounded-full border border-[#D7C4A9]" aria-hidden="true" style={{ background: colourSwatch(value.label) }} />
-              <span className="wrap-break-word">{value.label}{value.note ? ' · ' + value.note : ''}</span>
-            </button>
-          ))}
+          {options.map(value => {
+            const pressed = choice?.valueId === value.id;
+            return (
+              <button
+                key={value.id}
+                type="button"
+                aria-pressed={pressed}
+                disabled={value.disabled || (sizes && !value.available)}
+                onClick={() => context.choose(axis.id, value.id)}
+                className="inline-flex min-h-11 min-w-16 max-w-full items-center justify-center gap-2 rounded-lg border border-[#cfbea7] bg-[#fffdf9] px-3 py-1 text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:border-dashed disabled:bg-muted disabled:text-muted-foreground aria-pressed:border-[#14213D] aria-pressed:bg-[#edf4fb] aria-pressed:ring-1 aria-pressed:ring-[#14213D]"
+              >
+                {swatches && <span className="size-4 shrink-0 rounded-full border border-[#D7C4A9]" aria-hidden="true" style={{ background: colourSwatch(value.label) }} />}
+                <span className="wrap-anywhere">
+                  <span className="font-semibold">{value.label}</span>
+                  {value.note && <span className="block text-xs">{value.note}</span>}
+                </span>
+                {pressed && <Check aria-hidden="true" className="size-4 shrink-0" />}
+              </button>
+            );
+          })}
         </div>
         {retained ? <p className="text-sm text-muted-foreground">{choice.value} is no longer offered.</p> : null}
-        {alternatives.length ? <p className="text-sm text-muted-foreground">Colours with dashed borders change your other choices.</p> : null}
       </fieldset>
     );
   }
 
   const renderOption = (value: (typeof options)[number]) => (
-    <option key={value.id} value={value.id}>{value.label}{value.note ? ' · ' + value.note : ''}</option>
+    <option key={value.id} value={value.id} disabled={value.disabled}>{value.label}{value.note ? ' · ' + value.note : ''}</option>
   );
 
   return (
@@ -107,12 +90,13 @@ function ProductOptionField({ set, axis, context, swatches, showStock }: {
         className="mt-1 block min-h-11 w-full rounded-lg border bg-background px-3"
       >
         <option value="">Choose {label}</option>
-        {retained ? <option value={choice.valueId}>{choice.value} · No longer offered</option> : null}
-        {alternatives.length ? (
+        {retained ? <option value={choice.valueId} disabled>{choice.value} · No longer offered</option> : null}
+        {alternatives.length || notOffered.length ? (
           <>
             {available.length ? <optgroup label="Available with your choices">{available.map(renderOption)}</optgroup> : null}
             {unavailable.length ? <optgroup label="Currently unavailable">{unavailable.map(renderOption)}</optgroup> : null}
-            <optgroup label="Changes your other choices">{alternatives.map(renderOption)}</optgroup>
+            {alternatives.length ? <optgroup label="Changes your other choices">{alternatives.map(renderOption)}</optgroup> : null}
+            {notOffered.map(renderOption)}
           </>
         ) : options.map(renderOption)}
       </select>
@@ -121,80 +105,145 @@ function ProductOptionField({ set, axis, context, swatches, showStock }: {
   );
 }
 
-const OfferContext=createContext<Selection|null>(null);
-export function useProductOfferSelection(){return useContext(OfferContext);}
-const money=(value:number)=>new Intl.NumberFormat('en-NP',{style:'currency',currency:'NPR',maximumFractionDigits:2}).format(value/100);
-type ProviderProps={productId:string;offerSet:PublicOfferSet|null|undefined;children:ReactNode;preview?:boolean;initialOfferId?:string;phonePreview?:boolean};
-const subscribeQuery=(changed:()=>void)=>{window.addEventListener('popstate',changed);return()=>window.removeEventListener('popstate',changed);};
-const querySnapshot=()=>window.location.search;
-const serverQuerySnapshot=():undefined=>undefined;
-function restoredChoice(raw:string|null|undefined,search:string|undefined,offerSet:PublicOfferSet|null|undefined):{choices:Choices;retainedOfferId:string|null}{
- const empty={choices:{},retainedOfferId:null};
- if(raw===undefined||search===undefined)return empty;
- try{
-  const stored=JSON.parse(raw??'null'),saved=stored?.choices;
-  if(saved&&typeof saved==='object'&&!Array.isArray(saved)&&Object.keys(saved).length<=3&&Object.entries(saved).every(([id,v])=>id.length<=80&&v&&typeof v==='object'&&['valueId','name','value'].every(field=>{const value=(v as Record<string,unknown>)[field];return typeof value==='string'&&value.length<=160;})))return {choices:saved as Choices,retainedOfferId:typeof stored.offerId==='string'?stored.offerId:null};
-  const id=new URLSearchParams(search).get('offer'),offer=offerSet?.offers.find(row=>row.id===id);
-  return {retainedOfferId:id,choices:offer?Object.fromEntries(offer.selection.map(row=>[row.axisId,{valueId:row.valueId,name:row.name,value:row.value}])):{}};
- }catch{return empty;}
-}
-export function ProductOfferProvider(props:ProviderProps){return <ScopedProductOfferProvider key={props.productId} {...props}/>;}
-function ScopedProductOfferProvider({productId,offerSet,children,preview=false,initialOfferId,phonePreview=false}:ProviderProps){
- const [edited,setEdited]=useState<{choices:Choices;retainedOfferId:string|null}|null>(null),[sending,setBusy]=useState(false),key='hb:product-choice:'+productId;
- const raw=usePublicCartStorage(preview?null:key),pendingRaw=usePublicCartStorage(preview?null:'hb:cart-add:'+productId),search=useSyncExternalStore(subscribeQuery,querySnapshot,serverQuerySnapshot);
- const previewSearch=initialOfferId&&offerSet?.offers.some(offer=>offer.id===initialOfferId)?'?offer='+encodeURIComponent(initialOfferId):'';
- const restored=useMemo(()=>restoredChoice(preview?null:raw,preview?previewSearch:search,offerSet),[preview,previewSearch,raw,search,offerSet]);
- const {choices,retainedOfferId}=edited??restored,hydrated=preview||raw!==undefined&&search!==undefined&&pendingRaw!==undefined;
- const pending=useMemo(()=>preview?null:readPendingOfferCartAction(pendingRaw,productId),[preview,pendingRaw,productId]),busy=sending||Boolean(pending);
- const selected=useMemo(()=>{if(!offerSet||!hydrated||Object.keys(choices).length!==offerSet.axes.length)return null;return offerSet.offers.find(offer=>(!retainedOfferId||offer.id===retainedOfferId)&&offer.selection.every(choice=>choices[choice.axisId]?.valueId===choice.valueId))??null;},[offerSet,choices,hydrated,retainedOfferId]);
- function save(next:Choices){const offer=offerSet?.offers.find(row=>row.selection.length===Object.keys(next).length&&row.selection.every(choice=>next[choice.axisId]?.valueId===choice.valueId)),offerId=offer?.id??null;setEdited({choices:next,retainedOfferId:offerId});if(preview)return;try{sessionStorage.setItem(key,JSON.stringify({choices:next,offerId}));notifyPublicCartStorage(key);}catch{/* The visible choice still works when local storage is unavailable. */}}
- function choose(axisId: string, valueId: string) {
-  const axis = offerSet?.axes.find(row => row.id === axisId);
-  const value = axis?.values.find(row => row.id === valueId);
-  if (offerSet && axis && value) {
-    const next = { ...choices, [axisId]: { valueId, name: axis.label, value: value.label } };
-    save(keepCompatibleChoices(offerSet, next, axisId));
-  } else {
-    const next = { ...choices };
-    delete next[axisId];
-    save(next);
-  }
- }
- return <OfferContext.Provider value={{set:offerSet??null,selected,choices,choose,clear:()=>save({}),hydrated,retainedOfferId,busy,setBusy}}><div className={'mt-5 grid min-w-0 items-start gap-6 '+(phonePreview?'':'md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] md:gap-8 xl:gap-x-16')}>{children}</div></OfferContext.Provider>;
-}
-export function PhoneProductSummary({name,pricePaisa,from,purchasable}:{
- name:string;pricePaisa:number|null;from?:boolean;purchasable:boolean;
-}){
- const context=useProductOfferSelection();
- const set=context?.set, selected=context?.selected;
- const price=selected?selected.pricePaisa:set?set.display.pricePaisa:pricePaisa;
- const canOrder=set?set.orderable:purchasable;
- return <div className="mb-3 space-y-1 lg:hidden">
-  <h1 className="wrap-anywhere font-heading text-2xl font-semibold">{name}</h1>
-  {price!==null && <p className="text-xl font-bold">{!selected && (set?set.display.from:from)?'From ':''}{money(price)}</p>}
-  <p className="text-sm font-medium">{!canOrder?'This item can’t be ordered right now.'
-   :selected&&!selected.orderable?'Try another option.':set&&!selected?'Choose an available option below.':'Available to order'}</p>
- </div>;
+const OfferContext = createContext<Selection | null>(null);
+export function useProductOfferSelection() { return useContext(OfferContext); }
+
+const money = (value: number) => formatPaisaExact(value).replace(/\.00$/, '');
+
+type ProviderProps = {
+  productId: string;
+  offerSet: PublicOfferSet | null | undefined;
+  children: ReactNode;
+  preview?: boolean;
+  initialOfferId?: string;
+  initialColourId?: string;
+  phonePreview?: boolean;
+};
+const subscribeQuery = (changed: () => void) => {
+  window.addEventListener('popstate', changed);
+  return () => window.removeEventListener('popstate', changed);
+};
+const querySnapshot = () => window.location.search;
+const serverQuerySnapshot = (): undefined => undefined;
+
+export function ProductOfferProvider(props: ProviderProps) {
+  const search = useSyncExternalStore(subscribeQuery, querySnapshot, serverQuerySnapshot);
+  const query = !props.preview && search !== undefined ? new URLSearchParams(search) : null;
+  const offer = query ? query.get('offer') ?? undefined : props.initialOfferId;
+  const colour = query ? query.get('colour') ?? undefined : props.initialColourId;
+  // Reset in-page edits when the buyer follows a different cart link to this same product.
+  return <ScopedProductOfferProvider key={JSON.stringify([props.productId, offer, colour])} {...props} offer={offer} colour={colour} />;
 }
 
-export function ProductOfferPrice({pricePaisa,compareAtPricePaisa,priceFrom,purchasable,inventoryQuantity,preview=false,draftPreview=false}:{pricePaisa:number|null;compareAtPricePaisa:number|null;priceFrom?:boolean;purchasable?:boolean;inventoryQuantity:number;preview?:boolean;draftPreview?:boolean}){
- const context=useProductOfferSelection(),set=context?.set,selected=context?.selected;
- const unavailableCombination=set&&context&&set.axes.length>0&&set.axes.every(axis=>context.choices[axis.id])&&!selected;
- const price=unavailableCombination?null:selected?selected.pricePaisa:set?set.display.pricePaisa:pricePaisa,comparison=selected?selected.compareAtPricePaisa:set?set.display.compareAtPricePaisa:compareAtPricePaisa,from=!selected&&(set?set.display.from:priceFrom);
- const browsing = !preview && set && !set.orderable;
- const status=browsing ? 'This item can’t be ordered right now.' : unavailableCombination?'Choose from the options listed above to see the price and availability.':set?(selected?(selected.orderable?`${selected.available} available for this option`:selected.availability==='out_of_stock'?'This option is out of stock':'This option is unavailable to order'):set.orderable?'Choose your options to see the exact price and availability.':'Options are currently unavailable to order'):purchasable&&inventoryQuantity>0?`${inventoryQuantity} available`:'Currently unavailable to order';
- return <div className="mt-5 border-y border-[#e2d6c2] py-4" aria-label="Product options and price">
-  {set&&context&&(!preview||set.axes.length>0)?<fieldset disabled={context.busy||!context.hydrated} className="mb-5 space-y-3"><legend className="font-semibold">{browsing ? 'View options' : set.axes.length?'Choose your options':'Product option'}</legend>
-   {set.axes.map(axis => (
-    <ProductOptionField key={axis.id} set={set} axis={axis} context={context}
-      swatches={Boolean(detailOption([axis], 'colour'))} showStock={!preview || draftPreview} />
-   ))}
-   {Object.entries(context.choices).filter(([id])=>!set.axes.some(axis=>axis.id===id)).map(([id,choice])=><p key={id} className="text-sm">Previously selected {choice.name}: {choice.value}. This choice is no longer offered.</p>)}
-   {context.retainedOfferId&&!set.offers.some(offer=>offer.id===context.retainedOfferId)?<p className="text-sm">Your previously selected option is no longer offered. Choose a current option explicitly.</p>:null}
-   {Object.keys(context.choices).length>0||context.retainedOfferId?<button type="button" className="min-h-11 text-sm font-medium text-primary underline" onClick={context.clear}>Clear choices</button>:null}
-  </fieldset>:null}
-  {price!==null?<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1"><p className="wrap-break-word text-3xl font-bold tracking-tight text-[#14213d] sm:text-4xl" data-public-offer-price>{from?'From ':''}{money(price)}</p><ProductDiscount pricePaisa={price} originalPaisa={comparison}/></div>:<p className="text-sm text-muted-foreground">{preview?'Price not provided.':'No current offer price is available.'}</p>}
-  {selected&&(!preview||selected.unitsPerOffer>0)?<p className="mt-2 text-sm text-muted-foreground">Each purchase includes {selected.unitsPerOffer} {selected.baseUnit}{selected.unitsPerOffer===1?'':'s'}.</p>:null}
-  {(!preview||draftPreview)&&<p aria-live="polite" className="mt-4 rounded-lg bg-muted px-3 py-2 text-sm">{status}</p>}
- </div>;
+function ScopedProductOfferProvider({ productId, offerSet, children, preview = false, offer, colour, phonePreview = false }: ProviderProps & RequestedChoice) {
+  const [edited, setEdited] = useState<BuyerSelection | null>(null);
+  const [sending, setBusy] = useState(false);
+  const [quantities, setQuantities] = useState(() => new Map<string, number>());
+  const key = 'hb:product-choice:' + productId;
+  const raw = usePublicCartStorage(preview ? null : key);
+  const pendingRaw = usePublicCartStorage(preview ? null : 'hb:cart-add:' + productId);
+  const restored = useMemo(() => restoreSelection(offerSet, { offer, colour }, preview ? null : raw), [offerSet, offer, colour, preview, raw]);
+  const state = edited ?? restored;
+  const hydrated = preview || (raw !== undefined && pendingRaw !== undefined);
+  const pending = useMemo(() => preview ? null : readPendingOfferCartAction(pendingRaw, productId), [preview, pendingRaw, productId]);
+  const summary = useMemo(() => selectionSummary(offerSet, state), [offerSet, state]);
+  // Two of one size should not make the next choice start at two.
+  const quantityKey = summary.selected?.id ?? '';
+  const quantity = quantities.get(quantityKey) ?? 1;
+  function setQuantity(value: number) {
+    setQuantities(previous => new Map(previous).set(quantityKey, value));
+  }
+
+  function save(next: BuyerSelection) {
+    setEdited(next);
+    if (preview) return;
+    try {
+      sessionStorage.setItem(key, JSON.stringify({ choices: next.choices, offerId: next.retainedOfferId }));
+      notifyPublicCartStorage(key);
+    } catch { /* The visible choice still works when session storage is unavailable. */ }
+  }
+
+  function choose(axisId: string, valueId: string) {
+    if (offerSet) save(chooseOption(offerSet, summary.missing ? {} : state.choices, axisId, valueId));
+  }
+
+  function clear() {
+    save(offerSet ? currentSelection(offerSet, {}) : { choices: {}, retainedOfferId: null });
+  }
+
+  return (
+    <OfferContext.Provider value={{ set: offerSet ?? null, ...state, ...summary, choose, clear, hydrated, busy: sending || Boolean(pending), setBusy, quantity, setQuantity }}>
+      <div className={'mt-5 grid min-w-0 items-start gap-6 ' + (phonePreview ? '' : 'md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] md:gap-8 xl:gap-x-16')}>
+        {children}
+      </div>
+    </OfferContext.Provider>
+  );
+}
+
+export function PhoneProductSummary({ name, pricePaisa, from, purchasable }: {
+  name: string; pricePaisa: number | null; from?: boolean; purchasable: boolean;
+}) {
+  const context = useProductOfferSelection();
+  const price = context?.set || context?.missing ? context.display.pricePaisa : pricePaisa;
+  return <div className="mb-3 space-y-1 lg:hidden">
+    <h1 className="wrap-anywhere font-heading text-2xl font-semibold">{name}</h1>
+    {price !== null && <p className="text-xl font-bold">{(context?.set ? context.display.from : from) ? 'From ' : ''}{money(price)}</p>}
+    <p className="text-sm font-medium">{context?.guidance ?? (purchasable ? 'Available to order' : 'This item can’t be ordered right now.')}</p>
+  </div>;
+}
+
+export function ProductOfferPrice({ pricePaisa, compareAtPricePaisa, priceFrom, purchasable, inventoryQuantity, preview = false, draftPreview = false }: {
+  pricePaisa: number | null;
+  compareAtPricePaisa: number | null;
+  priceFrom?: boolean;
+  purchasable?: boolean;
+  inventoryQuantity: number;
+  preview?: boolean;
+  draftPreview?: boolean;
+}) {
+  const context = useProductOfferSelection();
+  const set = context?.set;
+  const selected = context?.selected;
+  const display = set || context?.missing ? context?.display : null;
+  const price = display ? display.pricePaisa : pricePaisa;
+  const comparison = display ? display.compareAtPricePaisa : compareAtPricePaisa;
+  const browsing = !preview && set && !set.orderable;
+  const status = context?.guidance ?? (selected ? `${selected.available} available for this option`
+    : purchasable && inventoryQuantity > 0 ? `${inventoryQuantity} available` : 'Currently unavailable to order');
+  const size = set && detailOption(set.axes, 'size');
+  const sizeName = size && context?.choices[size.id]?.value;
+  const measures = !context?.missing && sizeName && typeof set?.details?.sizeGuide === 'string'
+    ? sizeGuideEntry(set.details.sizeGuide, sizeName) : '';
+  const showFields = Boolean(set?.axes.length || context?.missing);
+
+  return <div className="mt-4 min-w-0 border-y border-[#e2d6c2] py-4" aria-label="Product options and price">
+    {showFields && context && (
+      <fieldset disabled={context.busy || !context.hydrated} className="min-w-0 space-y-3">
+        <legend className="sr-only">{browsing ? 'View options' : 'Choose your options'}</legend>
+        {set?.axes.map(axis => (
+          <ProductOptionField key={axis.id} set={set} axis={axis} context={context} showStock={!preview || draftPreview} />
+        ))}
+        {Object.entries(context.choices).filter(([id]) => !set?.axes.some(axis => axis.id === id)).map(([id, choice]) => (
+          <p key={id} className="text-sm">Previously selected {choice.name} · {choice.value}. This choice is no longer offered.</p>
+        ))}
+        {Object.keys(context.choices).length || context.missing ? (
+          <button type="button" className="min-h-11 text-sm font-medium text-primary underline" onClick={context.clear}>
+            {context.missing && !set?.axes.length ? 'View the current item' : 'Clear choices'}
+          </button>
+        ) : null}
+      </fieldset>
+    )}
+    <div className="mt-2 space-y-2 text-sm" aria-live="polite" aria-atomic="true">
+      {price !== null ? (
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <p className="wrap-break-word text-3xl font-bold tracking-tight text-[#14213d] sm:text-4xl" data-public-offer-price>{(display ? display.from : priceFrom) ? 'From ' : ''}{money(price)}</p>
+          <ProductDiscount pricePaisa={price} originalPaisa={comparison} />
+        </div>
+      ) : !context?.missing ? <p className="text-muted-foreground">{preview ? 'Price not provided.' : 'No current offer price is available.'}</p> : null}
+      {measures && <p className="wrap-anywhere"><strong>{sizeName}</strong> · {measures}</p>}
+      {selected && (!preview || selected.unitsPerOffer > 0) && <p className="text-muted-foreground">Each purchase includes {selected.unitsPerOffer} {selected.baseUnit}{selected.unitsPerOffer === 1 ? '' : 's'}.</p>}
+      {selected?.packedWeightGrams && <p className="text-muted-foreground">Packed weight for one {selected.unitsPerOffer > 1 ? 'pack' : 'item'} · {selected.packedWeightGrams} g ({packedWeightLabel(selected.packedWeightGrams)})</p>}
+      {(!preview || draftPreview) && <p className={selected?.orderable ? 'font-medium text-[#1f664b]' : 'font-medium'}>{status}</p>}
+    </div>
+  </div>;
 }

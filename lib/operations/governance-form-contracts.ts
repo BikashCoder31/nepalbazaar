@@ -23,6 +23,9 @@ export const INCIDENT_REVIEW_FORM=protectedOperation('staff.incident-review','/a
 ]);
 
 export const GOVERNANCE_FORM_CONTRACTS=Object.freeze({
+  'staff.product-packed-weight': protectedOperation('staff.product-packed-weight','/api/admin/products/:id/packed-weight',
+    ['grams','expectedGrams','expectedUpdatedAt','reason','requestId'], 'super_admin',
+    'A Super Admin can correct the weight of a published product. The product history keeps the old weight, new weight and reason.'),
   'staff.maintenance-window': protectedOperation('staff.maintenance-window','/api/admin/runtime-controls',
     ['action','revision','startsAt','minutes'], 'super_admin', 'Only a Super Admin can schedule or end maintenance. The server checks the saved version, start time and duration.'),
   'staff.automatic-logout': protectedOperation('staff.automatic-logout','/api/admin/runtime-controls',

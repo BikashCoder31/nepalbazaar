@@ -42,6 +42,7 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   const runtime=await import(process.env.PLAYWRIGHT_MODULE??'playwright');
   browser=await runtime.chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
   let delayedUploadId:string|undefined;
+  let pausedUpload:Promise<void>|undefined;
   const owner=await browser.newPage({offline:true,serviceWorkers:'block'}),staff=await browser.newPage({offline:true,serviceWorkers:'block'}),errors:string[]=[],writes:Record<string,unknown>[]=[];let loseSave=false,loseUpload=false,failObjectWrite=false,clock=f.now+100,objectWrites=0;
   const helperSetting='product_profit_helper_enabled';
   const profitHelper=async()=> (await getEffectiveBusinessSetting(f.db,helperSetting,clock)).value;
@@ -84,6 +85,7 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
      const body=request.postDataJSON();return send(await savePrivatePriceInputs(f.db,{actorId,requestId:body.requestId as string,expectedRevision:body.expectedRevision as string|null,now:++clock},body as unknown as Parameters<typeof savePrivatePriceInputs>[2]));
     }
     if(path==='/api/seller/product-intakes/media'){
+     if(pausedUpload){await pausedUpload;return send({error:'Test upload interrupted.'},503);}
      const form=await new Request(request.url(),{method:'POST',headers:request.headers(),body:new Uint8Array(request.postDataBuffer()!)}).formData(),result=await uploadProductIntakeMedia(f.db,bucket,{actorId,requestId:form.get('requestId') as string,expectedRevision:null,now:++clock},{draftId:form.get('draftId') as string,file:form.get('file') as File});if(loseUpload){loseUpload=false;return send({error:'Fictional upload acknowledgement lost. Retry this file.'},503);}return send(result);
     }
     if(path.startsWith('/api/seller/product-intakes/media/')){const mediaId=path.split('/').at(-1)!;if(unavailablePhotos.has(mediaId))return send({error:'Fictional media read interrupted'},503);const file=await readProductIntakeMedia(f.db,bucket,actorId,mediaId,url.searchParams.get('caseId'));return route.fulfill({status:200,contentType:file.mimeType,body:Buffer.from(await new Response(file.body).arrayBuffer())});}
@@ -618,7 +620,8 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   await customerPage.getByText('Made for you after you order. Ready to send in about 2 days',{exact:true}).first().waitFor();
   await customerPage.getByText('Questions go to Hastabazaar support.',{exact:true}).waitFor();
   assert.equal(await customerPage.getByText('Platform SKU',{exact:true}).count(),0);
-  assert.equal(await customerPage.getByRole('button',{name:'Add to bag',exact:true}).isDisabled(),true);
+  for(const name of ['Add to cart','Buy now'])
+   assert.equal(await customerPage.getByRole('button',{name,exact:true}).isDisabled(),true);
   assert.ok((await customerPage.getByRole('button',{name:'Computer',exact:true}).boundingBox())!.height>=44);
   await customerPage.getByRole('button',{name:'Phone',exact:true}).click();
   assert.equal(await customerPage.getByRole('button',{name:'Phone',exact:true}).getAttribute('aria-pressed'),'true');
@@ -964,8 +967,37 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   const track=clipBox('trak',clipBox('mdia',Buffer.concat([
    clipBox('mdhd',mediaHeader),clipBox('hdlr',Buffer.concat([Buffer.alloc(8),Buffer.from('vide'),Buffer.alloc(12)])),
   ])));
-  const videoBytes=Buffer.concat([clipBox('ftyp',Buffer.from('isom0000isom')),
+  const brokenVideo=Buffer.concat([clipBox('ftyp',Buffer.from('isom0000isom')),
    clipBox('moov',Buffer.concat([clipBox('mvhd',mediaHeader),track])),clipBox('mdat',Buffer.alloc(8))]);
+  // Record real frames locally so a valid container with no decodable picture
+  // cannot pass the replacement check. Chromium writes fragmented MP4 files
+  // with unknown duration, so supply the known clip length for the server.
+  const videoBytes=Buffer.from(await owner.evaluate(async()=>{
+   const canvas=document.createElement('canvas');
+   canvas.width=64;canvas.height=64;
+   const context=canvas.getContext('2d')!;
+   const stream=canvas.captureStream(12);
+   const recorder=new MediaRecorder(stream,{mimeType:'video/mp4;codecs=vp9'});
+   const final=new Promise<Blob>(resolve=>{recorder.ondataavailable=event=>resolve(event.data);});
+   recorder.start();
+   for(const shade of ['red','blue','green']){
+    context.fillStyle=shade;
+    context.fillRect(0,0,64,64);
+    await new Promise(resolve=>setTimeout(resolve,125));
+   }
+   recorder.stop();
+   const blob=await final;
+   stream.getTracks().forEach(track=>track.stop());
+   return [...new Uint8Array(await blob.arrayBuffer())];
+  }));
+  for(const header of ['mdhd','mvhd']){
+   const start=videoBytes.indexOf(header)+4;
+   assert.ok(start>3);
+   const wide=videoBytes[start]===1;
+   const scale=videoBytes.readUInt32BE(start+(wide?20:12));
+   if(wide)videoBytes.writeBigUInt64BE(BigInt(scale),start+24);
+   else videoBytes.writeUInt32BE(scale,start+16);
+  }
   for(const width of [390,1440]){
    const context=(operation:string)=>({...photoCtx,requestId:'guided-media-'+width+'-'+operation,now:++clock});
    const entry=await saveProductWorkspace(f.db,context('create'),photoInput);
@@ -1037,13 +1069,22 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
    assert.match(await invalidVideo.innerText(),/This file is empty\. Choose another video\./);
    assert.match(await replacementClip.innerText(),/Video uploaded/);
    assert.equal((await readDraft()).versionId,recovered.versionId);
-   const anotherVideo=Buffer.from(videoBytes);
-   anotherVideo[anotherVideo.length-1]=1;
+   const anotherVideo=Buffer.concat([videoBytes,clipBox('free',Buffer.alloc(4))]);
    const retryFile=owner.getByLabel('Choose another file',{exact:true});
+   await retryFile.setInputFiles({name:'undecodable.mp4',mimeType:'video/mp4',buffer:brokenVideo});
+   await owner.getByRole('alert').filter({hasText:'could not play the video'}).waitFor();
+   assert.equal((await readDraft()).versionId,recovered.versionId);
+   await owner.getByText('Your original video is still here.',{exact:true}).waitFor();
    await retryFile.setInputFiles({name:'final.mp4',mimeType:'video/mp4',buffer:anotherVideo});
    await invalidVideo.waitFor({state:'hidden'});
    const finalClip=videoRow('final.mp4');
    await finalClip.getByRole('button',removeVideo).waitFor();
+   await finalClip.locator('video').scrollIntoViewIfNeeded();
+   assert.equal(await finalClip.locator('video').evaluate(async (video: HTMLVideoElement) => {
+    await video.play();
+    video.pause();
+    return video.videoWidth;
+   }),64);
    await draftSaved();
    const replaced=await readDraft();
    const finalId=replaced.uploads.find(file=>file.originalName==='final.mp4')?.id;
@@ -1097,6 +1138,31 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   assert.equal(await owner.getByRole('button',{name:'Send for review',exact:true}).count(),0);
   const combined=owner.getByRole('button',{name:'Confirm stock & send for review',exact:true});
   assert.equal(await combined.isEnabled(),true);
+  // Even a complete draft must not submit the earlier media during an upload.
+  for(const file of [{name:'pending.png',mimeType:'image/png',buffer:png},
+   {name:'pending.mp4',mimeType:'video/mp4',buffer:videoBytes}]){
+   await owner.getByRole('button',{name:/Step 1: Photos/}).click();
+   let resume!:()=>void;
+   pausedUpload=new Promise<void>(resolve=>{resume=resolve;});
+   const request=owner.waitForRequest('**/api/seller/product-intakes/media');
+   const input=file.mimeType==='video/mp4'?owner.locator('input[type=file][accept="video/mp4"]'):owner.getByLabel('Product photo files',{exact:true});
+   await input.setInputFiles(file);
+   await request;
+   await owner.getByRole('button',{name:/Step 5: Check & send/}).click();
+   const send=owner.getByRole('button',{name:'Send for review',exact:true});
+   assert.equal(await send.isDisabled(),true);
+   assert.equal(await owner.getByRole('button',{name:'Save and finish later'}).isDisabled(),true);
+   await checkScreen.getByRole('button',{name:/Wait for your photos and video/}).waitFor();
+   resume();
+   pausedUpload=undefined;
+   await checkScreen.getByRole('button',{name:/Retry this file or leave it out/}).waitFor();
+   assert.equal(await send.isDisabled(),true);
+   await owner.getByRole('button',{name:'Fix photos or video',exact:true}).click();
+   await owner.getByRole('button',{name:'Leave out',exact:true}).click();
+   await owner.getByRole('button',{name:/Step 5: Check & send/}).click();
+   assert.equal(await combined.isEnabled(),true);
+   assert.equal((await getProductWorkspace(f.db,photoCtx.actorId,reviewDraft.id)).case,null);
+  }
   assert.equal(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await startStock.screenshot({path:screenshots+'/seller-initial-stock-mobile.png'});
   assert.equal(await startStock.getByRole('button',{name:'Send without stock'}).isVisible(),false);

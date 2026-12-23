@@ -16,9 +16,9 @@ export function SellerOrdersSearch({ status, initialQuery }: { status: string; i
 
   return <search className="flex flex-wrap items-center gap-2" aria-label="Search your orders">
     <label className="relative block min-w-0 flex-1 md:max-w-sm">
-      <span className="sr-only">Order number, product or customer</span>
+      <span className="sr-only">Order number or product</span>
       <Search className="pointer-events-none absolute left-3 top-3.5 size-4 text-muted-foreground" aria-hidden="true" />
-      <input type="search" value={query} maxLength={100} placeholder="Number, item or name"
+      <input type="search" value={query} maxLength={100} placeholder="Order number or product"
         onChange={event => setQuery(event.target.value)}
         onKeyDown={event => {
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {

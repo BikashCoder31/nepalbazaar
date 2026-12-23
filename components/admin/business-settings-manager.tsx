@@ -72,6 +72,8 @@ export type BusinessSettingsAdminItem = Readonly<{
 type SettingsResponse = { error?: string; code?: string; ok?: unknown; action?: unknown; draft?: Partial<BusinessSettingVersion>; version?: Partial<BusinessSettingVersion> };
 
 const numericKeys = new Set<BusinessSettingKey>([
+  'seller_listing_ai_daily_shop_limit',
+  'seller_listing_ai_daily_limit',
   'independent_seller_commission_bps',
   'managed_sale_linked_platform_retention_bps',
   'seller_delivery_hold_days',
@@ -104,7 +106,7 @@ function scalarString(value: unknown): string {
 
 function displayValue(key: BusinessSettingKey, value: unknown): string {
   if (key === 'price_addition_policy') return priceAdditionSummary(value as PriceAdditions);
-  if (key === 'product_profit_helper_enabled' || key === 'support_ai_replies_enabled') return value === true ? 'On' : 'Off';
+  if (key === 'product_profit_helper_enabled' || key === 'support_ai_replies_enabled' || key === 'seller_listing_ai_enabled') return value === true ? 'On' : 'Off';
   if (key === 'platform_service_fee_policy' && value && typeof value === 'object') {
     const policy = value as { enabled: boolean; amountPaisa: number };
     return policy.enabled ? `Enabled · NPR ${(policy.amountPaisa / 100).toFixed(2)} per order` : 'Off';
@@ -207,6 +209,7 @@ type BusinessPageOptions = {
   canManageFees: boolean;
   parkedHref?: string;
   returnWindowDays: number;
+  listingAi?: { configured: boolean; usage: { requests: number; errors: number; shopLimit: number; totalLimit: number } | null };
   aiStatus?: 'off' | 'setup_needed' | 'ready' | 'limited' | 'unavailable';
 };
 
@@ -231,6 +234,9 @@ const mainSettings = [
   'open_box_service_area_codes',
   'product_photo_watermark',
   'product_profit_helper_enabled',
+  'seller_listing_ai_enabled',
+  'seller_listing_ai_daily_shop_limit',
+  'seller_listing_ai_daily_limit',
   'support_ai_replies_enabled',
 ] as const satisfies readonly BusinessSettingKey[];
 
@@ -264,6 +270,9 @@ const businessSurfaces: Partial<Record<BusinessSettingKey, readonly string[]>> =
   new_seller_reserve_bps: ['Payouts', 'Seller earnings'],
   product_photo_watermark: ['Product pages', 'Shop', 'Seller product previews'],
   product_profit_helper_enabled: ['Add product · Price & stock'],
+  seller_listing_ai_enabled: ['Seller Studio · About it'],
+  seller_listing_ai_daily_shop_limit: ['Seller Studio · About it'],
+  seller_listing_ai_daily_limit: ['Seller Studio · About it'],
   support_ai_replies_enabled: ['Storefront Help'],
 };
 const searchTerms: Readonly<Record<string, string>> = {
@@ -279,7 +288,7 @@ const settingInput = 'min-h-11 w-full min-w-0 rounded-[10px] border border-[#D3C
 const settingOption = 'flex min-h-11 w-full items-start justify-between gap-2 rounded-[10px] border border-transparent! px-2.5 py-2 text-left text-sm hover:bg-[#EDE4D3]/70 focus-visible:outline-2 focus-visible:outline-primary aria-pressed:border-[#14213D]! aria-pressed:bg-white';
 
 function businessGroup(key: BusinessSettingKey) {
-  if (key === 'product_profit_helper_enabled') return 'Seller tools';
+  if (key === 'product_profit_helper_enabled' || key.startsWith('seller_listing_ai_')) return 'Seller tools';
   if (key === 'support_ai_replies_enabled') return 'Customer support';
   if (key.startsWith('open_box_')) return 'Delivery';
   if (key.startsWith('product_') || ['official_social_links', 'first_party_analytics_policy', 'recently_viewed_policy'].includes(key)) return 'Storefront';
@@ -553,7 +562,7 @@ function BusinessSettingsManagerScope({
   const recovery=failedAttemptKey?<CommercialRecovery actorId={actorId} kind="business-setting" attemptKey={failedAttemptKey} onDenied={commercial.deny} onReauthorized={commercial.reauthorize} onRecovered={()=>{if(!commercial.current())return;clearSessionAttempt(failedAttemptKey);sessionStorage.removeItem(pendingPointer);notifySessionReference(pendingPointer);setFailedAttemptKey(null);window.location.reload();}}/>:null;
   if(commercial.accessDenied)return <div className="space-y-3"><FinanceAccessNotice message={message}/>{recovery}</div>;
   if (businessPage) {
-    const { editable, parkedHref, canManageFees, returnWindowDays, aiStatus } = businessPage;
+    const { editable, parkedHref, canManageFees, returnWindowDays, aiStatus, listingAi } = businessPage;
     const pairedFee = selected.key === 'independent_seller_commission_bps' || selected.key === 'managed_sale_linked_platform_retention_bps';
     const parked = selected.key === 'open_box_service_area_codes';
     const additions = selected.key === 'price_addition_policy';
@@ -658,6 +667,17 @@ function BusinessSettingsManagerScope({
             <Link href="/admin/commission#rate-management" className="section-link">Review the common fee schedule</Link>
           ) : null}
           {parked ? <p className="text-sm text-[#46536F]">{businessValue(selected.key, valueNow)}{parkedHref ? <> · <Link className="inline-flex min-h-11 items-center font-semibold underline" href={parkedHref}>Not in use yet</Link></> : null}</p> : null}
+          {selected.key.startsWith('seller_listing_ai_') && listingAi ? (
+            <section className="space-y-1 rounded-xl border border-[#E4DACA] bg-[#F6F1E8] p-3 text-sm" aria-label="AI listing usage">
+              <p className="font-semibold">{settings.find(item => item.key === 'seller_listing_ai_enabled')?.effective.value === true
+                ? 'AI listing help is on.' : 'AI listing help is off.'} Sellers can always type their own listing.</p>
+              {!listingAi.configured && <p>Ask the site administrator to check the AI key and model in cPanel. Suggestions need both.</p>}
+              {listingAi.usage ? <>
+                <p>Today · {listingAi.usage.requests} of {listingAi.usage.totalLimit} requests · {listingAi.usage.errors} failed</p>
+                <p>Each shop can use up to {Math.min(listingAi.usage.shopLimit, listingAi.usage.totalLimit)} requests. Limits reset at midnight in Nepal.</p>
+              </> : <p>We could not check today’s use. Reload to try again.</p>}
+            </section>
+          ) : null}
           {selected.key === 'support_ai_replies_enabled' ? (
             <output className="block rounded-xl border border-[#E4DACA] bg-[#F6F1E8] p-3 text-sm">
               {valueNow !== true ? 'AI replies are off. Customers can still use regular Help.'
@@ -1080,16 +1100,17 @@ function SettingValueEditor({
   onChange: (value: unknown) => void;
   businessPage?: boolean;
 }) {
-  if (settingKey === 'support_ai_replies_enabled') {
+  if (settingKey === 'support_ai_replies_enabled' || settingKey === 'seller_listing_ai_enabled') {
+    const listing = settingKey === 'seller_listing_ai_enabled';
     return <div className="space-y-1">
       <label className="flex min-h-11 w-fit cursor-pointer items-center gap-3 text-sm font-semibold">
-        <input id="setting-value" type="checkbox" role="switch" aria-label="AI replies in Help"
+        <input id="setting-value" type="checkbox" role="switch" aria-label={listing ? 'AI listing help' : 'AI replies in Help'}
           aria-describedby="support-ai-setting-help" checked={value === true} aria-checked={value === true}
           onChange={event => onChange(event.target.checked)} className="peer sr-only" />
         <span aria-hidden="true" className="relative h-6 w-11 rounded-full bg-[#746C63] after:absolute after:top-0.5 after:left-0.5 after:size-5 after:rounded-full after:bg-white after:content-[''] peer-checked:bg-[#236548] peer-checked:after:translate-x-5 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#14213D]" />
         <span>{value === true ? 'On' : 'Off'}</span>
       </label>
-      <p id="support-ai-setting-help" className="text-sm text-muted-foreground">When off, Help uses common answers and links customers to Hastabazaar support.</p>
+      <p id="support-ai-setting-help" className="text-sm text-muted-foreground">{listing ? 'When on, sellers can choose to send product notes and an optional cover photo to OpenAI. This uses API credit. Turning it off keeps their drafts.' : 'When off, Help uses common answers and links customers to Hastabazaar support.'}</p>
     </div>;
   }
   if (settingKey === 'product_profit_helper_enabled') {
@@ -1119,12 +1140,13 @@ function SettingValueEditor({
         <Label htmlFor="setting-value">
           {settingKey.endsWith('_bps')
             ? 'Basis points (100 = 1%)'
-            : 'Numeric value'}
+            : settingKey.startsWith('seller_listing_ai_daily') ? 'Requests per day (1–10,000)' : 'Numeric value'}
         </Label>
         <Input
           id="setting-value"
           type="number"
-          min={0}
+          min={settingKey.startsWith('seller_listing_ai_daily') ? 1 : 0}
+          max={settingKey.startsWith('seller_listing_ai_daily') ? 10000 : undefined}
           step={1}
           value={
             typeof value === 'number' || typeof value === 'string' ? value : ''

@@ -17,6 +17,8 @@ import {
   publishPromo,
 } from '../lib/db/repositories/promo-codes';
 import { hashOpaqueToken, CART_COOKIE } from '../lib/cart/session';
+import { buyNowCartHash, checkoutPath } from '../lib/cart/checkout-scope';
+import { startBuyNow } from '../lib/cart/buy-now';
 import {
   FORM_REGISTRY,
   IMPLEMENTED_FORM_ADAPTERS,
@@ -224,6 +226,16 @@ void test('actual quote derives live cart/customer/time, records no financial st
     assert.equal(q.discountPaisa, 1000);
     assert.equal(q.code, 'SAVE10');
     assert.match(q.quoteIntent, /^[a-f0-9]{64}$/);
+    const buyNow = crypto.randomUUID();
+    await startBuyNow(f.db, await buyNowCartHash(await hashOpaqueToken('route-cart'), buyNow),
+      { productId: 'product', pricePaisa: 10000, quantity: 2 }, Date.now());
+    const separate = await route.POST(new Request(checkoutPath(req(base).url, buyNow), {
+      method: 'POST', headers: req(base).headers, body: JSON.stringify(base),
+    }));
+    assert.equal(separate.status, 200);
+    const buyQuote = await separate.json() as typeof q;
+    assert.equal(buyQuote.subtotalPaisa, 20000);
+    assert.notEqual(buyQuote.quoteIntent, q.quoteIntent);
     assert.equal(
       (await route.GET(new Request('http://localhost:3000/api/checkout/promo')))
         .status,

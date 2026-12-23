@@ -2099,15 +2099,22 @@ export async function runFinanceManualCheckout(options:{epoch:OwnedCommerceEpoch
   const order=await epoch.db.prepare('SELECT id,customer_id,payment_mode,grand_total_paisa FROM orders WHERE order_number=?').bind(placed.orderNumber).first<{id:string;customer_id:string;payment_mode:string;grand_total_paisa:number}>();assert.ok(order);assert.notEqual(order.id,originalOrderId);assert.equal(order.customer_id,accounts.buyer.id);assert.equal(order.payment_mode,'prepaid');
   const windowBefore=await epoch.db.prepare('SELECT issued_at,deadline_at FROM manual_payment_cutoffs WHERE order_id=?').bind(order.id).first();assert.ok(windowBefore);
   await buyer.goto(origin+'/account/payments/'+order.id);
-  await buyer.getByLabel('Amount paid (NPR)',{exact:true}).fill((Number(order.grand_total_paisa)/100).toFixed(2));await buyer.getByLabel('Payment date',{exact:true}).fill(financeNepalTime().slice(0,10));
-  await buyer.getByLabel('Bank reference (optional)',{exact:true}).fill('FICTIONAL-MANUAL-'+order.id);
-  await financeClick(buyer,'/api/account/payments/'+order.id+'/claim',()=>buyer.getByRole('button',{name:'Submit payment claim',exact:true}).click());
+  const {claimReceiptPdf}=await import('../../tests/helpers/payment-claim-receipt');
+  await buyer.getByLabel('Amount paid (NPR)',{exact:true}).fill((Number(order.grand_total_paisa)/100).toFixed(2));
+  await buyer.getByLabel('Date paid',{exact:true}).fill(financeNepalTime().slice(0,10));
+  await buyer.getByLabel('Bank reference number',{exact:true}).fill('FICTIONAL-MANUAL-'+order.id);
+  await buyer.getByLabel('Add receipt',{exact:true}).setInputFiles({
+    name:'fictional-transfer.pdf',mimeType:'application/pdf',buffer:Buffer.from(await claimReceiptPdf()),
+  });
+  await financeClick(buyer,'/api/account/payments/'+order.id+'/claim',()=>buyer.getByRole('button',{name:'Send payment details',exact:true}).click());
   await verifier.goto(origin+'/admin/payments?order='+placed.orderNumber);
   const claim=verifier.locator('article').filter({has:verifier.getByRole('button',{name:'Request information',exact:true})});assert.equal(await claim.count(),1);
   await claim.getByLabel('Review reason or specific information needed',{exact:true}).fill('Please clarify the original fictional payer reference.');
   await financeClick(verifier,'/api/admin/payments',()=>claim.getByRole('button',{name:'Request information',exact:true}).click());
-  await buyer.reload();await buyer.getByLabel('Note (optional)',{exact:true}).fill('This original fictional credit was sent by the authenticated original buyer.');
-  await financeClick(buyer,'/api/account/payments/'+order.id+'/claim',()=>buyer.getByRole('button',{name:'Save claim clarification',exact:true}).click());
+  await buyer.reload();
+  await buyer.getByRole('heading',{name:'Your payment report',exact:true}).waitFor();
+  await buyer.getByLabel('Note (optional)',{exact:true}).fill('This original fictional credit was sent by the authenticated original buyer.');
+  await financeClick(buyer,'/api/account/payments/'+order.id+'/claim',()=>buyer.getByRole('button',{name:'Send update',exact:true}).click());
   assert.deepEqual(await epoch.db.prepare('SELECT issued_at,deadline_at FROM manual_payment_cutoffs WHERE order_id=?').bind(order.id).first(),windowBefore);
   const allocation=await runFinanceManualAllocation({epoch,verifier,orderId:order.id,orderNumber:placed.orderNumber,accountVersionId,buyerId:accounts.buyer.id,duePaisa:Number(order.grand_total_paisa)});
   const released=await epoch.db.prepare('SELECT paid_at,released_at FROM manual_payment_cutoffs WHERE order_id=?').bind(order.id).first<{paid_at:number|null;released_at:number|null}>();assert.ok(released?.paid_at&&released.released_at,'Verified payment must actually release the original manual order');

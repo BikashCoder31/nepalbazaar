@@ -4,7 +4,8 @@ import {
   requireExistingCustomerApi,
   CustomerAuthorizationError,
 } from '@/lib/auth/customer';
-import { CART_COOKIE, readCookie, hashOpaqueToken } from '@/lib/cart/session';
+import { CART_COOKIE, readCookie } from '@/lib/cart/session';
+import { checkoutCartHash } from '@/lib/cart/checkout-scope';
 import { readBoundedJsonObject } from '@/lib/http/form-json-body';
 import { BodyTooLargeError } from '@/lib/http/bounded-body';
 import { isTrustedMutationRequest } from '@/lib/http/request-security';
@@ -50,7 +51,8 @@ export async function POST(request: Request): Promise<Response> {
     });
     if (!rate.allowed) return rateLimitJson(rate);
     const token = readCookie(request, CART_COOKIE);
-    if (!token)
+    const cartHash = token && await checkoutCartHash(token, request);
+    if (!cartHash)
       return json({ error: 'Review your cart before applying a promo.' }, 409);
     await validateSellerFormSubmission(
       db,
@@ -64,7 +66,7 @@ export async function POST(request: Request): Promise<Response> {
       await quoteCheckoutPromo(
         db,
         customer.userId,
-        await hashOpaqueToken(token),
+        cartHash,
         code,
         Date.now(),
         customer.authSubject,

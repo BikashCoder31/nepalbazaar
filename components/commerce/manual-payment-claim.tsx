@@ -1,6 +1,6 @@
 'use client';
 
-import { Upload } from 'lucide-react';
+import { PaymentReceipts, type Receipt, type SavedReceipt } from './payment-receipts';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
@@ -14,7 +14,7 @@ import { MANUAL_BANK_TRANSFER_WINDOW_MS, MANUAL_PAYMENT_REVIEW_WITHOUT_DEADLINE 
 import type { BankTransferQr } from '@/lib/payments/staging-bank-transfer-qr';
 
 type Payment = NonNullable<Awaited<ReturnType<typeof getCustomerManualPayment>>>;
-type Draft = { amount: string; date: string; reference: string; note: string; files: { id: string; name: string }[] };
+type Draft = { amount: string; date: string; reference: string; note: string; files: Receipt[] };
 type ClaimProps = { payment: Payment; actorId: string; orderSummary?: ReactNode; transferQrs?: BankTransferQr[] };
 
 const card = 'account-surface min-w-0 rounded-2xl border border-[#E3D6C3] bg-[#FDFAF5] p-6';
@@ -42,10 +42,17 @@ const claimLabels: Record<string, string> = {
   clarified: 'Updated information sent',
   needs_information: 'More information requested',
   rejected: 'Transfer could not be verified',
-  withdrawn: 'Claim withdrawn',
+  withdrawn: 'Report withdrawn',
   matched: 'Matched to a verified payment',
 };
-const claimSavedNotice = 'Claim saved for review. This does not confirm receipt of payment.';
+const claimSavedNotice = 'Payment details sent. We’ll let you know when we’ve checked your payment.';
+
+function networkMessage(message: string) {
+  if (message.startsWith('The original outcome remains unconfirmed.')) return 'We couldn’t confirm your report. Check again before sending it.';
+  return /^(Failed to fetch|Load failed|NetworkError)/i.test(message)
+    ? 'The connection was lost. Check what was saved before trying again.'
+    : message;
+}
 
 function amount(text: string) {
   if (!/^\d{1,13}(?:\.\d{1,2})?$/.test(text.trim()))
@@ -152,13 +159,19 @@ function ManualPaymentClaimScope({ payment, actorId, orderSummary, transferQrs =
     date: payment.claim?.paymentDate ?? '',
     reference: payment.claim?.bankReference ?? '',
     note: payment.claim?.note ?? '',
-    files: payment.claim?.evidenceIds.map(id => ({ id, name: 'Retained payment evidence' })) ?? [],
+    files: payment.claim?.evidenceFiles ?? payment.claim?.evidenceIds.map((id, i) => ({ id, name: `Saved receipt ${i + 1}` })) ?? [],
   }));
-  const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState('');
+  const [referenceError, setReferenceError] = useState('');
+  const [recovered, setRecovered] = useState<SavedReceipt | null>(null);
+  const referenceInput = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const uploading = useRef<File | null>(null);
+  const sending = useRef(false);
   const busy = claim.busy || evidence.busy;
   const verified = payment.state === 'paid' || payment.state === 'paid_pending_release';
   const editable = !payment.replacement && !verified && payment.state !== 'reconciliation_required';
-  const locked = busy || claim.pending;
+  const locked = busy || claim.pending || evidence.pending;
   const waiting = payment.state === 'awaiting_payment' || payment.state === 'partially_paid';
   const oneHourWindow = payment.deadlineAt - payment.issuedAt === MANUAL_BANK_TRANSFER_WINDOW_MS;
   const reviewHold = payment.cutoffAt === MANUAL_PAYMENT_REVIEW_WITHOUT_DEADLINE;
@@ -183,45 +196,108 @@ function ManualPaymentClaimScope({ payment, actorId, orderSummary, transferQrs =
   const orderHref = '/orders/' + encodeURIComponent(payment.orderNumber);
   const change = (field: 'amount' | 'date' | 'reference' | 'note', value: string) => setDraft(d => ({ ...d, [field]: value }));
 
-  async function upload(recover = false) {
-    const saved = await (recover ? evidence.recover() : evidence.send(requestId => {
-      if (!file) throw new Error('Choose the original optional file.');
+  function setFiles(files: Receipt[]) {
+    setDraft(d => ({ ...d, files }));
+    setFileError('');
+    evidence.setMessage('');
+    claim.setMessage('');
+  }
+
+  async function upload(file: File | null, recover?: 'check' | 'resume') {
+    const saved = await (recover === 'resume' ? evidence.resumeUpload() : recover === 'check' ? evidence.recover() : evidence.send(requestId => {
+      if (!file) throw new Error('Choose a receipt.');
       const form = new FormData();
       form.set('requestId', requestId);
       form.set('file', file);
       return form;
     }));
-    if (saved) {
-      const id = String(saved.result.id), name = String(saved.result.name);
-      setDraft(d => ({ ...d, files: d.files.some(f => f.id === id) ? d.files : [...d.files, { id, name }] }));
-      setFile(null);
+    if (!saved) return null;
+    const receipt = { id: String(saved.result.id), name: String(saved.result.name) };
+    evidence.setMessage('');
+    uploading.current = null;
+    return receipt;
+  }
+
+  async function recoverUpload(resume = false) {
+    const original = uploading.current;
+    const receipt = await upload(original, resume ? 'resume' : 'check');
+    if (!receipt) return;
+    if (!editable) {
+      evidence.setMessage('We found your receipt. Check your payment status above.');
+    } else if (original) {
+      setFiles(draft.files.map(item => item === original ? receipt : item));
+    } else if (!draft.files.some(item => 'id' in item && item.id === receipt.id)) {
+      // A reload loses the replacement choice. Never guess which saved receipt to remove.
+      setRecovered(receipt);
     }
   }
 
   async function submit() {
-    const saved = await claim.send(requestId => JSON.stringify({
-      requestId,
-      expectedRevision: payment.claim ? String(payment.claim.revision) : null,
-      input: {
-        amountPaisa: amount(draft.amount),
-        paymentDate: draft.date,
-        bankReference: draft.reference.trim() || null,
-        note: draft.note,
-        evidenceIds: draft.files.map(f => f.id),
-      },
-    }));
-    if (saved) {
-      claim.setMessage(claimSavedNotice);
-      router.refresh();
+    if (sending.current || recovered || !editable) return;
+    sending.current = true;
+    try {
+      const ids: string[] = [];
+      let amountPaisa = 0;
+      // Retries reuse the exact original payload held by usePaymentAttempt.
+      if (!claim.pending) {
+        if (!draft.reference.trim()) {
+          setReferenceError('Enter the reference number from your bank receipt.');
+          referenceInput.current?.focus();
+          return;
+        }
+        if (!draft.files.length || fileError) {
+          if (!fileError) setFileError('Add your bank receipt or a screenshot of your payment.');
+          picker.current?.focus();
+          return;
+        }
+        try { amountPaisa = amount(draft.amount); }
+        catch (error) {
+          claim.setMessage(error instanceof Error ? error.message : 'Check the amount paid.');
+          return;
+        }
+        claim.setMessage('');
+        // Only send the report once every file has a confirmed, private upload ID.
+        for (const file of draft.files) {
+          if ('id' in file) {
+            ids.push(file.id);
+            continue;
+          }
+          uploading.current = file;
+          const receipt = await upload(file);
+          if (!receipt) return;
+          ids.push(receipt.id);
+          setDraft(d => ({ ...d, files: d.files.map(item => item === file ? receipt : item) }));
+        }
+      }
+      const saved = await claim.send(requestId => JSON.stringify({
+        requestId,
+        expectedRevision: payment.claim ? String(payment.claim.revision) : null,
+        input: {
+          amountPaisa,
+          paymentDate: draft.date,
+          bankReference: draft.reference.trim(),
+          note: draft.note,
+          evidenceIds: ids,
+        },
+      }));
+      if (saved) {
+        claim.setMessage(claimSavedNotice);
+        router.refresh();
+      }
+    } finally {
+      sending.current = false;
     }
   }
 
   async function recoverClaim() {
-    if (await claim.recover()) router.refresh();
+    if (await claim.recover()) {
+      claim.setMessage('We found your report. Check its status above.');
+      router.refresh();
+    }
   }
 
-  const recovery = claim.pending ? <button type="button" disabled={busy} onClick={() => void recoverClaim()} className={secondaryButton}>Check original claim outcome</button> : null;
-  const uploadButton = evidence.pending ? <button type="button" disabled={busy} className={secondaryButton} onClick={() => void upload(true)}>Check original upload outcome</button> : null;
+  const recovery = !busy && claim.pending ? <button type="button" disabled={busy} onClick={() => void recoverClaim()} className={secondaryButton}>Check if we got your report</button> : null;
+  const uploadButton = !busy && evidence.pending ? <button type="button" disabled={busy} className={secondaryButton} onClick={() => void recoverUpload()}>Check if we got your receipt</button> : null;
   if (claim.denied || evidence.denied) {
     return (
       <section className={card + ' space-y-3'}>
@@ -335,7 +411,7 @@ function ManualPaymentClaimScope({ payment, actorId, orderSummary, transferQrs =
 
         {payment.claim ? (
           <section className={card + ' space-y-2'} aria-labelledby="saved-claim-title">
-            <h2 id="saved-claim-title" className="font-semibold">Saved claim</h2>
+            <h2 id="saved-claim-title" className="font-semibold">Your payment report</h2>
             <p className="text-sm">{money(payment.claim.amountPaisa)} · {payment.claim.paymentDate} · {claimLabels[payment.claim.state] ?? 'Awaiting an update'}</p>
             <p className="text-sm text-[#465573]">First submitted {timestamp.format(payment.claim.firstSubmittedAt)} Nepal time</p>
             {payment.claim.reviewReason ? <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{payment.claim.reviewReason}</p> : null}
@@ -346,9 +422,9 @@ function ManualPaymentClaimScope({ payment, actorId, orderSummary, transferQrs =
         {editable ? (
           <form data-form-id="commerce.bank-transfer-claim" className={card + ' space-y-3.5'} onSubmit={event => {
             event.preventDefault();
-            if (!busy && (!claim.pending || claim.canRetry)) void submit();
+            if (!busy && (!claim.pending || claim.canRetry) && (!evidence.pending || evidence.canRetry)) void submit();
           }} aria-labelledby="claim-title">
-            <h2 id="claim-title" className="text-lg font-bold">{payment.claim ? 'Update your saved claim' : transferOpen ? '2 · Tell us you’ve paid' : 'Tell us about a transfer'}</h2>
+            <h2 id="claim-title" className="text-lg font-bold">{payment.claim ? 'Update your payment details' : transferOpen ? '2 · Tell us you’ve paid' : 'Tell us about a transfer'}</h2>
             <fieldset disabled={locked} className="grid min-w-0 gap-x-3 gap-y-3.5 sm:grid-cols-2">
               <label className="min-w-0 space-y-1.5 text-sm font-semibold"><span>Amount paid (NPR)</span>
                 <input required inputMode="decimal" placeholder={transferAmount(payment.remainingPaisa)} value={draft.amount} onChange={e => change('amount', e.target.value)} className={control} />
@@ -356,42 +432,51 @@ function ManualPaymentClaimScope({ payment, actorId, orderSummary, transferQrs =
               <label className="min-w-0 space-y-1.5 text-sm font-semibold"><span>Date paid</span>
                 <input required type="date" value={draft.date} onChange={e => change('date', e.target.value)} className={control + ' block min-h-11'} />
               </label>
-              <label className="min-w-0 space-y-1.5 text-sm font-semibold"><span>Bank reference <span className="font-normal text-[#655848]">(optional)</span></span>
-                <input value={draft.reference} maxLength={160} placeholder="From your bank receipt" onChange={e => change('reference', e.target.value)} className={control} />
-              </label>
-              <div className="min-w-0 space-y-1.5 text-sm">
-                <p className="font-semibold">Screenshot <span className="font-normal text-[#655848]">(optional)</span></p>
-                <label className="relative flex min-h-12 min-w-0 cursor-pointer items-center gap-2 rounded-xl border border-[#D6C3A6] px-3.5 font-semibold focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#14213D] has-disabled:cursor-not-allowed has-disabled:opacity-60">
-                  <Upload className="size-4 shrink-0" aria-hidden="true" />
-                  <span>Add receipt image</span>
-                  <input type="file" aria-label="Add receipt image" aria-describedby="payment-file-types" accept="application/pdf,image/jpeg,image/png" disabled={locked || evidence.pending || draft.files.length >= 5}
-                    onChange={e => { setFile(e.target.files?.[0] ?? null); e.target.value = ''; }}
-                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed" />
-                </label>
-                <p id="payment-file-types" className="text-xs text-[#655848]">PDF, JPG or PNG, up to 5 MB.</p>
+              <div className="min-w-0 space-y-1.5 text-sm sm:col-span-2">
+                <label htmlFor="bank-reference" className="font-semibold">Bank reference number <span aria-hidden="true">(required)</span></label>
+                <input ref={referenceInput} required id="bank-reference" aria-label="Bank reference number"
+                  aria-describedby="reference-help reference-error" aria-invalid={!!referenceError}
+                  value={draft.reference} maxLength={160} placeholder="From your bank receipt"
+                  onChange={e => { change('reference', e.target.value); setReferenceError(''); }}
+                  onInvalid={() => setReferenceError('Enter the reference number from your bank receipt.')} className={control} />
+                <p id="reference-help" className="text-[#655848]">Look for “Reference” or “Transaction ID” on your bank receipt.</p>
+                <p id="reference-error" role="alert" className="font-semibold text-[#A8232E] empty:hidden">{referenceError}</p>
               </div>
+              <PaymentReceipts files={draft.files} onChange={setFiles} error={fileError} onError={setFileError}
+                pickerRef={picker} updating={!!payment.claim?.evidenceIds.length} />
+              {recovered && <div className="space-y-2 text-sm sm:col-span-2">
+                <p className="[overflow-wrap:anywhere]">We found your earlier upload. <a href={`/api/account/payment-files/${encodeURIComponent(recovered.id)}`} className={textLink} target="_blank" rel="noreferrer">{recovered.name}</a></p>
+                <button type="button" className={secondaryButton} onClick={() => { setFiles([recovered]); setRecovered(null); }}>Use only this receipt</button>
+                <button type="button" className={textLink + ' ml-3'} onClick={() => setRecovered(null)}>Leave it out</button>
+              </div>}
               <label className="min-w-0 space-y-1.5 text-sm font-semibold sm:col-span-2"><span>Note <span className="font-normal text-[#655848]">(optional)</span></span>
                 <textarea rows={1} value={draft.note} maxLength={2000} onChange={e => change('note', e.target.value)} className={control + ' block min-h-11'} />
               </label>
             </fieldset>
-            {file ? <p className="text-sm [overflow-wrap:anywhere]">{file.name}</p> : null}
-            {file && (!evidence.pending || evidence.canRetry) ? <button type="button" disabled={locked} className={secondaryButton} onClick={() => void upload()}>{evidence.pending ? 'Retry the same upload' : 'Save optional evidence'}</button> : null}
-            {draft.files.length ? <ul className="space-y-1">{draft.files.map(f => (
-              <li key={f.id} className="[overflow-wrap:anywhere]"><a className={textLink} href={`/api/account/payment-files/${f.id}`} target="_blank" rel="noreferrer">{f.name}</a></li>
-            ))}</ul> : null}
-            {!claim.pending || claim.canRetry ? <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Saving…' : claim.pending ? 'Retry the same claim' : payment.claim ? 'Save claim clarification' : "I've paid"}</button> :
-              <p className="text-sm">Check the original claim’s saved outcome before sending another claim.</p>}
-            <p className="text-sm leading-relaxed text-[#655848]">We check that the money arrived before confirming payment. You can send the amount and date without a screenshot.</p>
+            {busy || (!recovered && (!claim.pending || claim.canRetry) && (!evidence.pending || evidence.canRetry)) ?
+              <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Sending…' : claim.pending ? 'Retry the same report' : evidence.pending ? 'Retry the same upload' : payment.claim ? 'Send update' : 'Send payment details'}</button> :
+              <p className="text-sm">{recovered ? 'Choose whether to include the file we found.' : 'Check what was saved before sending your details again.'}</p>}
+            <p className="text-sm leading-relaxed text-[#655848]">We’ll check your payment with the bank and let you know.</p>
           </form>
         ) : null}
 
-        {uploadButton ? <div className={card + ' space-y-3 text-sm'}><p>{editable
-          ? 'The optional upload is still unconfirmed. You can send the amount and date while we check it.'
-          : 'Check whether your original optional upload was saved.'}</p>{uploadButton}</div> : null}
+        {uploadButton ? <div className={card + ' space-y-3 text-sm'}>
+          <p>We couldn’t confirm the upload. Check whether we received the receipt.</p>
+          {uploadButton}
+          {editable && evidence.canResumeUpload && !claim.pending && (
+            <div className="space-y-2">
+              <p>Try to finish the same upload. You can check the receipt before sending your report.</p>
+              <button type="button" disabled={busy} className={secondaryButton} onClick={() => void recoverUpload(true)}>Resume receipt upload</button>
+            </div>
+          )}
+        </div> : null}
+        {!busy && (claim.pending || evidence.pending) && <p className="text-sm">
+          Still stuck? <Link href="/help" className={textLink}>Contact support</Link> with order number {payment.orderNumber}. Please don’t pay again.
+        </p>}
         {recovery}
-        {claim.message && (!verified || claim.message !== claimSavedNotice) ?
-          <output aria-live="polite" className="block rounded-xl border border-[#E3D6C3] bg-[#FDFAF5] p-3">{claim.message}</output> : null}
-        {evidence.message ? <output aria-live="polite" className="block rounded-xl border border-[#E3D6C3] bg-[#FDFAF5] p-3">{evidence.message}</output> : null}
+        {!busy && claim.message && (!verified || claim.message !== claimSavedNotice) ?
+          <output aria-live="polite" className="block rounded-xl border border-[#E3D6C3] bg-[#FDFAF5] p-3">{networkMessage(claim.message)}</output> : null}
+        {!busy && evidence.message && !evidence.message.startsWith('The original outcome remains unconfirmed.') ? <output aria-live="polite" className="block rounded-xl border border-[#E3D6C3] bg-[#FDFAF5] p-3">{networkMessage(evidence.message)}</output> : null}
         <button type="button" onClick={() => router.refresh()} className={textLink}>Refresh saved payment status</button>
       </div>
 

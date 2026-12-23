@@ -61,7 +61,7 @@ void test('customer, seller and Admin order pages omit the customer fee from an 
 });
 
 void test('both customer order pages show the manual-check notice for unpaid bank transfers only', async () => {
-  const copy = "Pay and report your bank transfer within 1 hour. We check it by hand, which can take a few hours. Your order stays open meanwhile, so you don't need to pay again.";
+  const copy = 'Each report or update needs your bank reference number and a receipt (JPG or PNG screenshot, or PDF).';
   const { default: orderPage } = await import('../app/orders/[orderNumber]/page');
   const { CustomerOrderPlaced } = await import('../components/commerce/customer-order-placed');
   const { getOrderReceipt } = await import('../lib/db/repositories/orders');
@@ -81,7 +81,14 @@ void test('both customer order pages show the manual-check notice for unpaid ban
           text(await orderPage({ params: Promise.resolve({ orderNumber }) })),
         ];
       }
-      for (const page of await pages()) assert.equal(page.includes(copy), bank);
+      const pending = await pages();
+      for (const page of pending) {
+        assert.equal(page.includes(copy), bank);
+        assert.equal(page.includes('Pay and report your bank transfer within 1 hour.'), bank);
+        assert.equal(page.includes('Your order stays open while our team checks that the money arrived.'), bank);
+        assert.doesNotMatch(page, /as the bank reference/);
+      }
+      if (bank) assert.match(pending[0], /Transfer remarks/);
       if (bank) {
         const { recordBankReceipt, allocateBankReceipt } = await import('../lib/payments/manual-receipts');
         const payment = await getOrderReceipt(fixture.database, orderNumber, null, 'checkout-buyer');

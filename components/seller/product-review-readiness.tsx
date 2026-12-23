@@ -56,7 +56,7 @@ export function readinessChecks(snapshot: IntakeSnapshot, category: CategoryDeta
 }
 
 export function ProductReviewReadiness({ checks, busy, onFocus, onReview }: {
-  checks: ReturnType<typeof readinessChecks>;
+  checks: readonly { label: string; issue?: ReadinessIssue }[];
   busy: boolean;
   onFocus: (field: string) => void;
   onReview: () => void;

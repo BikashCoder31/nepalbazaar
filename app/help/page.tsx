@@ -10,6 +10,7 @@ import { SiteHeader } from '@/components/layout/site-header';
 import { RegistrationGuide } from '@/components/seller/registration-guide';
 import { CustomerActingChip } from '@/components/storefront/customer-acting-chip';
 import { getCustomerReadContext } from '@/lib/auth/customer';
+import { BANK_TRANSFER_REPORT_REQUIREMENTS } from '@/lib/commerce/order-presentation';
 import { companyDetails, companyPublicContacts } from '@/lib/content/company-details';
 import { requireDatabase } from '@/lib/db/d1';
 import { phaseOneMarketplacePolicy } from '@/lib/marketplace/policy';
@@ -38,7 +39,7 @@ const questions = [
   { id: 'delivery', title: 'Why did my order arrive in more than one parcel?', answer: 'Each seller sends their own parcel. Your order shows the delivery details and, for cash on delivery, how much to give the courier for each parcel.', href: '/track', link: 'Track an order' },
   { id: 'cancelling', title: 'Can I cancel an order?', answer: 'Open the order to see which seller parcels you can cancel before dispatch. For parcels that have already shipped, use Get help so we can review what is possible.', href: '/account/orders', link: 'Open My orders' },
   { id: 'missed-delivery', title: 'The courier missed me. What now?', answer: 'Check your parcel for the latest courier update. Use Get help with that parcel if you need to change the delivery address or ask about another attempt.', href: '/shipping', link: 'Read the delivery policy' },
-  { id: 'bank-transfer', title: 'How do bank-transfer orders work?', answer: 'Open your order’s bank transfer page. It shows the verified payment instructions, reference and deadline for that order. Report your transfer there so we can check the payment before preparation begins.', href: '/account/orders', link: 'Open My orders' },
+  { id: 'bank-transfer', title: 'How do bank-transfer orders work?', answer: `Open the bank transfer page in My orders. Put your order number in the transfer remarks. Pay and report your transfer by the deadline shown. ${BANK_TRANSFER_REPORT_REQUIREMENTS} Find the bank reference number on your receipt. Notes are optional. Our team checks that the money arrived before sellers start preparing your order.`, href: '/account/orders', link: 'Open My orders' },
   { id: 'refunds', title: 'Where does my refund go?', answer: 'For approved cash refunds, we verify the bank details before sending money. Shopping credit used on an order goes back to your wallet when the refund is recorded. Check the request for your exact refund status.', href: '/account/refunds', link: 'View refund updates' },
   { id: 'sign-in-help', title: 'What if I can’t sign in?', answer: 'Use the email address on your account. You can use your password, ask for an email code or choose Google. If you need a new password, choose Forgot password. Sign-in codes are never sent by SMS.', href: '/login', link: 'Go to sign-in' },
   { id: 'complaints', title: 'How do I report an order problem?', answer: 'Open your order or secure receipt and choose Get help. For an unsafe item or an urgent concern, tell us what happened using the order help or contact form.', href: '/contact-us', link: 'Contact support' },

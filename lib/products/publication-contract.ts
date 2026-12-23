@@ -28,4 +28,5 @@ export function compileProductPublication(input:{snapshot:IntakeSnapshot;categor
  const offers=included.map(({stockIntent:_,...offer})=>({...offer,pricePaisa:offerMoney(offer.price)!,compareAtPricePaisa:offer.compareAt===''?null:offerMoney(offer.compareAt)!}));
  return {categoryId:snapshot.categoryId,categoryVersionId:category.versionId!,details,axes:structuredClone(checked.matrix.axes),offers,mediaIds:[...snapshot.mediaIds],coverMediaId:cover.id,occasionIds,pricePaisa:offers[0].pricePaisa,compareAtPricePaisa:offers[0].compareAtPricePaisa,orderingFactsReady:readiness.orderingFactsReady,orderingIssues:readiness.ordering};
 }
-export type ProductPublication=ReturnType<typeof compileProductPublication>;
+// The optional shared measurement is projected for live comparisons only.
+export type ProductPublication=ReturnType<typeof compileProductPublication> & {packedWeightGrams?: number|null};

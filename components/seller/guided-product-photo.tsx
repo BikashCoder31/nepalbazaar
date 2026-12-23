@@ -44,7 +44,7 @@ export function GuidedProductPhoto({
           <Star className="size-3" aria-hidden="true" /> Cover
         </span>}
         <DropdownMenu modal={false}>
-          <DropdownMenuTrigger type="button" aria-label={`Photo options for ${name}`}
+          <DropdownMenuTrigger id={`studio-photo-${id}`} type="button" aria-label={`Photo options for ${name}`}
             className={`${photoButton} absolute end-2 top-2 shadow-sm`}>
             <Ellipsis className="size-5" aria-hidden="true" />
           </DropdownMenuTrigger>

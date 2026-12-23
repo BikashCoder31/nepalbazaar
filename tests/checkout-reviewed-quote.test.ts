@@ -70,6 +70,46 @@ void test('reviewed quote refuses malformed, incomplete and unsafe amounts', asy
   assert.deepEqual(parseReviewedCheckoutQuote(reviewed), reviewed);
 });
 
+void test('NCM parcel weight and base fee survive checkout and detect changes at the same total', async () => {
+  const { parseCheckoutInput } = await import('../lib/checkout/validation');
+  const { assertReviewedCheckoutQuote, parseReviewedCheckoutQuote } = await import('../lib/checkout/reviewed-quote');
+  const route = {sellerId:'seller-a',originBranch:'A',destinationBranch:'B',amountPaisa:15_000};
+  const weighted = {...route,packedWeightGrams:1_250,basePaisa:12_500};
+  const quote = {...reviewed,ncmQuotes:[weighted]};
+  const input = {
+    customerEmail:'buyer@example.test',customerPhone:'9811111111',termsAccepted:true,
+    idempotencyKey:crypto.randomUUID(),reviewedQuote:quote,
+    address:{recipientName:'Fictional Buyer',phone:'9811111111',province:'Bagmati',district:'Kathmandu',
+      municipality:'Kathmandu',locality:'Test lane'},
+  };
+  const parsed = parseCheckoutInput(JSON.parse(JSON.stringify(input)));
+  assert.deepEqual(parsed.errors, []);
+  assert.deepEqual(parsed.value?.reviewedQuote, quote);
+  const legacy = {...reviewed,ncmQuotes:[route]};
+  assert.deepEqual(parseReviewedCheckoutQuote(legacy), legacy);
+  assert.doesNotThrow(() => assertReviewedCheckoutQuote(legacy,legacy));
+  assert.doesNotThrow(() => assertReviewedCheckoutQuote(parsed.value?.reviewedQuote,quote));
+  for (const other of [route,{...weighted,packedWeightGrams:1_251},{...weighted,basePaisa:12_501}]) {
+    const changed = {...quote,ncmQuotes:[other]};
+    assert.throws(() => assertReviewedCheckoutQuote(quote,changed), /review/i);
+    assert.throws(() => assertReviewedCheckoutQuote(changed,quote), /review/i);
+  }
+});
+
+void test('NCM quote requires both a positive whole gram weight and a valid base fee per parcel', async () => {
+  const { parseReviewedCheckoutQuote } = await import('../lib/checkout/reviewed-quote');
+  const route = {sellerId:'seller-a',originBranch:'A',destinationBranch:'B',amountPaisa:15_000};
+  const parse = (fields: object) => parseReviewedCheckoutQuote({...reviewed,ncmQuotes:[{...route,...fields}]});
+  assert.equal(parse({packedWeightGrams:1,basePaisa:15_000}).ncmQuotes?.[0].packedWeightGrams,1);
+  assert.throws(() => parse({packedWeightGrams:1}), /review/i);
+  assert.throws(() => parse({basePaisa:1}), /review/i);
+  assert.throws(() => parse({packedWeightGrams:1,basePaisa:15_001}), /review/i);
+  for (const invalid of [undefined,null,0,-1,1.5,'500',true,Infinity,NaN,Number.MAX_SAFE_INTEGER+1]) {
+    assert.throws(() => parse({packedWeightGrams:invalid,basePaisa:1}), /review/i);
+    assert.throws(() => parse({packedWeightGrams:1,basePaisa:invalid}), /review/i);
+  }
+});
+
 void test('reviewed quote detects a pricing rule change at the same selected offer price', async () => {
   const { assertReviewedCheckoutQuote, parseReviewedCheckoutQuote } =
     await import('../lib/checkout/reviewed-quote');

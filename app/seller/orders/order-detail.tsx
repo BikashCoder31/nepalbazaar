@@ -14,7 +14,6 @@ import { companyDetails } from '@/lib/content/company-details';
 import { readOrderMarketplaceFeeViews } from '@/lib/db/repositories/fee-waivers';
 import { getSellerOrderDetail, type ItemFulfillmentStatus } from '@/lib/db/repositories/fulfillment';
 import { customerParcel, listParcels } from '@/lib/operations/parcels';
-import { getFirstCodReview } from '@/lib/orders/first-cod-review';
 import { isSaleShare, readOrderShares, shareAfterRefunds } from '@/lib/seller/order-shares';
 import { sellerMoney } from '@/lib/seller/presentation';
 import { packedWeightSchemaAvailable, readPackedParcelPrefill } from '@/lib/shipping/packed-weight-storage';
@@ -49,7 +48,7 @@ export async function SellerOrderDetail({
   const reviewPath = `/seller/order-responses/${encodeURIComponent(id)}`;
   const [fees, codReview, parcels, payment, snapshots, restriction, issue, pickup, milestones] = await Promise.all([
     readOrderMarketplaceFeeViews(db, order.items.map(item => item.id)),
-    getFirstCodReview(db, id),
+    db.prepare('SELECT status FROM first_cod_reviews WHERE order_id=?').bind(id).first<{ status: string }>(),
     listParcels(db, id, seller.sellerId),
     order.paymentMode === 'manual_bank' || order.status === 'pending_payment'
       ? db.prepare('SELECT 1 FROM manual_payment_windows WHERE order_id=? AND paid_at IS NOT NULL AND released_at IS NOT NULL AND closed_at IS NULL').bind(id).first()
@@ -132,13 +131,13 @@ export async function SellerOrderDetail({
     progressText = status === 'delivered' ? 'The courier has delivered these items.' : 'These items are no longer going ahead.';
   } else if (canAct) {
     progressTitle = status === 'packing' ? 'Your turn: mark ready for pickup' : 'Your turn: start preparing';
-    progressText = status === 'packing' ? 'Mark ready once the items are packed. Hastabazaar will book the courier.' : 'Use the button when you begin making or packing these items.';
+    progressText = status === 'packing' ? 'Pack and weigh the parcel before you mark it ready. This may send a pickup request straight away.' : 'Use the button when you begin making or packing these items.';
   } else if (codPending) {
     progressText = 'Hastabazaar is confirming this cash-on-delivery order before preparation begins.';
   } else if (!payment) {
     progressText = 'Hastabazaar is reviewing payment before releasing these items for preparation.';
   } else if (status === 'ready_for_pickup') {
-    progressText = bookingMessage || 'Hastabazaar will book pickup with the courier.';
+    progressText = bookingMessage || 'Keep the parcel ready. Hastabazaar staff will check the pickup if needed. You do not need to book a courier.';
   } else if (status === 'dispatched') {
     progressText = courier ? `${courier.courierName} is handling delivery.` : 'The courier is handling delivery.';
   }
@@ -163,8 +162,7 @@ export async function SellerOrderDetail({
     {seller.approvedSeller ? <SellerOrderFulfillmentActions key={id} actorId={seller.userId} orderId={id} items={canAct ? actionableItems : []} parcelWeight={parcelWeight} /> : null}
     {detailControl}
     <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm [overflow-wrap:anywhere] sm:grid-cols-[auto_minmax(0,1fr)]">
-      <dt className="text-muted-foreground">Customer</dt><dd className="break-words font-semibold">{order.address.recipientName}</dd>
-      <dt className="text-muted-foreground">Deliver to</dt><dd className="break-words">{[order.address.locality, order.address.municipality, order.address.district].filter(Boolean).join(', ')}</dd>
+      {order.district && <><dt className="text-muted-foreground">Delivery district</dt><dd className="break-words">{order.district}</dd></>}
       <dt className="text-muted-foreground">Payment</dt><dd>{order.paymentMode === 'cod' ? collected ? 'Cash collected' : 'Cash on delivery' : 'Prepaid'}{ordinary.length ? ' · ' + sellerMoney(subtotal) : null}</dd>
       {ordinary.length ? <>
         <dt className="text-muted-foreground">{status === 'cancelled' ? 'Recorded proceeds' : 'You receive'}</dt><dd><strong className="text-[#236548]">{sellerMoney(subtotal - commission)}</strong> <span className="text-muted-foreground">after {percent ? `${percent} ` : ''}recorded commission</span></dd>
@@ -221,7 +219,7 @@ export async function SellerOrderDetail({
             <div className="space-y-1"><OrderStatusBadge status={codPending ? 'awaiting_cod_confirmation' : item.fulfillmentStatus} /><p>{sellerMoney(item.lineTotalPaisa)}</p></div>
           </li>)}
         </ul>
-        <p className="break-words">Customer phone {order.customerPhone}</p>
+        <p>Hastabazaar and the courier handle delivery. For help, share the order number with Hastabazaar.</p>
         <p>{order.shopDeliveryFees ? 'Delivery for your parcel' : 'Delivery charge'} {sellerMoney(order.shopDeliveryFees ? order.shopDeliveryFees[0]?.amountPaisa ?? 0 : order.deliveryChargePaisa)}{!done && <> · estimated arrival {order.estimatedMinDays}–{order.estimatedMaxDays} days</>}</p>
         {order.shopDeliveryFees ? <p className="text-xs text-muted-foreground">Nepal Can Move prices each shop’s parcel separately.</p> : order.deliveryPricing ? <p className="text-xs text-muted-foreground">
           {sellerMoney(order.deliveryPricing.baseChargePaisa)} for the first store plus half of that base for each additional store.

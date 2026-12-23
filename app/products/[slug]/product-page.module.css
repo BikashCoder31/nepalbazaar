@@ -1,20 +1,62 @@
+:global([data-product-mobile-add]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 0.5rem;
+}
+
+:global([data-product-mobile-add] > button) {
+  min-width: 0;
+  min-height: 3rem;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 0.5rem;
+}
+
+:global([data-product-action-summary]),
+:global([data-product-retry]) {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 @media (width < 768px) {
+  :global(body:has([data-product-mobile-add])),
   :global(body:has([data-storefront-phone-tabs]):has([data-product-mobile-add])) {
-    --storefront-product-actions-height: 3.75rem;
-    padding-bottom: calc(var(--storefront-phone-tabs-height) + var(--storefront-product-actions-height));
+    --storefront-product-actions-height: 7.5rem;
+    padding-bottom: calc(var(--storefront-phone-tabs-height, env(safe-area-inset-bottom, 0px)) + var(--storefront-product-actions-height));
+  }
+
+  :global(body:has([data-product-mobile-add]) main :is(input, button, select, a)) {
+    scroll-margin-bottom: calc(var(--storefront-phone-tabs-height, 0px) + var(--storefront-product-actions-height));
   }
 
   :global([data-product-mobile-add]) {
     position: fixed;
     z-index: 41;
     right: 0;
-    bottom: var(--storefront-phone-tabs-height, 0px);
+    bottom: var(--storefront-phone-tabs-height, env(safe-area-inset-bottom, 0px));
     left: 0;
-    display: flex;
-    align-items: center;
-    min-height: var(--storefront-product-actions-height, 3.75rem);
-    padding: 7px max(1rem, env(safe-area-inset-right, 0px)) 7px max(1rem, env(safe-area-inset-left, 0px));
+    margin: 0;
+    gap: 0.375rem 0.625rem;
+    padding: 0.5rem max(1rem, env(safe-area-inset-right, 0px)) 0.5rem max(1rem, env(safe-area-inset-left, 0px));
     border-top: 1px solid #e2d6c2;
+    box-shadow: 0 -4px 18px #14213d0a;
     background: #fffdf9;
+  }
+
+  :global([data-product-action-summary]) {
+    max-height: 3rem;
+    overflow-y: auto;
+    line-height: 1.25rem;
+    font-size: 0.875rem;
+  }
+}
+
+@media (width < 360px) {
+  :global([data-product-mobile-add] > button) {
+    padding-inline: 0.25rem;
+    font-size: 0.875rem;
   }
 }

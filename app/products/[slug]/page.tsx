@@ -5,7 +5,7 @@ import {OfferAddToCart} from '@/components/commerce/offer-add-to-cart';
 import { ncmRateCheckout } from '@/lib/delivery/ncm-checkout';
 import {getDeliveryRates} from '@/lib/db/repositories/delivery-rates';
 
-import {publicUrl,productStructuredData,publishedRating,safeJsonLd} from '@/lib/seo/discovery';
+import {productPhotoUrls,publicUrl,productStructuredData,publishedRating,safeJsonLd} from '@/lib/seo/discovery';
 import { env } from 'cloudflare:workers';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -59,7 +59,13 @@ export async function generateMetadata({
   if (!product) return { title: 'Product not found', robots:{index:false,follow:false} };
   return {
     alternates:{canonical:publicUrl('/products/'+encodeURIComponent(product.slug))},
-    openGraph:{type:'website',title:product.nameEn,description:product.descriptionEn.slice(0,155),url:publicUrl('/products/'+encodeURIComponent(product.slug)),images:product.media.slice(0,1).map(m=>({url:publicUrl('/api/product-media/'+encodeURIComponent(m.id)),alt:product.nameEn}))},
+    openGraph: {
+      type: 'website',
+      title: product.nameEn,
+      description: product.descriptionEn.slice(0, 155),
+      url: publicUrl('/products/' + encodeURIComponent(product.slug)),
+      images: productPhotoUrls(product.media).slice(0, 1).map(url => ({ url, alt: product.nameEn })),
+    },
     title: product.nameEn,
     description: product.descriptionEn.slice(0, 155),
   };
@@ -67,10 +73,13 @@ export async function generateMetadata({
 
 export default async function ProductPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ offer?: string | string[]; colour?: string | string[] }>;
 }) {
   const { slug } = await params;
+  const query = await searchParams;
   const { product, database, catalogue } = await loadProduct(slug);
   if (!product) {
     const unavailable = await getUnavailablePublishedProductBySlug(database, slug);
@@ -123,13 +132,17 @@ export default async function ProductPage({
         </nav>
         <StorefrontProductDetail
           product={purchase}
+          initialChoice={{
+            offer: Array.isArray(query?.offer) ? query.offer[0] : query?.offer,
+            colour: Array.isArray(query?.colour) ? query.colour[0] : query?.colour,
+          }}
           deliveryRates={deliveryRates}
           courierRates={Boolean(ncmRateCheckout(env))}
           hasReviews={reviews.length > 0}
           rating={rating.average === null ? null : { value: Number(Number(rating.average).toFixed(1)), count: rating.count }}
           purchaseActions={
             <>
-              <OfferAddToCart productId={product.id} available={purchase.inventoryQuantity} purchasable={purchase.purchasable} productPage />
+              <OfferAddToCart productId={product.id} available={purchase.inventoryQuantity} pricePaisa={purchase.pricePaisa} purchasable={purchase.purchasable} productPage />
               <div className="mt-3">
                 {purchase.offerSet && !purchase.offerSet.orderable && related.some(item => item.purchasable) &&
                 <a className="flex min-h-11 items-center font-semibold underline" href="#more-from-shop">See other products from this shop</a>}

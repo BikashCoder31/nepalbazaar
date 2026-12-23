@@ -1,5 +1,6 @@
 import { companyOwnedItemSql } from '@/lib/payments/company-owned';
 import { isSaleShare, readOrderShares, shareAfterRefunds } from '@/lib/seller/order-shares';
+import { sellerDistrict, sellerDistrictSql } from '@/lib/seller/order-district';
 import type { ItemFulfillmentStatus } from '@/lib/db/repositories/fulfillment';
 import { listOrdersForSeller } from '@/lib/db/repositories/orders';
 import { companyDetails } from '@/lib/content/company-details';
@@ -29,8 +30,6 @@ type QueueItem = {
 
 const orderQueueObservedAt = () => Date.now();
 
-type Destination = { recipientName?: string; locality?: string; municipality?: string; district?: string };
-
 export async function readSellerOrderQueue(db: D1Database, sellerId: string) {
   const [orders, rows, delivery, restriction] = await Promise.all([
     listOrdersForSeller(db, sellerId).then(orders => withFirstCodPresentation(db, orders)),
@@ -53,13 +52,13 @@ export async function readSellerOrderQueue(db: D1Database, sellerId: string) {
       ORDER BY i.id
     `).bind(companyDetails.entityReference, sellerId, sellerId).all<QueueItem>(),
     db.prepare(`
-      SELECT o.id, o.payment_mode AS paymentMode, o.shipping_address_json AS addressJson,
+      SELECT o.id, o.payment_mode AS paymentMode, ${sellerDistrictSql(db, 'o')} AS district,
         EXISTS(SELECT 1 FROM shipping_jobs j JOIN shipping_parcels p ON p.shipping_job_id=j.id WHERE j.order_id=o.id) AS hasParcels,
         EXISTS(SELECT 1 FROM manual_payment_windows w
         WHERE w.order_id=o.id AND w.paid_at IS NOT NULL AND w.released_at IS NOT NULL AND w.closed_at IS NULL) AS released
       FROM orders o WHERE EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.seller_id=? AND NOT ${companyOwnedItemSql('i')})
       ORDER BY o.created_at DESC LIMIT 100
-    `).bind(sellerId).all<{id: string; paymentMode: string; addressJson: string; released: number; hasParcels: number}>(),
+    `).bind(sellerId).all<{id: string; paymentMode: string; district: string | null; released: number; hasParcels: number}>(),
     db.prepare(`SELECT 1 FROM seller_restrictions WHERE seller_id=? AND obligation_mode<>'allow_existing'
       AND (mode='disabled' OR (mode='suspended' AND suspended_until>?))`).bind(sellerId, orderQueueObservedAt()).first(),
   ]);
@@ -69,17 +68,19 @@ export async function readSellerOrderQueue(db: D1Database, sellerId: string) {
     const expectedPaisa = item.status === 'cancelled' ? 0
       : !item.companyHandled ? item.amountPaisa - item.commissionPaisa
       : isSaleShare(share) ? shareAfterRefunds(share) : null;
-    return { ...item, expectedPaisa, hasRefund: isSaleShare(share) && share.refundedSharePaisa > 0 };
+    const { id, orderId, status, name, amountPaisa, commissionPaisa, mediaId, companyHandled, held } = item;
+    return { id, orderId, status, name, amountPaisa, commissionPaisa, mediaId, companyHandled, held,
+      expectedPaisa, hasRefund: isSaleShare(share) && share.refundedSharePaisa > 0 };
   }), item => item.orderId);
-  const addresses = new Map(delivery.results.map(row => [row.id, row]));
+  const deliveryByOrder = new Map(delivery.results.map(row => [row.id, row]));
   return orders.map(order => {
-    const row = addresses.get(order.id);
-    let address: Destination = {};
-    try { address = row ? JSON.parse(row.addressJson) ?? {} : {}; }
-    catch { /* Historical orders can have an unavailable destination. */ }
+    const { id, orderNumber, status, sellerStatus, placedAt, itemCount, sellerSubtotalPaisa, sellerCommissionPaisa, firstCodPending } = order;
+    const row = deliveryByOrder.get(id);
     return {
-      ...order, items: items.get(order.id) ?? [],
-      address, hasParcels: Boolean(row?.hasParcels), paymentPending: (row?.paymentMode === 'manual_bank' || order.status === 'pending_payment') && !row?.released, restricted: Boolean(restriction),
+      id, orderNumber, status, sellerStatus, placedAt, itemCount, sellerSubtotalPaisa, sellerCommissionPaisa, firstCodPending,
+      items: items.get(id) ?? [], district: sellerDistrict(row?.district), hasParcels: Boolean(row?.hasParcels),
+      paymentPending: (row?.paymentMode === 'manual_bank' || status === 'pending_payment') && !row?.released,
+      restricted: Boolean(restriction),
     };
   });
 }
