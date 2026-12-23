@@ -28,7 +28,7 @@ function ReceiptPreview({ receipt }: { receipt: Receipt }) {
   return <a className={link} ref={preview} href="#receipt-title" target="_blank" rel="noreferrer">
     {receipt.type === 'application/pdf' ? <FileText aria-hidden="true" className="size-6 shrink-0" /> :
       // oxlint-disable-next-line next/no-img-element -- Receipt previews stay on the customer's device.
-      <img ref={thumbnail} className="size-20 shrink-0 rounded-lg border border-[#E3D6C3] object-contain" alt="" />}
+      <img ref={thumbnail} data-media-mode="contain" width={80} height={80} className="size-20 shrink-0 rounded-lg border border-[#E3D6C3] object-contain" alt="" />}
     <span>{receipt.name}</span>
   </a>;
 }
