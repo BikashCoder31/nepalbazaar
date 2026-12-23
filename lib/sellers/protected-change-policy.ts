@@ -1,3 +1,4 @@
+import { catalogueClock } from '../products/catalogue-clock';
 import {legacyProtectedRequestGapSql} from './legacy-protected-state';
 import { commandReceipt } from '../workflows/contracts';
 import {nativeCommandProvenance} from '../operations/native-form-health';
@@ -11,7 +12,7 @@ export class ProtectedChangeError extends Error {constructor(message:string,read
 export type ProtectedCapability='new_orders'|'payouts';
 export function verifiedIdentitySql(sellerExpression:string,now:number) {
   if(!Number.isSafeInteger(now)||now<0)throw new Error('Invalid identity evidence lookup.');
-  return identityEvidenceAtSql(sellerExpression,String(now));
+  return identityEvidenceAtSql(sellerExpression,catalogueClock(now));
 }
 export function verifiedIdentityAtCommitSql(db:D1Database,sellerExpression:string){return identityEvidenceAtSql(sellerExpression,checkoutCommitClock(db));}
 export function sellerNeedsBusinessRegistrationSql(alias:string) { return `${alias}.applicant_type='company'`; }

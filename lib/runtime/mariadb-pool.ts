@@ -5,13 +5,20 @@ import mysql, { type ExecuteValues, type PoolOptions } from 'mysql2/promise';
 const statementLimit = 512;
 const transactionHeadroom = 32;
 
-export function createMariaDbPool(options: PoolOptions, size = '4') {
+export function createMariaDbPool(options: PoolOptions, size = '4', cacheLimit = '64') {
   const connectionLimit = Number(size);
   if (!/^[1-9]\d*$/.test(size) || !Number.isSafeInteger(connectionLimit) || connectionLimit > 32) {
     throw new Error('DB_POOL_SIZE must be a whole number from 1 to 32.');
   }
+  // mysql2 caches by SQL text per connection. Bound retention even when
+  // filter combinations change. Zero would restore the driver's large default.
+  const maxPreparedStatements = Number(cacheLimit);
+  if (!/^[1-9]\d*$/.test(cacheLimit) || maxPreparedStatements > 128) {
+    throw new Error('DB_STATEMENT_CACHE_LIMIT must be a whole number from 1 to 128.');
+  }
   const pool = mysql.createPool({
     ...options,
+    maxPreparedStatements,
     connectionLimit,
     waitForConnections: true,
     queueLimit: statementLimit + transactionHeadroom,

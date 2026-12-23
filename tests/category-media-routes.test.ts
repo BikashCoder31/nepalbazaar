@@ -60,9 +60,9 @@ async function saved(body: Record<string, unknown>) {
     body: JSON.stringify({ kind: 'category', id: 'food', slug: 'food', nameEn: 'Food', nameNe: 'Food', sortOrder: 1, isActive: true, formVersion: 1, customAnswers: [], ...body }) }));
 }
 
-async function publicImage(id: string) {
+async function publicImage(id: string, headers?: Record<string, string>) {
   const { GET } = await import('../app/api/categories/image/[id]/route');
-  return GET(new Request(`https://category.test/api/categories/image/${id}`), { params: Promise.resolve({ id }) });
+  return GET(new Request(`https://category.test/api/categories/image/${id}`, { headers }), { params: Promise.resolve({ id }) });
 }
 
 void test('occasion image routes guard missing storage and publish only a saved active occasion image', async () => {
@@ -163,13 +163,32 @@ void test('category image remains private until saved, supports legacy saves and
     assert.equal(response.headers.get('Content-Type'), 'image/webp');
     assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
     assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    const image = await publicImage(imageId, { Accept: 'image/webp,image/*' });
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get('Cache-Control'), 'private, max-age=0, must-revalidate');
+    assert.equal(image.headers.get('CDN-Cache-Control'), 'no-store');
+    const tag = image.headers.get('ETag');
+    assert.ok(tag);
+    const conditional = { Accept: 'image/webp,image/*', 'If-None-Match': 'W/' + tag };
+    const hit = await publicImage(imageId, conditional);
+    assert.equal(hit.status, 304);
+    assert.equal(hit.body, null);
+    assert.equal(hit.headers.get('ETag'), tag);
+    assert.equal(hit.headers.get('Cache-Control'), image.headers.get('Cache-Control'));
+    const adminPreview = await preview(new Request('https://category.test/preview', { headers: conditional }), { params: Promise.resolve({ id: imageId }) });
+    assert.equal(adminPreview.status, 200);
+    assert.equal(adminPreview.headers.get('Cache-Control'), 'no-store');
     assert.equal((await saved({ idempotencyKey: 'retire-category', isActive: false })).status, 201);
     assert.equal((await publicImage(imageId)).status, 404);
+    const retired = await publicImage(imageId, conditional);
+    assert.equal(retired.status, 404);
+    assert.equal(retired.headers.get('Cache-Control'), 'no-store');
     assert.equal((await saved({ idempotencyKey: 'reactivate-category', isActive: true })).status, 201);
     const second = await upload(await imageFile('#203040'), 'upload-second');
     const nextId = (await second.json() as { media: { id: string } }).media.id;
     assert.equal((await saved({ idempotencyKey: 'replace-image', imageId: nextId, expectedImageId: imageId })).status, 201);
     assert.equal((await publicImage(imageId)).status, 404);
+    assert.equal((await publicImage(imageId, conditional)).status, 404);
     assert.equal((await publicImage(nextId)).status, 200);
     assert.equal((await saved({ idempotencyKey: 'stale-remove', imageId: null, expectedImageId: imageId })).status, 409);
     assert.equal((await saved({ idempotencyKey: 'remove-image', imageId: null, expectedImageId: nextId })).status, 201);

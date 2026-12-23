@@ -21,6 +21,90 @@ async function fixture(){const f=await categoryMediaDb();context.watermarkDb=f.d
  context.watermarkBucket={async get(key:string){reads.push(key);const bytes=objects.get(key);return bytes?{body:new Response(bytes).body,size:bytes.length,httpMetadata:{contentType:'image/webp'}}:null;},async put(key:string,bytes:Uint8Array){objects.set(key,new Uint8Array(bytes));}} as unknown as R2Bucket;
  return {...f,original,objects,reads};}
 async function get(id='m',query=''){const {GET}=await import('../app/api/product-media/[id]/route');return GET(new Request('https://watermark.test/api/product-media/'+id+query),{params:Promise.resolve({id})});}
+void test('a published photo can revalidate from metadata until the original or watermark changes', async () => {
+  const f = await fixture();
+  try {
+    const { productPhotoResponse } = await import('../lib/products/watermark-delivery');
+    const { defaultProductWatermarkPolicy: policy } = await import('../lib/products/watermark-policy');
+    const objectKey = 'private/product-media/s/p/m';
+    let httpEtag = '"first"';
+    const source = () => f.objects.has(objectKey) ? { httpEtag, size: f.original.length } : null;
+    const bucket = {
+      head: source,
+      async get(key: string) {
+        const object = await context.watermarkBucket.get(key);
+        return object && key === objectKey ? { ...object, ...source() } : object;
+      },
+      put: context.watermarkBucket.put.bind(context.watermarkBucket),
+    } as unknown as R2Bucket;
+    const read = (policyVersion: string, tag?: string) => productPhotoResponse({
+      objectKey, bucket, mediaId: 'm', policy, policyVersion, mimeType: 'image/png',
+      publicRequest: new Request('https://watermark.test/api/product-media/m', {
+        headers: { Accept: 'image/webp', ...(tag ? { 'If-None-Match': tag } : {}) },
+      }),
+    });
+    const tag = (await read('one')).headers.get('ETag');
+    assert.ok(tag);
+    f.reads.length = 0;
+    assert.equal((await read('one', tag)).status, 304);
+    assert.deepEqual(f.reads, []);
+    const changedPolicy = await read('two', tag);
+    assert.equal(changedPolicy.status, 200);
+    assert.notEqual(changedPolicy.headers.get('ETag'), tag);
+    httpEtag = '"second"';
+    assert.equal((await read('one', tag)).status, 200);
+    f.objects.delete(objectKey);
+    const missing = await read('one', tag);
+    assert.equal(missing.status, 404);
+    assert.match(missing.headers.get('Cache-Control')!, /no-store/);
+  } finally { f.dispose(); }
+});
+
+void test('browser revalidation checks the current published photo before acknowledging a cached copy', async () => {
+  const f = await fixture();
+  try {
+    const { GET } = await import('../app/api/product-media/[id]/route');
+    const { archiveSellerProduct } = await import('../lib/db/repositories/products');
+    const image = (tag?: string, id = 'm') => GET(new Request('https://watermark.test/api/product-media/' + id, {
+      headers: { 'Sec-Fetch-Dest': 'image', ...(tag ? { 'If-None-Match': tag } : {}) },
+    }), { params: Promise.resolve({ id }) });
+    const first = await image();
+    assert.equal(first.status, 200);
+    assert.equal(first.headers.get('Cache-Control'), 'private, max-age=0, must-revalidate');
+    assert.equal(first.headers.get('CDN-Cache-Control'), 'no-store');
+    const tag = first.headers.get('ETag');
+    assert.ok(tag);
+    const hit = await image('"other", ' + tag);
+    assert.equal(hit.status, 304);
+    assert.equal(hit.body, null);
+    assert.equal(hit.headers.get('ETag'), tag);
+    assert.equal(hit.headers.get('Cache-Control'), first.headers.get('Cache-Control'));
+    assert.equal((await image('"wrong"')).status, 200);
+    assert.match((await image(tag, 'v')).headers.get('Cache-Control')!, /no-store/);
+    const key = 'private/product-media/s/p/m';
+    f.objects.set(key, new Uint8Array(await sharp({ create: { width: 600, height: 400, channels: 3, background: '#292a21' } }).png().toBuffer()));
+    const changed = await image(tag);
+    assert.equal(changed.status, 200);
+    const newTag = changed.headers.get('ETag');
+    assert.ok(newTag && newTag !== tag);
+    await archiveSellerProduct(f.db, { productId: 'p', sellerId: 's', actorId: 'owner', now: Date.now() });
+    f.reads.length = 0;
+    for (const oldTag of [newTag, '*']) {
+      const gone = await image(oldTag);
+      assert.equal(gone.status, 404);
+      assert.match(gone.headers.get('Cache-Control')!, /no-store/);
+      assert.equal(gone.headers.has('ETag'), false);
+    }
+    assert.equal(f.reads.length, 0);
+    context.watermarkSubject = 'owner';
+    const privateCopy = await image(newTag);
+    assert.equal(privateCopy.status, 200);
+    assert.match(privateCopy.headers.get('Cache-Control')!, /no-store/);
+    assert.equal(privateCopy.headers.has('ETag'), false);
+    f.sqlite.exec("UPDATE products SET status='draft'");
+    assert.match((await image(newTag)).headers.get('Cache-Control')!, /no-store/);
+  } finally { f.dispose(); }
+});
 void test('anonymous published photos including existing originals always deliver a marked copy; video stays byte-identical',async()=>{const f=await fixture();try{const response=await get('m','?original=1');assert.equal(response.status,200);assert.equal(response.headers.get('content-type'),'image/webp');assert.notDeepEqual(new Uint8Array(await response.arrayBuffer()),f.original);assert.deepEqual(f.objects.get('private/product-media/s/p/m'),f.original);assert.deepEqual(new Uint8Array(await (await get('v')).arrayBuffer()),new Uint8Array([1,2,3,4,5]));}finally{f.dispose();}});
 void test('eligibility and owner/reviewer authorization run before derivative cache access',async()=>{const f=await fixture();try{await get();f.sqlite.exec("UPDATE products SET status='draft'");f.reads.length=0;assert.equal((await get()).status,404);assert.equal(f.reads.length,0);context.watermarkSubject='other';assert.equal((await get()).status,404);assert.equal(f.reads.length,0);context.watermarkSubject='owner';assert.equal((await get()).status,200);context.watermarkSubject='reviewer';assert.equal((await get()).status,200);context.watermarkSubject=null;f.sqlite.exec("UPDATE products SET status='published';UPDATE users SET status='disabled' WHERE id='owner'");f.reads.length=0;assert.equal((await get()).status,404);assert.equal(f.reads.length,0);}finally{f.dispose();}});
 void test('seller preview refuses anonymous, unrelated customer, cross-origin and oversized inputs, and renders without storage',async()=>{assert.ok(existsSync(new URL('../app/api/seller/product-photo-preview/route.ts',import.meta.url)),'Authenticated seller preview endpoint exists');const {POST}=await import('../app/api/seller/product-photo-preview/route');const f=await fixture();try{const request=(origin='https://watermark.test',data=f.original)=>{const form=new FormData();form.set('file',new File([data],'fictional.png',{type:'image/png'}));return new Request('https://watermark.test/api/seller/product-photo-preview',{method:'POST',headers:{Origin:origin},body:form});};assert.equal((await POST(request())).status,401);context.watermarkSubject='other';assert.equal((await POST(request())).status,403);context.watermarkSeller=true;context.watermarkSubject='owner';assert.equal((await POST(request('https://hostile.test'))).status,403);assert.equal((await POST(request('https://watermark.test',new Uint8Array(5*1024*1024+1)))).status,400);const before=f.objects.size;const preview=await POST(request());assert.equal(preview.status,200);assert.equal(preview.headers.get('content-type'),'image/webp');assert.notDeepEqual(new Uint8Array(await preview.arrayBuffer()),f.original);assert.equal(f.objects.size,before);}finally{f.dispose();}});

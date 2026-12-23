@@ -45,12 +45,12 @@ export async function previewTaxonomyImageRequest(kind: TaxonomyKind, params: Pr
   }
 }
 
-export async function publishedTaxonomyImageRequest(kind: TaxonomyKind, params: Promise<{ id: string }>) {
+export async function publishedTaxonomyImageRequest(kind: TaxonomyKind, params: Promise<{ id: string }>, request?: Request) {
   try {
     const bindings = env as unknown as { DB?: D1Database; MEDIA?: R2Bucket };
     const { id } = await params;
     const media = await publishedTaxonomyMedia(requireDatabase(bindings), kind, id);
-    return await taxonomyImageResponse(media, requireMediaBucket(bindings), kind);
+    return await taxonomyImageResponse(media, requireMediaBucket(bindings), kind, request);
   } catch {
     return taxonomyImageNotFound(kind);
   }

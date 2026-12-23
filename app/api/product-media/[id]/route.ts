@@ -75,7 +75,7 @@ export async function GET(
   if (['image/jpeg', 'image/png', 'image/webp'].includes(media.mimeType)) {
     try {
       const setting = await getEffectiveBusinessSetting(database, 'product_photo_watermark', Date.now());
-      return productPhotoResponse({ bucket, mediaId: id,
+      return productPhotoResponse({ bucket, mediaId: id, publicRequest: isPublic ? request : undefined,
         objectKey: media.objectKey, mimeType: media.mimeType, policy: setting.value,
         policyVersion: setting.versionId ?? 'default' });
     } catch { return productPhotoUnavailable(); }

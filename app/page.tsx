@@ -19,7 +19,8 @@ import { SiteHeader } from '@/components/layout/site-header';
 import { CustomerActingChip } from '@/components/storefront/customer-acting-chip';
 import { getCustomerReadContext } from '@/lib/auth/customer';
 import { categoryImage } from '@/lib/catalog/category-presentation';
-import { readStorefrontSections } from '@/lib/catalog/storefront-reads';
+import { listHomepageCategories, listHomepageOccasions } from '@/lib/catalog/home-navigation';
+import { optionalHomepageReads, readStorefrontSections } from '@/lib/catalog/storefront-reads';
 import { companyPublicContacts } from '@/lib/content/company-details';
 import { requireDatabase } from '@/lib/db/d1';
 import { PublicCatalogueRequest } from '@/lib/products/public-catalogue-query';
@@ -28,11 +29,9 @@ import { listSavedProductIds } from '@/lib/db/repositories/customers';
 import { getPublishedLoyaltyTerms } from '@/lib/db/repositories/loyalty';
 import {
   listActiveHomepagePromotions,
-  listActiveOccasions,
   listHomepageLatestProducts,
   listHomepagePromotedProducts,
   listHomepageTopProducts,
-  listPublicDiscoveryCategories,
 } from '@/lib/db/repositories/products';
 import { listHomepageMakers } from '@/lib/homepage/homepage-storefront-data';
 import { visibleHomepageBanners } from '@/lib/homepage/banner-storefront';
@@ -93,48 +92,42 @@ const offerDate = new Intl.DateTimeFormat('en-NP', {
 });
 
 async function resolveHomepageHero(database: D1Database, now: number) {
-  try {
-    const effective = await getEffectiveBusinessSetting(database, 'homepage_hero_slides', now);
-    return hasHomepageHeroMinimum(effective.value) ? effective.value : CURRENT_HERO_RECOVERY_SLIDES;
-  } catch {
-    return CURRENT_HERO_RECOVERY_SLIDES;
-  }
+  const effective = await getEffectiveBusinessSetting(database, 'homepage_hero_slides', now);
+  return hasHomepageHeroMinimum(effective.value) ? effective.value : CURRENT_HERO_RECOVERY_SLIDES;
 }
 
 async function resolveHomepageOccasions(database: D1Database, now: number) {
-  try {
-    const effective = await getEffectiveBusinessSetting(database, 'homepage_occasion_slides', now);
-    return effective.value.filter(slide => slide.enabled).length >= 2 ? effective.value : CURRENT_OCCASION_RECOVERY_SLIDES;
-  } catch {
-    return CURRENT_OCCASION_RECOVERY_SLIDES;
-  }
+  const effective = await getEffectiveBusinessSetting(database, 'homepage_occasion_slides', now);
+  return effective.value.filter(slide => slide.enabled).length >= 2 ? effective.value : CURRENT_OCCASION_RECOVERY_SLIDES;
 }
 
 async function readHomepage(database: D1Database) {
   const now = Date.now();
   const catalogue = new PublicCatalogueRequest(database, now);
+  const optional = optionalHomepageReads();
   const [
     latestProducts, heroSlides, categories, makers, promoted, occasions, topProducts,
     occasionSlides, activePromotions, loyalty, { customer, authenticated },
   ] = await readStorefrontSections([
     () => listHomepageLatestProducts(database, undefined, catalogue),
-    () => resolveHomepageHero(database, now),
-    () => listPublicDiscoveryCategories(database),
-    () => listHomepageMakers(database, now),
-    () => listHomepagePromotedProducts(database, now, undefined, catalogue),
-    () => listActiveOccasions(database),
-    () => listHomepageTopProducts(database, { now, limit: 5 }, catalogue),
-    () => resolveHomepageOccasions(database, now),
-    () => listActiveHomepagePromotions(database, now, catalogue),
-    () => getPublishedLoyaltyTerms(database, now),
+    optional('hero', () => resolveHomepageHero(database, now), CURRENT_HERO_RECOVERY_SLIDES),
+    optional('categories', () => listHomepageCategories(database), null),
+    optional('makers', () => listHomepageMakers(database, now), null),
+    optional('promoted-products', () => listHomepagePromotedProducts(database, now, undefined, catalogue), []),
+    optional('occasions', () => listHomepageOccasions(database), []),
+    optional('top-products', () => listHomepageTopProducts(database, { now, limit: 5 }, catalogue), []),
+    optional('occasion-slides', () => resolveHomepageOccasions(database, now), CURRENT_OCCASION_RECOVERY_SLIDES),
+    optional('promotions', () => listActiveHomepagePromotions(database, now, catalogue), []),
+    optional('loyalty', () => getPublishedLoyaltyTerms(database, now), null),
     () => getCustomerReadContext(),
   ]);
 
   const [actions, savedIds, banners] = await readStorefrontSections([
-    async () => customer ? readAccountYourTurn(database, customer) : null,
-    async () => customer ? listSavedProductIds(database, customer.userId, latestProducts.map(item => item.id)) : [],
-    () => visibleHomepageBanners(database, heroSlides, categories, now, slide => slide.campaign?.placement !== 'category', catalogue)
-      .catch(() => []),
+    optional('account-reminders', async () => customer ? readAccountYourTurn(database, customer) : null, null),
+    optional('saved-items', async () => customer
+      ? listSavedProductIds(database, customer.userId, latestProducts.map(item => item.id)) : [], null),
+    optional('banners', () => visibleHomepageBanners(database, heroSlides, categories ?? [], now,
+      slide => slide.campaign?.placement !== 'category', catalogue), []),
   ]);
   const heroBannerIds = new Set(banners.filter(slide => slide.campaign?.placement === 'hero').map(slide => slide.id));
   const carouselSlides = heroSlides.filter(slide => !slide.campaign || heroBannerIds.has(slide.id));
@@ -152,11 +145,11 @@ export default async function Home() {
     promoted, latestProducts, topProducts, activePromotions, categories, occasions, heroSlides,
     occasionSlides, makers, loyalty, customer, authenticated, actions, savedIds, banners,
   } = await readHomepage(database);
-  const featuredCategories = categories.slice(0, homepageCategoryLimit);
+  const featuredCategories = categories?.slice(0, homepageCategoryLimit) ?? [];
   const needsCustomer = actions ? actions.questions.length + actions.banks.length + actions.cases.length : 0;
   const firstName = customer?.displayName.trim().split(/\s+/)[0];
   const rankedProducts = topProducts.length ? topProducts : promoted.slice(0, 5);
-  const liveCheckIn = loyalty.status === 'active';
+  const liveCheckIn = loyalty?.status === 'active';
   const signInHref = customer ? undefined : authenticated ? '/account-access-denied' : signInPath('/#latest-products');
 
   return (
@@ -196,12 +189,14 @@ export default async function Home() {
                   );
                 })}
               </nav>
-            ) : <p>Our craft collections are being prepared. Browse all available products in the shop.</p>}
+            ) : categories ? <p>Our craft collections are being prepared. Browse all available products in the shop.</p>
+              : <p>We couldn’t load categories. <Link href="/shop">Browse all products</Link></p>}
           </section>
           {customer ? (
             <div className={styles.welcome}>
               <strong><UserRound size={17} aria-hidden="true" /> Welcome back{firstName ? ', ' + firstName : ''}</strong>
-              {needsCustomer ? <p className="flex flex-wrap items-center gap-2"><CustomerActingChip actor="you" yourTurn />
+              {!actions ? <p>Open your account to check for updates.</p>
+              : needsCustomer ? <p className="flex flex-wrap items-center gap-2"><CustomerActingChip actor="you" yourTurn />
                 {needsCustomer} {needsCustomer === 1 ? 'thing needs' : 'things need'} you</p> : <p>You’re caught up on orders and requests.</p>}
               <Link href="/account" className={styles.more}>Open your account <ArrowRight size={17} aria-hidden="true" /></Link>
             </div>
@@ -288,7 +283,7 @@ export default async function Home() {
         </HomepageOccasionCarousel>
         <CraftDetails />
 
-        <section aria-labelledby="meet-the-makers" className={styles.section}>
+        {makers ? <section aria-labelledby="meet-the-makers" className={styles.section}>
           <div className={styles.shell}>
             <div className={styles.heading}>
               <div>
@@ -323,7 +318,7 @@ export default async function Home() {
               </ul>
             ) : <p className="text-[#46536f]">Visit a product in the shop to find out who made or sourced it.</p>}
           </div>
-        </section>
+        </section> : null}
 
         <section id="our-standard" aria-labelledby="standard-heading" className={styles.section + ' ' + styles.white + ' scroll-mt-44'}>
           <div className={styles.shell}>
