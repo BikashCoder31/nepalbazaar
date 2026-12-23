@@ -14,6 +14,15 @@ void test('public help provides accurate written seller guidance and native task
  assert.doesNotMatch(html,/<(?:video|audio)\b/,'Written help remains available without loading deferred media');
 });
 
+void test('help search distinguishes the order number from the bank reference needed on reports and updates', async () => {
+  const page = (await import('../app/help/page')).default;
+  const html = renderToStaticMarkup(await page({ searchParams: Promise.resolve({ q: 'bank receipt' }) }));
+  assert.match(html, /id="bank-transfer"/);
+  assert.match(html, /Put your order number in the transfer remarks\./);
+  assert.match(html, /Each report or update needs your bank reference number and a receipt \(JPG or PNG screenshot, or PDF\)\./);
+  assert.match(html, /Notes are optional\. Our team checks that the money arrived/);
+});
+
 void test('native started applicant sees written guide outside the actual optional application form',async()=>{
  const f=await sellerRegistrationScopeFixture();try{
   f.select('registration-c');const Page=(await import('../app/sell/apply/page')).default,html=renderToStaticMarkup(await Page());

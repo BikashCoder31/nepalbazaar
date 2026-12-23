@@ -87,6 +87,11 @@ for(const width of [0,360,390,1280,375,1290]) void test(width===390?'public Fone
    });
    const page=await context.newPage();page.setDefaultTimeout(width?20000:7500);page.on('pageerror',(error:Error)=>errors.push(error.message));await page.goto(origin+'/checkout');
    await openCheckoutPayment(page);
+   if(!courier){
+     const bankChoice=page.locator('label[for="checkout-pay-bank"]');
+     assert.match(await bankChoice.innerText(),/Each report or update needs your bank reference number and a receipt \(JPG or PNG screenshot, or PDF\)\./);
+     assert.match(await bankChoice.innerText(),/Our team checks that the money arrived\./);
+   }
    if(width && !courier){
      for(const name of ['Cash on delivery','Manual bank QR or transfer','Fonepay']){
        const radio=page.getByRole('radio',{name,exact:true});

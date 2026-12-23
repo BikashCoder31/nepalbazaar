@@ -1,3 +1,10 @@
+import { checkoutCommitClock } from '../lib/checkout/commit-policy-guards';
+import { commandReceipt } from '../lib/workflows/contracts';
+import { addOfferCartLine } from '../lib/cart/offer-cart';
+import { createManualBankOrder } from '../lib/db/repositories/orders';
+import { getPublicOfferSet } from '../lib/products/public-offers';
+import { getCustomerManualPayment, reviewPaymentClaim, submitPaymentClaim } from '../lib/payments/manual-receipts';
+import { paymentReceiptBucket, uploadClaimReceipt } from './helpers/payment-claim-receipt';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {manualOrderFixture} from './helpers/manual-payment-fixture';
@@ -21,10 +28,12 @@ void test('known third-party money requires an explicit eligible Super Admin aut
 void test('customer claim never marks paid, ordinary Finance must match a real credit, and one eligible Super Admin can allocate it',async()=>{
  const m=await payment(),f=await manualOrderFixture();try{
   const context={actorId:'customer',requestId:'manual-payment-claim',expectedRevision:null,now:Date.now()};
-  const input={orderId:f.orderId,amountPaisa:f.order.grandTotalPaisa,paymentDate:new Date(f.now).toISOString().slice(0,10),bankReference:'FICTIONAL-CUSTOMER-REFERENCE',note:'Fictional claimed transfer; this is not independent bank receipt evidence.',evidenceIds:[]};
+  const input={orderId:f.orderId,amountPaisa:f.order.grandTotalPaisa,paymentDate:new Date(f.now).toISOString().slice(0,10),bankReference:'FICTIONAL-CUSTOMER-REFERENCE',note:'Fictional claimed transfer; this is not independent bank receipt evidence.',evidenceIds:[await uploadClaimReceipt(f)]};
   await m.submitPaymentClaim(f.db,context,input);await m.submitPaymentClaim(f.db,context,input);
   assert.equal(f.sqlite.prepare('SELECT payment_status FROM orders WHERE id=?').get(f.orderId)!.payment_status,'unpaid');
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM manual_payment_claims').get()!.n,1);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM company_money_receipts').get()!.n,0);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM manual_payment_allocations').get()!.n,0);
   await assert.rejects(m.submitPaymentClaim(f.db,{...context,actorId:'foreign',requestId:'foreign-payment-claim'},input));
   const credit={accountVersionId:f.accountVersionId,transactionIdentity:'FICTIONAL-CREDIT-UNIQUE-001',bankAt:f.now,amountMinor:f.order.grandTotalPaisa,currency:'NPR',payerReference:'Fictional buyer with exact order reference',payerUserId:'customer',evidenceReference:'FICTIONAL-INDEPENDENT-COMPLETED-CREDIT',completedCreditConfirmed:true,conflictUserIds:[],reason:'Independently match the actual completed fictional company bank credit.'};
   await assert.rejects(m.recordBankReceipt(f.db,{actorId:'delegate',requestId:'unauthorized-bank-credit',expectedRevision:null,now:Date.now()},credit));
@@ -34,6 +43,11 @@ void test('customer claim never marks paid, ordinary Finance must match a real c
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM manual_receipt_uses').get()!.n,1);
   assert.equal(f.sqlite.prepare('SELECT status FROM orders WHERE id=?').get(f.orderId)!.status,'confirmed');
   assert.ok(f.sqlite.prepare('SELECT released_at FROM manual_payment_windows').get()!.released_at);
+  const before = f.sqlite.prepare('SELECT total_changes() n').get()!.n;
+  assert.equal((await m.submitPaymentClaim(f.db,context,input)).revision,0,'Saved reports still replay after payment');
+  await assert.rejects(m.submitPaymentClaim(f.db,{...context,requestId:'after-paid',expectedRevision:'0'},input),{status:409});
+  await assert.rejects(uploadClaimReceipt(f),{status:409});
+  assert.equal(f.sqlite.prepare('SELECT total_changes() n').get()!.n,before);
  }finally{f.dispose();}
 });
 
@@ -89,4 +103,125 @@ void test('a disclosed Super Admin records and allocates a separate customer ban
  } finally {
   f.dispose();
  }
+});
+
+void test('a bank report and its corrections require an owned receipt for this order and preserve each revision', async t => {
+  const f = await manualOrderFixture();
+  t.after(() => f.dispose());
+  const { db, sqlite, orderId, productId } = f;
+  const storage = paymentReceiptBucket();
+  const original = await uploadClaimReceipt(f, 'original.pdf', storage);
+  const input = {
+    orderId, amountPaisa: f.order.grandTotalPaisa, paymentDate: new Date(f.now).toISOString().slice(0, 10),
+    bankReference: 'FICTIONAL-TRANSFER-001', evidenceIds: [original], note: '',
+  };
+  const context = (requestId: string, expectedRevision: string | null) =>
+    ({ actorId: 'customer', requestId, expectedRevision, now: Date.now() });
+
+  // This buyer has another genuine order. A real receipt for it must still be refused here.
+  const offers = (await getPublicOfferSet(db, productId))!;
+  await addOfferCartLine(db, 'other-transfer-cart', {
+    productId, offerId: 'medium', versionId: offers.versionId, publicVersionId: offers.publicVersionId,
+    pricePaisa: 80000, quantity: 1, requestId: 'other-transfer-add',
+  }, Date.now());
+  const second = await createManualBankOrder(db, 'other-transfer-cart', 'other-transfer-token',
+    {...f.input, idempotencyKey: crypto.randomUUID()}, Date.now(), 'customer');
+  const otherId = String(sqlite.prepare('SELECT id FROM orders WHERE order_number=?').get(second.orderNumber)!.id);
+  assert.notEqual(otherId, orderId);
+  const unrelated = await uploadClaimReceipt({...f, orderId:otherId}, 'other-order.pdf', storage);
+
+  // A historical metadata row with the wrong uploader must not count as the buyer's file.
+  const foreign = 'payment-file-' + 'a'.repeat(64);
+  sqlite.prepare(`INSERT INTO manual_payment_claim_files
+    (id,order_id,uploaded_by,object_key,original_name,mime_type,size_bytes,created_at)
+    SELECT ?,order_id,'foreign',?,original_name,mime_type,size_bytes,created_at
+    FROM manual_payment_claim_files WHERE id=?`)
+    .run(foreign, `private/payment-claims/${orderId}/${foreign}`, original);
+  const unchanged = () => sqlite.prepare('SELECT total_changes() AS n').get()!.n;
+  const refuseIncomplete = async (revision: string | null) => {
+    const before = unchanged();
+    for (const invalid of [
+      {bankReference:''}, {bankReference:'\u200b'}, {evidenceIds:[]}, {evidenceIds:[unrelated]},
+      {evidenceIds:[original,foreign]}, {evidenceIds:[' '+original]}, {evidenceIds:[original.toUpperCase()]},
+    ]) {
+      await assert.rejects(submitPaymentClaim(db, context(crypto.randomUUID(), revision), {...input,...invalid}),
+        {status:400, message:/receipt|reference/i});
+      assert.equal(unchanged(),before,'A refused report cannot write a claim, receipt, notice or approval');
+    }
+  };
+  await refuseIncomplete(null);
+  const first = await submitPaymentClaim(db, context('first-report',null), input);
+  const before = (await getCustomerManualPayment(db,'customer',orderId))!.claim!;
+  const review = await reviewPaymentClaim(db, {...context('request-correction','0'), actorId:'reviewer'}, {
+    orderId, action:'needs_information', expectedWindowRevision:1, reason:'Please check the reference on your receipt.',
+  });
+  await refuseIncomplete(String(review.revision));
+  const corrected = {...input, bankReference:'FICTIONAL-TRANSFER-002'};
+  const revised = await submitPaymentClaim(db, context('keep-file',String(review.revision)), corrected);
+  const replacement = await uploadClaimReceipt(f, 'corrected.pdf', storage);
+  const latest = {...corrected, evidenceIds:[replacement]};
+  const replace = context('replace-file',String(revised.revision));
+  const result = await submitPaymentClaim(db,replace,latest);
+  assert.equal(result.id,first.id);
+  assert.deepEqual(await submitPaymentClaim(db,replace,latest),result);
+  const current = (await getCustomerManualPayment(db,'customer',orderId))!;
+  assert.equal(current.state,'under_review');
+  assert.equal(current.claim!.firstSubmittedAt,before.firstSubmittedAt);
+  assert.equal(current.claim!.bankReference,corrected.bankReference);
+  assert.deepEqual(current.claim!.evidenceFiles,[{id:replacement,name:'corrected.pdf'}]);
+  const history = sqlite.prepare(`SELECT revision,state,actor_id,snapshot_json FROM manual_payment_claim_events
+    WHERE claim_id=? ORDER BY revision`).all(first.id);
+  assert.deepEqual(history.map(row=>[row.revision,row.state,row.actor_id]),[
+    [0,'submitted','customer'],[1,'needs_information','reviewer'],[2,'clarified','customer'],[3,'clarified','customer'],
+  ]);
+  assert.deepEqual(history.filter(row=>row.actor_id==='customer').map(row=>JSON.parse(String(row.snapshot_json))),
+    [input,corrected,latest]);
+  assert.equal(sqlite.prepare(`SELECT COUNT(*) AS n FROM audit_logs WHERE subject_id=? AND actor_id='customer'
+    AND action='manual.payment.claim.submitted'`).get(orderId)!.n,3);
+  for (const id of [original,replacement]) assert.ok(storage.objects.has(`private/payment-claims/${orderId}/${id}`));
+  assert.equal(sqlite.prepare('SELECT payment_status FROM orders WHERE id=?').get(orderId)!.payment_status,'unpaid');
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM manual_payment_allocations').get()!.n,0);
+});
+
+void test('a retained report without evidence can still be read and retried but new corrections require both fields', async t => {
+  const f = await manualOrderFixture();
+  t.after(() => f.dispose());
+  const { db, sqlite, orderId, now } = f;
+  const old = {
+    orderId, paymentDate:new Date(now).toISOString().slice(0,10), amountPaisa:10000,
+    bankReference:null, note:'Fictional historical transfer', evidenceIds:[],
+  };
+  const ctx = {actorId:'customer', requestId:'historical-claim', expectedRevision:null, now};
+  const receipt = await commandReceipt(db,ctx,{
+    action:'manual.payment.claim.submitted', subjectType:'manual_payment', subjectId:orderId,
+  },old);
+  assert.equal(receipt.replayed,false);
+  const clock = checkoutCommitClock(db);
+  const saved = {id:'retained-report',revision:0};
+  // Reproduce a pre-requirement report, event and command receipt without weakening current validation.
+  await db.batch([
+    db.prepare(`INSERT INTO manual_payment_claims (id,order_id,customer_id,claimed_amount_paisa,payment_date,
+      bank_reference,note,evidence_ids_json,first_submitted_at,current_state,revision,updated_at)
+      VALUES(?,?,'customer',?,?,NULL,?,'[]',${clock},'submitted',0,${clock})`)
+      .bind(saved.id,orderId,old.amountPaisa,old.paymentDate,old.note),
+    db.prepare(`INSERT INTO manual_payment_claim_events
+      (id,claim_id,order_id,revision,state,snapshot_json,actor_id,occurred_at,request_id)
+      VALUES('retained-event',?,?,0,'submitted',?,'customer',${clock},?)`)
+      .bind(saved.id,orderId,JSON.stringify(old),ctx.requestId),
+    db.prepare("UPDATE manual_payment_windows SET revision=1,last_event_id='retained-event' WHERE order_id=?").bind(orderId),
+    receipt.insert(saved),
+  ]);
+  const before = sqlite.prepare('SELECT total_changes() n').get()!.n;
+  assert.deepEqual(await submitPaymentClaim(db,ctx,old),saved);
+  const retained = (await getCustomerManualPayment(db,'customer',orderId))!.claim!;
+  assert.equal(retained.bankReference,null);
+  assert.deepEqual(retained.evidenceFiles,[]);
+  const correction = {...ctx, expectedRevision:'0', requestId:'complete-legacy-report'};
+  await assert.rejects(submitPaymentClaim(db,correction,old),{status:400});
+  await assert.rejects(submitPaymentClaim(db,correction,{...old,bankReference:'FIXED'}),{status:400});
+  assert.equal(sqlite.prepare('SELECT total_changes() n').get()!.n,before);
+  const corrected = {...old,bankReference:'FIXED',evidenceIds:[await uploadClaimReceipt(f)]};
+  assert.deepEqual(await submitPaymentClaim(db,correction,corrected),{id:saved.id,revision:1});
+  assert.deepEqual(await submitPaymentClaim(db,ctx,old),saved);
+  assert.equal(sqlite.prepare("SELECT snapshot_json FROM manual_payment_claim_events WHERE id='retained-event'").get()!.snapshot_json,JSON.stringify(old));
 });

@@ -57,9 +57,15 @@ void test('bank checkout pairs order placement and bank instructions for its cus
     const businessResult = await deliverBusinessEmails(f.db, mail, origin, { now: Date.now() + 100, jobId: instructions.id, limit: 1 });
     const orderMail = messages.filter(message => message.to === 'customer@local.hastabazaar.test');
     for (const message of orderMail) {
-      const notice = "Pay and report your bank transfer within 1 hour. We check it by hand, which can take a few hours. Your order stays open meanwhile, so you don't need to pay again.";
-      assert.ok(message.text.includes(notice), message.subject);
-      assert.ok(message.html.includes(notice.replaceAll("'", '&#39;')), message.subject);
+      for (const notice of [
+        'Pay and report your bank transfer within 1 hour.',
+        'Each report or update needs your bank reference number and a receipt (JPG or PNG screenshot, or PDF).',
+        'Your order stays open while our team checks that the money arrived.',
+        'This can take a few hours. If you’ve paid, please don’t pay again.',
+      ]) {
+        assert.ok(message.text.includes(notice), message.subject);
+        assert.ok(message.html.includes(notice), message.subject);
+      }
     }
     assert.equal(orderMail.length, 2, JSON.stringify({ orderResult, businessResult, subjects: orderMail.map(message => message.subject) }));
     assert.ok(orderMail.some(message => message.subject.includes('· Order placed ·')));

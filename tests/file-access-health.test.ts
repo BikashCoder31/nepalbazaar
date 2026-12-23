@@ -31,11 +31,16 @@ void test('validated storage reads retain sanitized event evidence; missing obje
  }finally{f.sqlite.close();}
 });
 void test('actual protected payment evidence read records storage only after native current authority and source ownership',async()=>{
- const f=serviceHealthFixture();f.sqlite.exec('CREATE TABLE form_answer_sets(id TEXT PRIMARY KEY);CREATE TABLE orders(id TEXT PRIMARY KEY,customer_id TEXT);CREATE TABLE manual_payment_windows(order_id TEXT);CREATE TABLE manual_payment_claim_files(id TEXT PRIMARY KEY,order_id TEXT,object_key TEXT,original_name TEXT,mime_type TEXT);CREATE TABLE audit_logs(id TEXT PRIMARY KEY,actor_id TEXT,action TEXT,subject_type TEXT,subject_id TEXT,created_at INTEGER)');f.sqlite.exec(readFileSync(new URL('../drizzle/0151_form_health_records.sql',import.meta.url),'utf8'));
+ const f=serviceHealthFixture();f.sqlite.exec('CREATE TABLE form_answer_sets(id TEXT PRIMARY KEY);CREATE TABLE orders(id TEXT PRIMARY KEY,customer_id TEXT);CREATE TABLE manual_payment_windows(order_id TEXT);CREATE TABLE manual_payment_claim_files(id TEXT PRIMARY KEY,order_id TEXT,uploaded_by TEXT,object_key TEXT,original_name TEXT,mime_type TEXT,size_bytes INTEGER);CREATE TABLE audit_logs(id TEXT PRIMARY KEY,actor_id TEXT,action TEXT,subject_type TEXT,subject_id TEXT,created_at INTEGER)');f.sqlite.exec(readFileSync(new URL('../drizzle/0151_form_health_records.sql',import.meta.url),'utf8'));
  try{
   requireDatabase({DB:f.db,HASTABAZAAR_RUNTIME_ENV:'test',APP_ORIGIN:'https://fictional.test',HASTABAZAAR_RELEASE_ID:'fictional-files'});
-  f.sqlite.prepare('INSERT INTO orders VALUES(?,?)').run('PRIVATE-ORDER','customer');f.sqlite.prepare('INSERT INTO manual_payment_windows VALUES(?)').run('PRIVATE-ORDER');f.sqlite.prepare('INSERT INTO manual_payment_claim_files VALUES(?,?,?,?,?)').run('PRIVATE-FILE','PRIVATE-ORDER','private/payment-claims/PRIVATE-KEY','evidence.pdf','application/pdf');let reads=0;
+  f.sqlite.prepare('INSERT INTO orders VALUES(?,?)').run('PRIVATE-ORDER','customer');f.sqlite.prepare('INSERT INTO manual_payment_windows VALUES(?)').run('PRIVATE-ORDER');
+  const receipt = f.sqlite.prepare('INSERT INTO manual_payment_claim_files VALUES(?,?,?,?,?,?,?)');
+  receipt.run('PRIVATE-FILE','PRIVATE-ORDER','customer','private/payment-claims/PRIVATE-ORDER/PRIVATE-FILE','evidence.pdf','application/pdf',2);
+  receipt.run('OTHER-FILE','PRIVATE-ORDER','other','private/payment-claims/PRIVATE-ORDER/OTHER-FILE','other.pdf','application/pdf',2);
+  let reads=0;
   const bucket={async get(){reads++;return{body:new ReadableStream({start(controller){controller.enqueue(new Uint8Array([1,2]));controller.close();}}),httpEtag:'fictional'};}} as unknown as R2Bucket;
+  await assert.rejects(readPaymentClaimFile(f.db,bucket,'customer','OTHER-FILE','customer'),{ status:404 });
   await assert.rejects(readPaymentClaimFile(f.db,bucket,'admin','PRIVATE-FILE','finance'));await assert.rejects(readPaymentClaimFile(f.db,bucket,'sa','PRIVATE-FILE','customer'));assert.equal(reads,0);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM file_health_observations').get()!.n,0);
   assert.equal((await readPaymentClaimFile(f.db,bucket,'customer','PRIVATE-FILE','customer')).status,200);assert.equal(reads,1);
   assert.doesNotMatch(JSON.stringify(await readFileHealth(f.db,'sa',{environment:'test',releaseId:'fictional-files',now:Date.now()})),/PRIVATE-ORDER|PRIVATE-FILE|PRIVATE-KEY|evidence.pdf/);

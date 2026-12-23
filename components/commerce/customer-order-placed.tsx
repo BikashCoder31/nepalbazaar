@@ -70,7 +70,7 @@ export async function CustomerOrderPlaced({ database, receipt, orderId, customer
     catch { /* Earlier incomplete records can still direct customers to help. */ }
   }
   const nextSteps = [
-    ...(waitingForTransfer ? [{ icon: Landmark, title: bankDetails ? 'You transfer the money' : 'Check your bank payment', detail: bankDetails ? `Use ${receipt.orderNumber} as the bank reference.` : 'Open the bank transfer page for the current payment status.' }] : []),
+    ...(waitingForTransfer ? [{ icon: Landmark, title: bankDetails ? 'You transfer the money' : 'Check your bank payment', detail: bankDetails ? 'Keep your receipt. It shows the bank reference number you need to report the transfer.' : 'Open the bank transfer page for the current payment status.' }] : []),
     { icon: Store, title: 'Sellers prepare your items', detail: waitingForTransfer ? 'Each seller starts after Hastabazaar verifies your transfer.' : awaitingCodConfirmation ? 'Each seller starts after we confirm the order with you.' : 'Each seller packs their own parcel.' },
     ...(!waitingForTransfer ? [{ icon: Truck, title: 'Courier picks up each parcel', detail: 'You can track each parcel after it ships.' }] : []),
     { icon: House, title: 'Delivered to your door', detail: bank ? 'There is no cash to pay the courier for a bank-transfer order.' : 'Pay the courier the cash shown for each parcel.' },
@@ -107,7 +107,7 @@ export async function CustomerOrderPlaced({ database, receipt, orderId, customer
                   <div className="flex flex-wrap justify-between gap-x-4 py-2.5"><dt>Account name</dt><dd className="font-semibold">{bankDetails.account.holder}</dd></div>
                   <div className="flex flex-wrap justify-between gap-x-4 py-2.5"><dt>Bank and account</dt><dd className="wrap-anywhere font-semibold">{bankDetails.account.bank} · {bankDetails.account.accountNumber}</dd></div>
                   <div className="flex flex-wrap justify-between gap-x-4 py-2.5"><dt>Amount</dt><dd className="font-semibold">{money(bankDetails.amountPaisa)}</dd></div>
-                  <div className="flex flex-wrap justify-between gap-x-4 py-2.5"><dt>Reference</dt><dd className="font-semibold">{bankDetails.reference}</dd></div>
+                  <div className="flex flex-wrap justify-between gap-x-4 py-2.5"><dt>Transfer remarks</dt><dd className="font-semibold">{bankDetails.reference}</dd></div>
                 </dl>
               ) : null}
               <div className="space-y-3">

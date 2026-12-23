@@ -3,14 +3,15 @@ import test from 'node:test';
 import {registerHooks} from 'node:module';
 import {build} from 'esbuild';
 import {PNG} from 'pngjs';
+import {claimReceiptPdf, paymentReceiptBucket} from './helpers/payment-claim-receipt';
 import {manualOrderFixture} from './helpers/manual-payment-fixture';
 import {getCustomerManualPayment} from '../lib/payments/manual-receipts';
 import {getManualPaymentWorkspace} from '../lib/payments/manual-payment-workspace';
-declare global{var paymentBrowserDb:D1Database;var paymentBrowserActor:string;}
+declare global{var paymentBrowserDb:D1Database;var paymentBrowserMedia:R2Bucket;var paymentBrowserActor:string;}
 registerHooks({resolve(specifier,context,next){
  if(specifier==='next/navigation')return{url:'data:text/javascript,export function redirect(url){throw Error(url)}',shortCircuit:true};
  if(specifier==='@/app/auth')return{url:'data:text/javascript,export async function getAuthenticatedUser(){const id=globalThis.paymentBrowserActor;return{userId:id,email:id+"@local.hastabazaar.test",fullName:"Fictional payment actor",mailboxVerified:true}};export const requireAuthenticatedUser=getAuthenticatedUser;',shortCircuit:true};
- if(specifier==='cloudflare:workers')return{url:'data:text/javascript,export const env={get DB(){return globalThis.paymentBrowserDb},HASTABAZAAR_RUNTIME_ENV:"test",APP_ORIGIN:"https://payment-browser.test",HASTABAZAAR_RELEASE_ID:"fictional-payment"}',shortCircuit:true};
+ if(specifier==='cloudflare:workers')return{url:'data:text/javascript,export const env={get DB(){return globalThis.paymentBrowserDb},get MEDIA(){return globalThis.paymentBrowserMedia},HASTABAZAAR_RUNTIME_ENV:"test",APP_ORIGIN:"https://payment-browser.test",HASTABAZAAR_RELEASE_ID:"fictional-payment"}',shortCircuit:true};
  return next(specifier,context);
 }});
 const origin='https://payment-browser.test';
@@ -114,8 +115,11 @@ void test('reloading a pending bank transfer preserves its saved deadline and re
   } finally { fixture.dispose(); }
 });
 
-void test('customer browser keeps the same optional claim after lost acknowledgement; one eligible Finance admin verifies and allocates real credit',async()=>{
+void test('customer browser keeps the same receipt and bank reference after lost acknowledgement; one eligible Finance admin verifies and allocates real credit',async()=>{
  const f=await manualOrderFixture();try{
+  const media=paymentReceiptBucket();
+  globalThis.paymentBrowserMedia=media.bucket;
+  const files=await import('../app/api/account/payments/[orderId]/files/route');
   globalThis.paymentBrowserDb=f.db;globalThis.paymentBrowserActor='customer';f.sqlite.prepare("UPDATE users SET auth_subject=id WHERE id IN('customer','reviewer')").run();const api=await import('../lib/payments/payment-http'),payment=await getCustomerManualPayment(f.db,'customer',f.orderId);
   const prelude=`import React,{useState,useEffect}from'react';import{createRoot}from'react-dom/client';`;
   assert.ok(payment);
@@ -140,13 +144,43 @@ void test('customer browser keeps the same optional claim after lost acknowledge
     createRoot(document.getElementById('root')!).render(<App/>);`);
   const {chromium}=await import(process.env.PLAYWRIGHT_MODULE??'playwright');const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH??'C:/Program Files/Google/Chrome/Application/chrome.exe'});
   try{const context=await browser.newContext(),claimBodies:string[]=[];let lost=true;
-   await context.route('**/*',async(route:{request():{url():string;postData():string|null;method():string;headers():Record<string,string>};fulfill(value:unknown):Promise<void>;abort():Promise<void>})=>{const incoming=route.request(),url=new URL(incoming.url());if(url.origin!==origin)return route.abort();if(url.pathname.startsWith('/account/')||url.pathname==='/admin/payments')return route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><html><body><div id="root"></div></body></html>'});const req=new Request(incoming.url(),incoming.method()==='POST'?{method:'POST',headers:{...incoming.headers(),origin,'Content-Type':'application/json'},body:incoming.postData()!}:undefined);let result:Response;
-    if(url.pathname.endsWith('/claim')){if(incoming.method()==='POST')claimBodies.push(incoming.postData()!);result=await api.customerPaymentClaim(req,f.orderId);if(incoming.method()==='POST'&&lost&&result.ok){lost=false;return route.fulfill({status:503,contentType:'application/json',body:'{"error":"Fictional lost claim acknowledgement"}'});}}
+   await context.route('**/*',async(route:{request():{url():string;postData():string|null;postDataBuffer():Buffer|null;method():string;headers():Record<string,string>};fulfill(value:unknown):Promise<void>;abort():Promise<void>})=>{const incoming=route.request(),url=new URL(incoming.url());if(url.origin!==origin)return route.abort();if(url.pathname.startsWith('/account/')||url.pathname==='/admin/payments')return route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><html><body><div id="root"></div></body></html>'});const req=new Request(incoming.url(),incoming.method()==='POST'
+      ?{method:'POST',headers:{...incoming.headers(),origin},body:new Uint8Array(incoming.postDataBuffer()!).buffer}
+      :{headers:incoming.headers()});let result:Response;
+    if(url.pathname.endsWith('/files'))result=await (incoming.method()==='POST'?files.POST:files.GET)(req,{params:Promise.resolve({orderId:f.orderId})});
+    else if(url.pathname.endsWith('/claim')){if(incoming.method()==='POST')claimBodies.push(incoming.postData()!);result=await api.customerPaymentClaim(req,f.orderId);if(incoming.method()==='POST'&&lost&&result.ok){lost=false;return route.fulfill({status:503,contentType:'application/json',body:'{"error":"Fictional lost claim acknowledgement"}'});}}
     else if(url.pathname.startsWith('/api/account/payments/'))result=await api.customerPaymentRead(req,f.orderId);
     else if(url.pathname==='/api/admin/payments')result=incoming.method()==='GET'?await api.financePaymentsRead(req):await api.financePaymentCommand(req);
     else return route.abort();return route.fulfill({status:result.status,contentType:'application/json',body:await result.text()});
    });
-   const page=await context.newPage();await page.goto(origin+'/account/payments/'+f.orderId);await page.addScriptTag({content:customerCode});page.setDefaultTimeout(7000);await page.getByRole('heading',{name:'1 · Transfer to Hastabazaar',exact:true}).waitFor();await page.getByRole('timer',{name:'Time left to pay and report'}).waitFor();assert.equal(await page.getByRole('button',{name:'Copy account number',exact:true}).count(),1);await page.getByLabel('Amount paid (NPR)',{exact:true}).fill(String(f.order.grandTotalPaisa/100));await page.getByLabel('Date paid',{exact:true}).fill(new Date(f.now).toISOString().slice(0,10));await page.getByRole('button',{name:"I've paid",exact:true}).click();await page.getByText('Fictional lost claim acknowledgement',{exact:true}).waitFor();await page.getByRole('button',{name:'Retry the same claim',exact:true}).waitFor();assert.equal(await page.getByLabel('Amount paid (NPR)',{exact:true}).isDisabled(),true);await page.getByRole('button',{name:'Retry the same claim',exact:true}).click();await page.getByRole('heading',{name:'Saved claim',exact:true}).waitFor();await page.getByText('Claim saved for review. This does not confirm receipt of payment.',{exact:true}).waitFor();assert.equal(claimBodies[0],claimBodies[1]);await page.getByLabel('Note (optional)',{exact:true}).fill('PRIVATE-FICTIONAL-CLARIFICATION');lost=true;await page.getByRole('button',{name:'Save claim clarification',exact:true}).click();await page.getByText('Fictional lost claim acknowledgement',{exact:true}).waitFor();assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(Object.keys(sessionStorage).map(key=>[key,sessionStorage.getItem(key)]))),/PRIVATE-FICTIONAL/);await page.reload();await page.addScriptTag({content:customerCode});await page.getByRole('button',{name:'Check original claim outcome',exact:true}).click();await page.getByText(/Original claim recorded/).waitFor();assert.equal(claimBodies.length,3,'Reload recovers the actual second native claim through GET only');assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM manual_payment_claims').get()!.n,1);assert.equal(f.sqlite.prepare('SELECT payment_status FROM orders WHERE id=?').get(f.orderId)!.payment_status,'unpaid');
+   const page=await context.newPage();await page.goto(origin+'/account/payments/'+f.orderId);await page.addScriptTag({content:customerCode});page.setDefaultTimeout(7000);await page.getByRole('heading',{name:'1 · Transfer to Hastabazaar',exact:true}).waitFor();await page.getByRole('timer',{name:'Time left to pay and report'}).waitFor();assert.equal(await page.getByRole('button',{name:'Copy account number',exact:true}).count(),1);await page.getByLabel('Amount paid (NPR)',{exact:true}).fill(String(f.order.grandTotalPaisa/100));await page.getByLabel('Date paid',{exact:true}).fill(new Date(f.now).toISOString().slice(0,10));
+   const send=page.getByRole('button',{name:'Send payment details',exact:true});
+   await send.click();
+   await page.getByText('Enter the reference number from your bank receipt.',{exact:true}).waitFor();
+   await page.getByLabel('Bank reference number',{exact:true}).fill('PRIVATE-FICTIONAL-REFERENCE');
+   await send.click();
+   await page.getByText('Add your bank receipt or a screenshot of your payment.',{exact:true}).waitFor();
+   const receipt={name:'fictional.pdf',mimeType:'application/pdf',buffer:Buffer.from(await claimReceiptPdf())};
+   const add=page.getByLabel('Add receipt',{exact:true});
+   await add.setInputFiles(receipt);
+   await page.getByRole('button',{name:'Remove receipt',exact:true}).click();
+   await send.click();
+   assert.equal(claimBodies.length,0);
+   assert.equal(media.objects.size,0);
+   await add.setInputFiles(receipt);
+   await send.click();
+   await page.getByText('Fictional lost claim acknowledgement',{exact:true}).waitFor();await page.getByRole('button',{name:'Retry the same report',exact:true}).waitFor();assert.equal(await page.getByLabel('Amount paid (NPR)',{exact:true}).isDisabled(),true);await page.getByRole('button',{name:'Retry the same report',exact:true}).click();await page.getByRole('heading',{name:'Your payment report',exact:true}).waitFor();await page.getByText('Payment details sent. We’ll let you know when we’ve checked your payment.',{exact:true}).waitFor();assert.equal(claimBodies[0],claimBodies[1]);await page.getByLabel('Note (optional)',{exact:true}).fill('PRIVATE-FICTIONAL-CLARIFICATION');lost=true;
+   await page.getByLabel('Change receipt',{exact:true}).setInputFiles({
+    name:'corrected.pdf',mimeType:'application/pdf',buffer:Buffer.from(await claimReceiptPdf('Updated fixture')),
+   });
+   await page.getByRole('button',{name:'Send update',exact:true}).click();await page.getByText('Fictional lost claim acknowledgement',{exact:true}).waitFor();assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(Object.keys(sessionStorage).map(key=>[key,sessionStorage.getItem(key)]))),/PRIVATE-FICTIONAL/);await page.reload();await page.addScriptTag({content:customerCode});await page.getByRole('button',{name:'Check if we got your report',exact:true}).click();await page.getByText(/We found your report/).waitFor();assert.equal(claimBodies.length,3,'Reload recovers the actual second native claim through GET only');assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM manual_payment_claims').get()!.n,1);assert.equal(f.sqlite.prepare('SELECT payment_status FROM orders WHERE id=?').get(f.orderId)!.payment_status,'unpaid');
+   const first=JSON.parse(claimBodies[0]).input,corrected=JSON.parse(claimBodies[2]).input;
+   assert.equal(first.bankReference,'PRIVATE-FICTIONAL-REFERENCE');
+   assert.equal(first.evidenceIds.length,1);
+   assert.equal(corrected.evidenceIds.length,1);
+   assert.notDeepEqual(corrected.evidenceIds,first.evidenceIds);
+   assert.equal(media.objects.size,2);
+   assert.deepEqual((await getCustomerManualPayment(f.db,'customer',f.orderId))?.claim?.evidenceIds,corrected.evidenceIds);
    const verificationTime=f.now+2*3600000;
    f.sqlite.function('strftime',{varargs:true},(...args)=>args[0]==='%s'
      ? String(Math.floor(verificationTime/1000)) : (verificationTime%60000/1000).toFixed(3).padStart(6,'0'));

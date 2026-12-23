@@ -1,3 +1,4 @@
+import { uploadClaimReceipt } from './helpers/payment-claim-receipt';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {manualOrderFixture} from './helpers/manual-payment-fixture';
@@ -27,7 +28,7 @@ void test('actual exception ownership and follow-up retain original age, protect
 });
 
 void test('customer sees the current specific claim question without private receipt evidence or a new payment deadline',async()=>{
- const f=await manualOrderFixture();try{const now=Date.now();await submitPaymentClaim(f.db,{actorId:'customer',requestId:'claim-for-question',expectedRevision:null,now},{orderId:f.orderId,amountPaisa:10000,paymentDate:new Date(now).toISOString().slice(0,10),bankReference:null,note:'',evidenceIds:[]});
+ const f=await manualOrderFixture();try{const now=Date.now();await submitPaymentClaim(f.db,{actorId:'customer',requestId:'claim-for-question',expectedRevision:null,now},{orderId:f.orderId,amountPaisa:10000,paymentDate:new Date(now).toISOString().slice(0,10),bankReference:'FICTIONAL-BANK-REFERENCE',note:'',evidenceIds:[await uploadClaimReceipt(f)]});
   const before=(await getCustomerManualPayment(f.db,'customer',f.orderId))!;await reviewPaymentClaim(f.db,{actorId:'reviewer',requestId:'specific-question',expectedRevision:'0',now},{orderId:f.orderId,action:'needs_information',reason:'Please confirm the payer name shown on the transfer you already sent.',expectedWindowRevision:1});
   const after=(await getCustomerManualPayment(f.db,'customer',f.orderId))!;assert.match(after.claim!.reviewReason!,/confirm the payer name/);assert.ok(after.claim!.nextUpdateAt);assert.equal(after.deadlineAt,before.deadlineAt);assert.equal(after.claim!.firstSubmittedAt,before.claim!.firstSubmittedAt);assert.equal(after.state,'under_review');assert.equal('evidenceReference' in after,false);
  }finally{f.dispose();}

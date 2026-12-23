@@ -1,3 +1,4 @@
+import { uploadClaimReceipt } from './helpers/payment-claim-receipt';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
@@ -58,7 +59,7 @@ void test('actual allocation and fulfillment release recover by original native 
 void test('claim review, actual bank return, company cash and exception triage each recover their exact native outcome',async()=>{
  const f=await fixture();try{
   const p=await import('../lib/payments/manual-receipts'),o=await import('../lib/payments/incoming-command-outcomes'),context=(requestId:string,expectedRevision:string|null)=>({actorId:'reviewer',requestId,expectedRevision,now:Date.now()});
-  const claim=await p.submitPaymentClaim(f.db,{...context('incoming-customer-claim',null),actorId:'customer'},{orderId:f.orderId,amountPaisa:50000,paymentDate:new Date().toISOString().slice(0,10),bankReference:null,note:'Fictional customer claim requiring independent review.',evidenceIds:[]});
+  const claim=await p.submitPaymentClaim(f.db,{...context('incoming-customer-claim',null),actorId:'customer'},{orderId:f.orderId,amountPaisa:50000,paymentDate:new Date().toISOString().slice(0,10),bankReference:'FICTIONAL-BANK-REFERENCE',note:'Fictional customer claim requiring independent review.',evidenceIds:[await uploadClaimReceipt(f)]});
   await p.reviewPaymentClaim(f.db,context('incoming-claim-review','0'),{orderId:f.orderId,action:'needs_information',reason:'Request independent clarification without asserting a completed bank credit.',expectedWindowRevision:1});
   const reviewed=await o.readIncomingCommandOutcome(f.db,'reviewer',{version:1,actorId:'reviewer',action:'review_claim',sourceId:f.orderId,requestId:'incoming-claim-review'});assert.deepEqual(reviewed?.entity,{kind:'claim',id:claim.id});
   const receipt=await p.recordBankReceipt(f.db,context('incoming-return-bank',null),{accountVersionId:f.accountVersionId,transactionIdentity:'FICTIONAL-RETURN-BANK',bankAt:Date.now()-1000,amountMinor:50000,currency:'NPR',payerReference:'Fictional independently checked payer',payerUserId:'customer',evidenceReference:'FICTIONAL-RETURN-CREDIT-EVIDENCE',completedCreditConfirmed:true,conflictUserIds:[],reason:'Actual fictional completed credit independently verified before recording.'});
