@@ -1,4 +1,6 @@
-import { isBuyNowCartHash } from './checkout-scope';
+export function isBuyNowCartHash(hash: string) {
+  return /^buy-[0-9a-f]{64}$/.test(hash);
+}
 
 export const CART_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_ITEM_QUANTITY = 10;

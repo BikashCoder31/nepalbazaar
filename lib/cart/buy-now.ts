@@ -1,7 +1,6 @@
 import { getCart, prepareProductCartGuards, type CartItemRow } from '../db/repositories/cart';
-import { isBuyNowCartHash } from './checkout-scope';
 import { prepareReplacementOfferCartLine, type OfferCartChoice } from './offer-cart';
-import { CART_LIFETIME_MS, cartGuard, CartConflictError, findCart } from './storage';
+import { CART_LIFETIME_MS, cartGuard, CartConflictError, findCart, isBuyNowCartHash } from './storage';
 
 type BuyNowChoice = Omit<OfferCartChoice, 'requestId'> | {
   productId: string;

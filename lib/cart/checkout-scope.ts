@@ -1,4 +1,4 @@
-import { hashOpaqueToken } from './session';
+import { hashOpaqueToken } from '@/lib/cart/session';
 
 // The reference travels through sign-in. It never grants access without the
 // original HttpOnly cart cookie, and another tab can have its own selection.
@@ -8,10 +8,6 @@ export function isBuyNowReference(value: unknown): value is string {
 
 export function checkoutPath(path: string, buyNow?: string) {
   return buyNow === undefined ? path : path + '?buyNow=' + encodeURIComponent(buyNow);
-}
-
-export function isBuyNowCartHash(hash: string) {
-  return /^buy-[0-9a-f]{64}$/.test(hash);
 }
 
 export async function buyNowCartHash(cartHash: string, reference: string) {
