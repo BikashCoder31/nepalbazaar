@@ -55,3 +55,36 @@ void test('discovery uses public catalogue data and tolerates unapplied occasion
     fixture.dispose();
   }
 });
+
+void test('occasion budgets count each visible product at a shared price and skip withdrawn listings', async () => {
+  const { readDiscoveryOccasions } = await import('../lib/catalog/taxonomy-discovery');
+  const { changeProductAvailability } = await import('../lib/products/availability');
+  const fixture = await publishedOfferFixture();
+  try {
+    const { db, sqlite, now, productId } = fixture;
+    const [offerPrice] = (await readDiscoveryOccasions(db, now + 10)).priceCaps;
+    assert.ok(offerPrice > 40_000);
+    const add = sqlite.prepare(`
+      INSERT INTO products(id, seller_id, category_id, slug, sku, name_en, description_en, price_paisa,
+        inventory_quantity, producer, country_of_origin, materials, status, created_at, updated_at)
+      SELECT ?, seller_id, category_id, ?, ?, name_en, description_en, ?, 1, producer, country_of_origin,
+        materials, 'published', created_at, updated_at FROM products WHERE id = ?
+    `);
+    for (const [index, price] of [10_000, 20_000, 20_000, 30_000, 40_000].entries()) {
+      const key = `fictional-budget-${index}`;
+      add.run(key, key, key, price, productId);
+    }
+    assert.deepEqual((await readDiscoveryOccasions(db, now + 10)).priceCaps, [20_000, 30_000, 40_000, offerPrice]);
+
+    await changeProductAvailability(db, {
+      actorId: 'reviewer', requestId: 'withdraw-budget-fixture', expectedRevision: null, now: now + 11,
+    }, {
+      productId, action: 'staff_withdraw', reason: 'Withdraw this fictional product to check the remaining budgets.',
+    });
+
+    // Both products at 20,000 count when splitting the five listings. Only the final labels are unique.
+    assert.deepEqual((await readDiscoveryOccasions(db, now + 12)).priceCaps, [20_000, 30_000, 40_000]);
+  } finally {
+    fixture.dispose();
+  }
+});

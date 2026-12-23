@@ -41,9 +41,10 @@ export async function readDiscoveryCategories(db: D1Database): Promise<readonly 
 
 async function readBudgetCaps(db: D1Database, now: number) {
   const catalogue = await publicCatalogueQuery(db, now);
+  // DISTINCT prevents MariaDB from merging the price query into NTILE. Keep equal-priced products separate by ID.
   const { results } = await db.prepare(`
     ${catalogue.withClause}, public_prices AS (
-      SELECT ${catalogue.price()} AS price
+      SELECT DISTINCT products.id AS product_key, ${catalogue.price()} AS price
       FROM products WHERE ${publicProductVisibility('products', now)}
     ), price_bands AS (
       SELECT price, NTILE(4) OVER (ORDER BY price) AS band
