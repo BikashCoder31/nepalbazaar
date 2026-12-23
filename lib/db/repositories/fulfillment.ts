@@ -1,3 +1,4 @@
+import { sellerDistrict, sellerDistrictSql } from '../../seller/order-district';
 import { companySaleReady } from '../../orders/company-parcel';
 import { companyOwnedItemSql } from '../../payments/company-owned';
 import { guestReceiptMatchSql } from '../../orders/receipt-access';
@@ -252,50 +253,66 @@ export async function getOperationsOrderDetail(
   };
 }
 
+export type SellerOrderDetail = Pick<FulfillmentOrderDetail,
+  'id' | 'orderNumber' | 'status' | 'paymentMode' | 'placedAt' | 'deliveredAt' | 'cancelledAt' |
+  'shipmentStatus' | 'trackingCode' | 'estimatedMinDays' | 'estimatedMaxDays' | 'deliveryChargePaisa' |
+  'items' | 'shopDeliveryFees' | 'deliveryPricing'
+> & { district: string | null };
+
+type SellerOrderBase = Omit<SellerOrderDetail, 'items' | 'shopDeliveryFees' | 'deliveryPricing'> & {
+  deliveryRateSnapshotJson: string | null;
+  originalStoreCount: number;
+  currentStoreCount: number;
+};
+
 export async function getSellerOrderDetail(
   database: D1Database,
   orderId: string,
   sellerId: string,
-): Promise<FulfillmentOrderDetail | null> {
-  const base = await loadOrderBase(
-    database,
-    `orders.id = ? AND EXISTS (
-      SELECT 1 FROM order_items WHERE order_items.order_id = orders.id
-        AND order_items.seller_id = ? AND NOT ${companyOwnedItemSql('order_items')}
-    )`,
-    [orderId, sellerId],
-  );
+): Promise<SellerOrderDetail | null> {
+  // Operations needs buyer contact details and notes. Keep both out of the seller read.
+  const base = await database.prepare(`
+    SELECT orders.id, orders.order_number AS orderNumber, orders.status, orders.payment_mode AS paymentMode,
+      orders.placed_at AS placedAt, orders.delivered_at AS deliveredAt, orders.cancelled_at AS cancelledAt,
+      ${sellerDistrictSql(database, 'orders')} AS district,
+      shipments.status AS shipmentStatus, ${publicTrackingReferenceSql('orders.id', 'shipments.tracking_code')} AS trackingCode,
+      shipments.estimated_min_days AS estimatedMinDays, shipments.estimated_max_days AS estimatedMaxDays,
+      COALESCE(orders.current_delivery_paisa,orders.delivery_charge_paisa) AS deliveryChargePaisa,
+      orders.delivery_rate_snapshot_json AS deliveryRateSnapshotJson,
+      (SELECT COUNT(DISTINCT i.seller_id) FROM order_items i WHERE i.order_id=orders.id) AS originalStoreCount,
+      (SELECT COUNT(DISTINCT i.seller_id) FROM order_items i WHERE i.order_id=orders.id AND i.fulfillment_status<>'cancelled') AS currentStoreCount
+    FROM orders INNER JOIN shipments ON shipments.order_id=orders.id
+    WHERE orders.id=? AND EXISTS (
+      SELECT 1 FROM order_items WHERE order_items.order_id=orders.id
+        AND order_items.seller_id=? AND NOT ${companyOwnedItemSql('order_items')}
+    ) LIMIT 1`).bind(orderId, sellerId).first<SellerOrderBase>();
   if (!base) return null;
-  const [items, timelines] = await Promise.all([
-    loadItems(database, base.id, sellerId),
-    loadHistory(database, base.id),
-  ]);
-  const pricing = readDeliveryPricingSnapshot(
-    base.deliveryRateSnapshotJson,
-    base.deliveryChargePaisa,
-  );
-  const {
-    addressJson,
-    deliveryRateSnapshotJson: _deliveryRateSnapshotJson,
-    originalStoreCount,
-    currentStoreCount,
-    ...safeBase
-  } = base;
+  const items = await loadItems(database, base.id, sellerId);
+  const pricing = readDeliveryPricingSnapshot(base.deliveryRateSnapshotJson, base.deliveryChargePaisa);
   return {
-    ...safeBase,
-    address: JSON.parse(addressJson) as NepalAddress,
+    id: base.id,
+    orderNumber: base.orderNumber,
+    status: base.status,
+    paymentMode: base.paymentMode,
+    placedAt: base.placedAt,
+    deliveredAt: base.deliveredAt,
+    cancelledAt: base.cancelledAt,
+    district: sellerDistrict(base.district),
+    shipmentStatus: base.shipmentStatus,
+    trackingCode: base.trackingCode,
+    estimatedMinDays: base.estimatedMinDays,
+    estimatedMaxDays: base.estimatedMaxDays,
+    deliveryChargePaisa: base.deliveryChargePaisa,
     items,
-    ...timelines,
     shopDeliveryFees: savedShopFees(base.deliveryRateSnapshotJson, items),
-    deliveryPricing:
-      pricing.kind === 'current'
-        ? {
-            pricingPolicy: pricing.snapshot.pricingPolicy,
-            baseChargePaisa: pricing.snapshot.baseChargePaisa,
-            originalStoreCount,
-            currentStoreCount,
-          }
-        : null,
+    deliveryPricing: pricing.kind === 'current'
+      ? {
+          pricingPolicy: pricing.snapshot.pricingPolicy,
+          baseChargePaisa: pricing.snapshot.baseChargePaisa,
+          originalStoreCount: base.originalStoreCount,
+          currentStoreCount: base.currentStoreCount,
+        }
+      : null,
   };
 }
 

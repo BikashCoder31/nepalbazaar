@@ -16,7 +16,7 @@ export function SellerOrderList({ orders, stage, selectedId, search }: {
     <div className="rounded-2xl border border-dashed bg-card p-6 text-center">
       <PackageOpen className="mx-auto size-7 text-primary" aria-hidden="true" />
       <h2 className="mt-2 font-heading text-xl">{search ? 'No matching orders' : 'No orders at this step'}</h2>
-      <p className="mt-1 text-sm text-muted-foreground">{search ? 'Try another order number, product or customer.' : 'Orders in this stage will appear here.'}</p>
+      <p className="mt-1 text-sm text-muted-foreground">{search ? 'Try another order number or product.' : 'Orders in this stage will appear here.'}</p>
     </div>
   );
 
@@ -26,7 +26,6 @@ export function SellerOrderList({ orders, stage, selectedId, search }: {
       const first = items[0];
       const showShare = stage !== 'cancelled' && items.some(item => item.companyHandled) && items.every(item => item.expectedPaisa != null);
       const amount = items.reduce((total, item) => total + (showShare ? item.expectedPaisa ?? 0 : item.amountPaisa), 0);
-      const destination = [order.address.recipientName, order.address.locality, order.address.district].filter(Boolean).join(' · ');
       const params = new URLSearchParams({ status: stage, order: order.id });
       if (search) params.set('q', search);
       return <li key={order.id}>
@@ -38,7 +37,7 @@ export function SellerOrderList({ orders, stage, selectedId, search }: {
             <div className="min-w-0">
               <span className="block break-words font-mono text-xs font-semibold text-muted-foreground">{order.orderNumber}</span>
               <strong className="block break-words text-sm text-[#14213D]">{first?.name ?? 'Your items'}{items.length > 1 ? ` + ${items.length - 1} more` : ''}</strong>
-              <span className="block break-words text-xs text-muted-foreground">{destination || sellerDate(order.placedAt)}</span>
+              <span className="block break-words text-xs text-muted-foreground">{[order.district, sellerDate(order.placedAt)].filter(Boolean).join(' · ')}</span>
             </div>
           </div>
           <div className="space-y-1 text-right">

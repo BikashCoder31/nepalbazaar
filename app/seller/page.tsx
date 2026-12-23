@@ -45,7 +45,6 @@ function todayTask(task: SellerWorkspaceTask, order?: SellerQueueOrder): TodayTa
   const reference = task.reference === task.sourceId ? '' : task.reference;
   if (order && family === 'order') {
     const names = order.items.map(item => item.name).filter((name, index, all) => all.indexOf(name) === index);
-    const customer = [order.address.recipientName, order.address.locality].filter(Boolean).join(', ');
     // The response task starts at release. A queue-only fallback only knows when the order was placed.
     const timing = task.status === 'response_needed' && task.startedAt
       ? 'Released for preparation ' + sellerTaskTimestamp(task.startedAt)
@@ -54,7 +53,7 @@ function todayTask(task: SellerWorkspaceTask, order?: SellerQueueOrder): TodayTa
     return {
       key, family, severity, dueAt, href,
       title: task.sellerActionRequired ? actionTitle : `Preparation update for ${order.orderNumber}`,
-      detail: [names.join(', '), customer || null, timing].filter(Boolean).join(' · '), action: 'Open order',
+      detail: [names.join(', '), order.district, timing].filter(Boolean).join(' · '), action: 'Open order',
       readyDateHref: task.sellerActionRequired ? `/seller/order-responses/${encodeURIComponent(order.id)}` : undefined,
     };
   }
