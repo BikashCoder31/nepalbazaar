@@ -408,7 +408,17 @@ export async function runRecordedWorkBrowser(options: {
       for (const [label, path] of [['Work log', progress], ['Staff history', activity], ['seller record', '/admin/sellers/' + applications[0].id]]) {
         atWidth('verify direct access denial for ' + label);
         await deniedPage.goto(origin + path);
-        await deniedPage.waitForURL(origin + '/staff-access-denied');
+        // The work log has no help target. For the two supported jobs the
+        // redirect includes the denied path and the acting staff account.
+        const withHelp = path !== progress;
+        const params = withHelp ? '?' + new URLSearchParams({ job: path, staff: blocked.id }).toString() : '';
+        await deniedPage.waitForURL(origin + '/staff-access-denied' + params);
+        await deniedPage.getByRole('heading', { name: 'Staff access restricted', exact: true }).waitFor();
+        const help = deniedPage.getByRole('button', { name: 'Ask a Super Admin', exact: true });
+        if (withHelp) await help.waitFor();
+        else assert.equal(await help.count(), 0);
+        assert.equal(await deniedPage.locator('[data-seller-record],form[data-form-id="staff.activity-filter"]').count(), 0);
+        assert.equal(await groups(deniedPage).count(), 0);
         assert.equal(await deniedPage.getByText(applications[0].reference, { exact: true }).count(), 0);
       }
     }
