@@ -20,7 +20,7 @@ export default async function PaymentsPage({searchParams}:{searchParams:Promise<
  const db=requireDatabase(env as unknown as {DB?:D1Database}),returnTo=safeAdminReturnTo(params.returnTo);
  if(courierView){
   const currentHref=withAdminReturnTo('/admin/payments',returnTo);
-  const superAdmin=viewer.role==='super_admin';
+  const superAdmin=can(viewer,'job.cash');
   const cash=await readCourierCashWorkspace(db,viewer.id);
   return <CourierCashWorkspace cash={cash} actorId={viewer.id} superAdmin={superAdmin}
    incomingHref={can(viewer,'payment.receipt.verify')?withAdminReturnTo('/admin/payments?view=incoming',currentHref):undefined}

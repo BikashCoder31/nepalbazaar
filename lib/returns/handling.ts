@@ -2,7 +2,7 @@ import {calculateServiceDueAt} from '../workflows/service-clock';
 import {buildFormAnswerInsert} from '../db/repositories/form-answers';
 import type {CommerceForm} from '../db/repositories/commerce-form-replay';
 import {checkoutCommitClock} from '../checkout/commit-policy-guards';
-import {staffMutationGuard} from '../db/repositories/staff-mutation-guard';
+import {staffMutationGuard,staffReadGuard} from '../db/repositories/staff-mutation-guard';
 import {commandReceipt,type CommandContext} from '../workflows/contracts';
 import {digestFormRequest} from '../forms/client-submission';
 import {caseBusinessNotificationStatements} from '../operations/business-notifications';
@@ -56,7 +56,8 @@ async function stockStatements(db:D1Database,row:HandlingRow,ctx:CommandContext,
 export async function recordReturnHandling(db:D1Database,ctx:CommandContext,input:HandlingInput,form?:CommerceForm){
  if(form&&form.answers.formId!=='staff.return-case-action')throw new ReturnHandlingError('Use the current return action form.');
  const payload=form?{...input,form}:input;
- const authority=await staffMutationGuard(db,ctx.actorId,'order.manage',ReturnHandlingError,input.action==='waive_return'?'super_admin':undefined);
+ const authority=await staffReadGuard(db,ctx.actorId,input.action==='waive_return'?['job.returns']:['order.manage','job.returns'],ReturnHandlingError);
+ if(authority.role==='admin'&&authority.permissions?.includes('job.orders')&&!authority.permissions.includes('job.returns')&&!authority.permissions.includes('order.manage'))throw new ReturnHandlingError('Ask someone who handles returns.');
  const row=await getReturnHandling(db,input.caseId);if(!row)throw new ReturnHandlingError('The original handling source needs reconciliation.');
  if(authority.role!=='super_admin'&&(row.customerId===ctx.actorId||row.sellerOwner===ctx.actorId))throw new ReturnHandlingError('Ask a Super Admin to handle a return for your own order or shop.');
  const receipt=await commandReceipt(db,ctx,{action:'return.handling.'+input.action,subjectType:'return_request',subjectId:input.caseId},payload);

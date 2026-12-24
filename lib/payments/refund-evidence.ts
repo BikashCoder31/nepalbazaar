@@ -29,7 +29,7 @@ export function refundBankStaffEvidenceSql(db:D1Database,intent:string,customer:
 async function scopeAuthority(db:D1Database,actorId:string,scope:FinanceEvidenceScope,mode:FinanceEvidenceMode){
  if(!scope||!['obligation','company_account','order'].includes(scope.kind)||typeof scope.id!=='string'||scope.id.length>191)throw new AccessError('Use an existing private financial source.');
  const statements:D1PreparedStatement[]=[];let ownStaffUpload=false;
- if(mode==='staff')statements.push(...(await staffMutationGuard(db,actorId,'refund.approve.standard',AccessError,'super_admin')).statements);
+ if(mode==='staff')statements.push(...(await staffMutationGuard(db,actorId,'job.refunds',AccessError)).statements);
  else if(mode!=='customer'||scope.kind!=='obligation')throw new AccessError('Use your own original refund for private customer evidence.');
  if(scope.kind==='obligation'){
   const row=await getRefundObligation(db,scope.id);if(!row)throw new AccessError('The original refund is unavailable.');

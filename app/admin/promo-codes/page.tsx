@@ -24,8 +24,8 @@ export default async function PromoCodesPage({
 }: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 } = {}) {
-  const staff = await requireStaffPage('/admin/promo-codes', 'commercial_policy.manage');
-  if (staff.role !== 'super_admin') redirect('/staff-access-denied');
+  const staff = await requireStaffPage('/admin/promo-codes', 'job.offers');
+  if (staff.role !== 'super_admin'&&!staff.permissions?.includes('job.offers')) redirect('/staff-access-denied');
   const database = requireDatabase(env as unknown as { DB?: D1Database });
   const params=(await searchParams)??{},selector=params.campaign;
   if(selector!==undefined&&(typeof selector!=='string'||!selector.trim()||selector.length>191))notFound();
@@ -69,7 +69,7 @@ export default async function PromoCodesPage({
       <section id="manage" className="scroll-mt-28">
         <PromoCodeManager
           actorId={staff.id}
-          role={staff.role}
+          role={staff.role} canManageOffers={staff.permissions?.includes('job.offers')}
           initialPage={focusedPage}
           defaultCommissionBps={commission?.current.basisPoints}
         />

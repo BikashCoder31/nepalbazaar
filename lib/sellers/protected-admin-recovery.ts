@@ -1,3 +1,4 @@
+import {sellerJobGuard} from '../staff/seller-job';
 import {staffMutationGuard} from '../db/repositories/staff-mutation-guard';
 import {commandReceipt} from '../workflows/contracts';
 
@@ -15,8 +16,8 @@ const actions:Record<string,ProtectedAdminAction>={
  'seller.protected_change.evidence_only':'disposition','seller.protected_change.packet_retired':'disposition',
  'seller.bank.command.verify':'bank-details',
 };
-export async function protectedAdminAuthority(db:D1Database,input:ProtectedAdminActor){
- const authority=await staffMutationGuard(db,input.actorId,'seller.application.review',AccessError,'super_admin');
+export async function protectedAdminAuthority(db:D1Database,input:ProtectedAdminActor,bankSellerId?:string){
+ const authority=bankSellerId?await sellerJobGuard(db,input.actorId,bankSellerId,['job.seller_details','job.shops'],AccessError):await staffMutationGuard(db,input.actorId,'seller.application.review',AccessError,'super_admin');
  const row=await db.prepare('SELECT id,auth_subject AS authSubject FROM users WHERE id=?').bind(input.actorId).first<{id:string;authSubject:string|null}>();
  if(!row||row.id!==input.actorId||(input.actorAuthSubject!==undefined&&row.authSubject!==input.actorAuthSubject))throw new AccessError('The authenticated reviewer changed. Reopen the current workspace.');
  const guardId=crypto.randomUUID();
@@ -36,7 +37,7 @@ export function protectedAdminProof(db:D1Database,input:Context,source:Source,re
 }
 /** Only reads immutable history. It never creates provenance for legacy receipts. */
 export async function readProtectedAdminOutcome(db:D1Database,input:ProtectedAdminActor&{actorAuthSubject:string;action:ProtectedAdminAction;sourceId:string;requestId:string;now:number}){
- await protectedAdminAuthority(db,input);
+ await protectedAdminAuthority(db,input,input.action==='bank-details'?input.sourceId:undefined);
  const jsonValue=(db as D1Database&{dialect?:string}).dialect==='mariadb'?'JSON_VALUE':'json_extract';
  const rows=(await db.prepare(`SELECT e.id,e.case_id AS caseId,e.actor_id AS actorId,e.payload_json AS payload FROM seller_protected_change_events e JOIN seller_protected_change_cases c ON c.id=e.case_id
   WHERE e.action='admin_command_recorded' AND e.actor_id=? AND ${input.action==='bank-details'?'c.seller_id':'e.case_id'}=? AND HEX(${jsonValue}(e.payload_json,'$.requestId'))=HEX(?)`)
@@ -51,15 +52,15 @@ export async function readProtectedAdminOutcome(db:D1Database,input:ProtectedAdm
   if(!receipt.replayed||!equal(receipt.result,proof.result))continue;
   const current=await db.prepare(`SELECT 1 FROM seller_protected_change_events e JOIN seller_protected_change_cases c ON c.id=e.case_id JOIN seller_profiles s ON s.id=c.seller_id
    WHERE HEX(e.id)=HEX(?) AND HEX(e.payload_json)=HEX(?) AND HEX(e.actor_id)=HEX(?)
-   AND EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id WHERE HEX(u.id)=HEX(?) AND HEX(u.auth_subject)=HEX(?) AND HEX(u.status)=HEX('active') AND HEX(r.role)=HEX('super_admin'))`)
-   .bind(row.id,row.payload,input.actorId,input.actorId,input.actorAuthSubject).first();
-  await protectedAdminAuthority(db,input);
+   AND EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id WHERE HEX(u.id)=HEX(?) AND HEX(u.auth_subject)=HEX(?) AND HEX(u.status)=HEX('active') AND (HEX(r.role)=HEX('super_admin') OR (?=1 AND HEX(r.role)=HEX('admin'))))`)
+   .bind(row.id,row.payload,input.actorId,input.actorId,input.actorAuthSubject,Number(input.action==='bank-details')).first();
+  await protectedAdminAuthority(db,input,input.action==='bank-details'?input.sourceId:undefined);
   if(!current)throw new AccessError('Current protected review access is required.');
   const payload=proof.payload as Record<string,unknown>;
   const decision=input.action==='permission'?payload.decision:source.action==='seller.protected_change.hold_disposition'?payload.release?'release_holds':'retain_holds':source.action.split('.').at(-1);
   return{ok:true as const,recorded:true as const,actorId:input.actorId,action:input.action,sourceId:input.sourceId,requestId:input.requestId,decision,...(input.action==='permission'?{permissionId:receipt.result as string|null}:{}),historical:true as const};
  }
- await protectedAdminAuthority(db,input);return null;
+ await protectedAdminAuthority(db,input,input.action==='bank-details'?input.sourceId:undefined);return null;
 }
 export async function protectedAdminCasePreflight(db:D1Database,input:ProtectedAdminActor&{caseId:string;expectedVersion:number;expectedIdentityRevision?:number;expectedBankRevision?:number},allowOwner=false){
  if(typeof input.actorAuthSubject!=='string')return;

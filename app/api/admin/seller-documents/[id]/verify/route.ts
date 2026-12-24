@@ -15,7 +15,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   let reference:DocumentAdminReference|undefined;
   try {
     const staff = await requireStaffIntentApi(request,'seller.application.review');
-    if (staff.role !== 'super_admin') return reply({ error: 'Super Admin review is required.' }, 403);
+    if (staff.role!=='super_admin'&&!staff.permissions?.some(p=>p==='job.shops'||p==='job.seller_details')) return reply({ error: 'Super Admin review is required.' }, 403);
     const body = await readBoundedJsonObject(request);
     const decision=body.decision??'verify';
     if (Object.keys(body).some(key => !['sellerId','reason','decision','commandId','expectedReviewId','neededBefore'].includes(key)) || typeof body.sellerId !== 'string' || typeof body.reason !== 'string'

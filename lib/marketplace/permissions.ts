@@ -1,6 +1,13 @@
 import type { MarketplaceRole } from './types';
 
+// A job is an explicit new grant. Old profiles never acquire a job through a default permission.
+export const jobGrants = [
+  'job.orders','job.returns','job.support','job.products','job.shops','job.seller_details',
+  'job.catalog','job.offers','job.refunds','job.payouts','job.cash','job.reports',
+] as const;
+export type StaffJob = typeof jobGrants[number];
 export const permissions = [
+  ...jobGrants,
   'account.self.manage',
   'catalog.public.view',
   'order.self.manage',
@@ -43,6 +50,20 @@ export const permissions = [
 
 export type Permission = (typeof permissions)[number];
 
+export const jobPermissions: Record<StaffJob, readonly Permission[]> = {
+  'job.orders':['order.manage'],
+  'job.returns':['refund.approve.standard'],
+  'job.support':['support.manage'],
+  'job.products':['product.review','product.publish'],
+  'job.shops':['seller.application.review','seller.suspend'],
+  'job.seller_details':['seller.application.review'],
+  'job.catalog':['catalog.manage'],
+  'job.offers':[],
+  'job.refunds':['refund.view','refund.approve.standard','refund.approve.high_value'],
+  'job.payouts':['payout.view','payout.prepare','payout.approve','payout.mark_paid'],
+  'job.cash':['cod.view','payment.receipt.verify'],
+  'job.reports':['audit_log.view'],
+};
 const customerPermissions: readonly Permission[] = [
   'account.self.manage',
   'catalog.public.view',
@@ -100,7 +121,7 @@ export function isMoneyViewOnly({ role, permissions: granted }: PermissionSubjec
 
 export const configurableAdminPermissions: readonly Permission[] = [
   ...defaultAdminPermissions, 'payment.receipt.verify', 'system.health.view', 'system.incidents.manage',
-  ...moneyViewPermissions,
+  ...moneyViewPermissions, ...jobGrants,
 ];
 
 export function validateAdminPermissions(value: unknown): Permission[] {
@@ -112,7 +133,9 @@ export function validateAdminPermissions(value: unknown): Permission[] {
 
 export function effectivePermissions(subject: PermissionSubject): readonly Permission[] {
   if (subject.role !== 'admin' || subject.permissions === undefined) return rolePermissions[subject.role];
-  return [...customerPermissions, ...configurableAdminPermissions.filter((item) => subject.permissions!.includes(item))];
+  const explicit=configurableAdminPermissions.filter(item=>subject.permissions!.includes(item));
+  const jobs=jobGrants.filter(job=>explicit.includes(job));
+  return [...new Set([...customerPermissions,...explicit,...jobs.flatMap(job=>jobPermissions[job])])];
 }
 
 export function can(subject: MarketplaceRole | PermissionSubject, permission: Permission): boolean {
@@ -123,9 +146,6 @@ export const superAdminApprovalRequiredFor = [
   'commercial_policy.manage',
   'tax_policy.manage',
   'admin.permissions.manage',
-  'refund.approve.high_value',
-  'payout.approve',
-  'seller.suspend',
   'business_settings.approve',
 ] as const satisfies readonly Permission[];
 
@@ -133,7 +153,7 @@ export const nonDelegableProtections = [
   'Only an active Super Admin can approve work for their own shop or order. Money checks and history still apply.',
   'An admin cannot change their own role or permissions.',
   'Only a super admin can grant or revoke admin access.',
-  'Payouts prepared by an authorized active Super Admin are approved directly; Admin preparations require Super Admin confirmation. Financial checks and audit records remain required.',
+  'Only a Super Admin or someone with the Pay sellers job can approve and pay sellers. Money checks and history still apply.',
   'Audit records are append-only; even super admins cannot delete them through the application.',
   'An authorized Super Admin can save controlled business settings directly; validation, effective-date rules and audit records remain required.',
 ] as const;

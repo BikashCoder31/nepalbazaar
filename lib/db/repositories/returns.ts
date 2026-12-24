@@ -1541,7 +1541,7 @@ export async function decideHighValueRefund(
   if (options.form && options.form.answers.formId !== 'staff.return-case-action')
     throw new ReturnConflictError('Return form context is invalid.');
   const authority = await staffMutationGuard(database, options.actorId,
-    'refund.approve.high_value', ReturnConflictError, 'super_admin');
+    'job.refunds', ReturnConflictError);
   const catalogDigest = await digestFormRequest({ caseId: options.returnRequestId,
     actorId: options.actorId, action: options.approve ? 'high_value_approve' : 'high_value_reject',
     note: options.note, publicMessageEn: options.publicMessageEn,

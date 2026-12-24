@@ -122,9 +122,9 @@ export default async function OffersPage({
 }) {
   const staff = await requireStaffPage(
     '/admin/offers',
-    'commercial_policy.manage',
+    'job.offers',
   );
-  if (staff.role !== 'super_admin') redirect('/staff-access-denied');
+  if (staff.role !== 'super_admin'&&!staff.permissions?.includes('job.offers')) redirect('/staff-access-denied');
   const db = requireDatabase(env as unknown as { DB?: D1Database });
   const params = (await searchParams) ?? {};
   const category =
@@ -265,7 +265,7 @@ export default async function OffersPage({
             </h2>
             <PromoCodeOfferPanel
               actorId={staff.id}
-              role={staff.role}
+              role={staff.role} canManageOffers={staff.permissions?.includes('job.offers')}
               averageSubtotalPaisa={data.averageSubtotalPaisa}
               defaultCommissionBps={commission?.current.basisPoints}
             />

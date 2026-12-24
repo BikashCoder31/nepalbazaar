@@ -53,7 +53,7 @@ export async function getPayoutFinanceWorkspace(db:D1Database,actorId:string,env
   const readLimit=selection.limit??100;
   if(!Number.isSafeInteger(readLimit)||readLimit<1||readLimit>100||selection.packetId&&(selection.payoutId||selection.model)||Boolean(selection.payoutId)!==Boolean(selection.model)||selection.model!==undefined&&!['registered','managed','fixed'].includes(selection.model)||[selection.payoutId,selection.packetId].some(id=>id!==undefined&&(typeof id!=='string'||!id||id.length>191)))throw new PayoutTransferError('Use an exact original payout or instruction.');
   const sourceFilter=selection.packetId?'AND 0':selection.payoutId?'AND source.model=? AND source.id=?':'';
-  const superAdmin=authority.role==='super_admin';
+  const superAdmin=authority.role==='super_admin'||!!authority.permissions?.includes('job.payouts');
   const privacyGuards:D1PreparedStatement[]=[];
   async function eligible(model:PayoutModel,payoutId:string,sellerId:string,ownSellerPayout:boolean,accountVersionId?:string,packet?:{id:string;snapshot:string}){
     const guards=await payoutFinanceScopeGuards(db,actorId,model,payoutId,sellerId,accountVersionId,packet,ownSellerPayout);if(!guards)return false;

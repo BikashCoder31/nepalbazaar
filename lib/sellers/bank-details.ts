@@ -1,3 +1,4 @@
+import {sellerJobGuard} from '../staff/seller-job';
 import { routeNewReviewTask } from '../workflows/review-tasks';
 import { digestFormRequest } from '@/lib/forms/submission';
 import {currentBankReadiness} from './bank-readiness';
@@ -40,7 +41,7 @@ export async function sellerBankState(db: D1Database, sellerId: string,caseId?:s
 }
 /** Full details have their own current-authority check and access receipt; normal queues use references. */
 export async function privateBankWorkspace(db:D1Database,sellerId:string,actorId:string,audience:'staff'|'owner',now:number,caseId?:string) {
-  const authority=audience==='staff'?await staffMutationGuard(db,actorId,'seller.application.review',SellerBankError,'super_admin'):null;
+  const authority=audience==='staff'?await sellerJobGuard(db,actorId,sellerId,['job.shops','job.seller_details'],SellerBankError):null;
   const ownerPredicate="EXISTS(SELECT 1 FROM seller_profiles s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.id=? AND u.status='active' AND EXISTS(SELECT 1 FROM user_roles WHERE user_id=u.id AND role IN ('customer','seller')))";
   if(audience==='owner'&&!await db.prepare(`SELECT 1 WHERE ${ownerPredicate}`).bind(sellerId,actorId).first())throw new SellerBankError('Your current seller access is required.',403);
   const state=await sellerBankState(db,sellerId,caseId);
@@ -58,7 +59,7 @@ export async function privateBankWorkspace(db:D1Database,sellerId:string,actorId
 async function bankCommand(db:D1Database,input:{actorId:string;actorAuthSubject?:string|null;commandId?:string;revision:string;now:number;sellerId:string},action:string,payload:unknown){
   const context={actorId:input.actorId,requestId:input.commandId??crypto.randomUUID(),expectedRevision:input.revision,now:input.now};
   const source={action:`seller.bank.command.${action}`,subjectType:'seller_bank',subjectId:input.sellerId};
-  const authority=action==='verify'?await protectedAdminAuthority(db,input):null;
+  const authority=action==='verify'?await protectedAdminAuthority(db,input,input.sellerId):null;
   const read=async()=>{try{return await commandReceipt(db,context,source,payload);}catch(error){if(error instanceof Error&&error.message==='Request reference was already used for different command content.')throw new SellerBankError('This request reference belongs to different saved bank details. Review the original result before submitting new changes.');throw error;}};
   const receipt=await read();
   return {receipt,async commit(statements:D1PreparedStatement[],result:unknown,caseId?:string){if(receipt.replayed)return;
@@ -140,7 +141,7 @@ export async function submitSellerBankDetails(db: D1Database, input: { sellerId:
 }
 export async function reviewSellerBankDetails(db: D1Database, input: { sellerId: string; actorId: string; revision: string; reference: string; reason: string; now: number;
   actorAuthSubject?:string|null;commandId?:string;ownershipBasis?:'same_person'|'same_legal_entity';identityEvidenceConfirmed?:boolean;releaseBankHold?:boolean;changeRequestId?:string }) {
-  const authority = await staffMutationGuard(db, input.actorId, 'seller.application.review', SellerBankError, 'super_admin');
+  const authority = await sellerJobGuard(db,input.actorId,input.sellerId,['job.shops','job.seller_details'],SellerBankError);
   if(!input.identityEvidenceConfirmed||!['same_person','same_legal_entity'].includes(input.ownershipBasis??'')||input.releaseBankHold===undefined)
     throw new SellerBankError('Inspect actual identity and beneficiary ownership, select the same legal owner, and record the bank hold disposition.',400);
   const reference = input.reference.trim(),reason=input.reason.trim();

@@ -12,7 +12,7 @@ export interface CodReconciliationInput{jobId:string;receiptId:string|null;expec
 function text(value:unknown,min:number,max:number){if(typeof value!=='string'||value.trim().length<min||value.length>max||/[\p{Cc}<>]/u.test(value))throw new ManualPaymentError('Record exact parcel, receipt, evidence and original cost terms.',400);return value.trim();}
 /** Links real company money to collection. Approved company carrier costs never become bank cash or a new seller fee. */
 export async function reconcileCodReceipt(db:D1Database,context:CommandContext,input:CodReconciliationInput){
- const authority=await staffMutationGuard(db,context.actorId,'payment.receipt.verify',CodAuthorityError,'super_admin'),cmd=await paymentCommand(db,context,'cod.reconciled',text(input.jobId,1,160),input,authority.statements);if(cmd.receipt.replayed)return cmd.receipt.result as {id:string;jobId:string};
+ const authority=await staffMutationGuard(db,context.actorId,'job.cash',CodAuthorityError),cmd=await paymentCommand(db,context,'cod.reconciled',text(input.jobId,1,160),input,authority.statements);if(cmd.receipt.replayed)return cmd.receipt.result as {id:string;jobId:string};
  const evidence=text(input.evidenceReference,8,120),reason=text(input.reason,10,1000);if(!Number.isSafeInteger(input.amountPaisa)||input.amountPaisa<0||!Array.isArray(input.deductions)||input.deductions.length>20||new Set(input.deductions.map(d=>d.courierCostId)).size!==input.deductions.length)throw new ManualPaymentError('Use exact cash and distinct evidenced cost allocations.',400);
  let deductions=0;for(const d of input.deductions){text(d.courierCostId,1,160);text(d.termsEvidence,8,500);if(!Number.isSafeInteger(d.amountPaisa)||d.amountPaisa<=0)throw new ManualPaymentError('Each deduction must be a positive exact amount.',400);deductions+=d.amountPaisa;}if(!Number.isSafeInteger(deductions+input.amountPaisa)||deductions+input.amountPaisa<=0)throw new ManualPaymentError('Record actual cash or an independently authorized documented deduction.',400);
  const parcel=await db.prepare("SELECT j.order_id AS orderId,p.version,p.method,p.rider_user_id AS riderId,o.customer_id AS customerId,s.user_id AS sellerOwner,o.payment_mode AS paymentMode,p.collected_paisa AS collected,p.remitted_paisa AS reported FROM shipping_parcels p JOIN shipping_jobs j ON j.id=p.shipping_job_id JOIN orders o ON o.id=j.order_id JOIN seller_profiles s ON s.id=j.seller_id WHERE p.shipping_job_id=?").bind(input.jobId).first<{orderId:string;version:number;method:string|null;riderId:string|null;customerId:string;sellerOwner:string;paymentMode:string;collected:number;reported:number}>();
@@ -29,6 +29,7 @@ export async function reconcileCodReceipt(db:D1Database,context:CommandContext,i
   throw new ManualPaymentError('A deduction-only disposition must not create a zero-value cash receipt.', 400);
  const riderId = record ? record.riderId : parcel.riderId;
  const actorIsRider = riderId === context.actorId;
+ if(actorIsRider&&authority.role!=='super_admin')throw new CodAuthorityError('Ask a Super Admin to check your own cash.');
  const clock = checkoutCommitClock(db);
  const id = crypto.randomUUID();
  const statements = [

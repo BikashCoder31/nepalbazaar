@@ -15,7 +15,7 @@ export async function POST(request:Request,context:{params:Promise<{id:string}>}
   let reference:DocumentAdminReference|undefined;
   try {
     const staff=await requireStaffIntentApi(request,'seller.application.review');
-    if (staff.role!=='super_admin') return reply({error:'Super Admin review is required.'},403);
+    if (staff.role!=='super_admin'&&!staff.permissions?.some(p=>p==='job.shops'||p==='job.seller_details')) return reply({error:'Super Admin review is required.'},403);
     const body=await readBoundedJsonObject(request);
     if (Object.keys(body).some(key=>!['decision','reason','commandId','expectedOperationId'].includes(key)) || (body.decision!=='approve' && body.decision!=='reject') || typeof body.reason!=='string' || body.commandId!==undefined&&typeof body.commandId!=='string' || body.expectedOperationId!=null&&typeof body.expectedOperationId!=='string') return reply({error:'Invalid review.'},400);
     const sourceId=(await context.params).id,commandId=typeof body.commandId==='string'?body.commandId:crypto.randomUUID();

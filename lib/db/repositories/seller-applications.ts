@@ -1067,9 +1067,12 @@ export async function reviewSellerApplication(
     auditAction: 'seller.application.approved_for_activation' };
   const authority = await staffMutationGuard(database, options.actorId,
     'seller.application.review', SellerReviewConflictError);
+  const opensShops=authority.role==='super_admin'||authority.permissions?.includes('job.shops');
+  if(authority.role==='admin'&&authority.permissions?.includes('job.seller_details')&&!opensShops&&!authority.permissions.includes('seller.application.review'))
+    throw new SellerReviewConflictError('Ask someone with the Open and stop shops job.');
   const route = await database.prepare('SELECT participation_route AS route FROM seller_participation_profiles WHERE seller_id=?').bind(options.sellerId).first<{ route: string }>();
-  if (route?.route === 'managed_maker' && authority.role !== 'super_admin') throw new SellerReviewConflictError('Current Super Admin authority is required for Managed Maker review.');
-  if (approveWithFixes && (authority.role !== 'super_admin' || route?.route === 'managed_maker')) {
+  if (route?.route === 'managed_maker' && !opensShops) throw new SellerReviewConflictError('Current Super Admin authority is required for Managed Maker review.');
+  if (approveWithFixes && (!opensShops || route?.route === 'managed_maker')) {
     throw new SellerReviewConflictError('Only Super Admin can approve a registered seller with payout fixes.');
   }
   const requestId = options.requestId ?? crypto.randomUUID();
@@ -1142,8 +1145,8 @@ export async function reviewSellerApplication(
     }
     registrationIntake = snapshot !== null;
     if (snapshot) {
-      if (authority.role !== 'super_admin') throw new SellerReviewConflictError('Super Admin approval is required for this registration.');
-      intakeApprovalGuards.push(...(await staffMutationGuard(database, options.actorId, 'seller.application.review', SellerReviewConflictError, 'super_admin')).statements);
+      if (!opensShops) throw new SellerReviewConflictError('Shop approval is required for this registration.');
+      intakeApprovalGuards.push(...(await staffMutationGuard(database,options.actorId,'job.shops',SellerReviewConflictError)).statements);
       const id = crypto.randomUUID();
       intakeApprovalGuards.push(database.prepare(`INSERT INTO operation_transaction_guards(id,valid) SELECT ?,CASE WHEN EXISTS(
         SELECT 1 FROM seller_registration_intakes r JOIN seller_profiles s ON s.id=r.seller_id AND s.user_id=r.user_id
@@ -1270,7 +1273,7 @@ export async function reviewSellerApplication(
     ...(approvingRegistered ? applicationDocumentProblemsGuard(database, options.sellerId, problems) : []),
     ...(requestedFixes.length && !approvingRegistered
       ? applicationDocumentProblemsGuard(database, options.sellerId, requestedFixes) : []),
-    ...(approveWithFixes ? (await staffMutationGuard(database, options.actorId, 'seller.application.review', SellerReviewConflictError, 'super_admin')).statements : []),
+    ...(approveWithFixes ? (await staffMutationGuard(database,options.actorId,'job.shops',SellerReviewConflictError)).statements : []),
   ];
   if (approvingRegistered && registrationIntake) {
     if (payoutAccountReference) throw new SellerReviewConflictError('Use the bank evidence review to record a payout destination.');
@@ -1282,7 +1285,7 @@ export async function reviewSellerApplication(
     const prospective = await database.prepare(`SELECT 1 FROM audit_logs WHERE subject_type='seller' AND subject_id=?
       AND action='seller.application.submitted' AND json_extract(next_json,'$.onboardingVersion') IS NOT NULL LIMIT 1`).bind(options.sellerId).first();
     if (prospective) {
-      if (authority.role !== 'super_admin') throw new SellerReviewConflictError('Super Admin approval is required for new business seller activation.');
+      if (!opensShops) throw new SellerReviewConflictError('Shop approval is required for new business seller activation.');
       const evidence = await database.prepare(`SELECT s.registration_authority AS authority,s.registration_number AS number,s.tax_mode AS taxMode,
         (SELECT COUNT(DISTINCT kind) FROM seller_documents d WHERE d.seller_id=s.id AND d.status<>'rejected'
           AND kind IN ('business_registration','pan_certificate','representative_identity'${bankDeferred ? '' : ",'bank_verification'"})) AS requiredCount,
@@ -1290,7 +1293,7 @@ export async function reviewSellerApplication(
         FROM seller_profiles s WHERE s.id=?`).bind(options.sellerId).first<{authority:string;number:string;taxMode:string;requiredCount:number;vat:number}>();
       if (!evidence?.authority || !evidence.number || evidence.requiredCount!==(bankDeferred ? 3 : 4) || (evidence.taxMode!=='PAN'&&!evidence.vat))
         throw new SellerReviewConflictError('Review the business registration, business PAN, representative ID and applicable application evidence first.');
-      const superAuthority = await staffMutationGuard(database,options.actorId,'seller.application.review',SellerReviewConflictError,'super_admin');
+      const superAuthority = await staffMutationGuard(database,options.actorId,'job.shops',SellerReviewConflictError);
       const guardId = crypto.randomUUID();
       prospectiveApprovalGuards.push(...superAuthority.statements,
         database.prepare(`INSERT INTO operation_transaction_guards(id,valid) SELECT ?,CASE WHEN EXISTS(

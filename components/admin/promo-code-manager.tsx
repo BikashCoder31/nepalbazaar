@@ -200,12 +200,13 @@ type DraftStart = {
 export function PromoCodeManager(props: {
   actorId:string;
   role: string;
+  canManageOffers?: boolean;
   initialPage: PromoCampaignPage;
   defaultCommissionBps?: number;
   feeWaiver?: FeeWaiverCampaign | null;
   draftStart?: DraftStart;
 }) {
-  return props.role === 'super_admin' ? (
+  return props.role === 'super_admin' || (props.role==='admin'&&props.canManageOffers) ? (
     <AuthorizedPromoCodeManager
       key={JSON.stringify([props.actorId,props.initialPage.campaigns[0]?.campaignId??'new'])}
       actorId={props.actorId}

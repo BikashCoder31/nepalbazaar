@@ -27,7 +27,7 @@ function ActivityRecord({ event }: { event: BusinessActivity }) {
 }
 
 export default async function BusinessActivityPage({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}) {
- const staff=await requireStaffPage('/admin/activity','audit_log.view');if(staff.role!=='super_admin')notFound();
+ const staff=await requireStaffPage('/admin/activity','audit_log.view');if(staff.role!=='super_admin'&&!staff.permissions?.includes('job.reports'))notFound();
  const db=requireDatabase(env as unknown as {DB?:D1Database});const params=await searchParams;const filters=Object.fromEntries(['action','actor','type','from','to','calendar','q','area','page','subject'].map(k=>[k,typeof params[k]==='string'?params[k]:undefined]));
  const page=Number.isSafeInteger(Number(filters.page))&&Number(filters.page)>0&&Number(filters.page)<1e7?Number(filters.page):1;
  function pageHref(value:number) {
@@ -43,7 +43,7 @@ export default async function BusinessActivityPage({searchParams}:{searchParams:
  return <div className="space-y-5">
  <header className="flex flex-wrap items-center justify-between gap-3">
    <AdminPageTitle><h1 className="section-title">Who changed what</h1></AdminPageTitle>
-   <Link className="section-link min-h-11 content-center" href="/admin/staff-form-history">Staff form answers</Link>
+   {staff.role==='super_admin'?<Link className="section-link min-h-11 content-center" href="/admin/staff-form-history">Staff form answers</Link>:null}
  </header>
  <section className="rounded-2xl border bg-card px-4 py-2 sm:px-6">
  <div className="flex flex-wrap items-center justify-between gap-3 py-3">

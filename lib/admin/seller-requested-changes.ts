@@ -1,4 +1,4 @@
-import { staffMutationGuard, staffReadGuard } from '../db/repositories/staff-mutation-guard';
+import {sellerJobGuard} from '../staff/seller-job';
 import { digestFormRequest } from '../forms/submission';
 import { operationalBusinessNotificationStatements } from '../operations/business-notifications';
 import { parseSellerPhone, sellerPhoneCountries } from '../sellers/contact-phone';
@@ -25,8 +25,8 @@ type Place = {
 type ChangeInput = ProfileCommand & { expectedRevision:string; changes:unknown; reason:string; confirmed:boolean };
 type EventPayload = { changes:Diff[]; reason:string; intakeVersion:number|null; source:{version:number;at:number}|null };
 
-function checkAccess(db:D1Database, actorId:string) {
-  return staffReadGuard(db,actorId,['seller.application.review'],PublicProfileAuthorityError,'super_admin');
+function checkAccess(db:D1Database, actorId:string,id:string) {
+  return sellerJobGuard(db,actorId,id,['job.seller_details'],PublicProfileAuthorityError);
 }
 
 // An admin edit must not sever the link to the original owner's form answers.
@@ -70,13 +70,13 @@ async function current(db:D1Database,id:string,actorId:string) {
 }
 
 export async function readSellerRequestedChanges(db:D1Database,id:string,actorId:string) {
-  await checkAccess(db,actorId);
+  await checkAccess(db,actorId,id);
   const [{shop,values,revision},events]=await Promise.all([current(db,id,actorId),
     db.prepare(`SELECT e.id,e.created_at AS at,u.display_name AS actor,e.payload_json AS payload
       FROM seller_public_profile_events e JOIN users u ON u.id=e.actor_id
       WHERE e.seller_id=? AND e.action=? ORDER BY e.created_at DESC,e.id DESC`)
       .bind(id,eventName).all<{id:string;at:number;actor:string;payload:string}>()]);
-  await checkAccess(db,actorId);
+  await checkAccess(db,actorId,id);
   const history=events.results.map(({id,at,actor,payload})=>{
     const {changes,reason}=JSON.parse(payload) as EventPayload;
     return {id,at,actor,changes,reason};
@@ -123,7 +123,7 @@ function validate(input:ChangeInput, saved:Values, municipality:string) {
 
 export async function saveSellerRequestedChanges(db:D1Database,input:ChangeInput) {
   const {sellerId:id,actorId,now,requestId,expectedRevision}=input;
-  const authority=await staffMutationGuard(db,actorId,'seller.application.review',PublicProfileAuthorityError,'super_admin');
+  const authority=await sellerJobGuard(db,actorId,id,['job.seller_details'],PublicProfileAuthorityError);
   const {shop,places,answers,values,revision}=await current(db,id,actorId);
   if(shop.active!=='active') throw new PublicProfileAuthorityError('This seller account is inactive.');
   const intent=await workflow.command(db,input,'staff_assistance',id,expectedRevision,

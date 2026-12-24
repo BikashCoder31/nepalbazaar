@@ -1,3 +1,4 @@
+import {sellerJobGuard} from '../staff/seller-job';
 import {registrationEvidenceKinds} from './document-policy';
 import { payoutFixDocumentNames, readApplicationDocumentProblems, readSellerPayoutFixes, sellerDocumentNeedsReplacementSql, sellerPayoutFixOpenSql, type PayoutFixDeadline } from './payout-fixes';
 import { staffMutationGuard } from '@/lib/db/repositories/staff-mutation-guard';
@@ -19,8 +20,10 @@ export class DocumentDecisionBeforeWriteError extends SellerDocumentReviewError{
 class DocumentReviewerAccessError extends SellerDocumentReviewError{
  constructor(message:string){super(message,403);}
 }
-async function documentReviewerAuthority(db:D1Database,input:{actorId:string;actorAuthSubject?:string|null}){
- const authority=await staffMutationGuard(db,input.actorId,'seller.application.review',DocumentReviewerAccessError,'super_admin');
+async function documentReviewerAuthority(db:D1Database,input:{actorId:string;actorAuthSubject?:string|null;sellerId?:string;documentId?:string;requestId?:string;sourceId?:string;action?:string}){
+ const ref=input.sourceId??input.documentId??input.requestId;
+ const mode=input.documentId||input.action==='review'?'document':'change';
+ const authority=ref?await sellerJobGuard(db,input.actorId,ref,['job.shops','job.seller_details'],DocumentReviewerAccessError,mode):await staffMutationGuard(db,input.actorId,'seller.application.review',DocumentReviewerAccessError,'super_admin');
  const row=await db.prepare('SELECT id,auth_subject AS authSubject FROM users WHERE id=?').bind(input.actorId).first<{id:string;authSubject:string|null}>();
  if(!row||row.id!==input.actorId||(input.actorAuthSubject!==undefined&&row.authSubject!==input.actorAuthSubject))
   throw new DocumentReviewerAccessError('The authenticated reviewer changed. Reopen the current workspace.');
@@ -61,8 +64,8 @@ export async function readDocumentAdminOutcome(db:D1Database,input:{actorId:stri
  const current=await db.prepare(`SELECT 1 FROM audit_logs e WHERE HEX(e.id)=HEX(?) AND HEX(e.actor_id)=HEX(?)
   AND HEX(e.subject_id)=HEX(?) AND HEX(e.request_id)=HEX(?) AND HEX(e.next_json)=HEX(?)
   AND EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id WHERE HEX(u.id)=HEX(?)
-   AND HEX(u.auth_subject)=HEX(?) AND HEX(u.status)=HEX('active') AND HEX(r.role)=HEX('super_admin'))`)
-  .bind(row.id,input.actorId,input.sourceId,input.commandId,row.nextJson,input.actorId,authority.authSubject).first();
+   AND HEX(u.auth_subject)=HEX(?) AND HEX(u.status)=HEX('active') AND HEX(r.role)=HEX(?))`)
+  .bind(row.id,input.actorId,input.sourceId,input.commandId,row.nextJson,input.actorId,authority.authSubject,authority.role).first();
  if(!current){await documentReviewerAuthority(db,input);return null;}
  return{ok:true as const,recorded:true as const,requestId:input.commandId,actorId:input.actorId,action:input.action,sourceId:input.sourceId,id:receipt.result,decision:proof.decision,historical:true as const};
 }

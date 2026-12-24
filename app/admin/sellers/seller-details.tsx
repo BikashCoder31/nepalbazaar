@@ -22,7 +22,7 @@ function Line({label, value, href, action='Review'}: {label:string; value:string
   </div>;
 }
 
-export async function SellerDetails({db, actorId, query}:{db:D1Database; actorId:string; query:Query}) {
+export async function SellerDetails({db, actorId, allowOwnShop, query}:{db:D1Database; allowOwnShop?:boolean; actorId:string; query:Query}) {
   const filters=normalizeQueueFilters({q:query.q},sellerQueueStatuses);
   const size=12;
   const counts=await getSellerRegistryCounts(db,filters);
@@ -42,7 +42,7 @@ export async function SellerDetails({db, actorId, query}:{db:D1Database; actorId
     if(error instanceof ManagedMakerAuthorityError) notFound();
     throw error;
   }) : null;
-  if(id && (!application || application.userId===actorId)) notFound();
+  if(id && (!application || (!allowOwnShop && application.userId===actorId))) notFound();
   // A bookmarked shop can be outside the current search page.
   const listed=shops.find(shop=>shop.id===id);
   const [details, readiness, selected]=application ? await Promise.all([

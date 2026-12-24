@@ -150,7 +150,9 @@ export default async function SellerApplicationPage({
   const database = requireDatabase(env as unknown as { DB?: D1Database });
   const query = await searchParams;
   const overview = query?.tab === 'overview';
-  if (overview && staff.role !== 'super_admin') notFound();
+  const shopReview=can(staff,'job.shops');
+  const detailsAccess=can(staff,'job.seller_details');
+  if (overview && !shopReview && !detailsAccess) notFound();
   const backHref = safeAdminReturnTo(query?.returnTo, overview ? '/admin/sellers?workspace=overview' : '/admin/sellers');
   const recordHref = '/admin/sellers/' + encodeURIComponent(id);
   function hrefFor(tab: SellerRecordTab, page = 1) {
@@ -176,16 +178,16 @@ export default async function SellerApplicationPage({
   const {application,publicProfile,bank}=evidence;
   const applying = ['submitted', 'under_review', 'needs_changes'].includes(application.status);
   const sellerName = application.tradingName.trim() || application.legalName.trim() || application.applicationReference;
-  const independent = application.userId !== staff.id;
+  const independent = application.userId !== staff.id || staff.role==='super_admin';
   const allowedOrders = independent && can(staff, 'order.manage');
-  const canSeeOverview = staff.role === 'super_admin' && independent;
+  const canSeeOverview = (shopReview||detailsAccess) && independent;
   if (overview && !canSeeOverview) notFound();
   const cancellationSchema = allowedOrders ? cancellationCauseSchemaAvailable(database) : false;
   const allowedProducts = independent && can(staff, 'product.review');
   const allowedFinance = independent && can(staff, 'payout.prepare');
   const allowedRestrictions = can(staff, 'seller.suspend');
   const registered = application.participationRoute !== 'managed_maker';
-  const canSetDocumentDeadline = registered && staff.role==='super_admin' && application.status==='under_review';
+  const canSetDocumentDeadline = registered && shopReview && independent && application.status==='under_review';
   const tabs = sellerRecordTabs.filter(([key]) => key === 'orders' ? allowedOrders : key === 'products' ? allowedProducts : true);
   const tab = tabs.find(([key]) => key === query?.tab)?.[0] ?? 'work';
   const needsReview = applying && application.applicationStage !== 'active' && application.applicationStage !== 'approved_for_activation';
@@ -215,7 +217,7 @@ export default async function SellerApplicationPage({
     applying && (!needsReview || (reviewing && staff.role !== 'super_admin')) ? database
       .prepare('SELECT version FROM seller_registration_intakes WHERE seller_id=? AND user_id=?')
       .bind(application.id, application.userId).first<{version:number}>() : null,
-    (reviewing || overview) && staff.role === 'super_admin'
+    (reviewing || overview) && shopReview && independent
       ? readSellerApplicationSubmission(database, application, staff.id, observedAt) : null,
     staff.role === 'super_admin' && independent
       ? database.prepare(`SELECT u.id,u.email,u.display_name AS displayName,CASE WHEN EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='admin') THEN 'admin' ELSE 'seller' END AS role FROM users u WHERE u.id=? AND u.status='active' AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role IN ('seller','admin')) AND NOT EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='super_admin')`).bind(application.userId).first<{id:string;email:string;displayName:string;role:'admin'|'seller'}>()
@@ -236,8 +238,8 @@ export default async function SellerApplicationPage({
     (overview || tab === 'history') && allowedFinance && registered ? readPaidPayoutHistory(database, id) : [],
     independent ? listSellerStaffNotes(database, application.id) : null,
     canSetDocumentDeadline ? readApplicationDocumentProblems(database,id) : [],
-    registered && staff.role==='super_admin' && application.status==='approved' ? readSellerPayoutFixes(database,id) : [],
-    canSeeOverview && !overview ? readSellerRequestedChanges(database,id,staff.id) : null,
+    registered && shopReview && independent && application.status==='approved' ? readSellerPayoutFixes(database,id) : [],
+    detailsAccess && independent && !overview ? readSellerRequestedChanges(database,id,staff.id) : null,
   ]);
   const checklist = staff.role === 'super_admin' ? await getSellerChecklist(database, id, {
     ownerId: application.userId, actorId: staff.id, audience: 'staff', now: observedAt, readiness, onboarding, fixes: payoutFixes,
@@ -364,7 +366,7 @@ export default async function SellerApplicationPage({
                 const problem = documentProblems.find(problem=>problem.documentId===document.id);
                 const openFix = payoutFixes.find(fix=>fix.documentId===document.id);
                 const isBank = document.kind==='bank_verification';
-                const canReview = staff.role==='super_admin' && ((registrationEvidenceKinds as readonly string[]).includes(document.kind)
+                const canReview = (shopReview||detailsAccess) && independent && ((registrationEvidenceKinds as readonly string[]).includes(document.kind)
                   || isBank && (canSetDocumentDeadline || Boolean(openFix)));
                 return <div
                   key={document.id}
@@ -424,7 +426,7 @@ export default async function SellerApplicationPage({
                 applicationStage={application.applicationStage}
                 registrationIntake={registrationIntake}
                 registrationVersion={registrationVersion}
-                canApproveRegistration={staff.role === 'super_admin'}
+                canApproveRegistration={shopReview&&independent}
                 documentProblems={documentProblems}
                 canApproveWithFixes={canSetDocumentDeadline}
               /> : <p>Reviewing your own seller application requires current Super Admin authority.</p>}
@@ -454,9 +456,11 @@ export default async function SellerApplicationPage({
     <StaffReviewAccessBoundary actorId={staff.id} sourceId={id}><div id="seller-application" className="scroll-mt-28 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <ReviewBackLink actorId={staff.id} returnTo={backHref}/>
+        {detailsAccess && independent && <Link className="section-link inline-flex min-h-12 items-center" href={'/admin/sellers?seller='+encodeURIComponent(id)}>Manage seller details</Link>}
         {canSeeOverview && <Link className="section-link inline-flex min-h-11 items-center" href={withAdminReturnTo(recordHref+'?tab=overview',backHref)}>Seller overview</Link>}
       </div>
-      {canSeeOverview && <Link className="section-link inline-flex min-h-12 items-center" href={'/admin/sellers?seller='+encodeURIComponent(id)}>Manage seller details</Link>}
+      {detailsAccess && independent && <Link className="section-link inline-flex min-h-12 items-center" href={'/admin/sellers?seller='+encodeURIComponent(id)}>Manage seller details</Link>}
+        {canSeeOverview && <Link className="section-link inline-flex min-h-12 items-center" href={'/admin/sellers?seller='+encodeURIComponent(id)}>Manage seller details</Link>}
       {!reviewing && requestedChanges}
       <SellerRecord
         name={submission?.tradingName || sellerName} avatar={publicPhoto ? '/api/profile-media/' + encodeURIComponent(publicPhoto.id) : undefined}
@@ -557,7 +561,7 @@ export default async function SellerApplicationPage({
 
 
       <div id="seller-readiness" className="scroll-mt-28"><SellerReadinessSummary readiness={readiness} audience="staff"/></div>
-      {application.participationRoute==='managed_maker'&&staff.role==='super_admin'&&application.userId!==staff.id
+      {application.participationRoute==='managed_maker'&&staff.role==='super_admin'&&independent
         ? <div id="seller-live-trading" className="scroll-mt-28"><ManagedLiveActivationPanel key={id} actorId={staff.id} sellerId={id}/></div> : null}
       <SharedReviewQueue tasks={reviewTasks??[]} actorId={staff.id} unavailable={reviewTasks===null} observedAt={observedAt} sellerDirectoryAvailable sellerRole={staff.role}/>
 
