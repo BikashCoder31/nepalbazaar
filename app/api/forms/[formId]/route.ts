@@ -26,6 +26,8 @@ const STAFF_FORM_PERMISSIONS: Readonly<Partial<Record<string, Permission|readonl
   'staff.team-governance': 'account.self.manage',
   'staff.incident-review': 'system.incidents.manage',
   'staff.catalog': 'catalog.manage',
+  'staff.homepage-visibility': 'job.catalog',
+  'staff.homepage-filter': 'job.catalog',
   'staff.exception-work': 'order.manage',
   'staff.governance-rule-create': 'catalog.manage',
   'staff.governance-promotion-create': 'catalog.manage',

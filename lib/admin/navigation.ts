@@ -230,7 +230,7 @@ const destinations: readonly {
     href: '/admin/homepage',
     label: 'Homepage products',
     icon: 'homepage',
-    permission: 'admin.invite',
+    permission: 'job.catalog',
   },
   {
     href: '/admin/catalog',

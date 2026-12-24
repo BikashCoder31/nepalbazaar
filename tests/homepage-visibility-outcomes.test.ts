@@ -16,3 +16,25 @@ void test('an original native homepage receipt cannot be recovered under another
  const f=await homepageVisibilityFixture();try{const second=await f.secondProduct(),requestId=crypto.randomUUID();await f.decide(requestId);const changes=f.sqlite.prepare('SELECT total_changes() n').get()?.n;assert.equal((await readHomepageVisibilityOutcome(f.db,f.actor,second,requestId)).status,'unconfirmed');assert.equal((await readHomepageVisibilityOutcome(f.db,f.actor,f.productId,requestId)).status,'recorded');assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM homepage_product_controls WHERE product_id=?').get(second)?.n,0);assert.equal(f.sqlite.prepare('SELECT total_changes() n').get()?.n,changes);
  }finally{f.dispose();}
 });
+
+void test('only an assigned catalogue Admin can change another shop’s homepage listing and recover the saved result',async()=>{
+ const f=await homepageVisibilityFixture();
+ try {
+  const actor={id:'catalog-worker',authSubject:'catalog-worker'}, requestId=crypto.randomUUID();
+  f.sqlite.prepare("INSERT INTO users(id,auth_subject,email,display_name,status,created_at,updated_at) VALUES(?,?,'catalog@local.hastabazaar.test','Catalogue','active',1,1)").run(actor.id,actor.id);
+  const owner=String(f.sqlite.prepare("SELECT s.user_id owner FROM products p JOIN seller_profiles s ON s.id=p.seller_id WHERE p.id=?").get(f.productId)?.owner);
+  for(const id of [actor.id,owner]){
+   f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'admin',1)").run(id);
+   f.sqlite.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES(?,?,1,'reviewer',1)").run(id,JSON.stringify(['job.catalog']));
+  }
+  await assert.rejects(f.decide(crypto.randomUUID(),true,0,owner),/Product not found/);
+  await f.decide(requestId,true,0,actor.id);
+  const read=()=>readHomepageVisibilityOutcome(f.db,actor,f.productId,requestId);
+  assert.equal((await read()).status,'recorded');
+  await f.decide(crypto.randomUUID(),false,1,actor.id);
+  f.sqlite.prepare("UPDATE staff_permission_profiles SET permissions_json='[]',version=2 WHERE user_id=?").run(actor.id);
+  await assert.rejects(read(),{status:403});
+  await assert.rejects(f.decide(crypto.randomUUID(),true,2,actor.id),/permission/);
+  assert.equal(f.sqlite.prepare("SELECT version FROM homepage_product_controls WHERE product_id=?").get(f.productId)?.version,2);
+ } finally { f.dispose(); }
+});

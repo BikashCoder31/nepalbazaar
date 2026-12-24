@@ -1821,6 +1821,7 @@ function escapeLike(value: string): string {
 export async function listHomepageProductControls(
   database: D1Database,
   filters: {
+    excludeOwner?: string;
     query?: string;
     visibility?: 'all' | 'visible' | 'hidden';
     page?: number;
@@ -1843,6 +1844,7 @@ export async function listHomepageProductControls(
     'NOT EXISTS (SELECT 1 FROM product_deletions WHERE product_deletions.product_id = products.id)',
   ];
   const bindings: unknown[] = [];
+  if (filters.excludeOwner) { conditions.push('seller_profiles.user_id <> ?'); bindings.push(filters.excludeOwner); }
   if (visibility === 'visible')
     conditions.push('COALESCE(homepage_product_controls.is_hidden, 0) = 0');
   if (visibility === 'hidden')
@@ -1917,21 +1919,19 @@ export async function setHomepageProductVisibility(
   if (!options.requestId || options.requestId.length > 191)
     throw new HomepageVisibilityConflictError('Homepage control request is invalid.');
 
-  const actor = await database
-    .prepare(
-      `SELECT 1 FROM users
+  const authority = options.form ? await staffMutationGuard(database, options.actorId,
+    'job.catalog', HomepageVisibilityConflictError) : null;
+  const staffRole = authority?.role ?? 'super_admin';
+  const assigned = staffRole === 'admin';
+  // Older internal callers without a configured form still require Super Admin.
+  if (!authority && !await database.prepare(`SELECT 1 FROM users
        INNER JOIN user_roles ON user_roles.user_id = users.id
        WHERE users.id = ? AND users.status = 'active'
-         AND user_roles.role = 'super_admin' LIMIT 1`,
-    )
-    .bind(options.actorId)
-    .first();
-  if (!actor)
-    throw new HomepageVisibilityConflictError(
-      'Only an active Super Admin can control homepage visibility.',
-    );
-  const authority = options.form ? await staffMutationGuard(database, options.actorId,
-    'admin.invite', HomepageVisibilityConflictError, 'super_admin') : null;
+         AND user_roles.role = 'super_admin' LIMIT 1`).bind(options.actorId).first())
+    throw new HomepageVisibilityConflictError('Only an active Super Admin can control homepage visibility.');
+  const independent = assigned ? ` AND EXISTS (SELECT 1 FROM seller_profiles hp_owner
+    WHERE hp_owner.id = products.seller_id AND hp_owner.user_id <> ?)` : '';
+  const ownerValues = assigned ? [options.actorId] : [];
   const catalogDigest = options.form ? await digestFormRequest({ productId: options.productId,
     actorId: options.actorId, hidden: options.hidden, expectedVersion: options.expectedVersion,
     reason, versionId: options.form.versionId, answers: options.form.answers }) : null;
@@ -1944,13 +1944,13 @@ export async function setHomepageProductVisibility(
        FROM products
        LEFT JOIN homepage_product_controls
          ON homepage_product_controls.product_id = products.id
-       WHERE products.id = ? AND products.status = 'published'
+       WHERE products.id = ? AND products.status = 'published'${independent}
          AND NOT EXISTS (
            SELECT 1 FROM product_deletions
            WHERE product_deletions.product_id = products.id
          ) LIMIT 1`,
     )
-    .bind(options.productId)
+    .bind(options.productId,...ownerValues)
     .first<{ id: string; hidden: number; version: number; lastRequestId: string | null }>();
   if (!current) throw new HomepageVisibilityConflictError('Product not found.');
   if (current.lastRequestId === options.requestId) {
@@ -1987,7 +1987,7 @@ export async function setHomepageProductVisibility(
           last_request_id, created_at, updated_at
         ) SELECT ?, ?, ?, 1, ?, ?, ?, ?
         WHERE EXISTS (
-          SELECT 1 FROM products WHERE products.id = ? AND products.status = 'published'
+          SELECT 1 FROM products WHERE products.id = ? AND products.status = 'published'${independent}
             AND NOT EXISTS (
               SELECT 1 FROM product_deletions
               WHERE product_deletions.product_id = products.id
@@ -1996,29 +1996,29 @@ export async function setHomepageProductVisibility(
           SELECT 1 FROM users
           INNER JOIN user_roles ON user_roles.user_id = users.id
           WHERE users.id = ? AND users.status = 'active'
-            AND user_roles.role = 'super_admin'
+            AND user_roles.role = ?
         ) AND NOT EXISTS (
           SELECT 1 FROM homepage_product_controls WHERE product_id = ?
         )`,
       ).bind(options.productId, options.hidden ? 1 : 0, reason,
         options.actorId, options.requestId, options.now, options.now,
-        options.productId, options.actorId, options.productId)
+        options.productId, ...ownerValues, options.actorId, staffRole, options.productId)
     : database.prepare(
         `UPDATE homepage_product_controls
          SET is_hidden = ?, reason = ?, version = version + 1,
            updated_by = ?, last_request_id = ?, updated_at = ?
          WHERE product_id = ? AND version = ?
-           AND EXISTS(SELECT 1 FROM products WHERE id=? AND status='published'
+           AND EXISTS(SELECT 1 FROM products WHERE id=? AND status='published'${independent}
              AND NOT EXISTS(SELECT 1 FROM product_deletions WHERE product_id=products.id))
            AND EXISTS (
              SELECT 1 FROM users
              INNER JOIN user_roles ON user_roles.user_id = users.id
              WHERE users.id = ? AND users.status = 'active'
-               AND user_roles.role = 'super_admin'
+               AND user_roles.role = ?
            )`,
       ).bind(options.hidden ? 1 : 0, reason, options.actorId,
         options.requestId, options.now, options.productId, current.version,
-        options.productId, options.actorId);
+        options.productId, ...ownerValues, options.actorId, staffRole);
   const statements: D1PreparedStatement[] = [
     mutation,
     ...(options.form ? productActionGuard(database, `EXISTS(SELECT 1 FROM homepage_product_controls control

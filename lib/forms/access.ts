@@ -315,8 +315,7 @@ async function programmaticStaffGrant(db: D1Database, viewer: FormAnswerViewer, 
     case 'staff.product-review':
     case 'staff.homepage-visibility':
       if (subjectType !== 'product') return false;
-      permission = formId === 'staff.homepage-visibility' ? 'admin.invite' : 'product.review';
-      superAdminOnly = formId === 'staff.homepage-visibility';
+      permission = formId === 'staff.homepage-visibility' ? 'job.catalog' : 'product.review';
       sql = `SELECT a.action,a.next_json AS nextJson FROM products p JOIN audit_logs a
         ON a.request_id=? AND a.actor_id=? AND a.subject_type='product' AND a.subject_id=p.id
         AND a.action IN (${formId === 'staff.homepage-visibility' ? "'homepage.product.hidden','homepage.product.shown'" : "'product.review.started','product.changes.requested','product.approved','product.rejected','product.published','product.unpublished'"}) WHERE p.id=? LIMIT 1`;
