@@ -1166,9 +1166,8 @@ export async function reviewReturnAsAdmin(
       'This return request is no longer awaiting an investigation decision.',
     );
   }
-  const refundCustomer = current.customerId ?? current.requestedBy;
-  const approvesOwnRefund = authority.role === 'super_admin' && options.action === 'approve' &&
-    options.outcome === 'refund' && refundCustomer === options.actorId;
+  const approvesOwnRefund = authority.role === 'super_admin' &&
+    (current.customerId === options.actorId || current.requestedBy === options.actorId);
   if (!approvesOwnRefund && (current.requestedBy === options.actorId || current.customerId === options.actorId)) {
     throw new ReturnConflictError(
       'You cannot review a return request that you created.',
@@ -1570,8 +1569,8 @@ export async function decideHighValueRefund(
     throw new ReturnConflictError(
       'This refund is not awaiting Super Admin approval.',
     );
-  const refundCustomer = current.customerId ?? current.requestedBy;
-  const approvesOwnRefund = options.approve && refundCustomer === options.actorId;
+  const approvesOwnRefund = authority.role === 'super_admin' &&
+    (current.customerId === options.actorId || current.requestedBy === options.actorId);
   if(!approvesOwnRefund && (current.requestedBy===options.actorId || current.customerId===options.actorId))
     throw new ReturnConflictError('You cannot review a refund for a return request that you created or an order that you own.');
   const toStatus = options.approve ? 'approved' : 'rejected';

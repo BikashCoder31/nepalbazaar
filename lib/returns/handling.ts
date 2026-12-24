@@ -58,17 +58,17 @@ export async function recordReturnHandling(db:D1Database,ctx:CommandContext,inpu
  const payload=form?{...input,form}:input;
  const authority=await staffMutationGuard(db,ctx.actorId,'order.manage',ReturnHandlingError,input.action==='waive_return'?'super_admin':undefined);
  const row=await getReturnHandling(db,input.caseId);if(!row)throw new ReturnHandlingError('The original handling source needs reconciliation.');
- if(row.customerId===ctx.actorId||row.sellerOwner===ctx.actorId)throw new ReturnHandlingError('An operator without a personal customer or supplier interest is required.');
+ if(authority.role!=='super_admin'&&(row.customerId===ctx.actorId||row.sellerOwner===ctx.actorId))throw new ReturnHandlingError('Ask a Super Admin to handle a return for your own order or shop.');
  const receipt=await commandReceipt(db,ctx,{action:'return.handling.'+input.action,subjectType:'return_request',subjectId:input.caseId},payload);
  if(receipt.replayed)return receipt.result as {id:string;revision:number;shipmentId:string|null};
  if(ctx.expectedRevision!==String(row.revision)||['rejected','resolved'].includes(row.caseStatus))throw new ReturnHandlingError('Refresh the open return case before recording this action.');
  const publicMessage=requiredText(input.publicMessage,'Customer update',10,1500),note=requiredText(input.privateNote,'Private evidence note',10,3000),evidence=requiredText(input.evidenceReference,'Evidence reference',8,500);
  if(!Number.isSafeInteger(input.occurredAt)||input.occurredAt<=0||input.occurredAt>row.now)throw new ReturnHandlingError('Record the actual non-future event time.');
- const eventDetails:Record<string,unknown>={...input};
+ const eventDetails:Record<string,unknown>={...input,ownOrder:row.customerId===ctx.actorId,ownShop:row.sellerOwner===ctx.actorId};
  const clock=checkoutCommitClock(db),eventId=crypto.randomUUID(),nextRevision=row.revision+1,updates:Record<string,unknown>={first_action_at:row.firstActionAt??row.now,owner_id:row.ownerId??ctx.actorId,last_event_id:eventId};
  let caseStatus=row.caseStatus,shipmentId:string|null=null;
  const statements=[db.prepare('UPDATE orders SET updated_at=updated_at WHERE id=?').bind(row.orderId),...authority.statements,
-  ...guard(db,`EXISTS(SELECT 1 FROM return_handling WHERE case_id=? AND revision=?) AND EXISTS(SELECT 1 FROM return_requests r JOIN order_items i ON i.id=r.order_item_id JOIN orders o ON o.id=i.order_id JOIN seller_profiles s ON s.id=i.seller_id WHERE r.id=? AND r.status=? AND (o.customer_id IS NULL OR o.customer_id<>?) AND s.user_id<>?) AND ?<=${clock}`,[row.caseId,row.revision,row.caseId,row.caseStatus,ctx.actorId,ctx.actorId,input.occurredAt])];
+  ...guard(db,`EXISTS(SELECT 1 FROM return_handling WHERE case_id=? AND revision=?) AND EXISTS(SELECT 1 FROM return_requests r JOIN order_items i ON i.id=r.order_item_id JOIN orders o ON o.id=i.order_id JOIN seller_profiles s ON s.id=i.seller_id WHERE r.id=? AND r.status=? AND (?=1 OR ((o.customer_id IS NULL OR o.customer_id<>?) AND s.user_id<>?))) AND ?<=${clock}`,[row.caseId,row.revision,row.caseId,row.caseStatus,Number(authority.role==='super_admin'),ctx.actorId,ctx.actorId,input.occurredAt])];
  const quantity=()=>{if(!Number.isSafeInteger(input.quantity)||input.quantity!<1||input.quantity!>row.quantity)throw new ReturnHandlingError('Choose an actual quantity within this case.');return input.quantity!;};
  if(input.action==='instructions'){
   if(row.instructionsAt!==null||!['approved','pending_high_value_approval'].includes(row.caseStatus))throw new ReturnHandlingError('Instructions need an approved case and their first saved destination; an in-flight destination cannot be replaced.');
