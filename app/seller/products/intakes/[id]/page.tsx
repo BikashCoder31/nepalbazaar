@@ -20,5 +20,3 @@ export default async function ProductAssistancePage({params,searchParams}:{param
  }
  return <NewProductPage searchParams={Promise.resolve({draftId:work.draftId,offer:(await searchParams).offer})}/>;
 }
-
-export const metadata = { title: 'Product help request · Seller Studio' };
