@@ -1031,7 +1031,7 @@ export async function preparePayoutOperationStatements(
   if(['start_processing','mark_paid','mark_failed'].includes(options.action)&&!execution)throw new PayoutConflictError('Use the original verified payout execution packet and actual bank outcome.');
   if(options.form && options.form.requestId!==options.requestId)
     throw new PayoutConflictError('Form request does not match the payout action.');
-  const authority=await staffMutationGuard(database,options.actorId,options.action==='approve'||options.action==='reject'?'payout.approve':'payout.mark_paid',PayoutConflictError,'super_admin');
+  const authority=await staffMutationGuard(database,options.actorId,options.action==='approve'||options.action==='reject'?'payout.approve':'payout.mark_paid',PayoutConflictError,options.actorRole);
   const note=options.note.trim();
   const replayReference=options.providerReference?.trim()??null;
   const formDigest=await digestFormRequest({payoutId:options.payoutId,
@@ -1100,10 +1100,8 @@ export async function preparePayoutOperationStatements(
       throw new PayoutConflictError(
         'Only a prepared payout can be approved or rejected.',
       );
-    if (options.actorRole !== 'super_admin')
-      throw new PayoutConflictError(
-        'A Super Admin must make the payout decision.',
-      );
+    if (authority.role!=='super_admin'&&!authority.permissions?.includes('job.payouts'))
+      throw new PayoutConflictError('Ask someone with the Pay sellers job to check this payment.');
     toStatus = options.action === 'approve' ? 'approved' : 'rejected';
   } else if (options.action === 'start_processing') {
     if (current.status !== 'approved')

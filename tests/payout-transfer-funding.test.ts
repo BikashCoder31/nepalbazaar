@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {payoutTransferFixture} from './helpers/payout-transfer-fixture';
@@ -5,6 +6,36 @@ import {operatePayout} from '../lib/db/repositories/payouts';
 import {requestDocumentChange} from '../lib/sellers/document-review';
 import {approvePayoutTransfer,preparePayoutTransfer,recordPayoutTransferOutcome,startPayoutTransfer,voidUnsentPayoutTransfer} from '../lib/payments/payout-transfers';
 import {addModernPayoutRegistration} from './helpers/modern-payout-registration';
+
+void test('the Pay sellers job records the actual Admin and only one registered debit, never for their own shop',async()=>{
+ const f=await payoutTransferFixture();try{
+  const upgrade=readFileSync('drizzle/0181_single_super_admin_reviews.sql','utf8');
+  f.sqlite.exec(upgrade.slice(upgrade.indexOf('DROP TRIGGER registered_actual_execution_packet;'),upgrade.indexOf('DROP TRIGGER managed_live_allocation_original_parties;')));
+  f.sqlite.exec("INSERT INTO users(id,email,display_name,status,created_at,updated_at) VALUES('pay-staff','pay@local.hastabazaar.test','Fictional Admin','active',1,1)");
+  for(const id of ['pay-staff','payout-owner']){
+   f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'admin',1)").run(id);
+   f.sqlite.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES(?,?,1,'reviewer',1)").run(id,JSON.stringify(['job.payouts']));
+  }
+  const step=(request:string,version:string|null=null)=>({...f.ctx(request,version),actorId:'pay-staff'});
+  const reason='Checked this test payout against the original sale and bank details.';
+  const preparation={model:'registered' as const,payoutId:f.payoutId,accountVersionId:f.accountVersionId,reason};
+  await assert.rejects(preparePayoutTransfer(f.db,{...step('self-prepare'),actorId:'payout-owner'},preparation),{status:403});
+  const packet=await preparePayoutTransfer(f.db,step('staff-prepare'),preparation);
+  const decision={packetId:packet.id,reason};
+  await assert.rejects(approvePayoutTransfer(f.db,{...step('self-check','0'),actorId:'payout-owner'},decision),{status:403});
+  await approvePayoutTransfer(f.db,step('staff-check','0'),decision);
+  await startPayoutTransfer(f.db,step('staff-start','1'),decision);
+  const payment={...decision,outcome:'paid' as const,amountPaisa:20000,bankAt:Date.now()-1,transactionIdentity:'FICTIONAL-ADMIN-PAYOUT',completedTransferConfirmed:true,exactBeneficiaryConfirmed:true,evidenceReference:'FICTIONAL-ADMIN-BANK-CHECK'};
+  await assert.rejects(recordPayoutTransferOutcome(f.db,step('wrong-total','2'),{...payment,amountPaisa:19999}));
+  await assert.rejects(recordPayoutTransferOutcome(f.db,step('no-reference','2'),{...payment,transactionIdentity:''}));
+  const result=await recordPayoutTransferOutcome(f.db,step('staff-paid','2'),payment);
+  assert.deepEqual(await recordPayoutTransferOutcome(f.db,step('staff-paid','2'),payment),result);
+  assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM seller_ledger_entries WHERE payout_id=? AND type='payout'").get(f.payoutId)!.n,1);
+  const events=f.sqlite.prepare("SELECT actor_type FROM payout_events WHERE actor_id='pay-staff' AND payout_id=?").all(f.payoutId);
+  assert.ok(events.length>=2);
+  assert.ok(events.every(row=>row.actor_type==='admin'));
+ }finally{f.dispose();}
+});
 
 void test('registration blocks fresh decisions without blocking retirement or a sent payout outcome',async()=>{
  const f=await payoutTransferFixture();try{

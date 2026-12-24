@@ -89,7 +89,7 @@ function PayoutRequestActionScope({ id, actorId, role = 'admin', approvalAmount,
             defaultValue={typeof retained?.action==='string'?retained.action:'prepare'}
             className="mt-2 min-h-11 w-full rounded-lg border bg-background p-2"
           >
-            <option value="prepare">{role==='super_admin'?'Create approved payout':'Prepare for Super Admin approval'}</option>
+            <option value="prepare">{role==='super_admin'?'Create approved payout':'Prepare for approval'}</option>
             <option value="reject">Reject request</option>
           </select>
         </div>}

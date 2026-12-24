@@ -46,6 +46,36 @@ EXECUTE relax_rule;
 DEALLOCATE PREPARE relax_rule;
 
 DELIMITER $$
+CREATE OR REPLACE TRIGGER registered_actual_execution_packet BEFORE UPDATE ON payouts FOR EACH ROW BEGIN IF (NEW.status<>OLD.status AND NEW.status IN('processing','paid','failed') AND NOT EXISTS(SELECT 1 FROM payout_transfer_packets p JOIN users u ON u.id=NEW.processed_by JOIN user_roles r ON r.user_id=u.id WHERE p.registered_payout_id=NEW.id AND p.state=NEW.status AND p.amount_paisa=NEW.amount_paisa AND u.status='active' AND (r.role='super_admin' OR (
+    HEX(r.role)=HEX('admin') AND HEX(r.user_id)=HEX(u.id) AND HEX(u.status)=HEX('active')
+    AND HEX(CASE WHEN NEW.status='processing' THEN p.started_by ELSE p.recorded_by END)=HEX(u.id)
+    AND EXISTS (SELECT 1 FROM seller_profiles shop WHERE shop.id=p.seller_id AND shop.user_id<>u.id)
+    AND NOT EXISTS (SELECT 1 FROM payout_entries pe JOIN seller_ledger_entries e ON e.id=pe.ledger_entry_id
+      JOIN order_items line ON line.id=e.order_item_id JOIN orders sale ON sale.id=line.order_id
+      WHERE pe.payout_id=NEW.id AND pe.released_at IS NULL AND sale.customer_id=u.id)
+    AND EXISTS (SELECT 1 FROM staff_permission_profiles grants WHERE HEX(grants.user_id)=HEX(u.id)
+      AND json_valid(grants.permissions_json) AND JSON_TYPE(grants.permissions_json)='ARRAY' AND JSON_CONTAINS(grants.permissions_json,JSON_QUOTE('job.payouts'))=1))) AND (CASE WHEN NEW.status='processing' THEN p.started_by ELSE p.recorded_by END)=u.id)) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='payout_requires_actual_execution_packet'; END IF; END$$
+DELIMITER ;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER managed_actual_execution_packet BEFORE UPDATE ON managed_payouts FOR EACH ROW BEGIN IF (NEW.status<>OLD.status AND NEW.status IN('processing','paid','failed') AND NOT EXISTS(SELECT 1 FROM payout_transfer_packets p JOIN users u ON u.id=CASE WHEN NEW.status='processing' THEN p.started_by ELSE p.recorded_by END JOIN user_roles r ON r.user_id=u.id WHERE p.managed_payout_id=NEW.id AND p.seller_id=NEW.seller_id AND p.state=NEW.status AND p.amount_paisa=NEW.amount_paisa AND u.status='active' AND (r.role='super_admin' OR (
+    HEX(r.role)=HEX('admin') AND HEX(r.user_id)=HEX(u.id) AND HEX(u.status)=HEX('active')
+    AND HEX(CASE WHEN NEW.status='processing' THEN p.started_by ELSE p.recorded_by END)=HEX(u.id)
+    AND EXISTS (SELECT 1 FROM seller_profiles shop WHERE shop.id=p.seller_id AND shop.user_id<>u.id)
+    AND EXISTS (SELECT 1 FROM staff_permission_profiles grants WHERE HEX(grants.user_id)=HEX(u.id)
+      AND json_valid(grants.permissions_json) AND JSON_TYPE(grants.permissions_json)='ARRAY' AND JSON_CONTAINS(grants.permissions_json,JSON_QUOTE('job.payouts'))=1))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_payout_requires_actual_execution_packet'; END IF; END$$
+DELIMITER ;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER fixed_actual_execution_packet BEFORE UPDATE ON managed_supplier_payments FOR EACH ROW BEGIN IF (NEW.status<>OLD.status AND NEW.status IN('paid','failed') AND NOT EXISTS(SELECT 1 FROM payout_transfer_packets p JOIN managed_supplier_obligations o ON o.id=NEW.obligation_id JOIN users u ON u.id=p.recorded_by JOIN user_roles r ON r.user_id=u.id WHERE p.supplier_payment_id=NEW.id AND p.seller_id=o.seller_id AND p.state=NEW.status AND p.amount_paisa=NEW.amount_paisa AND u.status='active' AND (r.role='super_admin' OR (
+    HEX(r.role)=HEX('admin') AND HEX(r.user_id)=HEX(u.id) AND HEX(u.status)=HEX('active')
+    AND HEX(p.recorded_by)=HEX(u.id)
+    AND EXISTS (SELECT 1 FROM seller_profiles shop WHERE shop.id=p.seller_id AND shop.user_id<>u.id)
+    AND EXISTS (SELECT 1 FROM staff_permission_profiles grants WHERE HEX(grants.user_id)=HEX(u.id)
+      AND json_valid(grants.permissions_json) AND JSON_TYPE(grants.permissions_json)='ARRAY' AND JSON_CONTAINS(grants.permissions_json,JSON_QUOTE('job.payouts'))=1))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixed_supplier_requires_actual_execution_packet'; END IF; END$$
+DELIMITER ;
+
+DELIMITER $$
 CREATE OR REPLACE TRIGGER managed_live_allocation_original_parties BEFORE INSERT ON managed_payout_allocations FOR EACH ROW BEGIN IF (EXISTS(SELECT 1 FROM managed_payouts p JOIN managed_entitlements e ON e.id=NEW.entitlement_id JOIN managed_commercial_snapshots allocation_party ON allocation_party.id=e.snapshot_id WHERE p.id=NEW.payout_id AND p.record_kind='live' AND (allocation_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=allocation_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=allocation_party.live_activation_decision_id WHERE party_owner.id=allocation_party.seller_id AND ((party_owner.user_id=NEW.actor_id OR party_decision.owner_id=NEW.actor_id
        OR allocation_party.live_customer_id=NEW.actor_id OR party_order.customer_id=NEW.actor_id)
     AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id

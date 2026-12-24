@@ -15,17 +15,25 @@ CREATE TABLE return_requests(id VARCHAR(40),requested_by VARCHAR(40));
 INSERT INTO orders VALUES ('order','customer');
 INSERT INTO return_requests VALUES ('case','customer');
 CREATE TABLE staff_permission_profiles(user_id VARCHAR(40),permissions_json TEXT);
-CREATE TABLE order_items(order_id VARCHAR(40),seller_id VARCHAR(40));
+CREATE TABLE order_items(order_id VARCHAR(40),seller_id VARCHAR(40),id VARCHAR(40));
+CREATE TABLE payouts(id VARCHAR(40),seller_id VARCHAR(40),status VARCHAR(40),amount_paisa INT,processed_by VARCHAR(40));
+CREATE TABLE managed_payouts(id VARCHAR(40),seller_id VARCHAR(40),status VARCHAR(40),amount_paisa INT);
+CREATE TABLE payout_entries(payout_id VARCHAR(40),ledger_entry_id VARCHAR(40),released_at INT);
+CREATE TABLE seller_ledger_entries(id VARCHAR(40),order_item_id VARCHAR(40));
+INSERT INTO payouts VALUES ('cashout','s','approved',7000,NULL);
+INSERT INTO payout_entries VALUES ('cashout','earning',NULL);
+INSERT INTO seller_ledger_entries VALUES ('earning','line');
 CREATE TABLE refund_obligations(id VARCHAR(40),source_kind VARCHAR(40),source_id VARCHAR(40),order_id VARCHAR(40),customer_id VARCHAR(40));
 CREATE TABLE outgoing_payment_packets(obligation_id VARCHAR(40),state VARCHAR(40),amount_paisa INT,started_by VARCHAR(40),recorded_by VARCHAR(40),bank_at INT,transaction_identity_hash VARCHAR(40),evidence_reference VARCHAR(120));
 INSERT INTO refunds VALUES ('refund','approved',65000,5000,0,0,NULL,NULL,NULL,'order','case');
 INSERT INTO refund_obligations VALUES ('bill','return_refund','refund','order','customer');
 INSERT INTO outgoing_payment_packets VALUES ('bill','processing',60000,'two',NULL,NULL,NULL,NULL);
-INSERT INTO order_items VALUES ('order','s');
+INSERT INTO order_items VALUES ('order','s','line');
 INSERT INTO staff_permission_profiles VALUES ('two','[]');
 CREATE TABLE seller_profiles (id VARCHAR(191) PRIMARY KEY,user_id VARCHAR(191));
 CREATE TABLE managed_payout_allocations (id VARCHAR(191) PRIMARY KEY,actor_id VARCHAR(191),payout_id VARCHAR(191),entitlement_id VARCHAR(191));
-CREATE TABLE payout_transfer_packets (id VARCHAR(191) PRIMARY KEY,payout_model VARCHAR(50),managed_payout_id VARCHAR(191),state VARCHAR(50),prepared_by VARCHAR(191),approved_by VARCHAR(191),recorded_by VARCHAR(191),started_by VARCHAR(191));
+CREATE TABLE payout_transfer_packets (id VARCHAR(191) PRIMARY KEY,payout_model VARCHAR(50),registered_payout_id VARCHAR(40),supplier_payment_id VARCHAR(40),seller_id VARCHAR(40),amount_paisa INT,managed_payout_id VARCHAR(191),state VARCHAR(50),prepared_by VARCHAR(191),approved_by VARCHAR(191),recorded_by VARCHAR(191),started_by VARCHAR(191));
+INSERT INTO payout_transfer_packets(id,payout_model,registered_payout_id,seller_id,amount_paisa,state,started_by) VALUES ('transfer','registered','cashout','s',7000,'processing','two');
 INSERT INTO users VALUES ('one','active'),('two','active');
 INSERT INTO user_roles VALUES ('one','super_admin'),('two','admin');
 INSERT INTO seller_profiles VALUES ('s','one');
@@ -37,7 +45,7 @@ VALUES ('proposal','s','p',3,120,'proposed','not_received','not_inspected','not_
 INSERT INTO seller_route_transition_applications
 (id,seller_id,from_route,to_route,status,legal_name,registration_authority,registration_number,tax_mode,tax_registration_number,evidence_references_json,agreement_version,agreement_language,agreement_accepted_at,requested_by,request_id,version,created_at,updated_at)
 VALUES ('change-one','s','managed_maker','registered_seller','submitted','Test Shop','Test office','1','PAN','111111111','[]','a','en',1,'one','r2',1,1,1);`;
-const tables=['orders','return_requests','refunds','staff_permission_profiles','order_items','refund_obligations','outgoing_payment_packets','managed_supply_records','seller_route_transition_applications','seller_profiles','products','users','user_roles','payout_transfer_packets','managed_payout_allocations'];
+const tables=['payouts','managed_payouts','payout_entries','seller_ledger_entries','managed_supplier_payments','managed_supplier_obligations','orders','return_requests','refunds','staff_permission_profiles','order_items','refund_obligations','outgoing_payment_packets','managed_supply_records','seller_route_transition_applications','seller_profiles','products','users','user_roles','payout_transfer_packets','managed_payout_allocations'];
 const decide="UPDATE managed_supply_records SET decided_by=created_by WHERE id='proposal';";
 const review="UPDATE seller_route_transition_applications SET reviewed_by=requested_by WHERE id='change-one';";
 const sha=rows=>createHash('sha256').update(JSON.stringify(rows)).digest('hex');
@@ -84,6 +92,18 @@ function compare(run,sql,upgrade,readRows){
   assert.throws(()=>run(finishRefund),/refund_requires_actual_execution_packet/);
   run("UPDATE outgoing_payment_packets SET bank_at=1,transaction_identity_hash='fictional-id',evidence_reference='fictional-reference';");
   run(finishRefund);
+  const pay="UPDATE payouts SET status='processing',processed_by='two' WHERE id='cashout';";
+  const denyPay=()=>assert.throws(()=>run(pay),/payout_requires_actual_execution_packet/);
+  denyPay();
+  run(`UPDATE staff_permission_profiles SET permissions_json='["job.payouts"]';UPDATE orders SET customer_id='two';`);
+  denyPay();
+  run("UPDATE orders SET customer_id='customer'; UPDATE seller_profiles SET user_id='two';");
+  denyPay();
+  run("UPDATE seller_profiles SET user_id='one'; UPDATE payouts SET amount_paisa=7001;");
+  denyPay();
+  run("UPDATE payouts SET amount_paisa=7000;");
+  run(pay);
+  assert.throws(()=>run("UPDATE payouts SET status='paid';"),/payout_requires_actual_execution_packet/);
   run(decide+review);
   run("UPDATE users SET status='suspended' WHERE id='one'; UPDATE managed_supply_records SET decided_by=NULL;");
   assert.throws(()=>run(decide),/active_super_admin_required/);
@@ -118,7 +138,7 @@ if(process.argv.includes('--mariadb')){
        await new Promise(r=>setTimeout(r,500));
      }
    }
-   const schema=base+read('deployment/babal/mariadb-managed-fixed-supply.sql').split('\n').filter(line=>/^CREATE TABLE IF NOT EXISTS .(managed_supply_records|seller_route_transition_applications). /.test(line)).join('\n')+records;
+   const schema=base+read('deployment/babal/mariadb-managed-fixed-supply.sql').split('\n').filter(line=>/^CREATE TABLE IF NOT EXISTS .(managed_supply_records|managed_supplier_obligations|managed_supplier_payments|seller_route_transition_applications). /.test(line)).join('\n')+records;
    compare(run,schema,read('deployment/babal/mariadb-single-super-admin-reviews.sql'),q=>run(q).trim().split('\n').filter(Boolean));
    console.log('MariaDB passed');
  }finally{execFileSync('docker',['stop',name]);}

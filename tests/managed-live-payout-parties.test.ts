@@ -6,7 +6,9 @@ import {getLiveManagedPayoutPreview,prepareLiveManagedPayout} from '../lib/manag
 import {readLiveManagedFinance,recoverLiveManagedFinanceAction,runLiveManagedFinanceAction} from '../lib/managed-commerce/live-finance-api';
 import * as transfers from '../lib/payments/payout-transfers';
 
-const payoutPolicyMigration=readFileSync(new URL('../drizzle/0174_single_super_admin_conflict_decisions.sql',import.meta.url),'utf8');
+const update=readFileSync('drizzle/0181_single_super_admin_reviews.sql','utf8');
+const partyChecks=update.slice(update.indexOf('DROP TRIGGER managed_live_allocation_original_parties;'),update.indexOf('DROP TRIGGER refund_execution_packet_required;'));
+const payoutPolicyMigration=readFileSync(new URL('../drizzle/0174_single_super_admin_conflict_decisions.sql',import.meta.url),'utf8')+partyChecks;
 
 void test('the actual managed seller who is Super Admin can approve their own exact payout', async () => {
  const f=await deliveredLiveFinancialFixture();try{
@@ -30,10 +32,11 @@ void test('the actual managed seller who is Super Admin can approve their own ex
  }finally{f.dispose();}
 });
 
-void test('actual original buyer with a Super Admin role cannot prepare the payout of their own selected purchase',async()=>{
+void test('original buyer with the Pay sellers job cannot prepare the payout of their own selected purchase',async()=>{
  const f=await deliveredLiveFinancialFixture();try{
  f.sqlite.exec(payoutPolicyMigration);
- f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(f.buyerId);
+ f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'admin',1)").run(f.buyerId);
+ f.sqlite.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES(?,'[\"job.payouts\"]',1,'reviewer',1)").run(f.buyerId);
  f.sqlite.prepare('UPDATE orders SET customer_id=? WHERE id=?').run(f.ownerId,f.orderId);
  const preview=await getLiveManagedPayoutPreview(f.db,f.sellerId,Date.now());
  await assert.rejects(()=>prepareLiveManagedPayout(f.db,{...f.ctx('buyer-cannot-prepare-live'),actorId:f.buyerId},{sellerId:f.sellerId,scheduledFor:Date.now(),expectedAmountPaisa:preview.amountPaisa,expectedSnapshot:preview.snapshotDigest,reason:'A staff role must not override personal interest in this exact original purchase.'}),e=>e instanceof Error&&'status' in e&&e.status===403);
@@ -45,17 +48,19 @@ void test('native original buyer role cannot forge bank approval around applicat
  f.sqlite.exec(payoutPolicyMigration);
  const preview=await getLiveManagedPayoutPreview(f.db,f.sellerId,Date.now()),native=await prepareLiveManagedPayout(f.db,f.ctx('native-party-source'),{sellerId:f.sellerId,scheduledFor:Date.now(),expectedAmountPaisa:preview.amountPaisa,expectedSnapshot:preview.snapshotDigest,reason:'An eligible independent reviewer prepares this exact actual native source.'});
  const packet=await transfers.preparePayoutTransfer(f.db,f.ctx('native-party-packet'),{model:'managed',payoutId:native.id,accountVersionId:f.sources.accountVersionId,reason:'Prepare the exact original bank instruction with current independently verified sources.'});
- f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(f.buyerId);
+ f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'admin',1)").run(f.buyerId);
+ f.sqlite.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES(?,'[\"job.payouts\"]',1,'reviewer',1)").run(f.buyerId);
  f.sqlite.prepare('UPDATE orders SET customer_id=? WHERE id=?').run(f.ownerId,f.orderId);
  assert.throws(()=>f.sqlite.prepare("UPDATE payout_transfer_packets SET state='approved',revision=revision+1,approved_by=?,approved_at=? WHERE id=?").run(f.buyerId,Date.now(),packet.id),/managed_live.*party|managed_live.*independent/);
  }finally{f.dispose();}
 });
-void test('actual buyer cannot approve their original bank packet even when a different eligible reviewer prepared it',async()=>{
+void test('Admin with the Pay sellers job cannot approve their original bank packet even when a different eligible reviewer prepared it',async()=>{
  const f=await deliveredLiveFinancialFixture();try{
  f.sqlite.exec(payoutPolicyMigration);
  const preview=await getLiveManagedPayoutPreview(f.db,f.sellerId,Date.now()),native=await prepareLiveManagedPayout(f.db,f.ctx('party-safe-native'),{sellerId:f.sellerId,scheduledFor:Date.now(),expectedAmountPaisa:preview.amountPaisa,expectedSnapshot:preview.snapshotDigest,reason:'An eligible independent reviewer prepares the exact original actual source.'});
  const packet=await transfers.preparePayoutTransfer(f.db,f.ctx('party-safe-packet'),{model:'managed',payoutId:native.id,accountVersionId:f.sources.accountVersionId,reason:'Prepare the actual original instruction independently of its customer.'});
- f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(f.buyerId);
+ f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'admin',1)").run(f.buyerId);
+ f.sqlite.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES(?,'[\"job.payouts\"]',1,'reviewer',1)").run(f.buyerId);
  f.sqlite.prepare('UPDATE orders SET customer_id=? WHERE id=?').run(f.ownerId,f.orderId);
  await assert.rejects(()=>transfers.approvePayoutTransfer(f.db,{...f.ctx('buyer-cannot-approve','0'),actorId:f.buyerId},{packetId:packet.id,reason:'The original customer is still personally interested despite a staff role.'}),e=>e instanceof Error&&'status' in e&&e.status===403);
  assert.equal(f.sqlite.prepare('SELECT state FROM payout_transfer_packets WHERE id=?').get(packet.id)!.state,'prepared');

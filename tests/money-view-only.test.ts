@@ -80,16 +80,16 @@ void test('actual Money pages render with read grants and action endpoints refus
       const { default: transfers } = await import('../app/admin/payments/payouts/page');
       const { default: adminToday } = await import('../app/admin/page');
       const query = Promise.resolve({});
-      const denied = { status: 302, location: '/staff-access-denied' };
+      const denied = (job:string) => ({status:302,location:'/staff-access-denied?'+new URLSearchParams({job,staff:actorId}).toString()});
       globalThis.moneyViewFixture = { db: cash.db, subject: authSubject };
       const cashHtml = renderToStaticMarkup(await courierPage({ searchParams: query }));
       assert.match(cashHtml, /Fictional exact courier/);
       assert.doesNotMatch(cashHtml, /Save and match|Incoming payments and bank receipts/);
-      await assert.rejects(courierPage({ searchParams: Promise.resolve({ view: 'incoming' }) }), denied);
+      await assert.rejects(courierPage({ searchParams: Promise.resolve({ view: 'incoming' }) }), denied('/admin/payments'));
       await assert.rejects(adminToday(), { status: 302, location: '/admin/payments' });
 
       globalThis.moneyViewFixture = { db: finance.db, subject: authSubject };
-      await assert.rejects(transfers(), denied);
+      await assert.rejects(transfers(), denied('/admin/payments/payouts'));
       const pages = [
         ['/admin/payments', cashHtml, 'Courier cash'],
         ['/admin/payouts', renderToStaticMarkup(await payoutsPage()), 'Seller payments'],

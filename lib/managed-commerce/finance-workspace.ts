@@ -21,7 +21,7 @@ export interface ManagedFinanceWorkspace { makers: readonly ManagedFinanceMaker[
 
 /** Private, read-only data. Historical managed money remains visible after a PAN transition. */
 export async function getManagedFinanceWorkspace(db: D1Database, context: { actorId: string; now: number; after?: string;sellerId?:string }): Promise<ManagedFinanceWorkspace> {
-  await staffMutationGuard(db, context.actorId, 'payout.prepare', ManagedSettlementError, 'super_admin');
+  await staffMutationGuard(db, context.actorId, 'job.payouts',ManagedSettlementError);
   if (context.after !== undefined && (!context.after || context.after.length > 191)) throw new RangeError('Invalid maker payment cursor.');
   const rows = await db.prepare(`SELECT s.id AS sellerId,s.trading_name AS name,p.application_stage AS stage,p.participation_route AS route,
     (SELECT COUNT(*) FROM managed_payouts WHERE seller_id=s.id AND record_kind='simulation') AS paymentCount
