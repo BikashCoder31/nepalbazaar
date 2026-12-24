@@ -57,7 +57,7 @@ export function queuePageHref(
 export const sellerApplicationFromSql = `FROM seller_profiles
   LEFT JOIN seller_participation_profiles participation ON participation.seller_id = seller_profiles.id`;
 export const sellerApplicationStageSql = 'COALESCE(participation.application_stage, seller_profiles.status)';
-export const sellerAwaitingReviewSql = `${sellerApplicationStageSql} IN ('submitted', 'under_review')`;
+export const sellerAwaitingReviewSql = `${sellerApplicationStageSql} IN ('submitted', 'under_review', 'approved_for_activation')`;
 
 // The directory groups decisions into its existing filters. This is never a
 // trading or payout permission, and rows keep the underlying shop status.

@@ -52,6 +52,10 @@ export default async function SellerFinancePage() {
       </p>
     </header>
 
+    {checklist.bankStatus === 'missing' ? <p className="flex flex-wrap items-center gap-3 text-base">
+      Add your bank account first.
+      <Link className="section-link inline-flex min-h-12 items-center" href="#seller-bank-evidence">Add bank account</Link>
+    </p> : null}
     {earnings.managed ? <SellerEarningsSummary earnings={earnings} /> : null}
     {open ? <PayoutTracker item={open} overview={overview} /> : null}
     {showRegistered ? <WhereMoneyIs summary={earnings.registered} overview={overview} /> : null}

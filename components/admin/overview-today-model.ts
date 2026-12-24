@@ -21,9 +21,10 @@ export type TodayTask = {
   href: string;
   action: string;
   codConfirmationOrderId?: string;
+  reminder?: {sellerId:string; itemId:string; note:string; remind:boolean};
   photo?: string;
 };
-export type TodayTaskCopy = Partial<Pick<TodayTask, 'type' | 'title' | 'context' | 'href' | 'action' | 'photo'>> & { sellerName?: string };
+export type TodayTaskCopy = Partial<Pick<TodayTask, 'type' | 'title' | 'context' | 'href' | 'action' | 'photo' | 'reminder'>> & { waitingForSeller?:boolean; sellerName?: string };
 
 export const todayShortDate = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric', month: 'short', timeZone: 'Asia/Kathmandu',
@@ -128,7 +129,7 @@ export function todayReviewTask(task: ReviewQueueTask, returnTo: string, ownerNa
   const pan = task.sourceType === 'seller_document' && !('finance' in task) && task.recordTitle === 'PAN document';
   const category = !('finance' in task) && task.categoryReviewPending;
   const action = category ? 'Check category' : pan ? 'Review PAN' : defaultAction;
-  const state = task.status === 'awaiting_review' ? 'action' : reviewTaskOpen(task) ? 'waiting' : 'done';
+  const state = copy?.waitingForSeller ? 'waiting' : task.status === 'awaiting_review' ? 'action' : reviewTaskOpen(task) ? 'waiting' : 'done';
   const product = !('finance' in task) && state === 'action' &&
     (task.sourceType === 'product_review' && ['submitted', 'under_review'].includes(task.sourceStatus) ||
     task.sourceType === 'product_intake_review' && ['submitted', 'in_review', 'ready_for_decision'].includes(task.sourceStatus));
@@ -142,7 +143,8 @@ export function todayReviewTask(task: ReviewQueueTask, returnTo: string, ownerNa
       : 'finance' in task || !task.sellerName || !('recordTitle' in task)
         ? ('finance' in task ? title : reviewTaskLabel(task) + ' · ' + title)
         : title),
-    context: state === 'waiting' ? `${source} · Next: ${next}` : source,
+    reminder: copy?.reminder,
+    context: state === 'waiting' && !copy?.waitingForSeller ? `${source} · Next: ${next}` : source,
     activity: reviewActivity(task),
     startedAt: task.startedAt,
     dueAt: reviewDueAt(task),

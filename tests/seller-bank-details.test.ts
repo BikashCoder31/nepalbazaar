@@ -106,3 +106,25 @@ void test('verified bank replacement requires exact current permission and prese
     assert.equal(f.sqlite.prepare('SELECT original_bank_reference FROM seller_protected_change_cases WHERE id=?').get(caseId)!.original_bank_reference,'OLD-RECEIVING-REFERENCE');
   }finally{f.dispose();}
 });
+
+void test('keeping a verified bank on hold leaves one payment release task', async () => {
+  const f=await companyStoreMakerFixture();try{
+    const identity=f.sqlite.prepare("SELECT id FROM seller_documents WHERE seller_id='maker' AND kind='representative_identity'").get() as {id:string};
+    await verifySellerDocument(f.db,{sellerId:'maker',documentId:identity.id,actorId:'reviewer',reason:'Fictional identity evidence actually inspected',now:f.now});
+    f.sqlite.exec("UPDATE seller_profiles SET payout_account_reference=NULL WHERE id='maker'");
+    const initial=await sellerBankState(f.db,'maker');
+    await submitSellerBankDetails(f.db,{sellerId:'maker',actorId:'maker-user',revision:initial.revision,now:f.now+1,
+      details:{payoutBeneficiary:'Fictional Maker',bankName:'Fictional Bank',bankBranch:'Fictional branch',bankAccountNumber:'987654321'},
+      document:{id:'bank-version-file',kind:'bank_verification',objectKey:'private/seller-documents/maker/bank-version-file',originalName:'bank.png',mimeType:'image/png',sizeBytes:20}});
+    const pending=await sellerBankState(f.db,'maker');
+    await reviewSellerBankDetails(f.db,{sellerId:'maker',actorId:'reviewer',revision:pending.revision,
+      reference:'FICTIONAL-HOLD',reason:'Check the bank before releasing the hold',ownershipBasis:'same_person',
+      identityEvidenceConfirmed:true,releaseBankHold:false,now:f.now+2});
+    const {listReviewTasks}=await import('../lib/workflows/review-tasks');
+    const {readTodaySources}=await import('../components/admin/overview-today-data');
+    const tasks=await listReviewTasks(f.db,'reviewer');
+    const today=await readTodaySources({db:f.db,actor:{role:'super_admin',id:'reviewer'},now:f.now+3,
+      tasks,returnTo:'/admin',financeDecisions:[]});
+    assert.equal(today.rows.filter(row=>row.title.startsWith('Allow payments to ')).length,1);
+  } finally { f.sqlite.close(); }
+});

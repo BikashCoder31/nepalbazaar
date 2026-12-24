@@ -29,3 +29,17 @@ void test('initial application and exact evidence have shared tasks without fabr
   assert.equal(after.filter(task=>String(task.sourceType)==='seller_application').length,1);
  }finally{f.dispose();}
 });
+
+void test('a newer upload closes the old review, including an earlier pending copy',async()=>{
+  const f=await companyStoreMakerFixture();
+  try {
+    const first=(await listReviewTasks(f.db,'reviewer')).find(t=>t.sourceType==='seller_document')!;
+    f.sqlite.prepare(`INSERT INTO seller_documents(id,seller_id,kind,object_key,original_name,mime_type,size_bytes,status,uploaded_at)
+      SELECT 'new-copy',seller_id,kind,'private/seller-documents/maker/new-copy',original_name,mime_type,size_bytes,'pending',uploaded_at+1
+      FROM seller_documents WHERE id=?`).run(first.sourceId);
+    const tasks=await listReviewTasks(f.db,'reviewer');
+    assert.equal(tasks.find(t=>t.id===first.id)?.status,'no_longer_needed');
+    assert.equal(tasks.find(t=>t.sourceId==='new-copy')?.status,'awaiting_review');
+    assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM seller_documents WHERE id IN (?,?)').get(first.sourceId,'new-copy')?.n,2);
+  } finally {f.dispose();}
+});

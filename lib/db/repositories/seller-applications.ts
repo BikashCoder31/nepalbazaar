@@ -966,12 +966,12 @@ export async function getAdminDashboardStats(
     .prepare(
       `SELECT
         COUNT(CASE WHEN registrationStatus = 'submitted' THEN 1 END) AS submittedSellers,
-        COUNT(CASE WHEN registrationStatus = 'under_review' THEN 1 END) AS sellersUnderReview,
+        COUNT(CASE WHEN registrationStatus = 'under_review' OR opening = 1 THEN 1 END) AS sellersUnderReview,
         COUNT(CASE WHEN registrationStatus = 'needs_changes' THEN 1 END) AS sellersNeedingChanges,
         COUNT(CASE WHEN registrationStatus = 'approved' THEN 1 END) AS approvedSellers,
         (SELECT COUNT(*) FROM products WHERE status IN ('submitted', 'under_review')) AS pendingProducts,
         (SELECT COUNT(*) FROM complaints WHERE status IN ('open', 'investigating', 'waiting_customer')) AS openComplaints
-       FROM (SELECT ${sellerRegistryStatusSql} AS registrationStatus ${sellerApplicationFromSql}) AS registrations`,
+       FROM (SELECT ${sellerRegistryStatusSql} AS registrationStatus, CASE WHEN participation.application_stage='approved_for_activation' THEN 1 ELSE 0 END AS opening ${sellerApplicationFromSql}) AS registrations`,
     )
     .first<AdminDashboardStats>();
 

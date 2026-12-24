@@ -384,7 +384,7 @@ export default async function SellerApplicationPage({
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {document.kind==='bank_verification' ? <a href={`/api/admin/seller-documents/${document.id}?details=payout`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline">Submitted bank details</a> : null}
-                    <StatusBadge status={document.status==='verified' && document.validUntil!=null && document.validUntil<=observedAt ? 'expired' : document.status} />
+                    <StatusBadge status={!latest && document.status==='pending' ? 'replaced' : document.status==='verified' && document.validUntil!=null && document.validUntil<=observedAt ? 'expired' : document.status} />
                     {document.validUntil!=null ? <span className="text-xs text-muted-foreground">
                       {document.validUntil<=observedAt?'Expired':'Valid until'} {taskTime(document.validUntil)}
                     </span> : null}

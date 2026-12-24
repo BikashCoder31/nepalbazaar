@@ -39,7 +39,8 @@ export async function sellerPayoutRequestReadiness(db: D1Database, sellerId: str
   if (!bank || !bank.identityReady || !bank.noHold || !bank.recoveryReady) {
     return {
       ready: false, beneficiaryVersionId: null, maskedBeneficiary: null,
-      blocker: 'Review your verified beneficiary and current identity, and resolve any payout or recovery reconciliation hold before requesting available earnings.',
+      blocker: bank && !bank.noHold ? 'We are still checking your bank account.' :
+        !bank ? 'Check your bank details below.' : 'We need to check your documents before we can pay you.',
     };
   }
   const details = JSON.parse(bank.details);

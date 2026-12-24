@@ -1,5 +1,6 @@
 'use client';
 
+import { SellerChecklistRequest } from './seller-checklist-request';
 import { ActivityLine } from './activity-controls';
 import { ArrowRight, CalendarDays, ChevronDown, ChevronRight, CircleAlert, ClipboardList, Clock3, FileText, ListFilter, Package, Store, Undo2, UserRound, UserRoundPlus, Wallet } from 'lucide-react';
 import Link from 'next/link';
@@ -343,6 +344,7 @@ export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, f
                         className={mediaObjectClass('cover')} onError={event => { event.currentTarget.hidden = true; }} />
                     </span> : null}
                     <span className="sr-only">{sectionLabels[task.section]} · {task.type}</span>
+                    {task.reminder && <SellerChecklistRequest actorId={actorId} {...task.reminder} label="Remind seller" />}
                     {task.assignment && !task.ownerId ? <label className="today-check">
                       <input type="checkbox" aria-label={'Select ' + task.title} disabled={!canAssign}
                         className="size-[1.1rem] accent-[#14213D] disabled:opacity-40"
@@ -376,6 +378,7 @@ export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, f
                     </> : (
                       <Link className="today-open-task" href={href} data-review-open>{task.action} <ArrowRight size={15} aria-hidden="true" /></Link>
                     )}
+                    {task.reminder && <SellerChecklistRequest actorId={actorId} {...task.reminder} label="Remind seller" />}
                     {task.assignment && !task.ownerId ? <button type="button" disabled={!canAssign} onClick={() => startAssignment([task.id])}>Assign to me</button> : null}
                   </div>
                 </li>;

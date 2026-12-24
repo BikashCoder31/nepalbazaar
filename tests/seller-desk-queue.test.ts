@@ -14,7 +14,7 @@ import {
   listSellerRegistry, reviewSellerApplication,
 } from '../lib/db/repositories/seller-applications';
 
-void test('approval for activation clears the seller badge and review filters without activating the maker', async () => {
+void test('approval for activation leaves an opening job until the shop can sell', async () => {
   const f = await companyStoreMakerFixture();
   try {
     const staff = { id: 'reviewer', role: 'super_admin' } as const;
@@ -39,7 +39,10 @@ void test('approval for activation clears the seller badge and review filters wi
     await reviewSellerApplication(f.db, { ...review, action: 'start_review', requestId: 'desk-start', now: f.now + 1 });
     await check(1);
     await reviewSellerApplication(f.db, { ...review, action: 'approve_for_activation', requestId: 'desk-approved', now: f.now + 2 });
-    await check(0);
+    await check(1);
+    const today = await readTodaySources({db:f.db,actor:staff,now:f.now+3,returnTo:'/admin',
+      tasks:await listReviewTasks(f.db,staff.id),financeDecisions:[]});
+    assert.ok(today.rows.some(row=>row.title.startsWith('Open ') && row.context));
     const counts = await getSellerRegistryCounts(f.db);
     assert.equal(counts.approved, 1);
     assert.equal(counts.underReview, 0);

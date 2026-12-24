@@ -153,6 +153,7 @@ export async function readTodaySources({
   const completedTasks = new Map(native.filter(task => task.status === 'completed').map(task => [task.id, task]));
   const rows = open.map(task => {
     const row = todayReviewTask(task, returnTo, names.get(task.ownerId ?? '') ?? null, handoffs.copy.get(task.id));
+    if (row.type === 'Payment hold' || row.type === 'Open shop') return row;
     const key = actor.role === 'super_admin' ? sellerDeskTaskKey(task) : null;
     return key ? { ...row, href: deskHref(key, 'all', returnTo) } : row;
   });

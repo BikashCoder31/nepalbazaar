@@ -1,3 +1,4 @@
+import { logDatabaseFailure } from '../db/safe-error';
 import {pendingCategoryReviewSql} from '../products/review-queue';
 import {applicationEvents,type ActivityFields} from '../admin/activity';
 import {readLegacyProtectedTransition,legacyTransitionProjectionProof} from '../sellers/legacy-protected-transition';
@@ -115,9 +116,9 @@ async function source(db: D1Database, type: SourceType, id: string, now=Date.now
     return {revision:row.id,ownerId:'',startedAt:row.startedAt,status:row.latest===row.id?row.status:'superseded',permission:'business_settings.manage',reserved:true,hasDeadline:false,triagedAt:row.triagedAt,sellerName:'Hastabazaar company account',needsAction:row.latest===row.id&&row.status==='awaiting_verification',nextActor:'Eligible Super Admin',predicate:'EXISTS(SELECT 1 FROM company_payment_account_versions v JOIN company_payment_accounts a ON a.id=v.account_id WHERE v.id=? AND v.revision=? AND v.status=? AND a.latest_version_id=?)',values:[row.id,row.revision,row.status,row.latest]};
   }
   if(type==='seller_application'){
-    const row=await db.prepare("SELECT "+applicationEvents('s')+",s.status,s.created_at AS startedAt,s.id AS sellerId,(SELECT display_name FROM seller_public_profile_states WHERE seller_id=s.id) AS sellerName,s.user_id AS ownerId,COALESCE(p.application_stage,s.status) AS stage FROM seller_profiles s LEFT JOIN seller_participation_profiles p ON p.seller_id=s.id WHERE s.id=?").bind(id).first<{sellerId:string;status:string;startedAt:number;ownerId:string;stage:string}>();
+    const row=await db.prepare("SELECT "+applicationEvents('s')+",s.status,s.created_at AS startedAt,s.id AS sellerId,COALESCE((SELECT display_name FROM seller_public_profile_states WHERE seller_id=s.id),s.trading_name) AS sellerName,s.user_id AS ownerId,COALESCE(p.application_stage,s.status) AS stage FROM seller_profiles s LEFT JOIN seller_participation_profiles p ON p.seller_id=s.id WHERE s.id=?").bind(id).first<{sellerId:string;status:string;startedAt:number;ownerId:string;stage:string}>();
     if(!row)throw new ReviewTaskConflict('Application review source is unavailable.');
-    return {...row,status:row.stage,revision:id,hasDeadline:false,permission:'seller.application.review',reserved:false,allowOwnerSuperAdmin:true,needsAction:['submitted','under_review','changes_requested','needs_changes'].includes(row.stage),nextActor:['changes_requested','needs_changes'].includes(row.stage)?'You':'Hastabazaar',
+    return {...row,status:row.stage,revision:id,hasDeadline:false,permission:'seller.application.review',reserved:false,allowOwnerSuperAdmin:true,needsAction:['submitted','under_review','approved_for_activation','changes_requested','needs_changes'].includes(row.stage),recordTitle:row.stage==='approved_for_activation'?'Open shop':undefined,nextActor:['changes_requested','needs_changes'].includes(row.stage)?'You':'Hastabazaar',
       predicate:"EXISTS(SELECT 1 FROM seller_profiles s LEFT JOIN seller_participation_profiles p ON p.seller_id=s.id WHERE s.id=? AND s.user_id=? AND COALESCE(p.application_stage,s.status)=?)",values:[id,row.ownerId,row.stage]};
   }
   if(type==='seller_document'){
@@ -390,7 +391,8 @@ export async function routeNewReviewTask(
       'SELECT id AS taskId FROM review_tasks WHERE source_type=? AND source_id=? AND source_revision=? AND owner_id IS NULL AND revision=0',
     ).bind(created.sourceType, created.sourceId, created.sourceId).first<{taskId:string}>();
     if (task) await routeReviewTaskCoverage(db, {taskId:task.taskId, formerOwnerId:null, now}, true);
-  } catch {
+  } catch (error) {
+    logDatabaseFailure('route new review task', error);
     // The submission already committed. A failed guarded assignment rolls back
     // together with its history and notice, leaving the original work visible.
     console.warn('Automatic task assignment could not be completed. Check unassigned tasks.');

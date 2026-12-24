@@ -1,3 +1,4 @@
+import { firstProductRequest, openingProductSql } from '@/lib/sellers/opening-job';
 import type { ReviewQueueTask } from '@/lib/admin/review-queue-view';
 import { withAdminReturnTo } from '@/lib/admin/return-context';
 import { can } from '@/lib/marketplace/permissions';
@@ -46,8 +47,10 @@ export async function readSellerReviewHandoffs(db: D1Database, actor: TodayActor
       sourceIds('return_request'), `SELECT r.id,o.order_number AS orderNumber,i.seller_name_snapshot AS sellerName,
         r.seller_recommendation AS reply FROM return_requests r JOIN order_items i ON i.id=r.order_item_id
         JOIN orders o ON o.id=i.order_id WHERE r.id IN`).catch(() => null),
-    reviewSourceDetails<{ id: string; sellerName: string; isChange: number; hasEvidence: number }>(db,
+    reviewSourceDetails<{ id: string; sellerName: string; isChange: number; hasEvidence: number; paymentHold: number }>(db,
       [...sourceIds('protected_change'), ...sourceIds('document_change')], `SELECT c.id,COALESCE(NULLIF(profile.display_name,''),s.trading_name) AS sellerName,
+        CASE WHEN c.status='verified' AND EXISTS(SELECT 1 FROM seller_capability_holds h
+          WHERE h.case_id=c.id AND h.capability='payouts' AND h.released_at IS NULL) THEN 1 ELSE 0 END AS paymentHold,
         CASE WHEN c.original_bank_reference IS NOT NULL AND c.original_bank_reference<>''
           AND c.original_bank_reference NOT LIKE 'PENDING VERIFICATION:%' THEN 1 ELSE 0 END AS isChange,
         CASE WHEN c.replacement_document_id IS NOT NULL THEN 1 ELSE 0 END AS hasEvidence
@@ -79,11 +82,33 @@ export async function readSellerReviewHandoffs(db: D1Database, actor: TodayActor
           ORDER BY ${currentProductMediaOrder('m')} ASC LIMIT 1) AS photoId
         FROM products p WHERE NOT EXISTS (SELECT 1 FROM product_publication_heads h
           WHERE h.product_id = p.id AND h.pending_version_id IS NOT NULL) AND p.id IN`).catch(() => null),
+    reviewSourceDetails<{id:string; product:string; reminded:number; ownerId:string}>(db,
+      tasks.filter(t=>t.sourceType==='seller_application' && t.sourceStatus==='approved_for_activation').map(t=>t.sourceId),
+      `SELECT s.id, s.user_id AS ownerId, ${openingProductSql} AS product,
+        EXISTS(SELECT 1 FROM notification_messages n WHERE n.recipient_user_id=s.user_id
+          AND n.template_key='business.seller.checklist_request' AND SUBSTR(n.related_id,1,LENGTH(s.id))=s.id
+          AND SUBSTR(n.related_id,LENGTH(s.id)+1)=':first_product') AS reminded
+        FROM seller_profiles s WHERE s.id IN`).catch(()=>null),
   ] as const);
-  const [preparation, returns, bankChanges, requests, payouts, sellers, intakePhotos, listingPhotos] = details;
+  const [preparation, returns, bankChanges, requests, payouts, sellers, intakePhotos, listingPhotos, opening] = details;
   const copy = new Map<string, TodayTaskCopy>();
   const canApprove = actor.role === 'super_admin' && can(actor, 'payout.approve');
   for (const task of tasks) {
+    if (task.sourceType === 'seller_application' && task.sourceStatus === 'approved_for_activation') {
+      const record = opening?.get(task.sourceId);
+      const needsProduct = record?.product === 'needed';
+      copy.set(task.id, {
+        title: 'Open ' + (task.sellerName || 'shop'), type: 'Open shop',
+        context: needsProduct ? 'Waiting for seller · ' + firstProductRequest :
+          record?.product === 'review' ? 'Staff need to check the first product.' :
+          'A Super Admin must check the selling terms and allow orders.',
+        action: 'Check shop', href: '/admin/sellers/' + encodeURIComponent(task.sourceId) + '#seller-readiness',
+        waitingForSeller: needsProduct,
+        reminder: needsProduct && actor.role==='super_admin' && record.ownerId!==actor.id ?
+          {sellerId:task.sourceId, itemId:'first_product', note:firstProductRequest, remind:Boolean(record.reminded)} : undefined,
+      });
+      continue;
+    }
     if (task.sourceType === 'order_response') {
       const record = preparation?.get(task.sourceId);
       if (record?.mode !== 'seller') continue;
@@ -111,6 +136,14 @@ export async function readSellerReviewHandoffs(db: D1Database, actor: TodayActor
     } else if (task.sourceType === 'protected_change' || task.sourceType === 'document_change') {
       const record = bankChanges?.get(task.sourceId);
       if (!record) continue;
+      if (record.paymentHold) {
+        copy.set(task.id, {
+          type: 'Payment hold', title: 'Allow payments to ' + record.sellerName,
+          context: 'The bank account was checked. Review the hold before you allow payments.',
+          href: '/admin/seller-protected-changes/' + encodeURIComponent(task.sourceId), action: 'Review hold',
+        });
+        continue;
+      }
       copy.set(task.id, {
         type: record.isChange ? 'Bank change' : 'Bank verification',
         title: (record.isChange ? 'Bank account change for ' : 'Verify bank account for ') + record.sellerName,
