@@ -26,10 +26,11 @@ export default async function AdminComplaintPage({
   searchParams?: Promise<{ historyKind?: string; historyAt?: string; historyId?: string;returnTo?:string }>;
 }) {
   const { id } = await params;
-  const staff = await requireStaffPage(`/admin/cases/complaints/${id}`, 'support.manage');
+  const staff = await requireStaffPage(`/admin/cases/complaints/${id}`, 'case.manage');
   const db = requireDatabase(env as unknown as { DB?: D1Database });
-  const item = await getOperationsComplaintDetail(db, id);
+  const item = await getOperationsComplaintDetail(db, id, staff.id);
   if (!item) notFound();
+  const ownCase=staff.role==='admin' && Boolean(item.isOwnCase);
   const query = await searchParams;
   const returnTo=safeAdminReturnTo(query?.returnTo,'/admin/cases');
   const kind = query?.historyKind === 'seller' ? 'seller' : 'customer';
@@ -101,12 +102,13 @@ export default async function AdminComplaintPage({
         </section>
         <section className={panel} aria-label="Handle this complaint">
           <h2 className="mb-3 text-lg font-semibold">{done ? 'What happens next' : 'Reply to the customer'}</h2>
-          <ComplaintCaseActions actorId={staff.id} id={item.id} status={item.status} />
+          {ownCase?<p>Ask a Super Admin to handle a complaint about your own shop or order.</p>:
+            <ComplaintCaseActions actorId={staff.id} id={item.id} status={item.status} />}
         </section>
       </div>
       {followup && <details className={panel}>
         <summary className={summary}>{done ? 'Follow-up history' : 'Plan a follow-up or ask for details'}</summary>
-        <AftercareFollowupActions sourceType="complaint" source={followup} actorId={staff.id}/>
+        {ownCase?<p>Ask a Super Admin to plan the next step.</p>:<AftercareFollowupActions sourceType="complaint" source={followup} actorId={staff.id}/>}
       </details>}
       <details className={panel}>
         <summary className={summary}>Contact details and who is helping</summary>

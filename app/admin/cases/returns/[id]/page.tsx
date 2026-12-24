@@ -70,7 +70,7 @@ export default async function AdminReturnCasePage({
   const staff = await requireStaffPage(
     `/admin/cases/returns/${id}`,
   );
-  if(!can(staff,'refund.approve.standard')&&!can(staff,'order.manage')&&!can(staff,'support.manage'))notFound();
+  if(!can(staff,'refund.approve.standard')&&!can(staff,'order.manage')&&!can(staff,'case.manage'))notFound();
   const db = requireDatabase(env as unknown as { DB?: D1Database });
   const item = await getOperationsReturnDetail(db, id, staff.id);
   if (!item) notFound();
@@ -88,7 +88,7 @@ export default async function AdminReturnCasePage({
   const allowed = await Promise.all(history.answers.map((answer) =>
     authorizeFormAnswerRead(db, { id: staff.id, role: staff.role }, answer)));
   if (allowed.some((value) => !value)) notFound();
-  const hasSupportAccess = can(staff, 'support.manage');
+  const hasSupportAccess = can(staff, 'case.manage');
   const canManageParcels = Boolean(item.handling && can(staff, 'order.manage'));
   const ownCase=Boolean(item.isOwnCase) && staff.role==='admin';
   const canReview = !ownCase && can(staff, 'refund.approve.standard');

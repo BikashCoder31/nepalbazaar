@@ -209,7 +209,7 @@ const destinations: readonly {
     href: '/admin/cases',
     label: 'Returns & complaints',
     icon: 'cases',
-    permission: 'support.manage',
+    permission: 'case.manage',
   },
   { href: '/admin/customers', label: 'Customers', icon: 'cases', permission: 'audit_log.view' },
   {

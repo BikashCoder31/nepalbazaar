@@ -589,3 +589,26 @@ void test('only a Super Admin can approve their own refund and the delegated job
   }finally{sqlite.close();}
  }
 });
+
+void test('Returns and complaints is distinct from customer messages and cannot act on a personal complaint', async()=>{
+ const {sqlite,database}=fixture();
+ try{
+   sqlite.exec(`INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at)
+     VALUES('admin','["job.returns"]',1,'super',1),('other','["job.support"]',1,'super',1)`);
+   const assign=(actorId:string)=>updateComplaintAsAdmin(database,{
+     complaintId:'complaint-one',actorId,actorRole:actorId==='super'?'super_admin':'admin',
+     action:'assign_to_me',note:'Assign this test complaint for investigation.',
+     publicMessageEn:'We are checking your complaint.',publicMessageNe:'Checking your complaint.',
+     requestId:'complaint-'+actorId,now:3,
+   });
+   await assert.rejects(assign('other'),/permission/);
+   sqlite.exec("UPDATE orders SET customer_id='admin' WHERE id='order-one'");
+   await assert.rejects(assign('admin'),/Super Admin/);
+   assert.equal(count(sqlite,'complaint_events','1=1'),0);
+   sqlite.exec("UPDATE orders SET customer_id='super' WHERE id='order-one'");
+   await assign('admin');
+   await assign('super');
+   assert.equal(count(sqlite,'complaint_events','1=1'),2);
+   assert.equal(sqlite.prepare("SELECT json_extract(next_json,'$.ownOrder') AS own FROM audit_logs WHERE request_id='complaint-super'").get()?.own,1);
+ }finally{sqlite.close();}
+});

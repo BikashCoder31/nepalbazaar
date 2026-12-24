@@ -6,7 +6,7 @@ import { formAnswerSourceSql } from './answer-proof';
 
 export const STAFF_HISTORY_KINDS = [
   { kind: 'return-case-action', section: 'customer-care', label: 'Return case decisions and operational context', formId: 'staff.return-case-action', subjectType: 'return_request', permission: 'refund.approve.standard',otherReadPermissions:['order.manage','support.manage'] },
-  { kind: 'complaint-case-action', section: 'customer-care', label: 'Complaint case decisions', formId: 'staff.complaint-case-action', subjectType: 'complaint', permission: 'support.manage' },
+  { kind: 'complaint-case-action', section: 'customer-care', label: 'Complaint case decisions', formId: 'staff.complaint-case-action', subjectType: 'complaint', permission: 'case.manage' },
   { kind: 'cancellation-approved', section: 'orders-delivery', label: 'Cancellation approvals', formId: 'staff.cancellation-review', subjectType: 'order_cancellation_event', permission: 'order.manage' },
   { kind: 'cancellation-rejected', section: 'orders-delivery', label: 'Cancellation rejections', formId: 'staff.cancellation-review', subjectType: 'order_cancellation_review', permission: 'order.manage' },
   { kind: 'seller-review-action', section: 'sellers', label: 'Seller application decisions', formId: 'staff.seller-review-action', subjectType: 'seller', permission: 'seller.application.review' },

@@ -1,7 +1,7 @@
 import type { StoredFormAnswer } from '../db/repositories/form-answers';
 import { formAnswerSourceSql } from './answer-proof';
 import { coreFormContract, coreFormVersionId } from './core-contracts';
-import { defaultAdminPermissions, configurableAdminPermissions, validateAdminPermissions, type Permission } from '../marketplace/permissions';
+import { can, configurableAdminPermissions, validateAdminPermissions, type Permission } from '../marketplace/permissions';
 import { businessSettingKeys } from '../configuration/types';
 
 export type FormAnswerViewer = {
@@ -161,18 +161,17 @@ export async function currentStaffGrant(db: D1Database, viewer: FormAnswerViewer
   permission: Permission | null): Promise<boolean> {
   if (viewer.role !== 'admin' && viewer.role !== 'super_admin') return false;
   if (viewer.role === 'super_admin') return true;
-  if (!permission || !configurableAdminPermissions.includes(permission)) return false;
-  const safePermissions = `CASE WHEN json_valid(p.permissions_json) THEN p.permissions_json ELSE '[]' END`;
-  return Boolean(await db.prepare(`SELECT 1 AS valid FROM users u JOIN user_roles r ON r.user_id=u.id
+  if (!permission || !configurableAdminPermissions.includes(permission) && permission!=='case.manage') return false;
+  const row=await db.prepare(`SELECT u.id, r.role, u.status, p.user_id AS profileId, p.permissions_json AS profile
+    FROM users u JOIN user_roles r ON r.user_id=u.id
     LEFT JOIN staff_permission_profiles p ON p.user_id=u.id
-    WHERE u.id=? AND u.status='active' AND r.role='admin'
-      AND ((p.user_id IS NULL AND ?=1) OR (json_type(${safePermissions})='array'
-        AND EXISTS(SELECT 1 FROM json_each(${safePermissions}) item
-          WHERE item.type='text' AND item.value=?)
-        AND NOT EXISTS(SELECT 1 FROM json_each(${safePermissions}) item
-          WHERE item.type<>'text' OR item.value NOT IN (SELECT value FROM json_each(?)))))
-    LIMIT 1`).bind(viewer.id, defaultAdminPermissions.includes(permission)?1:0, permission, JSON.stringify(configurableAdminPermissions))
-    .first<{ valid: number }>());
+    WHERE u.id=? AND u.status='active' AND r.role='admin' LIMIT 1`).bind(viewer.id)
+    .first<{id:string;role:string;status:string;profileId:string|null;profile:string|null}>();
+  if(!row||row.id!==viewer.id||row.role!=='admin'||row.status!=='active')return false;
+  try{
+    const permissions=row.profileId===null?undefined:validateAdminPermissions(JSON.parse(row.profile??'null'));
+    return can({role:'admin',permissions},permission);
+  }catch{return false;}
 }
 
 type AnswerLink = Pick<StoredFormAnswer, 'id' | 'formId' | 'subjectType' | 'subjectId' | 'actorId' | 'requestId'>;
@@ -267,14 +266,14 @@ async function programmaticStaffGrant(db: D1Database, viewer: FormAnswerViewer, 
           AND ((a.subject_type='return_request' AND a.subject_id=p.id AND (
             (e.action IN ('admin_request_changes','admin_reject','admin_approve') AND a.action='return.admin.'||substr(e.action,7))
             OR (e.action IN ('mark_in_transit','mark_received','resolve_replacement','resolve_return_to_origin','start_refund','complete_refund','fail_refund') AND a.action='return.operations.'||e.action)))
-          OR (e.action IN ('high_value_approved','high_value_rejected') AND e.actor_type='super_admin'
+          OR (e.action IN ('high_value_approved','high_value_rejected') AND e.actor_type IN ('admin','super_admin')
             AND a.subject_type='refund' AND a.action='refund.high_value.'||substr(e.action,12)
             AND EXISTS(SELECT 1 FROM refunds f WHERE f.id=a.subject_id AND f.return_request_id=p.id)))
         WHERE p.id=? LIMIT 1`;
       break;
     case 'staff.complaint-case-action':
       if (subjectType !== 'complaint') return false;
-      permission = 'support.manage';
+      permission = 'case.manage';
       sql = `SELECT a.action,a.next_json AS nextJson FROM complaints p JOIN orders o ON o.id=p.order_id
         JOIN complaint_events e ON e.complaint_id=p.id AND e.request_id=? AND e.actor_id=?
         JOIN audit_logs a ON a.request_id=e.request_id AND a.actor_id=e.actor_id AND a.subject_type='complaint'
@@ -353,7 +352,7 @@ async function programmaticStaffGrant(db: D1Database, viewer: FormAnswerViewer, 
       if (audit.action === 'product.unpublished') superAdminOnly = true;
     }
     if (formId === 'staff.return-case-action' && audit.action.startsWith('refund.high_value.')) {
-      permission = 'refund.approve.high_value'; superAdminOnly = true;
+      permission = 'job.refunds';
     }
     if (formId === 'staff.review-moderation' && subjectType === 'review_reply' && (context.replyId !== subjectId || context.replyVersion !== audit.replyVersion)) return false;
     if (formId === 'staff.seller-governance' && (context.mode !== audit.mode || context.obligationMode !== audit.obligationMode)) return false;
@@ -776,7 +775,7 @@ export async function authorizeFormAnswerRead(
           .first<{ sellerUserId: string }>();
     if (!parent || parent.sellerUserId !== answerSet.actorId) return false;
     if (viewer.role === 'seller') return viewer.id === parent.sellerUserId;
-    return currentStaffGrant(db, viewer, isReturn ? 'refund.approve.standard' : 'support.manage');
+    return currentStaffGrant(db, viewer, isReturn ? 'refund.approve.standard' : 'case.manage');
   }
   if (answerSet.formId === 'commerce.checkout') {
     if (answerSet.subjectType !== 'order' || viewer.role !== 'customer' ||
@@ -801,7 +800,7 @@ export async function authorizeFormAnswerRead(
     if (!parent) return false;
     if (viewer.role === 'customer')
       return parent.customerId === viewer.id && answerSet.actorId === viewer.id;
-    return currentStaffGrant(db, viewer, isReturn ? 'refund.approve.standard' : 'support.manage');
+    return currentStaffGrant(db, viewer, isReturn ? 'refund.approve.standard' : 'case.manage');
   }
   if (answerSet.formId === 'commerce.gift-card-issue') {
     if (answerSet.subjectType !== 'gift_card_issue' || viewer.id !== answerSet.actorId) return false;

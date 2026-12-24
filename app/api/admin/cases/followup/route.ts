@@ -8,7 +8,7 @@ import {validateSellerFormSubmission} from '@/lib/forms/submission';
 import {FormRuntimeError} from '@/lib/forms/runtime';
 import {recordAftercareFollowup,AftercareConflict,type AftercareFollowup} from '@/lib/returns/followup';
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store'}});
-async function authorized(type:string){try{return await requireStaffApi('support.manage');}catch(error){if(type!=='return_request'||!(error instanceof StaffAuthorizationError)||error.status!==403)throw error;return requireStaffApi('order.manage');}}
+async function authorized(type:string){try{return await requireStaffApi('case.manage');}catch(error){if(type!=='return_request'||!(error instanceof StaffAuthorizationError)||error.status!==403)throw error;return requireStaffApi('order.manage');}}
 export async function GET(request:Request){
  try{const query=new URL(request.url).searchParams,type=query.get('sourceType'),id=query.get('sourceId'),attempt=query.get('attempt'),actor=await authorized(type??''),db=requireDatabase(env as unknown as {DB?:D1Database});
   if(hasActorIntentMismatch(request,actor.id))throw new StaffAuthorizationError('The signed-in staff account changed. Open this original care record again.',403);
