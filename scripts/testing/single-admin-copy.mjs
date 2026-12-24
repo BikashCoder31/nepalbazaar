@@ -9,12 +9,16 @@ const base=`
 CREATE TABLE users (id VARCHAR(191) PRIMARY KEY,status VARCHAR(20));
 CREATE TABLE user_roles (user_id VARCHAR(191),role VARCHAR(20));
 CREATE TABLE products (id VARCHAR(191) PRIMARY KEY);
-CREATE TABLE refunds(id VARCHAR(40) PRIMARY KEY,status VARCHAR(40),amount_paisa INT,wallet_credit_paisa INT,referral_discount_paisa INT,promo_discount_paisa INT,processed_by VARCHAR(40));
+CREATE TABLE refunds(id VARCHAR(40) PRIMARY KEY,status VARCHAR(40),amount_paisa INT,wallet_credit_paisa INT,referral_discount_paisa INT,promo_discount_paisa INT,processed_by VARCHAR(40),approved_by VARCHAR(40),high_value_approved_by VARCHAR(40),order_id VARCHAR(40),return_request_id VARCHAR(40));
+CREATE TABLE orders(id VARCHAR(40),customer_id VARCHAR(40));
+CREATE TABLE return_requests(id VARCHAR(40),requested_by VARCHAR(40));
+INSERT INTO orders VALUES ('order','customer');
+INSERT INTO return_requests VALUES ('case','customer');
 CREATE TABLE staff_permission_profiles(user_id VARCHAR(40),permissions_json TEXT);
 CREATE TABLE order_items(order_id VARCHAR(40),seller_id VARCHAR(40));
 CREATE TABLE refund_obligations(id VARCHAR(40),source_kind VARCHAR(40),source_id VARCHAR(40),order_id VARCHAR(40),customer_id VARCHAR(40));
 CREATE TABLE outgoing_payment_packets(obligation_id VARCHAR(40),state VARCHAR(40),amount_paisa INT,started_by VARCHAR(40),recorded_by VARCHAR(40),bank_at INT,transaction_identity_hash VARCHAR(40),evidence_reference VARCHAR(120));
-INSERT INTO refunds VALUES ('refund','approved',65000,5000,0,0,NULL);
+INSERT INTO refunds VALUES ('refund','approved',65000,5000,0,0,NULL,NULL,NULL,'order','case');
 INSERT INTO refund_obligations VALUES ('bill','return_refund','refund','order','customer');
 INSERT INTO outgoing_payment_packets VALUES ('bill','processing',60000,'two',NULL,NULL,NULL,NULL);
 INSERT INTO order_items VALUES ('order','s');
@@ -33,7 +37,7 @@ VALUES ('proposal','s','p',3,120,'proposed','not_received','not_inspected','not_
 INSERT INTO seller_route_transition_applications
 (id,seller_id,from_route,to_route,status,legal_name,registration_authority,registration_number,tax_mode,tax_registration_number,evidence_references_json,agreement_version,agreement_language,agreement_accepted_at,requested_by,request_id,version,created_at,updated_at)
 VALUES ('change-one','s','managed_maker','registered_seller','submitted','Test Shop','Test office','1','PAN','111111111','[]','a','en',1,'one','r2',1,1,1);`;
-const tables=['refunds','staff_permission_profiles','order_items','refund_obligations','outgoing_payment_packets','managed_supply_records','seller_route_transition_applications','seller_profiles','products','users','user_roles','payout_transfer_packets','managed_payout_allocations'];
+const tables=['orders','return_requests','refunds','staff_permission_profiles','order_items','refund_obligations','outgoing_payment_packets','managed_supply_records','seller_route_transition_applications','seller_profiles','products','users','user_roles','payout_transfer_packets','managed_payout_allocations'];
 const decide="UPDATE managed_supply_records SET decided_by=created_by WHERE id='proposal';";
 const review="UPDATE seller_route_transition_applications SET reviewed_by=requested_by WHERE id='change-one';";
 const sha=rows=>createHash('sha256').update(JSON.stringify(rows)).digest('hex');
@@ -50,6 +54,20 @@ function compare(run,sql,upgrade,readRows){
   const after=digest();
   assert.deepEqual(before,after);
   console.log(JSON.stringify({before,after}));
+  const approve="UPDATE refunds SET approved_by='two',high_value_approved_by='two' WHERE id='refund';";
+  const insert="INSERT INTO refunds VALUES('large','approved',65000,5000,0,0,NULL,'two','two','order','case');";
+  const denied=()=>{for(const sql of [approve,insert])assert.throws(()=>run(sql),/refunds_approval_requires_active_super_admin/);};
+  denied();
+  run(`UPDATE staff_permission_profiles SET permissions_json='["job.refunds"]'; UPDATE orders SET customer_id='two';`);
+  denied();
+  run("UPDATE orders SET customer_id='customer';UPDATE seller_profiles SET user_id='two';");
+  denied();
+  run("UPDATE seller_profiles SET user_id='one';UPDATE return_requests SET requested_by='two';");
+  denied();
+  run("UPDATE return_requests SET requested_by='customer';UPDATE users SET status='suspended' WHERE id='two';");
+  denied();
+  run("UPDATE users SET status='active' WHERE id='two';"+approve+insert);
+  run("UPDATE staff_permission_profiles SET permissions_json='[]';");
   const startRefund="UPDATE refunds SET status='processing',processed_by='two' WHERE id='refund';";
   const blocked=()=>assert.throws(()=>run(startRefund),/refund_requires_actual_execution_packet/);
   blocked();

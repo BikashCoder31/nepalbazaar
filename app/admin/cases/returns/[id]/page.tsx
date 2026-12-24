@@ -72,7 +72,7 @@ export default async function AdminReturnCasePage({
   );
   if(!can(staff,'refund.approve.standard')&&!can(staff,'order.manage')&&!can(staff,'support.manage'))notFound();
   const db = requireDatabase(env as unknown as { DB?: D1Database });
-  const item = await getOperationsReturnDetail(db, id);
+  const item = await getOperationsReturnDetail(db, id, staff.id);
   if (!item) notFound();
   const courierReview = can(staff, 'refund.approve.standard') ? await recordedReturnCourierExpenses(db, id) : null;
   const query = await searchParams;
@@ -90,7 +90,8 @@ export default async function AdminReturnCasePage({
   if (allowed.some((value) => !value)) notFound();
   const hasSupportAccess = can(staff, 'support.manage');
   const canManageParcels = Boolean(item.handling && can(staff, 'order.manage'));
-  const canReview = can(staff, 'refund.approve.standard');
+  const ownCase=Boolean(item.isOwnCase) && staff.role==='admin';
+  const canReview = !ownCase && can(staff, 'refund.approve.standard');
   const canFollowUp = Boolean(item.staffFollowup && (hasSupportAccess || can(staff, 'order.manage')));
   const closed = ['rejected', 'resolved'].includes(item.status);
   const physical = item.physical;
@@ -163,6 +164,8 @@ export default async function AdminReturnCasePage({
             outcome={item.resolutionOutcome}
             refundStatus={item.refundStatus}
             role={staff.role}
+            ownCase={ownCase}
+            canApproveLarge={!ownCase && can(staff,'job.refunds')}
             canApproveStandard={canReview}
             canManageParcels={canManageParcels}
             changeOfMind={item.reason==='change_of_mind'}

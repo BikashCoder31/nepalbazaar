@@ -114,3 +114,31 @@ CREATE OR REPLACE TRIGGER refund_execution_packet_required BEFORE UPDATE ON refu
       AND json_valid(grants.permissions_json) AND JSON_CONTAINS(grants.permissions_json,JSON_QUOTE('job.refunds'))=1))) AND (CASE WHEN NEW.status='processing' THEN p.started_by ELSE p.recorded_by END)=u.id
   AND (NEW.status<>'paid' OR p.amount_paisa=0 OR p.bank_at IS NOT NULL AND p.transaction_identity_hash IS NOT NULL AND length(p.evidence_reference)>=8)))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='refund_requires_actual_execution_packet'; END IF; END$$
 DELIMITER ;
+
+DELIMITER $$
+-- The same reviewer can approve a large refund only with the Refunds job and no personal interest, or as an active Super Admin.
+CREATE OR REPLACE TRIGGER refunds_single_sa_insert BEFORE INSERT ON refunds FOR EACH ROW BEGIN IF NEW.high_value_approved_by=NEW.approved_by AND NOT EXISTS(
+      SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
+      WHERE HEX(u.id)=HEX(NEW.high_value_approved_by) AND HEX(u.status)=HEX('active') AND (
+        HEX(r.role)=HEX('super_admin') OR (
+          HEX(r.role)=HEX('admin') AND HEX(NEW.approved_by)=HEX(u.id)
+          AND EXISTS (SELECT 1 FROM orders source_order WHERE source_order.id=NEW.order_id AND source_order.customer_id<>u.id)
+          AND NOT EXISTS (SELECT 1 FROM return_requests rr WHERE rr.id=NEW.return_request_id AND rr.requested_by=u.id)
+          AND NOT EXISTS (SELECT 1 FROM order_items line JOIN seller_profiles shop ON shop.id=line.seller_id
+            WHERE line.order_id=NEW.order_id AND shop.user_id=u.id)
+          AND EXISTS (SELECT 1 FROM staff_permission_profiles grants WHERE HEX(grants.user_id)=HEX(u.id)
+            AND json_valid(grants.permissions_json) AND JSON_TYPE(grants.permissions_json)='ARRAY' AND JSON_CONTAINS(grants.permissions_json,JSON_QUOTE('job.refunds'))=1))))
+ THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='refunds_approval_requires_active_super_admin'; END IF; END$$
+CREATE OR REPLACE TRIGGER refunds_single_sa_update BEFORE UPDATE ON refunds FOR EACH ROW BEGIN IF (NOT(NEW.high_value_approved_by<=>OLD.high_value_approved_by) OR NOT(NEW.approved_by<=>OLD.approved_by) OR (NEW.status='approved' AND OLD.status<>'approved')) AND NEW.high_value_approved_by=NEW.approved_by AND NOT EXISTS(
+      SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
+      WHERE HEX(u.id)=HEX(NEW.high_value_approved_by) AND HEX(u.status)=HEX('active') AND (
+        HEX(r.role)=HEX('super_admin') OR (
+          HEX(r.role)=HEX('admin') AND HEX(NEW.approved_by)=HEX(u.id)
+          AND EXISTS (SELECT 1 FROM orders source_order WHERE source_order.id=NEW.order_id AND source_order.customer_id<>u.id)
+          AND NOT EXISTS (SELECT 1 FROM return_requests rr WHERE rr.id=NEW.return_request_id AND rr.requested_by=u.id)
+          AND NOT EXISTS (SELECT 1 FROM order_items line JOIN seller_profiles shop ON shop.id=line.seller_id
+            WHERE line.order_id=NEW.order_id AND shop.user_id=u.id)
+          AND EXISTS (SELECT 1 FROM staff_permission_profiles grants WHERE HEX(grants.user_id)=HEX(u.id)
+            AND json_valid(grants.permissions_json) AND JSON_TYPE(grants.permissions_json)='ARRAY' AND JSON_CONTAINS(grants.permissions_json,JSON_QUOTE('job.refunds'))=1))))
+ THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='refunds_approval_requires_active_super_admin'; END IF; END$$
+DELIMITER ;

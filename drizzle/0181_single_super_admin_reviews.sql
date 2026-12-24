@@ -159,5 +159,37 @@ CREATE TRIGGER refund_execution_packet_required BEFORE UPDATE ON refunds WHEN NE
   AND (NEW.status<>'paid' OR p.amount_paisa=0 OR p.bank_at IS NOT NULL AND p.transaction_identity_hash IS NOT NULL AND length(p.evidence_reference)>=8))
  THEN RAISE(ABORT,'refund_requires_actual_execution_packet') END;
 END;
+
+--> statement-breakpoint
+-- The same reviewer can approve a large refund only with the Refunds job and no personal interest, or as an active Super Admin.
+DROP TRIGGER refunds_single_sa_insert;
+--> statement-breakpoint
+CREATE TRIGGER refunds_single_sa_insert BEFORE INSERT ON refunds FOR EACH ROW WHEN NEW.high_value_approved_by=NEW.approved_by AND NOT EXISTS(
+      SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
+      WHERE HEX(u.id)=HEX(NEW.high_value_approved_by) AND HEX(u.status)=HEX('active') AND (
+        HEX(r.role)=HEX('super_admin') OR (
+          HEX(r.role)=HEX('admin') AND HEX(NEW.approved_by)=HEX(u.id)
+          AND EXISTS (SELECT 1 FROM orders source_order WHERE source_order.id=NEW.order_id AND source_order.customer_id<>u.id)
+          AND NOT EXISTS (SELECT 1 FROM return_requests rr WHERE rr.id=NEW.return_request_id AND rr.requested_by=u.id)
+          AND NOT EXISTS (SELECT 1 FROM order_items line JOIN seller_profiles shop ON shop.id=line.seller_id
+            WHERE line.order_id=NEW.order_id AND shop.user_id=u.id)
+          AND EXISTS (SELECT 1 FROM staff_permission_profiles grants WHERE HEX(grants.user_id)=HEX(u.id)
+            AND json_valid(grants.permissions_json) AND json_type(grants.permissions_json)='array' AND EXISTS (SELECT 1 FROM json_each(grants.permissions_json) job WHERE job.value='job.refunds')))))
+ BEGIN SELECT RAISE(ABORT,'refunds_approval_requires_active_super_admin'); END;
+--> statement-breakpoint
+DROP TRIGGER refunds_single_sa_update;
+--> statement-breakpoint
+CREATE TRIGGER refunds_single_sa_update BEFORE UPDATE ON refunds FOR EACH ROW WHEN (NEW.high_value_approved_by IS NOT OLD.high_value_approved_by OR NEW.approved_by IS NOT OLD.approved_by OR (NEW.status='approved' AND OLD.status<>'approved')) AND NEW.high_value_approved_by=NEW.approved_by AND NOT EXISTS(
+      SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
+      WHERE HEX(u.id)=HEX(NEW.high_value_approved_by) AND HEX(u.status)=HEX('active') AND (
+        HEX(r.role)=HEX('super_admin') OR (
+          HEX(r.role)=HEX('admin') AND HEX(NEW.approved_by)=HEX(u.id)
+          AND EXISTS (SELECT 1 FROM orders source_order WHERE source_order.id=NEW.order_id AND source_order.customer_id<>u.id)
+          AND NOT EXISTS (SELECT 1 FROM return_requests rr WHERE rr.id=NEW.return_request_id AND rr.requested_by=u.id)
+          AND NOT EXISTS (SELECT 1 FROM order_items line JOIN seller_profiles shop ON shop.id=line.seller_id
+            WHERE line.order_id=NEW.order_id AND shop.user_id=u.id)
+          AND EXISTS (SELECT 1 FROM staff_permission_profiles grants WHERE HEX(grants.user_id)=HEX(u.id)
+            AND json_valid(grants.permissions_json) AND json_type(grants.permissions_json)='array' AND EXISTS (SELECT 1 FROM json_each(grants.permissions_json) job WHERE job.value='job.refunds')))))
+ BEGIN SELECT RAISE(ABORT,'refunds_approval_requires_active_super_admin'); END;
 --> statement-breakpoint
 PRAGMA foreign_key_check;

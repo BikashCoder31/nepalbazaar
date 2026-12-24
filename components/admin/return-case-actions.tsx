@@ -29,6 +29,8 @@ type Props = {
   deliveryEntitlement?:{kind:string;amountPaisa:number|null};
   pricingEntitlement?: ReturnCaseDetail['pricingEntitlement'];
   canApproveStandard?: boolean;
+  canApproveLarge?: boolean;
+  ownCase?: boolean;
   companyOwned?: boolean;
   variationCheck?: { sellerResponded: boolean };
   handling?: { inspected: number; waived: number; restocked: number; deliveredReference?: string | null; delivered: boolean } | null;
@@ -95,7 +97,7 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
   ].includes(props.status);
   const highValue =
     props.status === 'pending_high_value_approval' &&
-    props.role === 'super_admin';
+    !props.ownCase && (props.role === 'super_admin' || props.canApproveLarge);
   const operations = props.canApproveStandard ? availableOperations(
     props.status,
     props.outcome,
@@ -246,7 +248,8 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
     return <div className="space-y-2 text-sm leading-6">
       <h2 className="text-lg font-bold">{closed?'Return closed':'Next step'}</h2>
       <p>{closed ? 'You can still check the messages and saved answers.'
-        : props.status==='pending_high_value_approval' ? 'A Super Admin must review this refund before it can go ahead.'
+        : props.ownCase ? 'Ask a Super Admin to check your own shop, order or return.'
+        : props.status==='pending_high_value_approval' ? 'A Super Admin or a staff member with the Refunds job can check this amount.'
         : !props.canApproveStandard ? 'Ask a staff member with refund approval access to review the request.'
         : props.outcome==='refund' ? 'Check the refund record before making any payment. Staff must also record what happened to each item.'
         : 'Staff who manage orders need to record the next return step.'}</p>

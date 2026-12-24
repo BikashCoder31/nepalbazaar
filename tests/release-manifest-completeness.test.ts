@@ -254,7 +254,14 @@ void test('historical release generation covers its maintained non-reset SQL inv
           continue;
         }
         if (index === 16) {
-          assert.equal(Object.keys(entry.requiredTriggerShapes).length, 13);
+          assert.equal(Object.keys(entry.requiredTriggerShapes).length, 15);
+          for(const event of ['INSERT','UPDATE']){
+            const name='refunds_single_sa_'+event.toLowerCase();
+            assert.deepEqual(entry.requiredTriggerShapes[name],{timing:'BEFORE',event,table:'refunds'});
+            const sql=entry.requiredExactTriggerDefinitions[name];
+            for(const required of ['job.refunds','source_order.customer_id<>u.id','rr.requested_by=u.id','shop.user_id=u.id'])
+              assert.ok(sql.includes(required),required);
+          }
           assert.deepEqual(entry.requiredTriggerShapes.refund_execution_packet_required, { timing:'BEFORE', event:'UPDATE', table:'refunds' });
           const paymentRule=entry.requiredExactTriggerDefinitions.refund_execution_packet_required;
           assert.match(paymentRule,/job\.refunds/);

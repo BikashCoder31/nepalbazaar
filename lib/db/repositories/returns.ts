@@ -536,6 +536,7 @@ export interface ReturnCaseDetail extends ReturnCaseRow {
   customerEmail?: string;
   customerPhone?: string;
   sellerId?: string;
+  isOwnCase?: number;
   itemQuantity?: number;
   lineTotalPaisa?: number;
   taxPaisa?: number;
@@ -988,10 +989,14 @@ export async function listReturnsForOperations(
 export async function getOperationsReturnDetail(
   database: D1Database,
   returnRequestId: string,
+  staffId?: string,
 ): Promise<ReturnCaseDetail | null> {
   const row = await database
     .prepare(
       `SELECT base.*, orders.customer_email AS customerEmail,
+        CASE WHEN orders.customer_id=? OR return_requests.requested_by=? OR EXISTS(
+          SELECT 1 FROM seller_profiles sp WHERE sp.id=order_items.seller_id AND sp.user_id=?
+        ) THEN 1 ELSE 0 END AS isOwnCase,
         orders.customer_phone AS customerPhone, order_items.seller_id AS sellerId,
         ${companyOwnedItemSql('order_items')} AS companyOwned,
         order_items.quantity AS itemQuantity,
@@ -1009,7 +1014,7 @@ export async function getOperationsReturnDetail(
        LEFT JOIN refunds ON refunds.return_request_id = return_requests.id
        WHERE base.id = ? LIMIT 1`,
     )
-    .bind(returnRequestId)
+    .bind(staffId??null,staffId??null,staffId??null,returnRequestId)
     .first<
       ReturnCaseRow &
         Omit<ReturnCaseDetail, keyof ReturnCaseRow | 'events' | 'evidence'> & {pricingOrderId:string}
@@ -1102,6 +1107,7 @@ export async function reviewReturnAsAdmin(
     throw new ReturnConflictError('Return form context is invalid.');
   const authority = await staffMutationGuard(database, options.actorId,
     'refund.approve.standard', ReturnConflictError, options.actorRole);
+  const canApproveLarge = authority.role==='super_admin' || authority.permissions?.includes('job.refunds');
   const decisionEvidenceReference=options.decisionEvidenceReference?.trim();
   const catalogDigest = await digestFormRequest({ caseId: options.returnRequestId,
     actorId: options.actorId, actorRole: options.actorRole, action: options.action, note: options.note,
@@ -1120,6 +1126,7 @@ export async function reviewReturnAsAdmin(
       `SELECT return_requests.status, return_requests.reason AS caseReason,return_requests.requested_by AS requestedBy,
         return_requests.quantity, return_requests.policy_snapshot_json AS policySnapshotJson,
         orders.id AS orderId, orders.customer_id AS customerId,
+        (SELECT sp.user_id FROM seller_profiles sp WHERE sp.id=order_items.seller_id) AS sellerOwner,
         COALESCE(orders.current_delivery_paisa,orders.delivery_charge_paisa)
           + CASE WHEN orders.promo_discount_paisa>0 AND orders.current_delivery_paisa IS NOT NULL
             THEN COALESCE((SELECT SUM(r.delivery_amount_paisa) FROM refunds r WHERE r.order_id=orders.id AND r.status='paid'),0)
@@ -1142,6 +1149,7 @@ export async function reviewReturnAsAdmin(
       status: string;
       requestedBy: string | null;
       caseReason:string;
+      sellerOwner:string|null;
       customerId: string | null;
       quantity: number;
       policySnapshotJson: string;
@@ -1166,6 +1174,10 @@ export async function reviewReturnAsAdmin(
       'This return request is no longer awaiting an investigation decision.',
     );
   }
+  const ownShop=current.sellerOwner===options.actorId;
+  if(ownShop && authority.role!=='super_admin')throw new ReturnConflictError('Ask a Super Admin to check a return for your own shop.');
+  const ownership={...(ownShop?{ownShop:true}:{}),...(current.customerId===options.actorId?{ownOrder:true}:{}),
+    ...(current.requestedBy===options.actorId?{ownRequest:true}:{})};
   const approvesOwnRefund = authority.role === 'super_admin' &&
     (current.customerId === options.actorId || current.requestedBy === options.actorId);
   if (!approvesOwnRefund && (current.requestedBy === options.actorId || current.customerId === options.actorId)) {
@@ -1317,7 +1329,7 @@ export async function reviewReturnAsAdmin(
       }
       const policy = parseReturnPolicySnapshot(current.policySnapshotJson);
       isHighValue = amountPaisa >= policy.highValueRefundThresholdPaisa;
-      toStatus = isHighValue && authority.role!=='super_admin' ? 'pending_high_value_approval' : 'approved';
+      toStatus = isHighValue && !canApproveLarge ? 'pending_high_value_approval' : 'approved';
       refundStatus = toStatus;
       refundId = crypto.randomUUID();
       refundCredit = pricedRefund ?? await splitCreditRefund(
@@ -1404,7 +1416,7 @@ export async function reviewReturnAsAdmin(
           deliveryRefundPaisa,
           options.note,
           options.actorId,
-          isHighValue && authority.role==='super_admin'?options.actorId:null,
+          isHighValue && canApproveLarge?options.actorId:null,
           options.responsibility,
           isHighValue ? 1 : 0,
           options.requestId,
@@ -1477,7 +1489,8 @@ export async function reviewReturnAsAdmin(
         JSON.stringify({ status: current.status }),
         JSON.stringify({
           status: toStatus,
-          highValueApprovedBy:isHighValue && authority.role==='super_admin'?options.actorId:null,
+          ...ownership,
+          highValueApprovedBy:isHighValue && canApproveLarge?options.actorId:null,
           outcome: options.outcome,
           responsibility: options.responsibility,
           ...(pricedRefund?.usesVariantPricing?{pricingPolicyVersion:'saved_variant_return_v1',decisionEvidenceReference,
@@ -1510,13 +1523,14 @@ export async function reviewReturnAsAdmin(
   statements.push(database.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM return_requests c
     JOIN order_items i ON i.id=c.order_item_id JOIN orders o ON o.id=i.order_id
     WHERE c.id=? AND c.operation_request_id=? AND c.status=? AND c.reviewed_by=? AND o.id=?
+      AND COALESCE(HEX((SELECT sp.user_id FROM seller_profiles sp WHERE sp.id=i.seller_id)),'')=COALESCE(HEX(?),'')
       AND COALESCE(HEX(c.requested_by),'')=COALESCE(HEX(?),'')
       AND COALESCE(HEX(o.customer_id),'')=COALESCE(HEX(?),'')
       AND (?=1 OR ((c.requested_by IS NULL OR c.requested_by<>c.reviewed_by)
         AND (o.customer_id IS NULL OR o.customer_id<>c.reviewed_by)))) THEN 1
     ELSE json_extract('stale-initial-return-review','$') END`)
     .bind(options.returnRequestId,options.requestId,toStatus,options.actorId,current.orderId,
-      current.requestedBy,current.customerId,Number(approvesOwnRefund)));
+      current.sellerOwner,current.requestedBy,current.customerId,Number(approvesOwnRefund)));
   const results = await database.batch(statements);
   if ((results[0].meta.changes ?? 0) !== 1)
     throw new ReturnConflictError(
@@ -1556,6 +1570,7 @@ export async function decideHighValueRefund(
     .prepare(
       `SELECT return_requests.status, return_requests.requested_by AS requestedBy, orders.id AS orderId,
         orders.customer_id AS customerId, orders.delivery_rate_snapshot_json AS deliverySnapshot, refunds.id AS refundId,
+        (SELECT sp.user_id FROM seller_profiles sp WHERE sp.id=order_items.seller_id) AS sellerOwner,
         refunds.approved_by AS approvedBy FROM return_requests
        INNER JOIN order_items ON order_items.id=return_requests.order_item_id
        INNER JOIN orders ON orders.id=order_items.order_id
@@ -1564,11 +1579,15 @@ export async function decideHighValueRefund(
        LIMIT 1`,
     )
     .bind(options.returnRequestId)
-    .first<{ status: string; refundId: string; approvedBy: string | null; requestedBy:string|null; customerId:string|null; orderId:string; deliverySnapshot:string|null }>();
+    .first<{ status: string; refundId: string; sellerOwner:string|null; approvedBy: string | null; requestedBy:string|null; customerId:string|null; orderId:string; deliverySnapshot:string|null }>();
   if (!current || current.status !== 'pending_high_value_approval')
     throw new ReturnConflictError(
-      'This refund is not awaiting Super Admin approval.',
+      'This refund is no longer waiting for approval.',
     );
+  const ownShop=current.sellerOwner===options.actorId;
+  if(ownShop && authority.role!=='super_admin')throw new ReturnConflictError('Ask a Super Admin to check a return for your own shop.');
+  const ownership={...(ownShop?{ownShop:true}:{}),...(current.customerId===options.actorId?{ownOrder:true}:{}),
+    ...(current.requestedBy===options.actorId?{ownRequest:true}:{})};
   const approvesOwnRefund = authority.role === 'super_admin' &&
     (current.customerId === options.actorId || current.requestedBy === options.actorId);
   if(!approvesOwnRefund && (current.requestedBy===options.actorId || current.customerId===options.actorId))
@@ -1617,7 +1636,7 @@ export async function decideHighValueRefund(
           id, return_request_id, from_status, to_status, action, actor_id,
           actor_type, public_message_en, public_message_ne, internal_note,
           request_id, created_at
-        ) SELECT ?, id, 'pending_high_value_approval', ?, ?, ?, 'super_admin',
+        ) SELECT ?, id, 'pending_high_value_approval', ?, ?, ?, ?,
           ?, ?, ?, ?, ? FROM return_requests WHERE id = ? AND operation_request_id = ?`,
       )
       .bind(
@@ -1625,6 +1644,7 @@ export async function decideHighValueRefund(
         toStatus,
         options.approve ? 'high_value_approved' : 'high_value_rejected',
         options.actorId,
+        authority.role,
         options.publicMessageEn,
         options.publicMessageNe,
         options.note,
@@ -1650,7 +1670,7 @@ export async function decideHighValueRefund(
         current.refundId,
         options.note,
         JSON.stringify({ status: 'pending_high_value_approval' }),
-        JSON.stringify({ status: refundStatus, ...(catalogDigest ? { catalogDigest } : {}) }),
+        JSON.stringify({ status: refundStatus, ...ownership, ...(catalogDigest ? { catalogDigest } : {}) }),
         options.requestId,
         options.now,
         current.refundId,
@@ -1671,12 +1691,13 @@ export async function decideHighValueRefund(
     database.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM return_requests c
       JOIN order_items i ON i.id=c.order_item_id JOIN orders o ON o.id=i.order_id
       WHERE c.id=? AND o.id=?
-        AND COALESCE(HEX(c.requested_by),'')=COALESCE(HEX(?),'')
+        AND COALESCE(HEX((SELECT sp.user_id FROM seller_profiles sp WHERE sp.id=i.seller_id)),'')=COALESCE(HEX(?),'')
+      AND COALESCE(HEX(c.requested_by),'')=COALESCE(HEX(?),'')
         AND COALESCE(HEX(o.customer_id),'')=COALESCE(HEX(?),'')
         AND (?=1 OR ((c.requested_by IS NULL OR c.requested_by<>?)
           AND (o.customer_id IS NULL OR o.customer_id<>?))))
       THEN 1 ELSE json_extract('stale-high-value-return-owner','$') END`)
-      .bind(options.returnRequestId,current.orderId,current.requestedBy,current.customerId,
+      .bind(options.returnRequestId,current.orderId,current.sellerOwner,current.requestedBy,current.customerId,
         Number(approvesOwnRefund),options.actorId,options.actorId),
     ...returnFormStatements(database, options, toStatus, refundStatus),
     ...(authority?.statements ?? []),
