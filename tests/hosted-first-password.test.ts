@@ -9,7 +9,7 @@ import { securityDatabase } from './helpers/security-database';
 
 const origin = 'https://staging.example.test';
 const email = 'owner@example.test';
-const fixture = securityDatabase();
+const fixture = securityDatabase({ accountHistory: true });
 let initialized = false;
 let unavailable = false;
 let delivered = '';

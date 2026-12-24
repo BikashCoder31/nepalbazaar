@@ -15,7 +15,7 @@ const key = Buffer.alloc(32, 42).toString('base64url'),
   now = 1900000000000,
   session = 'a'.repeat(64);
 async function fixture() {
-  const f = securityDatabase();
+  const f = securityDatabase({ accountHistory: true });
   f.sqlite.exec(
     "INSERT INTO users VALUES('owner','owner','owner@example.test','Owner','active',0),('admin','admin','admin@example.test','Admin','active',0); INSERT INTO user_roles VALUES('owner','super_admin'),('admin','admin')",
   );

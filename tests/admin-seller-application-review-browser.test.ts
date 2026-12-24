@@ -16,12 +16,13 @@ import { optionalRegistrationInput } from '../lib/sellers/registration-intake';
 
 declare global {
   var sellerReviewFixtureDb: D1Database;
+  var sellerReviewRecipients: string[];
   var sellerReviewElement: typeof React.createElement;
 }
 globalThis.sellerReviewElement = React.createElement;
 registerHooks({resolve(specifier,context,next) {
   const stubs: Record<string,string> = {
-    'cloudflare:workers':'export const env={get DB(){return globalThis.sellerReviewFixtureDb},HASTABAZAAR_RUNTIME_ENV:"test"}',
+    'cloudflare:workers':'export const env={get DB(){return globalThis.sellerReviewFixtureDb},HASTABAZAAR_RUNTIME_ENV:"test",EMAIL:{configured:true,async send(message){globalThis.sellerReviewRecipients.push(message.to)}}}',
     'next/link':'export default function Link({children,prefetch,scroll,...props}){return globalThis.sellerReviewElement("a",props,children)}',
     'next/image':'export default function Image(props){return globalThis.sellerReviewElement("img",props)}',
     'next/navigation':'export function useRouter(){return {refresh(){}}} export function notFound(){throw Error("Missing application")} export function usePathname(){return "/admin/sellers"} export function useSearchParams(){return new URLSearchParams()} export function redirect(){throw Error("Unexpected redirect")}',
@@ -207,11 +208,14 @@ void test('seller review opens with the submitted evidence and saves decisions f
         await editor.getByRole('checkbox').check();
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
         if(process.env.HB_SELLER_REVIEW_SCREENSHOTS) await editor.screenshot({path:resolve(process.env.HB_SELLER_REVIEW_SCREENSHOTS,'edit-'+width+'.png')});
+        globalThis.sellerReviewRecipients=[];
         const editResult=page.waitForResponse(response=>response.url().endsWith('/public-profile'));
         await editor.getByRole('button',{name:'Save seller changes'}).click();
         const result=await editResult;
         assert.equal(result.status(),200,await result.text());
         await page.getByText(/Saved. The seller/).waitFor();
+        assert.ok(globalThis.sellerReviewRecipients.includes(id+'-owner@local.hastabazaar.test'));
+        assert.ok(globalThis.sellerReviewRecipients.includes('support@local.hastabazaar.test'));
         if(id==='new-maker') {
           await decide('Approve for activation',409);
           await checkApplications(3);
