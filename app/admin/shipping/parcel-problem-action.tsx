@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, useSyncExternalStore, type SubmitEvent } from 'react';
 import { useDenyStaffReview } from '@/components/admin/staff-review-access-boundary';
@@ -129,8 +130,8 @@ export function ParcelProblemAction({ actorId, orderId, jobId, version, returnin
       {!catalog.canSubmit ? <output className="block text-sm text-[#46536F]">{catalog.message || 'Loading the parcel action form…'}</output> : null}
       {attemptPresent ? <div className="space-y-1 text-sm">
         <p>A prior parcel action may have succeeded. Retry only with the same details.</p>
-        <button type="button" disabled={busy} className="min-h-11 underline underline-offset-4" onClick={() => {
-          if (!window.confirm('A parcel action may already have succeeded. Check the parcel first. Start a new request reference?')) return;
+        <button type="button" disabled={busy} className="min-h-11 underline underline-offset-4" onClick={async () => {
+          if (!(await askBeforeChange('A parcel action may already have succeeded. Check the parcel first. Start a new request reference?'))) return;
           clearSessionAttempt(attemptKey);
           fingerprint.current = null;
           setAttemptRevision((revision) => revision + 1);

@@ -74,7 +74,7 @@ export function RefundDestinationForm({ row, actorId }: { row: Row; actorId: str
         <p className="sm:col-span-2">We need the branch and proof of ownership to check this bank transfer.</p>
         <label>Branch<input name="branch" className={field} required minLength={2} maxLength={160} autoComplete="off"/></label>
         <div className="sm:col-span-2">
-          {proof && <p role="status">Proof selected</p>}
+          {proof && <output>Proof selected</output>}
           <details><summary className="min-h-12 cursor-pointer py-3 underline">Already have a code for your proof?</summary>
             <label>File code<input className={field} autoComplete="off" value={proof} onChange={e=>setProof(e.target.value)}/></label>
           </details>

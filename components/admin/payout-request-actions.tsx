@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
@@ -116,7 +117,7 @@ function PayoutRequestActionScope({ id, actorId, role = 'admin', approvalAmount,
         </p>
       ) : null}
       {fieldError?<p role="alert" className="mt-2 text-sm text-destructive">{fieldError}</p>:null}
-      {retryPending?<div className="mt-3 space-y-2 text-sm"><p>A previous decision may have succeeded. Check the payout request before another attempt.</p><Button type="button" variant="outline" disabled={pending} onClick={()=>void checkOriginal()}>Check original saved outcome</Button>{retained?<Button type="button" variant="outline" disabled={pending} onClick={()=>retained?void save(retained):undefined}>Retry unchanged decision</Button>:null}<Button type="button" variant="outline" disabled={pending} onClick={()=>{if(!window.confirm('Starting a new attempt may duplicate a prior successful action. Check the payout request first. Continue?'))return;clearSessionAttempt(attemptKey);setRetryPending(false);setError('');if(catalog.status==='stale')catalog.refresh();}}>Start a new attempt</Button></div>:null}
+      {retryPending?<div className="mt-3 space-y-2 text-sm"><p>A previous decision may have succeeded. Check the payout request before another attempt.</p><Button type="button" variant="outline" disabled={pending} onClick={()=>void checkOriginal()}>Check original saved outcome</Button>{retained?<Button type="button" variant="outline" disabled={pending} onClick={()=>retained?void save(retained):undefined}>Retry unchanged decision</Button>:null}<Button type="button" variant="outline" disabled={pending} onClick={async ()=>{if(!(await askBeforeChange('Starting a new attempt may duplicate a prior successful action. Check the payout request first. Continue?')))return;clearSessionAttempt(attemptKey);setRetryPending(false);setError('');if(catalog.status==='stale')catalog.refresh();}}>Start a new attempt</Button></div>:null}
     </form>
   );
   if (!approvalAmount) return form;

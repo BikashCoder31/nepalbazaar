@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { formatPaisaExact as money } from '@/lib/marketplace/money-display';
 import { FormGuide } from '@/components/forms/form-guide';
 import Link from 'next/link';
@@ -464,7 +465,7 @@ function ParcelForm({
       {!catalog.canSubmit ? <output aria-live="polite" className="sm:col-span-2 text-sm">{catalog.message || 'Form configuration is loading.'}</output> : null}
       {attemptPresent ? <p className="sm:col-span-2 text-xs text-muted-foreground">A prior parcel action may have succeeded. Retry only identical details, or check the parcel before starting a new attempt.</p> : null}
       {attemptPresent ? <button type="button" disabled={busy} className="min-h-11 rounded border p-2 text-sm"
-        onClick={() => { if (window.confirm('A parcel action may already have succeeded. Check the parcel first. Start a new request reference?')) {
+        onClick={async () => { if ((await askBeforeChange('A parcel action may already have succeeded. Check the parcel first. Start a new request reference?'))) {
           clearSessionAttempt(attemptKey); setAttemptRevision((revision) => revision + 1); fingerprint.current = null; setLocalError('');
           if (catalog.status === 'stale') catalog.refresh();
         } }}>Start a new attempt</button> : null}

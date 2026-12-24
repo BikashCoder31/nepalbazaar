@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
@@ -153,8 +154,8 @@ export function ReviewModerationActions({
     </fieldset>
     {!pending && !Object.keys(fieldErrors).length && Object.entries(attempts).filter(([, present]) => present).map(([action]) => <div key={action} className="mt-3 space-y-2 text-sm">
       <p>Your earlier choice to {action} this {item} may have gone through. Check the record before trying again.</p>
-      <Button type="button" size="workspace" variant="outline" disabled={pending} onClick={() => {
-        if (!window.confirm('Your earlier decision may be saved. Have you checked the record and ruled out a duplicate?')) return;
+      <Button type="button" size="workspace" variant="outline" disabled={pending} onClick={async () => {
+        if (!(await askBeforeChange('Your earlier decision may be saved. Have you checked the record and ruled out a duplicate?'))) return;
         clearSessionAttempt(keyFor(action));
         updateAttemptNotice((current) => current + 1);
         setError('');

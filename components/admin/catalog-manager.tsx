@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -686,7 +687,7 @@ function TaxonomySection({
           <form
             data-form-id="staff.catalog"
             key={active.id || 'new'}
-            onSubmit={(event) => {
+            onSubmit={async (event) => {
               event.preventDefault();
               if (
                 pending ||
@@ -731,9 +732,9 @@ function TaxonomySection({
                 (!isSuperAdmin ||
                   !editing ||
                   removalBlock ||
-                  !window.confirm(
+                  !(await askBeforeChange(
                     `Remove ${editing.nameEn} from the catalogue? Existing product links will be kept in history.`,
-                  ))
+                  )))
               )
                 return;
               void save(
@@ -994,11 +995,11 @@ function TaxonomySection({
                   type="button"
                   variant="outline"
                   disabled={pending || imageBusy || refreshing}
-                  onClick={() => {
+                  onClick={async () => {
                     if (
-                      !window.confirm(
+                      !(await askBeforeChange(
                         'Starting a new attempt may duplicate a prior successful action. Check the catalogue entry first. Continue?',
-                      )
+                      ))
                     )
                       return;
                     clearSessionAttempt(attemptKey);

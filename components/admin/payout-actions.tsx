@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import { useEffect, useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -165,8 +166,8 @@ export function PreparePayoutButton({
               {error}
             </p>
           ) : null}
-          {retry ? <div className="space-y-2 text-xs text-muted-foreground"><p>A payout preparation may already have succeeded. Check its history before retrying. Changed details keep the same request reference and may conflict.</p><Button type="button" variant="outline" disabled={pending} onClick={() => {
-            if (!window.confirm('A prior payout preparation may already have succeeded. Check the payout first. Starting a new attempt may duplicate it. Continue?')) return;
+          {retry ? <div className="space-y-2 text-xs text-muted-foreground"><p>A payout preparation may already have succeeded. Check its history before retrying. Changed details keep the same request reference and may conflict.</p><Button type="button" variant="outline" disabled={pending} onClick={async () => {
+            if (!(await askBeforeChange('A prior payout preparation may already have succeeded. Check the payout first. Starting a new attempt may duplicate it. Continue?'))) return;
             clearSessionAttempt(attemptKey); setRetry(false); setError('');
             if (catalog.status === 'stale') catalog.refresh();
           }}>Start a new attempt</Button></div> : null}
@@ -352,8 +353,8 @@ export function PayoutWorkflowActions({
               {error}
             </p>
           ) : null}
-          {retry ? <div className="space-y-2 text-xs text-muted-foreground"><p>A payout action may already have succeeded. Check the payout before retrying. Changed details keep the same request reference and may conflict.</p><Button type="button" variant="outline" disabled={pending} onClick={() => {
-            if (!window.confirm('A prior payout action may already have succeeded. Check the payout first. Starting a new attempt may duplicate it. Continue?')) return;
+          {retry ? <div className="space-y-2 text-xs text-muted-foreground"><p>A payout action may already have succeeded. Check the payout before retrying. Changed details keep the same request reference and may conflict.</p><Button type="button" variant="outline" disabled={pending} onClick={async () => {
+            if (!(await askBeforeChange('A prior payout action may already have succeeded. Check the payout first. Starting a new attempt may duplicate it. Continue?'))) return;
             clearSessionAttempt(attemptKey); setRetry(false); setError('');
             if (catalog.status === 'stale') catalog.refresh();
           }}>Start a new attempt</Button></div> : null}

@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { Button } from '@/components/ui/button';
 import { FormGuide } from '@/components/forms/form-guide';
 import { useEffect, useState } from 'react';
@@ -34,8 +35,8 @@ export function ReviewReplyForm({
     const timeout = window.setTimeout(() => setHasPendingAttempt(hasSessionAttempt(attemptKey)), 0);
     return () => window.clearTimeout(timeout);
   }, [attemptKey]);
-  function resetAttempt() {
-    if (!window.confirm('A previous reply may already have been saved. Check your reply history first. Starting a new attempt can create a duplicate reply. Start a new review reply attempt anyway?')) return;
+  async function resetAttempt() {
+    if (!(await askBeforeChange('A previous reply may already have been saved. Check your reply history first. Starting a new attempt can create a duplicate reply. Start a new review reply attempt anyway?'))) return;
     try { sessionStorage.removeItem(attemptKey); }
     catch { setMessage('Browser session storage is unavailable. Please enable it before submitting.'); return; }
     setHasPendingAttempt(false);

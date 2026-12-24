@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import {registrationAddressIssue, type AddressIssue} from '@/lib/sellers/registration-address';
 import {acceptedRegistrationTerms} from '@/lib/sellers/registration-consent';
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
@@ -173,7 +174,7 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
     const returns = formRef.current?.elements.namedItem('returnAddress');
     return pickup instanceof HTMLInputElement && returns instanceof HTMLInputElement ? { pickup, returns } : null;
   }
-  function toggleSameAddress(checked: boolean) {
+  async function toggleSameAddress(checked: boolean) {
     if (!isCurrent() || !draft.canEdit) return;
     const controls = addressControls();
     if (!controls) return;
@@ -183,7 +184,7 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
       const differentText = !useReturn && returns.value.trim() && pickup.value.trim() !== returns.value.trim();
       const differentPin = returnPin && pickupPin && JSON.stringify(returnPin) !== JSON.stringify(pickupPin);
       if ((differentText || differentPin || (useReturn && pickupPin && !returnPin))
-        && !window.confirm(`Use this ${useReturn ? 'return' : 'pickup'} address for both trips?\n\n${useReturn ? returns.value : pickup.value}\n\nThis also replaces the other map pin. Choose Cancel to keep both addresses.`)) return;
+        && !(await askBeforeChange(`Use this ${useReturn ? 'return' : 'pickup'} address for both trips?\n\n${useReturn ? returns.value : pickup.value}\n\nThis also replaces the other map pin. Choose Cancel to keep both addresses.`))) return;
       setSeparateReturn({text: returns.value, pin: returnPin});
       if (useReturn) pickup.value = returns.value;
       if (useReturn || (!pickupPin && !differentText)) setPickupPin(returnPin);
@@ -697,7 +698,7 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
                       </label>
                       {saved ? <p className="mt-1.5 break-words text-[#465573]">Saved: {saved}. {locked ? 'Verified evidence is locked. Use its change request below.' : 'Choose a file to replace it.'}</p> : null}
                       {draft.draft?.files[document.field] ? <Button type="button" className="mt-1 min-h-11" variant={workspace ? 'workspace-destructive' : 'ghost'}
-                        onClick={() => { if (!workspace || window.confirm('Remove this file from your saved draft?')) draft.removeFile(document.field); }}>Remove saved draft file</Button> : null}
+                        onClick={async () => { if (!workspace || (await askBeforeChange('Remove this file from your saved draft?'))) draft.removeFile(document.field); }}>Remove saved draft file</Button> : null}
                     </div>
                   );
                 })}

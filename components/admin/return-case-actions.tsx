@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import {ACTOR_INTENT_HEADER} from '@/lib/http/actor-intent';
 
 import { FormGuide } from '@/components/forms/form-guide';
@@ -460,8 +461,8 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
         </p>
       ) : null}
       {failedAttemptKey ? <Button type="button" variant="outline" disabled={pending}
-        onClick={() => {
-          if (!window.confirm('The change may already be saved. Check the case history to avoid saving it twice. Start again?')) return;
+        onClick={async () => {
+          if (!(await askBeforeChange('The change may already be saved. Check the case history to avoid saving it twice. Start again?'))) return;
           clearSessionAttempt(failedAttemptKey);
           if (catalog.status === 'stale') catalog.refresh();
           setFailedAttemptKey(null);

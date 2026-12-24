@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
@@ -298,7 +299,7 @@ export function SellerReviewActions({
         A prior review attempt may have succeeded. Retry only the same action and answers, or check its outcome before starting a new attempt.
       </p> : null}
       {attemptPresent ? <Button type="button" variant="outline" disabled={pending}
-        onClick={() => { if (window.confirm('A prior review may have succeeded. Check its outcome first. Start a new request reference?')) {
+        onClick={async () => { if ((await askBeforeChange('A prior review may have succeeded. Check its outcome first. Start a new request reference?'))) {
           clearSessionAttempt(attemptKey); fingerprint.current = null; setAttemptRevision((revision) => revision + 1); setError('');
           if (catalog.status === 'stale') catalog.refresh();
         } }}>Start a new attempt</Button> : null}

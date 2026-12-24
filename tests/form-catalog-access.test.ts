@@ -432,11 +432,11 @@ void test('mounted access export can start a fresh attempt after an audited-ID c
     assert.equal(requestIds.length, 2);
     assert.equal(requestIds[1], requestIds[0], 'a generic conflict keeps the uncertain request ID');
     const reset = page.getByRole('button', { name: 'Start a new download attempt' });
-    await page.evaluate(() => { window.confirm = () => false; });
-    await reset.click();
+await reset.click();
+    await page.getByRole('dialog').getByRole('button',{name:'Go back',exact:true}).click();
     assert.equal(requestIds.length, 2, 'canceling the duplicate-risk reset sends no request');
-    await page.evaluate(() => { window.confirm = () => true; });
-    await reset.click();
+await reset.click();
+    await page.getByRole('dialog').getByRole('button',{name:'Start new attempt',exact:true}).click();
     const downloadReady = page.waitForEvent('download');
     await button.click();
     const download = await downloadReady;

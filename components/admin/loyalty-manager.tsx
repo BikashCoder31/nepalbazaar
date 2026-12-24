@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import {useCommercialScope,CommercialRecovery} from '@/components/admin/commercial-recovery';
 import {FinanceAccessNotice} from '@/components/admin/finance-access-notice';
 
@@ -566,12 +567,12 @@ function AuthorizedLoyaltyManager({
         );
       if (
         action !== 'draft' &&
-        !window.confirm(
+        !(await askBeforeChange(
           action === 'publish'
             ? 'Publish the saved immutable draft? A future start keeps current rules until its Nepal-time start. Publishing does not include unsaved edits.'
             :action==='cancel_schedule'?'Cancel the scheduled change? Current rules will keep their existing pause, dates and limits. Existing points remain redeemable.'
             : 'Pause new daily earning? Existing points remain redeemable.',
-        )
+        ))
       )
         return;
       const reference = getOrCreateVersionedSessionAttempt(
@@ -698,12 +699,12 @@ function AuthorizedLoyaltyManager({
       if (alive.current && token === generation.current) setLoading(false);
     }
   }
-  function reset() {
+  async function reset() {
     if (
       pendingRef.current ||
-      !window.confirm(
+      !(await askBeforeChange(
         'The prior operation may already have succeeded. Check its result first. A new attempt can duplicate an operation. Start a new attempt?',
-      )
+      ))
     )
       return;
     try {
