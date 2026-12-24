@@ -61,6 +61,7 @@ import {
   getPaidManualReleaseReview,
   ManualPaymentError,
 } from '@/lib/payments/manual-receipts';
+import {StaffHelp} from '@/components/admin/staff-help';
 import { requireStaffPage } from '@/lib/auth/staff';
 import { requireDatabase } from '@/lib/db/d1';
 import { getOperationsOrderDetail } from '@/lib/db/repositories/fulfillment';
@@ -790,7 +791,7 @@ export default async function AdminOrderPage({
                         </li>
                       ))}
                     </ul>
-                  ) : <p className="mt-2 text-sm">Ask a Super Admin to check delivery details.</p>}
+                  ) : staff.role==='admin'?<StaffHelp key={id} actorId={staff.id} job={{path:'/admin/orders/'+id}} />:<p>Delivery details are unavailable.</p>}
                   <p className="mt-2 break-words text-sm text-muted-foreground">
                     Estimate: {order.estimatedMinDays}–{order.estimatedMaxDays}{' '}
                     days

@@ -1,5 +1,6 @@
 'use client';
 
+import {StaffHelp} from './staff-help';
 import { SellerChecklistRequest } from './seller-checklist-request';
 import { WorkStatus } from '@/components/ui/work-progress';
 import { ActivityLine } from './activity-controls';
@@ -380,6 +381,7 @@ export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, f
                     </> : (
                       <Link className="today-open-task" href={href} data-review-open>{task.action} <ArrowRight size={15} aria-hidden="true" /></Link>
                     )}
+                    {task.helpRequestId && <StaffHelp actorId={actorId} job={{finish:task.helpRequestId}} />}
                     {task.reminder && <SellerChecklistRequest actorId={actorId} {...task.reminder} label="Remind seller" />}
                     {task.assignment && !task.ownerId ? <button type="button" disabled={!canAssign} onClick={() => startAssignment([task.id])}>I’ll do it</button> : null}
                   </div>

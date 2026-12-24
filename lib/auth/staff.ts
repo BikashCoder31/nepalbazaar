@@ -270,6 +270,10 @@ export async function requireStaffPage(
 
   const allowed = permission === undefined ? [] : typeof permission === 'string' ? [permission] : permission;
   if (!staff || (permission !== undefined && !allowed.some(right => can(staff, right)))) {
+    if(staff?.role==='admin'&&returnTo.startsWith('/admin/')){
+      const job=returnTo.split(/[?#]/)[0];
+      redirect('/staff-access-denied?'+new URLSearchParams({job,staff:staff.id}).toString());
+    }
     redirect('/staff-access-denied');
   }
   // Invitation acceptance can promote an identity during this request. Run the

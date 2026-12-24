@@ -1,4 +1,5 @@
 'use client';
+import {StaffHelp} from './staff-help';
 import { askBeforeChange } from '@/components/ui/ask-before-change';
 import {ACTOR_INTENT_HEADER} from '@/lib/http/actor-intent';
 
@@ -253,6 +254,8 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
         : !props.canApproveStandard ? 'Ask a staff member with refund approval access to review the request.'
         : props.outcome==='refund' ? 'Check the refund record before making any payment. Staff must also record what happened to each item.'
         : 'Staff who manage orders need to record the next return step.'}</p>
+      {!closed && props.role==='admin' && (props.ownCase||!props.canApproveStandard||props.status==='pending_high_value_approval') ?
+        <StaffHelp key={props.id} actorId={props.actorId} job={{path:'/admin/cases/returns/'+props.id}} />:null}
       {!closed && props.canManageParcels ? <a href="#return-handling" className="inline-flex min-h-11 items-center font-semibold underline">Go to the return steps</a>:null}
     </div>;
   }

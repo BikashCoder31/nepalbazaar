@@ -1,4 +1,5 @@
 export const actionWords:Readonly<Record<string,string>>={
+  'staff.help.requested':'Asked a Super Admin for help','staff.help.finished':'Closed a help request',
   'staff.role.changed':'Changed the staff role','team.offboard_staff':'Removed staff access',
   'account.registered':'Created an account','account.email_verified':'Verified the email address','account.signed_in':'Signed in',
   'order.first_cod_confirmed':'Confirmed the cash order by phone','order.cod_no_answer':'Called the customer but got no answer',
