@@ -94,13 +94,22 @@ void test('seller review opens with the submitted evidence and saves decisions f
       import React from 'react';
       import { createRoot } from 'react-dom/client';
       import { SellerReviewActions } from './components/admin/seller-review-actions';
+      import { SellerReviewLabel, SellerReviewProgress } from './components/admin/seller-review-progress';
       import { SellerRequestedChanges } from './app/admin/sellers/[id]/seller-requested-changes';
       const box=document.querySelector('#seller-corrections');
       const editor=document.createElement('div');box.replaceWith(editor);
       createRoot(editor).render(<SellerRequestedChanges {...window.editProps}/>);
       const form=document.querySelector('#seller-decision form');
       const root=document.createElement('div');form.replaceWith(root);
-      createRoot(root).render(<SellerReviewActions {...window.reviewProps}/>);
+      const reviewRoot=createRoot(root);
+      window.showReview=props=>{
+        const status=props.status==='under_review'?'Under review':'Submitted';
+        reviewRoot.render(<SellerReviewProgress sellerId={props.sellerId} status={status}>
+          <span data-review-status><SellerReviewLabel status={status}/></span>
+          <SellerReviewActions {...props}/>
+        </SellerReviewProgress>);
+      };
+      window.showReview(window.reviewProps);
     `,loader:'tsx',resolveDir:process.cwd()},write:false,bundle:true,platform:'browser',
       define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'navigation',setup(builder){
         builder.onResolve({filter:/^next\/navigation$/},()=>({path:'router',namespace:'test'}));
@@ -192,11 +201,18 @@ void test('seller review opens with the submitted evidence and saves decisions f
         };
         await draw();
         await decide('Start review');
-        // The simulated router delays the new record until draw().
+        // Delay the server response so the reviewer can start typing.
         await page.getByLabel('Review note',{exact:true}).fill('Start with this note.');
         assert.equal(await page.getByRole('button',{name:'Start review'}).count(),0);
         assert.equal(await page.getByRole('button',{name:'Hold, ask to fix first'}).count(),0);
         await page.getByRole('button',{name:'Check again',exact:true}).waitFor();
+        const started = await record({params:Promise.resolve({id})});
+        const current = componentProps(started,'SellerRecord')?.applicationReview as ReactNode;
+        await page.evaluate(props => {
+          (window as Window & {showReview?: (p:unknown)=>void}).showReview?.(props);
+        }, componentProps(current,'SellerReviewActions'));
+        await page.getByText('Under review',{exact:true}).and(page.locator('[data-review-status]')).waitFor();
+        assert.equal(await page.getByLabel('Review note',{exact:true}).inputValue(),'Start with this note.');
         await draw();
         const history=page.locator('#seller-history');
         await history.locator('summary').click();
@@ -243,6 +259,11 @@ void test('seller review opens with the submitted evidence and saves decisions f
           assert.ok(await editor.getByText(/Seller asked us to change the pickup/).isVisible());
           await page.getByLabel('Review note',{exact:true}).fill(note);
           await decide('Hold, ask to fix first');
+          // Until the refreshed record arrives the saved correction must not be offered twice.
+          await page.getByText(/Waiting for the seller to update/).waitFor();
+          assert.equal(await page.locator('[data-review-status]').innerText(),'Needs changes');
+          assert.equal(await page.getByRole('button',{name:'Hold, ask to fix first',exact:true}).count(),0);
+          assert.equal(await page.getByLabel('Review note',{exact:true}).count(),0);
           await checkApplications(2);
           const updated = await record({params:Promise.resolve({id})});
           const review=componentProps(updated,'SellerRecord')?.applicationReview as ReactNode;
