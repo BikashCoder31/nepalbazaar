@@ -23,7 +23,7 @@ export function StaffRoleChange({userId,actorId,version,role,name}:{
  const title=promote?'Make Super Admin':'Make Admin';
  return <details className="col-span-full min-w-0">
   <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Change role or remove {name}</summary>
-  <form className="grid gap-3 rounded-xl border p-4" onSubmit={async event=>{
+  <form data-form-id="staff.role-change" className="grid gap-3 rounded-xl border p-4" onSubmit={async event=>{
     event.preventDefault();
     if(busy)return;
     const form=event.currentTarget;

@@ -78,7 +78,7 @@ export async function SellerDetails({db, actorId, allowOwnShop, canClose, query}
     </header>
     <div className="seller-details-view grid min-w-0 items-start gap-6" data-selected={Boolean(id)}>
       <aside className="min-w-0 space-y-4" aria-label="Choose a shop">
-        <search><form action="/admin/sellers" className="flex gap-2">
+        <search><form data-form-id="staff.seller-registry-filter" action="/admin/sellers" className="flex gap-2">
           <input type="hidden" name="workspace" value="details"/>
           <input key={filters.q} className="min-w-0 flex-1 rounded-xl border bg-white px-3" type="search" name="q"
             defaultValue={filters.q} aria-label="Shop, person, phone or email" placeholder="Shop, person, phone or email"/>
