@@ -259,7 +259,7 @@ export async function runRecordedWorkBrowser(options: {
         // record appears. Check the server-rendered header and controls the
         // reviewer actually receives, independently of the local save note.
         options.onStep?.('read the updated seller status after ' + label + ' on application ' + (index + 1));
-        await page.locator('[data-seller-record] header')
+        await page.locator('[data-seller-record] > header')
           .getByText(status === 'under_review' ? 'Under review' : 'Needs changes', { exact: true })
           .waitFor({ timeout: 20_000 });
         if (status === 'under_review') {
@@ -269,6 +269,15 @@ export async function runRecordedWorkBrowser(options: {
           await page.waitForURL(sellerUrl);
         } else {
           await page.getByText('Waiting for the seller to update the application.', { exact: false }).first().waitFor();
+        }
+        // The confirmation must survive a new document, even when the
+        // initial client update arrived ahead of the refreshed record.
+        if (status === 'needs_changes') {
+          options.onStep?.('reopen the saved correction on application ' + (index + 1));
+          await page.reload({ waitUntil: 'domcontentloaded' });
+          await page.locator('[data-seller-record] > header').getByText('Needs changes', { exact: true }).waitFor();
+          await page.locator('#seller-decision').getByText(/Waiting for the seller to update/).waitFor();
+          assert.equal(await form.getByRole('button', { name: label, exact: true }).count(), 0);
         }
         // Normal review never reveals a bank account. The separate Show flow
         // records one private view and is covered in seller-bank-job-browser.
