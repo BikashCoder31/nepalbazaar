@@ -2,15 +2,13 @@ import { AdminPageTitle } from '@/components/admin/page-help';
 import {SharedReviewQueue} from '@/components/admin/shared-review-queue';
 import {OverviewOrdersByStage,OverviewWorkSummaries,TodayWorkSummaries} from '@/components/admin/overview-work-summaries';
 import {TodayOverview} from '@/components/admin/overview-today';
-import {readTodaySources,todayDecisionHistory} from '@/components/admin/overview-today-data';
+import {todayDecisionHistory} from '@/components/admin/overview-today-data';
 import {OverviewHealth,OverviewHealthProvider} from '@/components/admin/overview-health';
 import {overviewHealthChecks} from '@/components/admin/overview-health-model';
 import {OverviewRecentDecisions} from '@/components/admin/overview-recent-decisions';
-import {readAdminBankTransferCount,readAdminReviewTasks} from '@/components/admin/admin-review-data';
+import {readAdminJobs} from '@/components/admin/admin-review-data';
 import {readRecentReviewDecisions} from '@/lib/admin/recent-review-decisions';
-import {readFinanceWorkItems} from '@/lib/admin/finance-work-items';
-import {financeQueueItem,reviewTaskLabels} from '@/lib/admin/review-queue-view';
-import {resolveRuntimeEnvironment} from '@/lib/staging/environment';
+import {reviewTaskLabels} from '@/lib/admin/review-queue-view';
 import {formHealthRuntimeScope} from '@/lib/operations/form-health';
 import {readSystemHealthWorkspace} from '@/lib/operations/system-health-workspace';
 import {readEmailDeliveryOverview,readEmailHealthRuntimeConfig} from '@/lib/operations/email-delivery-overview';
@@ -41,7 +39,6 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { requireStaffPage } from '@/lib/auth/staff';
 import { requireDatabase } from '@/lib/db/d1';
-import { getAdminWorkSummary } from '@/lib/db/repositories/admin-workspace';
 import { getSuperAdminMarketplaceSummary } from '@/lib/db/repositories/admin-marketplace-summary';
 import { marketplaceSummaryPeriods, marketplaceSummaryRange, parseMarketplaceSummaryPeriod } from '@/lib/admin/marketplace-period';
 
@@ -67,16 +64,10 @@ export default async function AdminDashboardPage({ searchParams }: {
   staff={...staff,role:reader.role,permissions:reader.permissions};
   const bindings=env as unknown as Record<string,string|undefined>,scope={...formHealthRuntimeScope(bindings),now},email=readEmailHealthRuntimeConfig(bindings,now),rawExpected=bindings.SYSTEM_HEALTH_EXPECTED_SINCE,expected=rawExpected&&/^\d+$/.test(rawExpected)?Number(rawExpected):NaN;
   const financeAllowed=can(staff,'payout.prepare')||can(staff,'refund.approve.standard');
-  const [stats, marketplace] = await Promise.all([
-    getAdminWorkSummary(database, staff.role, staff.permissions, staff.id).catch(()=>null),
-    staff.role === 'super_admin' ? getSuperAdminMarketplaceSummary(database, staff.role, now, period).catch(()=>null) : null,
-  ]);
-  // These source readers execute guard transactions; serialize them on the shared database connection.
-  const reviewTasks=await readAdminReviewTasks(database,staff.id);
+  const {stats,reviewTasks,finance,workItems,today: jobs}=await readAdminJobs(database,staff,returnTo,bindings);
+  const marketplace=staff.role === 'super_admin' ? await getSuperAdminMarketplaceSummary(database, staff.role, now, period).catch(()=>null) : null;
   const health=can(staff,'system.health.view')?await readSystemHealthWorkspace(database,staff.id,{...scope,expectedSince:email.expectedSince,systemExpectedSince:Number.isSafeInteger(expected)&&expected>0&&expected<=now?expected:null}).catch(()=>null):undefined;
-  const finance=financeAllowed?await(async()=>readFinanceWorkItems(database,staff.id,resolveRuntimeEnvironment({runtimeEnvironment:bindings.HASTABAZAAR_RUNTIME_ENV,nodeEnvironment:process.env.NODE_ENV,appOrigin:bindings.APP_ORIGIN}),{returnTo,limit:100}))().catch(()=>null):undefined;
   const reviewDecisions=reviewTasks===null?null:await readRecentReviewDecisions(database,staff.id,reviewTasks,returnTo).catch(()=>null);
-  const workItems=[...(reviewTasks??[]),...(finance?.items??[]).map(financeQueueItem)];
   const incompleteFinance=finance?.coverage.filter(row=>can(staff,row.family.startsWith('payout_')?'payout.prepare':'refund.approve.standard')&&row.state!=='available')??[];
   const paymentChecks = [
     ...(can(staff, 'payout.prepare') && (finance === null || incompleteFinance.some(row => row.family.startsWith('payout_')))
@@ -92,12 +83,10 @@ export default async function AdminDashboardPage({ searchParams }: {
   const recentDecisions=todayDecisionHistory(reviewDecisions,finance?.recentDecisions??[]);
   const legacyReview = ['reviewSort','reviewView','reviewQ','reviewDepartment','reviewType','reviewOwner','reviewPriority','reviewFrom','reviewTo','reviewPage']
     .some(key => contextParams.has(key));
-  const today = params?.workspace === 'reviews' || legacyReview ? null : await readTodaySources({
-    db: database, actor: staff, now, returnTo, tasks: workItems, financeDecisions: finance?.recentDecisions ?? [],
-  });
+  const today = params?.workspace === 'reviews' || legacyReview ? null : jobs;
   const ncmWarning = today ? await readNcmHealthWarning(database, staff, now).catch(() => null) : null;
   const maintenance = today && staff.role === 'super_admin' ? await readMaintenanceWindow(database).catch(() => null) : undefined;
-  const bankTransfers = today && can(staff, 'payment.receipt.verify') ? await readAdminBankTransferCount(database, staff.id) : undefined;
+  const bankTransfers = today?.bankTransfers;
   const emailWarning = today && staff.role === 'super_admin' && can(staff, 'email.delivery.manage') ? await (async () => {
     const overview = email.environment ? await readEmailDeliveryOverview(database, {
       actorId: staff.id, environment: email.environment, expectedSince: email.expectedSince, now,

@@ -64,13 +64,17 @@ void test('seller review opens with the submitted evidence and saves decisions f
         intake:{ready:false,answersJson:JSON.stringify(answers),documentsJson:JSON.stringify({representativeIdentity:doc})}});
     }
     const record = (await import('../app/admin/sellers/[id]/page')).default;
-    const { readAdminSidebarCounts } = await import('../components/admin/admin-review-data');
+    const { readAdminJobs, readAdminSidebarCounts } = await import('../components/admin/admin-review-data');
     const { readSellerDesk } = await import('../lib/admin/seller-desk');
     const checkApplications = async (expected: number) => {
       const desk = await readSellerDesk(f.db, 'reviewer');
       const counts = await readAdminSidebarCounts(f.db, {id:'reviewer',role:'super_admin'});
       assert.equal(desk.items.filter(row => row.group === 'applications').length, expected);
-      assert.equal(counts.sellers?.value, expected);
+      const {today}=await readAdminJobs(f.db,{id:'reviewer',role:'super_admin'},'/admin',{});
+      const jobs=today.rows.filter(row=>row.state!=='done'&&row.section==='Sellers');
+      assert.equal(counts.sellers?.value,jobs.length);
+      const applications=jobs.filter(row=>row.type==='Applications'||row.type==='Open shop');
+      assert.equal(applications.filter(row=>row.state==='action'||row.type==='Open shop').length,expected);
     };
     // Includes the existing maker in this fixture.
     await checkApplications(3);
@@ -219,7 +223,7 @@ void test('seller review opens with the submitted evidence and saves decisions f
           await decide('Approve for activation');
           assert.equal(received.at(-1)?.expectedRegistrationVersion,2);
           assert.equal((await getSellerParticipationProfile(f.db,id))?.applicationStage,'approved_for_activation');
-          await checkApplications(2);
+          await checkApplications(3);
           assert.equal(f.sqlite.prepare('SELECT status FROM seller_documents WHERE seller_id=?').get(id)?.status,'pending');
         } else {
           const htmlAfterEdit=await overview();
@@ -230,7 +234,7 @@ void test('seller review opens with the submitted evidence and saves decisions f
           assert.ok(await editor.getByText(/Seller asked us to change the pickup/).isVisible());
           await page.getByLabel('Review note',{exact:true}).fill(note);
           await decide('Hold, ask to fix first');
-          await checkApplications(1);
+          await checkApplications(2);
           const updated = await record({params:Promise.resolve({id})});
           const review=componentProps(updated,'SellerRecord')?.applicationReview as ReactNode;
           const html=renderToStaticMarkup(review);

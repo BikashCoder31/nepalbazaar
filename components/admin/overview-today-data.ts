@@ -1,3 +1,4 @@
+import { addOperationsJobs } from './today-extra-jobs';
 import { sellerDeskTaskKey } from '@/lib/admin/seller-desk';
 import { deskHref } from './seller-desk-navigation';
 import { countOrdersForOperations } from '@/lib/db/repositories/orders';
@@ -233,6 +234,7 @@ export async function readTodaySources({
       href: withAdminReturnTo('/admin/payments?' + query + '#cod-parcel-' + encodeURIComponent(row.jobId), returnTo), action: 'Check cash',
     });
   }
+  const bankTransfers = await addOperationsJobs(db,actor,returnTo,rows,open,partial);
   const positions = new Map(rows.map((row, index) => [row.id, index]));
   for (const reminder of reminders?.rows ?? []) {
     const index = positions.get(reminder.id);
@@ -270,7 +272,7 @@ export async function readTodaySources({
     });
   }
   return {
-    rows, partial, orders,
+    rows, partial, orders, bankTransfers,
     courierCash: cash ? {
       paisa: cash.reduce((sum, row) => sum + row.amountPaisa, 0),
       parcels: cash.length,

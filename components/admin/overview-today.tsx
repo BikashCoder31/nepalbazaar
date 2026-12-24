@@ -27,8 +27,8 @@ import { AdminOrderFulfillmentActions } from './order-fulfillment-actions';
 const todayDate = new Intl.DateTimeFormat('en-GB', {
   weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kathmandu',
 });
-const icons = { Today: ClipboardList, Orders: Package, Care: Undo2, Sellers: Store, Catalog: FileText, Money: Wallet, Settings: CircleAlert };
-const sectionLabels = { Today: 'Today', Orders: 'Orders & delivery', Care: 'Customer support', Sellers: 'Sellers', Catalog: 'Products & homepage', Money: 'Payments', Settings: 'Settings' };
+const icons = { Today: ClipboardList, Orders: Package, Care: Undo2, Sellers: Store, Catalog: FileText, Money: Wallet, Growth: FileText, Settings: CircleAlert };
+const sectionLabels = { Today: 'Today', Orders: 'Orders & delivery', Care: 'Customer support', Sellers: 'Sellers', Catalog: 'Products & homepage', Money: 'Payments', Growth: 'Offers & rewards', Settings: 'Settings' };
 const summaries = [
   ['overdue', 'Late', Clock3],
   ['unowned', 'Nobody has it yet', UserRound],

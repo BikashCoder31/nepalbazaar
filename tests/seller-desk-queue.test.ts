@@ -7,7 +7,7 @@ import { getProductPublicationReview, reviewProductPublication } from '../lib/pr
 import { saveProductWorkspace, submitProductIntake } from '../lib/products/intake-workspace';
 import { productPublicationFixture } from './helpers/product-publication-fixture';
 import { companyStoreMakerFixture } from './helpers/company-store-maker-fixture';
-import { readAdminSidebarCounts } from '../components/admin/admin-review-data';
+import { readAdminJobs, readAdminSidebarCounts } from '../components/admin/admin-review-data';
 import { getAdminWorkSummary } from '../lib/db/repositories/admin-workspace';
 import {
   getAdminDashboardStats, getSellerRegistryCounts, listSellerApplicationsForReview,
@@ -22,7 +22,12 @@ void test('approval for activation leaves an opening job until the shop can sell
       const desk = await readSellerDesk(f.db, staff.id, f.now + 10);
       const applications = desk.items.filter(row => row.group === 'applications');
       assert.equal(applications.length, expected);
-      assert.equal((await readAdminSidebarCounts(f.db, staff)).sellers?.value, expected);
+      const {today} = await readAdminJobs(f.db,staff,'/admin',{});
+      const counts = await readAdminSidebarCounts(f.db,staff);
+      const open = today.rows.filter(job=>job.state!=='done');
+      assert.equal(counts.today?.value,open.length);
+      assert.equal(counts.sellers?.value,open.filter(job=>job.section==='Sellers').length);
+      assert.equal(open.filter(job=>job.type==='Applications'||job.type==='Open shop').length,expected);
       assert.equal((await getAdminWorkSummary(f.db, staff.role, undefined, staff.id)).sellers, expected);
       const stats = await getAdminDashboardStats(f.db);
       assert.equal(stats.submittedSellers + stats.sellersUnderReview, expected);
