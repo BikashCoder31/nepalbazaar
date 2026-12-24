@@ -516,15 +516,25 @@ export async function setWishlistItem(database: D1Database, options: { userId: s
   }
 }
 
-export async function listPublishedReviews(database: D1Database, productId: string, limit = 20): Promise<readonly PublicReviewRow[]> {
-  const result = await database.prepare(
+/** Compute the rating over every published review before limiting the list. */
+export async function publishedReviewPage(database: D1Database, productId: string, limit = 20) {
+  const { results } = await database.prepare(
     `SELECT product_reviews.id, product_reviews.rating, product_reviews.title, product_reviews.body,
-      users.display_name AS customerName, product_reviews.created_at AS createdAt
+      users.display_name AS customerName, product_reviews.created_at AS createdAt,
+      COUNT(*) OVER () AS reviewCount, AVG(product_reviews.rating) OVER () AS reviewAverage
      FROM product_reviews INNER JOIN users ON users.id = product_reviews.customer_id
      WHERE product_reviews.product_id = ? AND product_reviews.status = 'published'
      ORDER BY product_reviews.created_at DESC LIMIT ?`,
-  ).bind(productId, limit).all<PublicReviewRow>();
-  return result.results;
+  ).bind(productId, limit).all<PublicReviewRow & { reviewCount: number; reviewAverage: number | string }>();
+  const first = results[0];
+  return {
+    reviews: results.map(({ reviewCount: _count, reviewAverage: _average, ...review }) => review),
+    rating: first ? { count: Number(first.reviewCount), average: Number(first.reviewAverage) } : { count: 0, average: null },
+  };
+}
+
+export async function listPublishedReviews(database: D1Database, productId: string, limit = 20): Promise<readonly PublicReviewRow[]> {
+  return (await publishedReviewPage(database, productId, limit)).reviews;
 }
 
 export async function getReviewableOrderItem(database: D1Database, userId: string, productId: string): Promise<{ orderItemId: string; orderNumber: string } | null> {
