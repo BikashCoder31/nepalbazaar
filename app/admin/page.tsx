@@ -49,6 +49,8 @@ export const dynamic = 'force-dynamic';
 const count = new Intl.NumberFormat('en-NP');
 const money = new Intl.NumberFormat('en-NP', { style: 'currency', currency: 'NPR' });
 const summaryObservedAt = () => Date.now();
+export const metadata = { title: 'Today' };
+
 export default async function AdminDashboardPage({ searchParams }: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 } = {}) {

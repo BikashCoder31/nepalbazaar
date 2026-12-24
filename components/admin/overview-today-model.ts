@@ -31,13 +31,13 @@ export const todayShortDate = new Intl.DateTimeFormat('en-GB', {
 });
 
 export const todayViews = [
-  ['open', 'All open tasks', 'No open tasks', 'You have no tasks to follow up here.'],
+  ['open', 'All jobs', 'No open tasks', 'You have no tasks to follow up here.'],
   ['action', 'Needs action', 'All clear', 'Nothing needs a decision right now.'],
-  ['overdue','Overdue','No overdue tasks',''],
-  ['decision', 'Needs my decision', 'Nothing needs your decision', 'You can still check all open tasks.'],
-  ['mine', 'Mine', 'Nothing assigned to you', 'Open Unassigned and choose Assign to me to pick up a task.'],
-  ['unowned', 'Unassigned', 'No unassigned tasks needing action', ''],
-  ['waiting', 'Waiting', 'Nothing waiting on others', ''],
+  ['overdue','Late','No overdue tasks',''],
+  ['decision', 'Jobs I can take', 'Nothing needs your decision', 'You can still check all open tasks.'],
+  ['mine', 'Mine', 'Nothing assigned to you', 'Choose a job nobody has yet and select “I’ll do it”.'],
+  ['unowned', 'Nobody has it yet', 'No unassigned tasks needing action', ''],
+  ['waiting', 'Waiting for others', 'Nothing waiting on others', ''],
   ['done', 'Done today', 'No decisions recorded yet today', 'Finished tasks with a recorded outcome appear here until midnight, Nepal time.'],
 ] as const;
 export type TodayView = typeof todayViews[number][0];
@@ -48,7 +48,7 @@ export function readTodayFilters(params: Pick<URLSearchParams, 'get'>, defaultVi
   const view = todayViews.find(([key]) => key === params.get('todayView'))?.[0] ?? defaultView;
   const from = params.get('todayFrom') ?? '', to = params.get('todayTo') ?? '';
   const filters: TodayFilters = {
-    ...(params.get('todaySort')==='oldest'?{sort:'oldest'}:{}),
+    ...(['oldest','latest'].includes(params.get('todaySort')??'')?{sort:params.get('todaySort')!}:{}),
     section: params.get('todaySection') ?? '',
     type: params.get('todayType') ?? '',
     from: isGregorianDate(from) ? from : '',
@@ -73,6 +73,13 @@ export function todayQueue(tasks: readonly TodayTask[], actorId: string, now: nu
     const date = nepalDayIso(task.startedAt);
     return (!filters.from || date >= filters.from) && (!filters.to || date <= filters.to);
   }).sort((a, b) => filters.sort==='oldest'?ageOrder(a,b):(b.activity?.at??b.startedAt)-(a.activity?.at??a.startedAt)||a.id.localeCompare(b.id));
+  const today = nepalDayIso(now);
+  const priority = (task: TodayTask) => task.state !== 'action' ? 3 : todayTaskOverdue(task,now) ? 0 :
+    task.dueAt !== null && nepalDayIso(task.dueAt) === today ? 1 : 2;
+  if (!filters.sort) {
+    const priorities = new Map(matches.map(task => [task, priority(task)]));
+    matches.sort((a,b) => priorities.get(a)! - priorities.get(b)!);
+  }
   const action = matches.filter(task => task.state === 'action');
   return {
     open: matches.filter(task => task.state !== 'done'),
