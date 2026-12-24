@@ -1436,6 +1436,7 @@ export async function reviewProduct(
 }
 
 export interface PublicProductRow extends Partial<PublicSellingIdentity>,PublicOfferProductFields {
+  hasDirectMatch?: number;
   matchedColour?: { id: string; label: string };
   purchasable: boolean;
   sku?: string;
@@ -2154,6 +2155,7 @@ async function publishedResults(
   const selection = withTotal
     ? `, ranked_products AS (
         SELECT products.id, ${colour} AS colourId, COUNT(*) OVER () AS total,
+          ${search.query ? `MAX(CASE WHEN ${search.exact} THEN 1 ELSE 0 END) OVER ()` : '1'} AS hasDirectMatch,
           ROW_NUMBER() OVER (ORDER BY ${order}) AS rowNumber ${source}
       ), selected_products AS (
         SELECT * FROM ranked_products
@@ -2165,7 +2167,7 @@ async function publishedResults(
     : [...bindings, ...orderValues, limit, offset];
   const result = await database
     .prepare(`${withClause}${selection}
-      SELECT ${withTotal ? 'selected_products.total, selected_products.colourId' : `${colour} AS colourId`},
+      SELECT ${withTotal ? 'selected_products.total, selected_products.hasDirectMatch, selected_products.colourId' : `${colour} AS colourId`},
         ${publicSellingIdentityColumns(catalogue.now)}, ${publicOfferQueryColumns(catalogue)},
         products.id, products.slug, products.name_en AS nameEn,
         products.seller_id AS sellerId,

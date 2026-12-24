@@ -54,7 +54,7 @@ export async function readSearchSuggestions(db: D1Database, raw: string): Promis
     FROM product_picks colour JOIN products ON products.id=colour.id
     UNION ALL SELECT 'category',categorySlug,categoryName,NULL,NULL,NULL,1,0,0,categorySlug FROM category_picks
     UNION ALL SELECT 'maker',makerId,makerName,NULL,NULL,NULL,2,0,0,makerId FROM maker_picks
-    ORDER BY section, titleRank, publishedAt DESC, title, tieBreak`)
+    ORDER BY section, titleRank, publishedAt DESC, tieBreak, title`)
     .bind(...search.cteBindings, ...search.bindings, search.pattern, search.pattern, ...search.rankBindings)
     .all<SuggestionRow>();
 

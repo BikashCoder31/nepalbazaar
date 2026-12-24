@@ -56,7 +56,7 @@ void test('compound names have the same ranking, suggestions, clamped pages and 
           .run(mediaId, id, 'private/' + mediaId, mime, order);
       }
     }
-    const expected = ['bag-1', 'bag-0', 'bag-2'];
+    const expected = ['bag-1', 'bag-0', 'bag-2', 'bag-3'];
     for (const query of ['handbag', 'Hand Bag', 'HAND-BAG', '  hand   bag ']) {
       const filters = { query, sort: 'relevance' as const };
       reads.length = 0;
@@ -79,7 +79,7 @@ void test('compound names have the same ranking, suggestions, clamped pages and 
     const html = await shopHtml(db, 'hand-bag');
     assert.equal(html.match(/loading="eager"/g)?.length, 1);
     assert.equal(html.match(/<img[^>]*fetchPriority="high"/gi)?.length, 1);
-    assert.equal(html.match(/loading="lazy"/g)?.length, 2);
+    assert.equal(html.match(/loading="lazy"/g)?.length, 3);
     assert.doesNotMatch(html, /-media-0/);
   } finally { f.dispose(); }
 });
@@ -135,5 +135,22 @@ void test('a search opens the published colour and filters price and stock for t
     f.sqlite.prepare("UPDATE products SET status='archived' WHERE id=?").run(f.productId);
     assert.deepEqual(await readSearchSuggestions(db, 'Indigo'), []);
     assert.equal((await readPublishedPage(db, { query: 'indigo' }, catalogue)).total, 0);
+  } finally { f.dispose(); }
+});
+
+void test('English search joins words in any order, handles plurals, and puts direct matches first', async () => {
+  const f = await publishedOfferFixture({colours:true});
+  try {
+    for (const [id,title] of [['tea','Tea bowl'],['tray','Serving tray'],['bag','Wool bag'],['purse','Leather purse']]) {
+      f.sqlite.prepare(`INSERT INTO products(id,seller_id,category_id,slug,sku,name_en,description_en,price_paisa,
+      inventory_quantity,producer,materials,status,created_at,updated_at,published_at)
+      VALUES(?,'registered','cups',?,?,?,'Fictional accessory',20000,1,'Maker','Cotton','published',1,1,1)`).run(id,id,id,title);
+    }
+    for(const [query,id] of [['bowls','tea'],['bowl tea','tea'],['bowll','tea'],['tray serving','tray'],['trays','tray'],
+      ['purse','purse'],['bags','bag'],['tote','bag'],['woolen','bag'],['woollen bags','bag']]){
+      const rows=await listPublishedProducts(f.db,{query,sort:'relevance'});
+      assert.equal(rows[0]?.id,id,query);
+      assert.equal((await readSearchSuggestions(f.db,query)).find(row=>row.kind==='product')?.href,'/products/'+id,query);
+    }
   } finally { f.dispose(); }
 });
