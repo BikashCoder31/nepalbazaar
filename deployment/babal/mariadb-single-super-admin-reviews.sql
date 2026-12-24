@@ -1,0 +1,102 @@
+-- Apply after 0174. No data updates. Keep all other checks and indexes.
+DELIMITER $$
+CREATE OR REPLACE TRIGGER managed_supply_records_own_insert BEFORE INSERT ON managed_supply_records FOR EACH ROW BEGIN
+ IF NEW.decided_by=NEW.created_by AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
+      WHERE HEX(sa.id)=HEX(NEW.decided_by) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin')) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='active_super_admin_required'; END IF;
+END$$
+DELIMITER ;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER managed_supply_records_own_update BEFORE UPDATE ON managed_supply_records FOR EACH ROW BEGIN
+ IF (NOT (NEW.decided_by <=> OLD.decided_by) OR NOT (NEW.created_by <=> OLD.created_by)) AND NEW.decided_by=NEW.created_by AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
+      WHERE HEX(sa.id)=HEX(NEW.decided_by) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin')) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='active_super_admin_required'; END IF;
+END$$
+DELIMITER ;
+
+-- Look up the original unnamed check by its exact expression, never its position.
+SET @original_check = (SELECT CONSTRAINT_NAME FROM information_schema.CHECK_CONSTRAINTS
+ WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='managed_supply_records'
+ AND REPLACE(REPLACE(REPLACE(REPLACE(LOWER(CHECK_CLAUSE),'`',''),' ',''),'(',''),')','')='decided_byisnullordecided_by<>created_by');
+SET @relax = IF(@original_check IS NULL, 'SELECT 1', CONCAT('ALTER TABLE managed_supply_records DROP CONSTRAINT `',REPLACE(@original_check,'`','``'),'`'));
+PREPARE relax_rule FROM @relax;
+EXECUTE relax_rule;
+DEALLOCATE PREPARE relax_rule;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER seller_route_transition_applications_own_insert BEFORE INSERT ON seller_route_transition_applications FOR EACH ROW BEGIN
+ IF NEW.reviewed_by=NEW.requested_by AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
+      WHERE HEX(sa.id)=HEX(NEW.reviewed_by) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin')) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='active_super_admin_required'; END IF;
+END$$
+DELIMITER ;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER seller_route_transition_applications_own_update BEFORE UPDATE ON seller_route_transition_applications FOR EACH ROW BEGIN
+ IF (NOT (NEW.reviewed_by <=> OLD.reviewed_by) OR NOT (NEW.requested_by <=> OLD.requested_by)) AND NEW.reviewed_by=NEW.requested_by AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
+      WHERE HEX(sa.id)=HEX(NEW.reviewed_by) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin')) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='active_super_admin_required'; END IF;
+END$$
+DELIMITER ;
+
+-- Look up the original unnamed check by its exact expression, never its position.
+SET @original_check = (SELECT CONSTRAINT_NAME FROM information_schema.CHECK_CONSTRAINTS
+ WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='seller_route_transition_applications'
+ AND REPLACE(REPLACE(REPLACE(REPLACE(LOWER(CHECK_CLAUSE),'`',''),' ',''),'(',''),')','')='reviewed_byisnullorreviewed_by<>requested_by');
+SET @relax = IF(@original_check IS NULL, 'SELECT 1', CONCAT('ALTER TABLE seller_route_transition_applications DROP CONSTRAINT `',REPLACE(@original_check,'`','``'),'`'));
+PREPARE relax_rule FROM @relax;
+EXECUTE relax_rule;
+DEALLOCATE PREPARE relax_rule;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER managed_live_allocation_original_parties BEFORE INSERT ON managed_payout_allocations FOR EACH ROW BEGIN IF (EXISTS(SELECT 1 FROM managed_payouts p JOIN managed_entitlements e ON e.id=NEW.entitlement_id JOIN managed_commercial_snapshots allocation_party ON allocation_party.id=e.snapshot_id WHERE p.id=NEW.payout_id AND p.record_kind='live' AND (allocation_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=allocation_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=allocation_party.live_activation_decision_id WHERE party_owner.id=allocation_party.seller_id AND ((party_owner.user_id=NEW.actor_id OR party_decision.owner_id=NEW.actor_id
+       OR allocation_party.live_customer_id=NEW.actor_id OR party_order.customer_id=NEW.actor_id)
+    AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
+      WHERE HEX(sa.id)=HEX(NEW.actor_id) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin'))))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_allocation_party_requires_independent_actor'; END IF; END$$
+DELIMITER ;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER managed_live_packet_prepare_parties BEFORE INSERT ON payout_transfer_packets FOR EACH ROW BEGIN IF (NEW.payout_model='managed' AND EXISTS(SELECT 1 FROM managed_payouts original_packet WHERE original_packet.id=NEW.managed_payout_id AND original_packet.record_kind='live') AND EXISTS(SELECT 1 FROM managed_payout_allocations party_allocation JOIN managed_entitlements party_earning ON party_earning.id=party_allocation.entitlement_id JOIN managed_commercial_snapshots payout_party ON payout_party.id=party_earning.snapshot_id WHERE party_allocation.payout_id=NEW.managed_payout_id AND (payout_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=payout_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=payout_party.live_activation_decision_id WHERE party_owner.id=payout_party.seller_id AND ((party_owner.user_id=NEW.prepared_by OR party_decision.owner_id=NEW.prepared_by
+       OR payout_party.live_customer_id=NEW.prepared_by OR party_order.customer_id=NEW.prepared_by)
+    AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
+      WHERE HEX(sa.id)=HEX(NEW.prepared_by) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin'))))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_packet_party_requires_independent_actor'; END IF; END$$
+DELIMITER ;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER managed_live_packet_approved_parties BEFORE UPDATE ON payout_transfer_packets FOR EACH ROW BEGIN IF (NEW.payout_model='managed' AND EXISTS(SELECT 1 FROM managed_payouts original_packet WHERE original_packet.id=NEW.managed_payout_id AND original_packet.record_kind='live') AND NEW.state='approved' AND (NEW.state<>OLD.state OR NOT (NEW.approved_by <=> OLD.approved_by)) AND EXISTS(SELECT 1 FROM managed_payout_allocations party_allocation JOIN managed_entitlements party_earning ON party_earning.id=party_allocation.entitlement_id JOIN managed_commercial_snapshots payout_party ON payout_party.id=party_earning.snapshot_id WHERE party_allocation.payout_id=NEW.managed_payout_id AND (payout_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=payout_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=payout_party.live_activation_decision_id WHERE party_owner.id=payout_party.seller_id AND ((party_owner.user_id=NEW.approved_by OR party_decision.owner_id=NEW.approved_by
+       OR payout_party.live_customer_id=NEW.approved_by OR party_order.customer_id=NEW.approved_by)
+    AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
+      WHERE HEX(sa.id)=HEX(NEW.approved_by) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin'))))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_packet_party_requires_independent_actor'; END IF; END$$
+DELIMITER ;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER managed_live_packet_processing_parties BEFORE UPDATE ON payout_transfer_packets FOR EACH ROW BEGIN IF (NEW.payout_model='managed' AND EXISTS(SELECT 1 FROM managed_payouts original_packet WHERE original_packet.id=NEW.managed_payout_id AND original_packet.record_kind='live') AND NEW.state='processing' AND (NEW.state<>OLD.state OR NOT (NEW.started_by <=> OLD.started_by)) AND EXISTS(SELECT 1 FROM managed_payout_allocations party_allocation JOIN managed_entitlements party_earning ON party_earning.id=party_allocation.entitlement_id JOIN managed_commercial_snapshots payout_party ON payout_party.id=party_earning.snapshot_id WHERE party_allocation.payout_id=NEW.managed_payout_id AND (payout_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=payout_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=payout_party.live_activation_decision_id WHERE party_owner.id=payout_party.seller_id AND ((party_owner.user_id=NEW.started_by OR party_decision.owner_id=NEW.started_by
+       OR payout_party.live_customer_id=NEW.started_by OR party_order.customer_id=NEW.started_by)
+    AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
+      WHERE HEX(sa.id)=HEX(NEW.started_by) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin'))))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_packet_party_requires_independent_actor'; END IF; END$$
+DELIMITER ;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER managed_live_packet_uncertain_parties BEFORE UPDATE ON payout_transfer_packets FOR EACH ROW BEGIN IF (NEW.payout_model='managed' AND EXISTS(SELECT 1 FROM managed_payouts original_packet WHERE original_packet.id=NEW.managed_payout_id AND original_packet.record_kind='live') AND NEW.state='uncertain' AND (NEW.state<>OLD.state OR NOT (NEW.recorded_by <=> OLD.recorded_by)) AND EXISTS(SELECT 1 FROM managed_payout_allocations party_allocation JOIN managed_entitlements party_earning ON party_earning.id=party_allocation.entitlement_id JOIN managed_commercial_snapshots payout_party ON payout_party.id=party_earning.snapshot_id WHERE party_allocation.payout_id=NEW.managed_payout_id AND (payout_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=payout_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=payout_party.live_activation_decision_id WHERE party_owner.id=payout_party.seller_id AND ((party_owner.user_id=NEW.recorded_by OR party_decision.owner_id=NEW.recorded_by
+       OR payout_party.live_customer_id=NEW.recorded_by OR party_order.customer_id=NEW.recorded_by)
+    AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
+      WHERE HEX(sa.id)=HEX(NEW.recorded_by) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin'))))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_packet_party_requires_independent_actor'; END IF; END$$
+DELIMITER ;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER managed_live_packet_paid_parties BEFORE UPDATE ON payout_transfer_packets FOR EACH ROW BEGIN IF (NEW.payout_model='managed' AND EXISTS(SELECT 1 FROM managed_payouts original_packet WHERE original_packet.id=NEW.managed_payout_id AND original_packet.record_kind='live') AND NEW.state='paid' AND (NEW.state<>OLD.state OR NOT (NEW.recorded_by <=> OLD.recorded_by)) AND EXISTS(SELECT 1 FROM managed_payout_allocations party_allocation JOIN managed_entitlements party_earning ON party_earning.id=party_allocation.entitlement_id JOIN managed_commercial_snapshots payout_party ON payout_party.id=party_earning.snapshot_id WHERE party_allocation.payout_id=NEW.managed_payout_id AND (payout_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=payout_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=payout_party.live_activation_decision_id WHERE party_owner.id=payout_party.seller_id AND ((party_owner.user_id=NEW.recorded_by OR party_decision.owner_id=NEW.recorded_by
+       OR payout_party.live_customer_id=NEW.recorded_by OR party_order.customer_id=NEW.recorded_by)
+    AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
+      WHERE HEX(sa.id)=HEX(NEW.recorded_by) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin'))))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_packet_party_requires_independent_actor'; END IF; END$$
+DELIMITER ;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER managed_live_packet_failed_parties BEFORE UPDATE ON payout_transfer_packets FOR EACH ROW BEGIN IF (NEW.payout_model='managed' AND EXISTS(SELECT 1 FROM managed_payouts original_packet WHERE original_packet.id=NEW.managed_payout_id AND original_packet.record_kind='live') AND NEW.state='failed' AND (NEW.state<>OLD.state OR NOT (NEW.recorded_by <=> OLD.recorded_by)) AND EXISTS(SELECT 1 FROM managed_payout_allocations party_allocation JOIN managed_entitlements party_earning ON party_earning.id=party_allocation.entitlement_id JOIN managed_commercial_snapshots payout_party ON payout_party.id=party_earning.snapshot_id WHERE party_allocation.payout_id=NEW.managed_payout_id AND (payout_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=payout_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=payout_party.live_activation_decision_id WHERE party_owner.id=payout_party.seller_id AND ((party_owner.user_id=NEW.recorded_by OR party_decision.owner_id=NEW.recorded_by
+       OR payout_party.live_customer_id=NEW.recorded_by OR party_order.customer_id=NEW.recorded_by)
+    AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
+      WHERE HEX(sa.id)=HEX(NEW.recorded_by) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin'))))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_packet_party_requires_independent_actor'; END IF; END$$
+DELIMITER ;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER managed_live_packet_void_parties BEFORE UPDATE ON payout_transfer_packets FOR EACH ROW BEGIN IF (NEW.payout_model='managed' AND EXISTS(SELECT 1 FROM managed_payouts original_packet WHERE original_packet.id=NEW.managed_payout_id AND original_packet.record_kind='live') AND NEW.state='void' AND (NEW.state<>OLD.state OR NOT (NEW.recorded_by <=> OLD.recorded_by)) AND EXISTS(SELECT 1 FROM managed_payout_allocations party_allocation JOIN managed_entitlements party_earning ON party_earning.id=party_allocation.entitlement_id JOIN managed_commercial_snapshots payout_party ON payout_party.id=party_earning.snapshot_id WHERE party_allocation.payout_id=NEW.managed_payout_id AND (payout_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=payout_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=payout_party.live_activation_decision_id WHERE party_owner.id=payout_party.seller_id AND ((party_owner.user_id=NEW.recorded_by OR party_decision.owner_id=NEW.recorded_by
+       OR payout_party.live_customer_id=NEW.recorded_by OR party_order.customer_id=NEW.recorded_by)
+    AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
+      WHERE HEX(sa.id)=HEX(NEW.recorded_by) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin'))))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_packet_party_requires_independent_actor'; END IF; END$$
+DELIMITER ;

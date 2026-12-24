@@ -178,13 +178,12 @@ export async function reviewRouteTransition(db:D1Database,input:{applicationId:s
   if(input.form&&await decisionFormReplay(db,{formId:'staff.managed-transition-decision',requestId:input.requestId,actorId:input.actorId,action:`seller_route_transition.${status}`,subjectType:'seller_route_transition',subjectId:input.applicationId,versionId:input.form.versionId,digest}))return;
   const row=await db.prepare(`${selectRow} WHERE id=?`).bind(input.applicationId).first<TransitionRow>();
   if(!row)throw new RouteTransitionError('Transition not found.');
-  if(row.requestedBy===input.actorId)throw new RouteTransitionError('You cannot review your own seller transition request.');
   if(!input.form){const prior=await db.prepare('SELECT next_json AS json,actor_id AS actorId FROM audit_logs WHERE request_id=? AND subject_id=? AND action=?').bind(input.requestId,row.id,`seller_route_transition.${status}`).first<{json:string;actorId:string}>();
     if(prior){if(prior.actorId===input.actorId&&JSON.parse(prior.json).catalogDigest===digest)return;throw new FormRequestConflictError('The recorded transition decision differs.');}}
   if(row.status!=='submitted')throw new RouteTransitionError('Only a current submitted transition can be reviewed.');
   const reason=required('Review reason',input.reason,10,1000);const effectiveAt=input.action==='approve'?input.effectiveAt:null;
   if(input.action==='approve'&&(!Number.isSafeInteger(effectiveAt)||Number(effectiveAt)<input.now))throw new RouteTransitionError('Approved transitions require a future or current effective time.');
-  const statements:D1PreparedStatement[]=[...authority.statements,...guard(db,`EXISTS(SELECT 1 FROM seller_route_transition_applications WHERE id=? AND version=? AND status='submitted' AND requested_by<>?)`,[row.id,row.version,input.actorId])];
+  const statements:D1PreparedStatement[]=[...authority.statements,...guard(db,`EXISTS(SELECT 1 FROM seller_route_transition_applications WHERE id=? AND version=? AND status='submitted' AND requested_by=?)`,[row.id,row.version,row.requestedBy])];
   if(input.action==='approve') {
     const original=snapshot(row);const terms=await getRegisteredSellerTerms(db,input.now);
     if(!await retainedRegisteredSellerTerms(terms,original))throw new RouteTransitionError('Seller terms changed. Request corrections and ask the maker to accept the current terms.');
@@ -196,7 +195,7 @@ export async function reviewRouteTransition(db:D1Database,input:{applicationId:s
   statements.push(db.prepare(`UPDATE seller_route_transition_applications SET status=?,reviewed_by=?,review_reason=?,effective_at=?,decision_request_id=?,version=version+1,updated_at=? WHERE id=? AND version=? AND status='submitted'`)
     .bind(status,input.actorId,reason,effectiveAt,input.requestId,input.now,row.id,row.version),
     db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,reason,next_json,request_id,created_at) VALUES (?,?,?,'seller_route_transition',?,?,?,?,?)`)
-      .bind(crypto.randomUUID(),input.actorId,`seller_route_transition.${status}`,row.id,reason,JSON.stringify({status,effectiveAt,catalogDigest:digest,simulationLabel:SIMULATED_RECORD_LABEL}),input.requestId,input.now));
+      .bind(crypto.randomUUID(),input.actorId,`seller_route_transition.${status}`,row.id,reason,JSON.stringify({ownRequest:row.requestedBy===input.actorId,status,effectiveAt,catalogDigest:digest,simulationLabel:SIMULATED_RECORD_LABEL}),input.requestId,input.now));
   if(input.form)statements.push(buildFormAnswerInsert(db,{formId:'staff.managed-transition-decision',requestId:input.requestId,versionId:input.form.versionId,subjectType:'seller_route_transition',subjectId:row.id,actorId:input.actorId,answers:input.form.answers,now:input.now}));
   await db.batch(statements);
 }
@@ -225,7 +224,7 @@ async function applyOne(db:D1Database,row:TransitionRow,now:number,invocation?:A
   await db.batch([...reviewer.statements,...activeMakerGuards(db,{sellerId:row.sellerId,actorId:row.requestedBy,now}),
     ...evidenceGuards(db,row.sellerId,original.evidence,now,true),...termsGuard(db,original,now),
     ...guard(db,`EXISTS(SELECT 1 FROM seller_route_transition_applications WHERE id=? AND version=? AND status='scheduled' AND effective_at<=?
-      AND reviewed_by=? AND requested_by<>reviewed_by AND registered_terms_snapshot_json=?)`,[row.id,row.version,now,row.reviewedBy,row.snapshotJson]),
+      AND reviewed_by=? AND registered_terms_snapshot_json=?)`,[row.id,row.version,now,row.reviewedBy,row.snapshotJson]),
     db.prepare(`UPDATE seller_route_transition_applications SET status='applied',applied_at=?,version=version+1,updated_at=? WHERE id=? AND status='scheduled' AND version=?`).bind(now,now,row.id,row.version),
     db.prepare(`UPDATE seller_profiles SET legal_name=?,registration_authority=?,registration_number=?,tax_mode=?,tax_registration_number=?,
       seller_agreement_version=?,seller_agreement_accepted_at=?,payout_account_reference=?,settlement_terms_reference=?,status='approved',approved_at=COALESCE(approved_at,?),updated_at=? WHERE id=?`)

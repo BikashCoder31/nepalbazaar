@@ -1,0 +1,70 @@
+// Two disposable database fixtures. No connection options or existing database are accepted.
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {createHash, randomUUID} from 'node:crypto';
+import assert from 'node:assert/strict';
+const read=file=>readFileSync(file,'utf8');
+const base=`
+CREATE TABLE users (id VARCHAR(191) PRIMARY KEY,status VARCHAR(20));
+CREATE TABLE user_roles (user_id VARCHAR(191),role VARCHAR(20));
+CREATE TABLE products (id VARCHAR(191) PRIMARY KEY);
+CREATE TABLE seller_profiles (id VARCHAR(191) PRIMARY KEY,user_id VARCHAR(191));
+CREATE TABLE managed_payout_allocations (id VARCHAR(191) PRIMARY KEY,actor_id VARCHAR(191),payout_id VARCHAR(191),entitlement_id VARCHAR(191));
+CREATE TABLE payout_transfer_packets (id VARCHAR(191) PRIMARY KEY,payout_model VARCHAR(50),managed_payout_id VARCHAR(191),state VARCHAR(50),prepared_by VARCHAR(191),approved_by VARCHAR(191),recorded_by VARCHAR(191),started_by VARCHAR(191));
+INSERT INTO users VALUES ('one','active'),('two','active');
+INSERT INTO user_roles VALUES ('one','super_admin'),('two','admin');
+INSERT INTO seller_profiles VALUES ('s','one');
+INSERT INTO products VALUES ('p');`;
+const records=`
+INSERT INTO managed_supply_records
+(id,seller_id,product_id,quantity_proposed,agreed_unit_paisa,status,possession_status,quality_status,ownership_record_status,risk_record_status,agreement_version,agreement_language,payout_beneficiary_reference,simulation_label,created_by,proposal_request_id,created_at)
+VALUES ('proposal','s','p',3,120,'proposed','not_received','not_inspected','not_recorded','not_recorded','a','en','fixture','test','one','r',1);
+INSERT INTO seller_route_transition_applications
+(id,seller_id,from_route,to_route,status,legal_name,registration_authority,registration_number,tax_mode,tax_registration_number,evidence_references_json,agreement_version,agreement_language,agreement_accepted_at,requested_by,request_id,version,created_at,updated_at)
+VALUES ('change-one','s','managed_maker','registered_seller','submitted','Test Shop','Test office','1','PAN','111111111','[]','a','en',1,'one','r2',1,1,1);`;
+const tables=['managed_supply_records','seller_route_transition_applications','seller_profiles','products','users','user_roles','payout_transfer_packets','managed_payout_allocations'];
+const decide="UPDATE managed_supply_records SET decided_by=created_by WHERE id='proposal';";
+const review="UPDATE seller_route_transition_applications SET reviewed_by=requested_by WHERE id='change-one';";
+const sha=rows=>createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+function compare(run,sql,upgrade,readRows){
+  run(sql);
+  assert.throws(()=>run(decide),/constraint/i);
+  assert.throws(()=>run(review),/constraint/i);
+  const digest=()=>Object.fromEntries(tables.map(table=>{
+    const rows=readRows('SELECT * FROM '+table+' ORDER BY 1;');
+    return [table,[rows.length,sha(rows)]];
+  }));
+  const before=digest();
+  run(upgrade);
+  const after=digest();
+  assert.deepEqual(before,after);
+  console.log(JSON.stringify({before,after}));
+  run(decide+review);
+  run("UPDATE users SET status='suspended' WHERE id='one'; UPDATE managed_supply_records SET decided_by=NULL;");
+  assert.throws(()=>run(decide),/active_super_admin_required/);
+  run("UPDATE seller_route_transition_applications SET requested_by='two',reviewed_by=NULL;");
+  assert.throws(()=>run(review),/active_super_admin_required/);
+  assert.throws(()=>run('UPDATE managed_supply_records SET quantity_proposed=-1;'),/constraint/i);
+}
+const d1=new DatabaseSync(':memory:');
+const upgrade=read('drizzle/0181_single_super_admin_reviews.sql');
+const oldTriggers=Array.from(upgrade.matchAll(/DROP TRIGGER (\w+);/g),m=>'CREATE TRIGGER '+m[1]+' BEFORE INSERT ON payout_transfer_packets BEGIN SELECT 1; END;').join('\n');
+try{
+ const schema=base+read('drizzle/0054_managed_fixed_supply.sql')+
+    'ALTER TABLE seller_route_transition_applications ADD COLUMN registered_terms_snapshot_json TEXT CHECK(registered_terms_snapshot_json IS NULL OR json_valid(registered_terms_snapshot_json));'+oldTriggers+records;
+ compare(q=>d1.exec(q),schema,'PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE;\n'+upgrade+'\nCOMMIT; PRAGMA foreign_keys=ON;',q=>d1.prepare(q).all());
+ assert.deepEqual(d1.prepare('PRAGMA foreign_key_check').all(),[]);
+ console.log('SQLite passed');
+}finally{d1.close();}
+if(process.argv.includes('--mariadb')){
+ const name='hb-roles-'+randomUUID();
+ execFileSync('docker',['run','--detach','--rm','--network','none','--name',name,'--tmpfs','/var/lib/mysql','-e','MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1','mariadb:10.11.20','--skip-networking','--character-set-server=utf8mb4','--collation-server=utf8mb4_unicode_ci']);
+ try{
+   const run=(sql,db=true)=>execFileSync('docker',['exec','-i',name,'mariadb','-uroot','--batch','--skip-column-names',...(db?['isolated']:[])],{encoding:'utf8',input:sql,stdio:'pipe'});
+   for(let i=0;;i++){try{run('CREATE DATABASE isolated;',false);break;}catch(error){if(i===60)throw error;await new Promise(r=>setTimeout(r,500));}}
+   const schema=base+read('deployment/babal/mariadb-managed-fixed-supply.sql').split('\n').filter(line=>/^CREATE TABLE IF NOT EXISTS .(managed_supply_records|seller_route_transition_applications). /.test(line)).join('\n')+records;
+   compare(run,schema,read('deployment/babal/mariadb-single-super-admin-reviews.sql'),q=>run(q).trim().split('\n').filter(Boolean));
+   console.log('MariaDB passed');
+ }finally{execFileSync('docker',['stop',name]);}
+}

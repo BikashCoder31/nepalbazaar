@@ -67,6 +67,7 @@ const ownerAppliedMigrations = [
   'mariadb-shop-invoices.sql',
   'mariadb-company-sale-permits.sql',
   'mariadb-company-sale-replacement.sql',
+  'mariadb-single-super-admin-reviews.sql',
 ];
 
 // Omitting a maintained companion must fail even if the checked-in manifest
@@ -197,17 +198,18 @@ void test('historical release generation covers its maintained non-reset SQL inv
           company_sale_replacements: ['permit_id', 'original_order_id', 'approved_by', 'approved_at', 'evidence_reference', 'evidence_digest', 'request_id'],
           company_sale_lines: ['attempt'],
         },
+        {},
       ];
       for (const [index, entry] of entries.entries()) {
         assert.equal(entry.usage, 'owner-applied');
-        assert.equal(entry.requiresWriterPause, [0, 9, 10, 11, 12, 13, 14, 15].includes(index));
+        assert.equal(entry.requiresWriterPause, [0, 9, 10, 11, 12, 13, 14, 15, 16].includes(index));
         const slug = ownerAppliedMigrations[index].slice('mariadb-'.length).replaceAll('-', '_');
         assert.equal(entry.d1.path, 'drizzle/0' + (index >= 12 ? 165 + index : 164 + index) + '_' + slug);
         for (const { path, sha256 } of [entry, entry.d1]) {
           const bytes = await readFile(join(root, path));
           assert.equal(sha256, createHash('sha256').update(bytes).digest('hex'), path);
         }
-        assert.equal(Object.keys(entry.requiredChecks).length, [2, 1, 0, 2, 1, 1, 4, 6, 15, 2, 0, 2, 0, 2, 4, 3][index]);
+        assert.equal(Object.keys(entry.requiredChecks).length, [2, 1, 0, 2, 1, 1, 4, 6, 15, 2, 0, 2, 0, 2, 4, 3, 0][index]);
         assert.deepEqual(Object.keys(entry.requiredExactTriggerDefinitions), Object.keys(entry.requiredTriggerShapes));
         if (index === 0) {
           assert.deepEqual(entry.requiredChecks, {
@@ -249,6 +251,13 @@ void test('historical release generation covers its maintained non-reset SQL inv
               'managed_live_packet_' + state + '_parties', { timing: 'BEFORE', event: 'UPDATE', table: 'payout_transfer_packets' },
             ])),
           });
+          continue;
+        }
+        if (index === 16) {
+          assert.equal(Object.keys(entry.requiredTriggerShapes).length, 12);
+          assert.equal(entry.requiredTriggerShapes.managed_supply_records_own_insert.event, 'INSERT');
+          assert.equal(entry.requiredTriggerShapes.seller_route_transition_applications_own_update.event, 'UPDATE');
+          for(const sql of Object.values(entry.requiredExactTriggerDefinitions))assert.match(String(sql),/super_admin/);
           continue;
         }
         if (index === 15) {
