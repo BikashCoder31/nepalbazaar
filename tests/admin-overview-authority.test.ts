@@ -50,7 +50,7 @@ void test('Today links a failed bank or payout count to the source without repor
     const prepare = f.db.prepare.bind(f.db);
     let transfers = false;
     f.db.prepare = sql => {
-      if (sql.includes('FROM queue WHERE lane')) {
+      if (sql.includes('FROM queue q JOIN orders o ON o.id=q.id')) {
         transfers = true;
         throw Error('Isolated transfer count failure');
       }

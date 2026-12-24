@@ -43,7 +43,10 @@ void test('staff navigation denies unknown roles, exposes own responsibilities a
       adminNavigation('admin').some((item) => item.href === href),
       false,
     );
-    assert.equal(adminNavigation('admin', permissions).some((item) => item.href === href), false, href);
+    const granted=permissions.filter(key=>!key.startsWith('job.'));
+    assert.equal(adminNavigation('admin',granted).some(item=>item.href===href),false,href);
+    assert.equal(adminNavigation('admin',permissions).some(item=>item.href===href),
+      ['/admin/promo-codes','/admin/activity','/admin/gift-cards','/admin/offers'].includes(href),href);
     assert.equal(
       adminNavigation('super_admin').some((item) => item.href === href),
       true,
