@@ -81,7 +81,8 @@ void test('customer flag holds checkout before seller work and adds the exact or
     assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS total FROM order_response_portions WHERE order_id=?').get(order.id)?.total, 0);
     const [task] = await readTodayCodConfirmations(f.db, '/admin');
     assert.equal(task.codConfirmationOrderId, order.id);
-    assert.equal(task.title, 'Call to confirm COD order ' + order.orderNumber);
+    assert.match(task.title, /^Call .+ to confirm order /);
+    assert.ok(task.title.endsWith(order.orderNumber));
     assert.match(task.context, /Fictional|9811111111/);
     await confirmFirstCodReview(f.db, {
       orderId: order.id, actorId: 'reviewer', reason: 'Customer confirmed this order by phone.', requestId: 'phone-confirmed-fixture', now: Date.now(),

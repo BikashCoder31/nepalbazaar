@@ -27,7 +27,7 @@ export async function readAdminSidebarCounts(database: D1Database, staff: AdminS
 
   const counts: AdminNavigationCounts = {};
   if (reviews) counts.today = { value: reviews.filter(reviewTaskOpen).length, label: 'open review tasks' };
-  if (work && can(reader, 'order.manage')) counts.orders = { value: work.readyOrders, label: 'orders ready for dispatch' };
+  if (work && can(reader, 'order.manage')) counts.orders = { value: work.readyOrders, label: 'orders to confirm or send' };
   if (work && can(reader, 'support.manage')) counts.care = { value: work.returns + work.complaints, label: 'open returns and complaints' };
   if (work && can(reader, 'seller.application.review')) counts.sellers = { value: work.sellers, label: 'seller applications awaiting review' };
   if (work && can(reader, 'product.review')) counts.catalog = { value: work.products, label: 'products awaiting review' };

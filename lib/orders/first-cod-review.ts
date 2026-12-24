@@ -2,6 +2,12 @@ import {prepareInitialResponseNotices} from './response-notifications';
 import {prepareOrderResponseRelease} from './response-workflow';
 import { staffMutationGuard } from '../db/repositories/staff-mutation-guard';
 
+// All pending reviews need the same phone call, including reviews saved
+// before customer flags were added. Neither a failed call nor age releases it.
+export const pendingCodCallsSql = `FROM first_cod_reviews r JOIN orders o ON o.id=r.order_id
+  JOIN users buyer ON buyer.id=r.customer_id
+  WHERE r.status='pending' AND o.status='confirmed' AND o.payment_mode='cod'`;
+
 export const FIRST_COD_THRESHOLD_PAISA = 500000;
 export class FirstCodReviewConflictError extends Error {}
 export interface FirstCodReview {
@@ -246,4 +252,28 @@ export async function withFirstCodPresentation<
     ...order,
     firstCodPending: pending.has(order.orderNumber),
   }));
+}
+
+export async function recordMissedCodCall(db:D1Database, input:{orderId:string;actorId:string;requestId:string;now:number}) {
+  const authority=await staffMutationGuard(db,input.actorId,'order.manage',FirstCodReviewConflictError);
+  if (!/^[a-zA-Z0-9:_-]{1,100}$/.test(input.requestId)) throw new FirstCodReviewConflictError('Refresh and try again.');
+  const id=crypto.randomUUID();
+  const state=JSON.stringify({status:'pending'});
+  try {
+    await db.batch([
+      ...authority.statements,
+      db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,reason,previous_json,next_json,request_id,created_at)
+        SELECT ?,?,'order.cod_no_answer','order',o.id,'No answer. Call again.',?,?,?,?
+        ${pendingCodCallsSql} AND o.id=? AND NOT EXISTS(SELECT 1 FROM audit_logs WHERE request_id=?)`)
+        .bind(crypto.randomUUID(),input.actorId,state,state,input.requestId,input.now,input.orderId,input.requestId),
+      db.prepare(`INSERT INTO operation_transaction_guards(id,valid) SELECT ?,CASE WHEN EXISTS(
+        SELECT 1 FROM audit_logs WHERE request_id=? AND actor_id=? AND subject_id=? AND action='order.cod_no_answer'
+      ) THEN 1 ELSE 0 END`).bind(id,input.requestId,input.actorId,input.orderId),
+      db.prepare('DELETE FROM operation_transaction_guards WHERE id=?').bind(id),
+    ]);
+  } catch (error) {
+    if(error instanceof Error && /constraint|guard|duplicate/i.test(error.message))
+      throw new FirstCodReviewConflictError('This order changed. Refresh before calling again.');
+    throw error;
+  }
 }

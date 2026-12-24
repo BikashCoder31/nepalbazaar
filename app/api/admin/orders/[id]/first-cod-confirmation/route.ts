@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { requireStaffApi, StaffAuthorizationError } from '@/lib/auth/staff';
 import { requireDatabase } from '@/lib/db/d1';
 import {
-  confirmFirstCodReview,
+  confirmFirstCodReview, recordMissedCodCall,
   FirstCodReviewConflictError,
 } from '@/lib/orders/first-cod-review';
 import { isTrustedMutationRequest } from '@/lib/http/request-security';
@@ -34,6 +34,12 @@ export async function POST(
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
       return json({ error: 'Invalid confirmation request.' }, 400);
     const body = parsed as Record<string, unknown>;
+    if (body.action === 'no_answer' && Object.keys(body).length===2 && typeof body.requestId==='string') {
+      await recordMissedCodCall(requireDatabase(env as unknown as {DB?:D1Database}), {
+        orderId:id,actorId:staff.id,requestId:body.requestId,now:Date.now(),
+      });
+      return json({ ok:true });
+    }
     if (
       Object.keys(body).some((key) => !['reason', 'requestId'].includes(key)) ||
       typeof body.reason !== 'string' ||

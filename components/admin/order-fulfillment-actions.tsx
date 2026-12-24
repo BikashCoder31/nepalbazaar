@@ -31,7 +31,7 @@ import type { AdminFulfillmentAction, SellerFulfillmentAction } from '@/lib/db/r
 type FulfillmentAction = AdminFulfillmentAction | SellerFulfillmentAction;
 
 const fulfillmentBaseKeys = ['action', 'note', 'trackingCode', 'requestId', 'formVersion', 'codNotConfirmed', 'cause'];
-const unconfirmedCodLabel = 'Cancel order — customer did not confirm';
+const unconfirmedCodLabel = 'Cancel order';
 
 const definitions = {
   start_packing: {label:'Start company packing',title:'Start packing these company-store items?',description:'This records when packing starts. The parcel stays here until it is ready.',icon:Send,variant:'default'},
