@@ -9,6 +9,11 @@ const base=`
 CREATE TABLE users (id VARCHAR(191) PRIMARY KEY,status VARCHAR(20));
 CREATE TABLE user_roles (user_id VARCHAR(191),role VARCHAR(20));
 CREATE TABLE products (id VARCHAR(191) PRIMARY KEY,seller_id VARCHAR(40),status VARCHAR(40));
+CREATE TABLE seller_recovery_cases(id VARCHAR(40),seller_id VARCHAR(40),revision INT);
+CREATE TABLE seller_recovery_calculation_reviews(id VARCHAR(40),case_id VARCHAR(40));
+CREATE TABLE seller_recovery_calculation_answers(review_id VARCHAR(40),case_id VARCHAR(40),case_revision INT,actor_id VARCHAR(40));
+INSERT INTO seller_recovery_cases VALUES('case','s',3);
+INSERT INTO seller_recovery_calculation_reviews VALUES('question','case');
 CREATE TABLE product_publication_links(product_id VARCHAR(40),draft_id VARCHAR(40));
 CREATE TABLE product_intake_drafts(id VARCHAR(40),owner_id VARCHAR(40));
 CREATE TABLE product_publication_heads(product_id VARCHAR(40),current_version_id VARCHAR(40));
@@ -52,7 +57,7 @@ VALUES ('proposal','s','p',3,120,'proposed','not_received','not_inspected','not_
 INSERT INTO seller_route_transition_applications
 (id,seller_id,from_route,to_route,status,legal_name,registration_authority,registration_number,tax_mode,tax_registration_number,evidence_references_json,agreement_version,agreement_language,agreement_accepted_at,requested_by,request_id,version,created_at,updated_at)
 VALUES ('change-one','s','managed_maker','registered_seller','submitted','Test Shop','Test office','1','PAN','111111111','[]','a','en',1,'one','r2',1,1,1);`;
-const tables=['product_publication_links','product_intake_drafts','product_publication_heads','product_availability_states','product_availability_events','payouts','managed_payouts','payout_entries','seller_ledger_entries','managed_supplier_payments','managed_supplier_obligations','orders','return_requests','refunds','staff_permission_profiles','order_items','refund_obligations','outgoing_payment_packets','managed_supply_records','seller_route_transition_applications','seller_profiles','products','users','user_roles','payout_transfer_packets','managed_payout_allocations'];
+const tables=['seller_recovery_cases','seller_recovery_calculation_reviews','seller_recovery_calculation_answers','product_publication_links','product_intake_drafts','product_publication_heads','product_availability_states','product_availability_events','payouts','managed_payouts','payout_entries','seller_ledger_entries','managed_supplier_payments','managed_supplier_obligations','orders','return_requests','refunds','staff_permission_profiles','order_items','refund_obligations','outgoing_payment_packets','managed_supply_records','seller_route_transition_applications','seller_profiles','products','users','user_roles','payout_transfer_packets','managed_payout_allocations'];
 const decide="UPDATE managed_supply_records SET decided_by=created_by WHERE id='proposal';";
 const review="UPDATE seller_route_transition_applications SET reviewed_by=requested_by WHERE id='change-one';";
 const sha=rows=>createHash('sha256').update(JSON.stringify(rows)).digest('hex');
@@ -111,6 +116,10 @@ function compare(run,sql,upgrade,readRows){
   run("UPDATE payouts SET amount_paisa=7000;");
   run(pay);
   assert.throws(()=>run("UPDATE payouts SET status='paid';"),/payout_requires_actual_execution_packet/);
+  const answer=(actor,revision)=>"INSERT INTO seller_recovery_calculation_answers VALUES('question','case',"+revision+",'"+actor+"');";
+  assert.throws(()=>run(answer('two',3)),/recovery_calculation_current_reviewer_required/);
+  assert.throws(()=>run(answer('one',2)),/recovery_calculation_current_reviewer_required/);
+  run(answer('one',3));
   const withdraw=actor=>"INSERT INTO product_availability_events VALUES('p',0,NULL,'staff_withdraw',0,0,1,'"+actor+"',NULL);";
   const denyWithdrawal=()=>assert.throws(()=>run(withdraw('two')),/availability_event_source/);
   run(withdraw('one'));

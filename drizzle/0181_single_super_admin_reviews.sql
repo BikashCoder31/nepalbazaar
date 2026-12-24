@@ -86,6 +86,17 @@ CREATE TRIGGER seller_route_transition_applications_own_insert BEFORE INSERT ON 
 CREATE TRIGGER seller_route_transition_applications_own_update BEFORE UPDATE ON seller_route_transition_applications WHEN (NEW.reviewed_by IS NOT OLD.reviewed_by OR NEW.requested_by IS NOT OLD.requested_by) AND NEW.reviewed_by=NEW.requested_by AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
       WHERE HEX(sa.id)=HEX(NEW.reviewed_by) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin')) BEGIN SELECT RAISE(ABORT,'active_super_admin_required'); END;
 --> statement-breakpoint
+DROP TRIGGER recovery_calculation_current_reviewer;
+--> statement-breakpoint
+CREATE TRIGGER recovery_calculation_current_reviewer BEFORE INSERT ON seller_recovery_calculation_answers
+WHEN NOT EXISTS(SELECT 1 FROM seller_recovery_calculation_reviews request
+ JOIN seller_recovery_cases c ON c.id=request.case_id
+ JOIN seller_profiles seller ON seller.id=c.seller_id
+ JOIN users actor ON HEX(actor.id)=HEX(NEW.actor_id)
+ JOIN user_roles role ON HEX(role.user_id)=HEX(actor.id) AND HEX(role.role)=HEX('super_admin')
+ WHERE request.id=NEW.review_id AND request.case_id=NEW.case_id AND c.revision=NEW.case_revision AND HEX(actor.status)=HEX('active'))
+BEGIN SELECT RAISE(ABORT,'recovery_calculation_current_reviewer_required'); END;
+--> statement-breakpoint
 DROP TRIGGER availability_event_source;
 --> statement-breakpoint
 CREATE TRIGGER availability_event_source BEFORE INSERT ON product_availability_events WHEN NEW.revision<>COALESCE((SELECT revision+1 FROM product_availability_states WHERE product_id=NEW.product_id),0)

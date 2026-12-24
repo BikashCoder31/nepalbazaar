@@ -254,7 +254,7 @@ void test('historical release generation covers its maintained non-reset SQL inv
           continue;
         }
         if (index === 16) {
-          assert.equal(Object.keys(entry.requiredTriggerShapes).length, 19);
+          assert.equal(Object.keys(entry.requiredTriggerShapes).length, 20);
           assert.ok(entry.requiredTriggerShapes.availability_event_source);
           for(const [kind,table] of [['registered','payouts'],['managed','managed_payouts'],['fixed','managed_supplier_payments']]){
             const key=kind+'_actual_execution_packet';

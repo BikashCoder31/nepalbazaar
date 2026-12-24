@@ -46,6 +46,17 @@ EXECUTE relax_rule;
 DEALLOCATE PREPARE relax_rule;
 
 DELIMITER $$
+CREATE OR REPLACE TRIGGER recovery_calculation_current_reviewer BEFORE INSERT ON seller_recovery_calculation_answers FOR EACH ROW BEGIN
+ IF NOT EXISTS(SELECT 1 FROM seller_recovery_calculation_reviews request
+ JOIN seller_recovery_cases c ON c.id=request.case_id
+ JOIN seller_profiles seller ON seller.id=c.seller_id
+ JOIN users actor ON HEX(actor.id)=HEX(NEW.actor_id)
+ JOIN user_roles role ON HEX(role.user_id)=HEX(actor.id) AND HEX(role.role)=HEX('super_admin')
+ WHERE request.id=NEW.review_id AND request.case_id=NEW.case_id AND c.revision=NEW.case_revision AND HEX(actor.status)=HEX('active')) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='recovery_calculation_current_reviewer_required'; END IF;
+END$$
+DELIMITER ;
+
+DELIMITER $$
 CREATE OR REPLACE TRIGGER availability_event_source BEFORE INSERT ON product_availability_events FOR EACH ROW BEGIN
 IF NEW.revision<>COALESCE((SELECT revision+1 FROM product_availability_states WHERE product_id=NEW.product_id),0)
  OR NOT(NEW.previous_event_id <=> (SELECT last_event_id FROM product_availability_states WHERE product_id=NEW.product_id))
