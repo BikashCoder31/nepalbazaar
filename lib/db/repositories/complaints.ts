@@ -1,3 +1,4 @@
+import {complaintShopGuard,complaintSellerSql} from '../../returns/complaint-sellers';
 import { guestReceiptMatchSql } from '../../orders/receipt-access';
 import { routeNewReviewTask } from '../../workflows/review-tasks';
 import {aftercareFollowup,publicAftercareFollowup,type PublicAftercareFollowup} from '../../returns/followup';
@@ -215,6 +216,7 @@ export async function createCustomerComplaint(
       ...(await caseBusinessNotificationStatements(database, {
         sourceType: 'complaint',
         sourceId: id,
+        wholeOrderId: options.orderItemId===null ? order.orderId : undefined,
         eventId: options.requestId,
         actorId: intake?.actorId??options.customerId,
         action: 'created',
@@ -463,6 +465,13 @@ export async function addCustomerComplaintReply(
     );
 }
 
+// A shop must never see a reply written privately by a different seller.
+const shopCase=complaintSelect.replace('complaints.seller_response AS sellerResponse',
+  `(SELECT ce.internal_note FROM complaint_events ce WHERE ce.complaint_id=complaints.id
+    AND ce.actor_id=shop.user_id AND ce.actor_type='seller' AND ce.action='seller_responded'
+    ORDER BY ce.created_at DESC,ce.id DESC LIMIT 1) AS sellerResponse`)
+  +` JOIN seller_profiles shop ON shop.id=? AND ${complaintSellerSql('complaints','shop')}`;
+
 export async function listComplaintsForSeller(
   database: D1Database,
   sellerId: string,
@@ -470,7 +479,7 @@ export async function listComplaintsForSeller(
 ): Promise<readonly ComplaintRow[]> {
   const result = await database
     .prepare(
-      `${complaintSelect} WHERE complaints.seller_id = ? ORDER BY complaints.updated_at DESC LIMIT ?`,
+      `${shopCase} ORDER BY complaints.updated_at DESC LIMIT ?`,
     )
     .bind(sellerId, limit)
     .all<ComplaintRow>();
@@ -484,9 +493,9 @@ export async function getSellerComplaintDetail(
 ): Promise<ComplaintDetail | null> {
   const row = await database
     .prepare(
-      `${complaintSelect} WHERE complaints.id = ? AND complaints.seller_id = ? LIMIT 1`,
+      `${shopCase} WHERE complaints.id = ? LIMIT 1`,
     )
-    .bind(complaintId, sellerId)
+    .bind(sellerId, complaintId)
     .first<ComplaintRow>();
   return row
     ? { ...row, followup:await publicAftercareFollowup(database,'complaint',row.id),escalationReason:null,assignedTo:null,assignedName:null, events: await complaintEvents(database, row.id,false,sellerId) }
@@ -521,7 +530,7 @@ export async function respondToComplaintAsSeller(
       action: string; sellerId: string | null }>();
   if (duplicate) {
     if (duplicate.caseId !== options.complaintId || duplicate.actorId !== options.actorId ||
-        duplicate.sellerId !== options.sellerId || duplicate.action !== 'seller_responded' ||
+        (duplicate.sellerId!==null && duplicate.sellerId !== options.sellerId) || duplicate.action !== 'seller_responded' ||
         duplicate.response !== options.response)
       throw new ComplaintConflictError('This request was already used for a different response.');
     await assertCommerceFormReplay(database, { formId: 'seller.case-complaint-response',
@@ -531,7 +540,7 @@ export async function respondToComplaintAsSeller(
   }
   const current = await database
     .prepare(
-      `SELECT status FROM complaints WHERE id = ? AND seller_id = ? LIMIT 1`,
+      `SELECT status FROM complaints WHERE id = ? AND ${complaintShopGuard} LIMIT 1`,
     )
     .bind(options.complaintId, options.sellerId)
     .first<{ status: string }>();
@@ -551,10 +560,10 @@ export async function respondToComplaintAsSeller(
       .prepare(
         `UPDATE complaints SET seller_response = ?, seller_responded_by = ?,
           seller_responded_at = ?, status = CASE WHEN status = 'open' THEN 'investigating' ELSE status END,
-          operation_request_id = ?, updated_at = ? WHERE id = ? AND seller_id = ?
+          operation_request_id = ?, updated_at = ? WHERE id = ? AND ${complaintShopGuard}
           AND status = ? AND status NOT IN ('resolved', 'closed')
           AND EXISTS(SELECT 1 FROM seller_profiles s JOIN users u ON u.id=s.user_id
-            WHERE s.id=complaints.seller_id AND s.user_id=? AND s.status='approved'
+            WHERE s.id=? AND s.user_id=? AND s.status='approved'
               AND u.status='active')`,
       )
       .bind(
@@ -566,6 +575,7 @@ export async function respondToComplaintAsSeller(
         options.complaintId,
         options.sellerId,
         current.status,
+        options.sellerId,
         options.actorId,
       ),
     complaintUpdateEvent(database, {

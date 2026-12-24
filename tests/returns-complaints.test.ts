@@ -552,7 +552,7 @@ import {
 } from '../lib/db/repositories/returns';
 import {
   addCustomerComplaintReply,
-  createCustomerComplaint,
+  createCustomerComplaint, getSellerComplaintDetail, listComplaintsForSeller,
   respondToComplaintAsSeller,
   updateComplaintAsAdmin,
   ComplaintConflictError,
@@ -3144,6 +3144,39 @@ void test('item return, refund liability, maker-checker, idempotency, and owners
   } finally {
     await fixture.dispose();
   }
+});
+
+void test('whole order complaint reaches both selling shops and keeps seller notes private', async()=>{
+  const f=await databaseFixture();
+  const db=f.database as unknown as D1Database;
+  try{
+    const create=(requestId:string)=>createCustomerComplaint(db,{orderNumber:'HK-TEST-1',
+      receiptTokenHash:'receipt-hash-1',orderItemId:null,category:'product',subject:'Missing parts',
+      detail:'I received only part of my order. Please check every parcel.',locale:'en-NP',requestId,now});
+    const one=await create('single-shop-order');
+    assert.equal(await getSellerComplaintDetail(db,one.id,'seller-2'),null);
+    assert.ok(await getSellerComplaintDetail(db,one.id,'seller-1'));
+    f.sqlite.prepare("UPDATE order_items SET order_id='order-1' WHERE id='item-2'").run();
+    const both=await create('both-shops-order');
+    assert.equal((await create('both-shops-order')).duplicate,true);
+    const notices=f.sqlite.prepare("SELECT recipient_user_id AS recipient FROM notification_messages WHERE related_id=? AND audience_role='seller' AND channel='in_app' ORDER BY recipient_user_id").all(both.id);
+    assert.deepEqual(notices.map(n=>n.recipient),['seller-user-1','seller-user-2']);
+    for(const id of ['1','2']){
+      const shop='seller-'+id;
+      const entry=(await listComplaintsForSeller(db,shop)).find(row=>row.id===both.id);
+      assert.ok(entry);
+      assert.equal(entry.sellerResponse,null);
+      const input={complaintId:both.id,sellerId:shop,actorId:'seller-user-'+id,
+        response:'Private reply from '+shop,requestId:'answer-for-shop-'+id,now:now+Number(id)};
+      await respondToComplaintAsSeller(db,input);
+      await respondToComplaintAsSeller(db,input);
+    }
+    const first=await getSellerComplaintDetail(db,both.id,'seller-1');
+    assert.equal(first?.sellerResponse,'Private reply from seller-1');
+    assert.doesNotMatch(JSON.stringify(first),/Private reply from seller-2/);
+    assert.equal((await getSellerComplaintDetail(db,both.id,'seller-2'))?.sellerResponse,'Private reply from seller-2');
+    assert.equal(await getSellerComplaintDetail(db,both.id,'unrelated'),null);
+  }finally{await f.dispose();}
 });
 
 void test('complaint assignment, customer reply, seller isolation, escalation, and resolution', async () => {

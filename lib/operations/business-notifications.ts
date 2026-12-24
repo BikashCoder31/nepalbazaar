@@ -509,10 +509,10 @@ export async function deliverBusinessEmails(
               ' c ' +
               (ret
                 ? 'JOIN order_items i ON i.id=c.order_item_id JOIN orders o ON o.id=i.order_id LEFT JOIN seller_profiles s ON s.id=i.seller_id'
-                : 'JOIN orders o ON o.id=c.order_id LEFT JOIN seller_profiles s ON s.id=c.seller_id') +
+                : `JOIN orders o ON o.id=c.order_id LEFT JOIN seller_profiles s ON s.user_id=? AND ${complaintSellerSql('c','s')}`) +
               ' AND ' + sellerCanSeeCase + ' WHERE c.id=?',
           )
-          .bind(row.relatedId)
+          .bind(...(ret?[]:[row.userId]),row.relatedId)
           .first<{
             orderId: string;
             customerId: string | null;
@@ -1345,7 +1345,10 @@ export async function operationalBusinessNotificationStatements(
   return result;
 }
 
+import {complaintSellerSql} from '../returns/complaint-sellers';
+
 export interface CaseBusinessEvent {
+  wholeOrderId?:string;
   sourceType: 'return_request' | 'complaint';
   sourceId: string;
   eventId: string;
@@ -1466,7 +1469,25 @@ export async function caseBusinessNotificationStatements(
         ),
     );
   }
-  if (!internal && e.action !== 'seller_response' && e.action !== 'customer_response' && (!participants?.sellerId || !notifiedOwners.has(participants.sellerId))) {
+  if (!isReturn && !internal && e.action!=='seller_response') {
+    // At creation the complaint is in this batch, so use its order to find candidates.
+    // The INSERT checks the committed complaint scope again for every recipient.
+    const recipients=await db.prepare(e.wholeOrderId ?
+      `SELECT DISTINCT s.user_id AS id FROM orders o JOIN order_items line ON line.order_id=o.id
+        JOIN seller_profiles s ON s.id=line.seller_id AND ${sellerCanSeeCase} WHERE o.id=?` :
+      `SELECT DISTINCT s.user_id AS id FROM complaints c JOIN orders o ON o.id=c.order_id
+        JOIN seller_profiles s ON ${complaintSellerSql('c','s')} AND ${sellerCanSeeCase}
+        WHERE c.id=? AND c.order_item_id IS NULL`).bind(e.wholeOrderId??e.sourceId).all<{id:string}>();
+    for(const recipient of recipients.results){
+      if(notifiedOwners.has(recipient.id)||recipient.id===e.actorId)continue;
+      notifiedOwners.add(recipient.id);
+      await add(`SELECT s.user_id FROM complaints c JOIN orders o ON o.id=c.order_id
+        JOIN seller_profiles s ON ${complaintSellerSql('c','s')} AND ${sellerCanSeeCase}
+        WHERE c.id=? AND c.order_item_id IS NULL AND s.user_id=?`,[e.sourceId,recipient.id],
+        'seller',null,'seller:'+recipient.id);
+    }
+  }
+  if (!e.wholeOrderId && !internal && e.action !== 'seller_response' && e.action !== 'customer_response' && (!participants?.sellerId || !notifiedOwners.has(participants.sellerId))) {
     if (participants?.sellerId) notifiedOwners.add(participants.sellerId);
     await add(
       `SELECT s.user_id FROM ${table} c ${join} JOIN seller_profiles s ON s.id=${seller} AND ${sellerCanSeeCase} WHERE c.id=?`,
