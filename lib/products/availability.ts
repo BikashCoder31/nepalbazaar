@@ -53,8 +53,8 @@ async function stockOptions(db:D1Database,productId:string){
   return {...row,offer,optionLabel};
  });
 }
-export async function getProductAvailability(db:D1Database,actorId:string,productId:string,now:number=Date.now()){
- const product=await productSource(db,productId),owner=product.ownerId===actorId,readGuards=await authority(db,actorId,productId,!owner);
+export async function getProductAvailability(db:D1Database,actorId:string,productId:string,now:number=Date.now(),staffView=false){
+ const product=await productSource(db,productId),owner=!staffView&&product.ownerId===actorId,readGuards=await authority(db,actorId,productId,!owner);
  const [state,head,offers,readiness,visibility,allocations]=await Promise.all([productAvailabilityState(db,productId),publicationHead(db,productId),stockOptions(db,productId),getSellerReadiness(db,product.sellerId,now),readVisibility(db,productId,now),getProductStockAllocations(db,productId)]);
  // Give the owner a way to correct a first count while the new listing is in review.
  // Private candidates must never supply names or availability for a published version.

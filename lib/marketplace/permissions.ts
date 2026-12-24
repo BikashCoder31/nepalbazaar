@@ -130,7 +130,7 @@ export const superAdminApprovalRequiredFor = [
 ] as const satisfies readonly Permission[];
 
 export const nonDelegableProtections = [
-  'An actor cannot approve their own seller application or product, or review their own rider cash.',
+  'Only an active Super Admin can approve work for their own shop or order. Money checks and history still apply.',
   'An admin cannot change their own role or permissions.',
   'Only a super admin can grant or revoke admin access.',
   'Payouts prepared by an authorized active Super Admin are approved directly; Admin preparations require Super Admin confirmation. Financial checks and audit records remain required.',

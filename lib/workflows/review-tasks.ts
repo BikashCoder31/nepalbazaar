@@ -248,8 +248,8 @@ export async function reviewTaskReadProof(db:D1Database,actorId:string,taskId:st
  return {task,status:reviewTaskStatus(current,task.sourceRevision),sourceStatus:current.status,ownerId:['return_request','complaint','system_incident'].includes(task.sourceType)?current.initialReviewerId??null:task.ownerId,statements:[...reader.statements,...guard(db,current.predicate,current.values),...guard(db,'EXISTS(SELECT 1 FROM review_tasks WHERE id=? AND source_type=? AND source_id=? AND source_revision=? AND revision=?)',[task.id,task.sourceType,task.sourceId,task.sourceRevision,task.revision])]};
 }
 async function authority(db: D1Database, actorId: string, current: Source,asCandidate=false) {
-  const reviewingOwnSource=actorId===current.ownerId;
-  if (reviewingOwnSource&&!current.allowOwnerSuperAdmin||current.conflictIds?.includes(actorId)) throw new ReviewTaskConflict('A personally conflicted actor cannot review this source.');
+  // A personal interest requires the active Super Admin role at both read and commit.
+  const reviewingOwnSource=actorId===current.ownerId||current.conflictIds?.includes(actorId);
   const scoped=!!current.assigneeOnlyId&&current.assigneeOnlyId!==actorId||!asCandidate&&current.allowedStaffIds!==undefined&&!current.allowedStaffIds.includes(actorId),reserved=current.reserved||scoped||reviewingOwnSource;
   try{return await staffMutationGuard(db, actorId, current.permission, ReviewTaskConflict, reserved ? 'super_admin' : undefined);}catch(error){if(!(error instanceof ReviewTaskConflict)||!current.alternativePermission)throw error;return staffMutationGuard(db,actorId,current.alternativePermission,ReviewTaskConflict,reserved?'super_admin':undefined);}
 }

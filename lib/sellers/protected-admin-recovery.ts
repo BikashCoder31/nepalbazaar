@@ -49,11 +49,10 @@ export async function readProtectedAdminOutcome(db:D1Database,input:ProtectedAdm
   if(source.action==='seller.protected_change.packet_retired')await staffMutationGuard(db,input.actorId,'payout.approve',AccessError,'super_admin');
   let receipt;try{receipt=await commandReceipt(db,{actorId:input.actorId,requestId:input.requestId,expectedRevision:proof.revision,now:input.now},source,proof.payload);}catch(error){if(error instanceof Error&&error.message==='Request reference was already used for different command content.')continue;throw error;}
   if(!receipt.replayed||!equal(receipt.result,proof.result))continue;
-  const independent=['bank-details','permission'].includes(input.action)?'':' AND HEX(s.user_id)<>HEX(?)';
   const current=await db.prepare(`SELECT 1 FROM seller_protected_change_events e JOIN seller_protected_change_cases c ON c.id=e.case_id JOIN seller_profiles s ON s.id=c.seller_id
-   WHERE HEX(e.id)=HEX(?) AND HEX(e.payload_json)=HEX(?) AND HEX(e.actor_id)=HEX(?)${independent}
+   WHERE HEX(e.id)=HEX(?) AND HEX(e.payload_json)=HEX(?) AND HEX(e.actor_id)=HEX(?)
    AND EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id WHERE HEX(u.id)=HEX(?) AND HEX(u.auth_subject)=HEX(?) AND HEX(u.status)=HEX('active') AND HEX(r.role)=HEX('super_admin'))`)
-   .bind(row.id,row.payload,input.actorId,...(independent?[input.actorId]:[]),input.actorId,input.actorAuthSubject).first();
+   .bind(row.id,row.payload,input.actorId,input.actorId,input.actorAuthSubject).first();
   await protectedAdminAuthority(db,input);
   if(!current)throw new AccessError('Current protected review access is required.');
   const payload=proof.payload as Record<string,unknown>;
@@ -65,6 +64,6 @@ export async function readProtectedAdminOutcome(db:D1Database,input:ProtectedAdm
 export async function protectedAdminCasePreflight(db:D1Database,input:ProtectedAdminActor&{caseId:string;expectedVersion:number;expectedIdentityRevision?:number;expectedBankRevision?:number},allowOwner=false){
  if(typeof input.actorAuthSubject!=='string')return;
  const current=await db.prepare(`SELECT c.id,c.version,v.identity_revision AS identityRevision,v.bank_revision AS bankRevision,s.user_id AS owner FROM seller_protected_change_cases c JOIN seller_profiles s ON s.id=c.seller_id JOIN seller_protected_revisions v ON v.seller_id=c.seller_id WHERE c.id=?`).bind(input.caseId).first<{id:string;version:number;identityRevision:number;bankRevision:number;owner:string}>();
- if(!allowOwner&&current?.owner===input.actorId)throw new AccessError('An independent eligible Super Admin must review this case.');
+ if(!allowOwner&&current?.owner===input.actorId)await protectedAdminAuthority(db,input);
  if(!current||current.id!==input.caseId||Number(current.version)!==input.expectedVersion||(input.expectedIdentityRevision!==undefined&&Number(current.identityRevision)!==input.expectedIdentityRevision)||(input.expectedBankRevision!==undefined&&Number(current.bankRevision)!==input.expectedBankRevision))throw new ProtectedAdminBeforeWriteError('The protected case or evidence version changed. Inspect the current record.',409);
 }

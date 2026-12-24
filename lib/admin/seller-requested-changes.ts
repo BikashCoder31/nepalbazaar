@@ -57,7 +57,6 @@ async function current(db:D1Database,id:string,actorId:string) {
       .bind(id).all<Place>(),
   ]);
   if(!shop) throw new PublicProfileError('Reopen this shop to check its profile.',404);
-  if(shop.owner===actorId) throw new PublicProfileAuthorityError('Ask another Super Admin to help with your shop.');
   const answers:Record<string,string[]>=JSON.parse(shop.answers??'{}');
   function address(purpose:Place['purpose']) {
     const row=places.results.find(p=>p.purpose===purpose);

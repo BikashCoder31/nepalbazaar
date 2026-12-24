@@ -29,7 +29,7 @@ export async function readProductCommandOutcome(db:D1Database,actorId:string,nam
   if(namespace!=='admin')throw new OutcomeAuthorityError('Use the independent staff publication workspace.');
   await exactSource(db,'product_intake_cases',input.sourceId);
   const view=await getProductPublicationReview(db,actorId,input.sourceId),authority=await staffMutationGuard(db,actorId,view.canReview?'product.review':'product.publish',OutcomeAuthorityError);
-  guards.push(...authority.statements,...offerGuard(db,'EXISTS(SELECT 1 FROM product_intake_cases c JOIN product_intake_drafts d ON d.id=c.draft_id JOIN seller_profiles s ON s.id=d.seller_id JOIN product_publication_links l ON l.draft_id=d.id WHERE c.id=? AND d.id=? AND l.product_id=? AND d.owner_id<>? AND s.user_id<>?)',[input.sourceId,view.draftId,view.productId,actorId,actorId]));
+  guards.push(...authority.statements,...offerGuard(db,'EXISTS(SELECT 1 FROM product_intake_cases c JOIN product_intake_drafts d ON d.id=c.draft_id JOIN seller_profiles s ON s.id=d.seller_id JOIN product_publication_links l ON l.draft_id=d.id WHERE c.id=? AND d.id=? AND l.product_id=? AND (?=1 OR (d.owner_id<>? AND s.user_id<>?)))',[input.sourceId,view.draftId,view.productId,Number(authority.role==='super_admin'),actorId,actorId]));
   matches=direct('product',view.productId,publications)||direct('product_offer',view.productId,['review_price_reference','observe_orderable_price']);
   if(matches&&receipt){
    const result:unknown=JSON.parse(receipt.result??'null');
@@ -53,10 +53,10 @@ export async function readProductCommandOutcome(db:D1Database,actorId:string,nam
  }else if(input.kind==='intake_review'){
   if(namespace!=='admin')throw new OutcomeAuthorityError('Use the independent staff assistance workspace.');
   await exactSource(db,'product_intake_cases',input.sourceId);const view=await getProductIntakeReview(db,actorId,input.sourceId),authority=await staffMutationGuard(db,actorId,view.canReviewProducts?'product.review':'support.manage',OutcomeAuthorityError);
-  guards.push(...authority.statements,...offerGuard(db,'EXISTS(SELECT 1 FROM product_intake_cases c JOIN product_intake_drafts d ON d.id=c.draft_id JOIN seller_profiles s ON s.id=d.seller_id WHERE c.id=? AND d.id=? AND d.owner_id=? AND s.user_id=d.owner_id AND d.owner_id<>?)',[input.sourceId,view.draftId,view.ownerId,actorId]));
+  guards.push(...authority.statements,...offerGuard(db,'EXISTS(SELECT 1 FROM product_intake_cases c JOIN product_intake_drafts d ON d.id=c.draft_id JOIN seller_profiles s ON s.id=d.seller_id WHERE c.id=? AND d.id=? AND d.owner_id=? AND s.user_id=d.owner_id AND (?=1 OR d.owner_id<>?))',[input.sourceId,view.draftId,view.ownerId,Number(authority.role==='super_admin'),actorId]));
   matches=direct('product_intake',input.sourceId,['product.intake.triaged','product.intake.changes_proposed']);
  }else if(input.kind==='availability'){
-  await exactSource(db,'products',input.sourceId);const view=await getProductAvailability(db,actorId,input.sourceId,Date.now());
+  await exactSource(db,'products',input.sourceId);const view=await getProductAvailability(db,actorId,input.sourceId,Date.now(),namespace==='admin');
   if(view.owner!==(namespace==='seller'))throw new OutcomeAuthorityError('Use the exact current owner or independent staff availability workspace.');
   if(view.owner)guards.push(...await offerAuthority(db,actorId,input.sourceId));
   else{const authority=await staffMutationGuard(db,actorId,'product.review',OutcomeAuthorityError,'super_admin');guards.push(...authority.statements,...offerGuard(db,'NOT EXISTS(SELECT 1 FROM products p JOIN seller_profiles s ON s.id=p.seller_id WHERE p.id=? AND s.user_id=?)',[input.sourceId,actorId]));}

@@ -19,7 +19,6 @@ type Address = {
 // No drafts, private bank data, file keys or other sellers’ order lines enter this projection.
 export async function readOverviewData(db: D1Database, seller: SellerApplicationDetail, actorId: string,
   query: { productsPage?: string; ordersPage?: string }, cancellationSchema: boolean | Promise<boolean>) {
-  if (seller.userId === actorId) throw new Error('A different Super Admin must check this seller.');
   const authorize = () => staffReadGuard(db, actorId, ['seller.application.review'], Error, 'super_admin');
   await authorize();
   const productPage = pageNumber(query.productsPage);

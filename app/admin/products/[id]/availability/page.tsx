@@ -18,7 +18,7 @@ export default async function ProductAvailabilityPage({ params }: { params: Prom
   const actor = await requireStaffPage('/admin/products/' + encodeURIComponent(id) + '/availability', 'product.review');
   if (actor.role !== 'super_admin') notFound();
   const db = requireDatabase(env as unknown as { DB?: D1Database });
-  const initial = await getProductAvailability(db, actor.id, id);
+  const initial = await getProductAvailability(db, actor.id, id, undefined, true);
   if (initial.owner) notFound();
   const weight = await readAdminPackedWeight(db, actor.id, id);
   let maxGrams: number | null = null;
