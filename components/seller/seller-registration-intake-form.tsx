@@ -184,7 +184,8 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
       const differentText = !useReturn && returns.value.trim() && pickup.value.trim() !== returns.value.trim();
       const differentPin = returnPin && pickupPin && JSON.stringify(returnPin) !== JSON.stringify(pickupPin);
       if ((differentText || differentPin || (useReturn && pickupPin && !returnPin))
-        && !(await askBeforeChange(`Use this ${useReturn ? 'return' : 'pickup'} address for both trips?\n\n${useReturn ? returns.value : pickup.value}\n\nThis also replaces the other map pin. Choose Cancel to keep both addresses.`))) return;
+        && !(await askBeforeChange(`Use this ${useReturn ? 'return' : 'pickup'} address for both trips?\n\n${useReturn ? returns.value : pickup.value}\n\nThis also replaces the other map pin. Choose Go back to keep both addresses.`, 'Use one address'))) return;
+      if(!isCurrent()||!formRef.current?.contains(returns))return;
       setSeparateReturn({text: returns.value, pin: returnPin});
       if (useReturn) pickup.value = returns.value;
       if (useReturn || (!pickupPin && !differentText)) setPickupPin(returnPin);
@@ -195,7 +196,8 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
         setReturnPin(separateReturn.pin);
       } else {
         returns.value = pickup.value;
-        setReturnPin(pickupPin);
+        // A separate return entrance needs its own pin, even when the address starts with the same text.
+        setReturnPin(undefined);
       }
       setSeparateReturn(null);
     }
