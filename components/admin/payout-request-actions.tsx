@@ -108,7 +108,7 @@ function PayoutRequestActionScope({ id, actorId, role = 'admin', approvalAmount,
         {catalog.config?<div className="md:col-span-3"><ConfiguredFields config={catalog.config} baseKeys={BASE_KEYS}/></div>:null}
         {!catalog.canSubmit?<output aria-live="polite" className="md:col-span-3 text-sm">{catalog.message||'Form configuration is loading.'}</output>:null}
         <Button type="submit" variant={approvalAmount ? 'default' : 'outline'} className="min-h-11" disabled={pending}>
-          {pending ? 'Saving…' : approvalAmount ? 'Approve payout' : 'Save decision'}
+          {pending ? 'Saving…' : approvalAmount ? (role === 'super_admin' ? 'Approve payout' : 'Prepare payout') : 'Save decision'}
         </Button>
       </fieldset>
       {error ? (
@@ -121,12 +121,15 @@ function PayoutRequestActionScope({ id, actorId, role = 'admin', approvalAmount,
     </form>
   );
   if (!approvalAmount) return form;
+  const direct = role === 'super_admin';
   return (
     <Dialog open={open} onOpenChange={next => { if (!pending) setOpen(next); }}>
-      <DialogTrigger type="button" data-desk-action={desk?"approve":undefined} className="admin-decision max-w-full">{desk?"Approve payout":"Approve available balance"}</DialogTrigger>
+      <DialogTrigger type="button" data-desk-action={desk?"approve":undefined} className="admin-decision max-w-full">{direct ? (desk ? "Approve payout" : "Approve available balance") : "Prepare payout"}</DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto border border-[#E3D8C7] bg-white p-5 text-[#14213D] sm:max-w-md" showCloseButton={false}>
-        <DialogTitle className="text-xl">Approve seller payout</DialogTitle>
-        <DialogDescription>The current eligible balance is {approvalAmount}. The final amount is checked when you approve. Record why you are approving the payout.</DialogDescription>
+        <DialogTitle className="text-xl">{direct ? 'Approve seller payout' : 'Prepare seller payout'}</DialogTitle>
+        <DialogDescription>The available balance is {approvalAmount}. {direct
+          ? 'We check the amount again when you approve. Give a reason for approval.'
+          : 'We check the amount again when you save. Then open the prepared payout to approve it. This step sends no money.'}</DialogDescription>
         {form}
         <DialogClose type="button" className="min-h-11 rounded-lg border border-[#CDBFA9] px-3 font-semibold hover:bg-[#F0EBE1] disabled:opacity-50" disabled={pending}>Cancel</DialogClose>
       </DialogContent>
