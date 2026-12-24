@@ -31,7 +31,7 @@ void test('getting started picks the saved draft ahead of bank setup and keeps d
     agreement: 'Existing agreement controls',
   }));
   assert.match(html, /Welcome, Fixture shop/);
-  assert.match(html, /2 of 6 steps done/);
+  assert.match(html, /2 of 6 selling steps done/);
   assert.match(html, /Get paid[\s\S]*You can take orders before you add it[\s\S]*Add bank details/);
   assert.match(html, /Do this first[\s\S]*Resume your saved draft\.[\s\S]*Continue saved draft/);
   assert.match(html, /href="\/seller\/products\/new\?draftId=fixture#product-help"[^>]*>Get help with a product/);
@@ -63,7 +63,7 @@ void test('getting started preserves staff review, hold and unavailable states a
     model, bankStatus: 'pending', tradingName: 'Fixture shop', date: 'Sunday, November 22',
     agreement: null,
   }));
-  assert.match(html, /3 of 6 steps done/);
+  assert.match(html, /3 of 6 selling steps done/);
   assert.match(html, /Get paid[\s\S]*Hastabazaar is checking your bank details/);
   assert.match(html, /With Hastabazaar[\s\S]*You can wait for our review/);
   assert.match(html, /href="\/seller\/products\/intakes\/example"[^>]*>Follow product review/);
