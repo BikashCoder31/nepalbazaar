@@ -32,7 +32,8 @@ export default async function AdminCatalogPage({
       ? params.reviewCase
       : null;
   const superAdmin = staff.role === 'super_admin';
-  if (superAdmin && requested) {
+  const canOrganise = superAdmin || staff.permissions?.includes('job.catalog') === true;
+  if (canOrganise && requested) {
     const category = taxonomy.categories.find((row) => row.id === requested);
     const policy = category
       ? await getCategoryContractWorkspace(db, category.id).catch(() => null)
@@ -75,7 +76,7 @@ export default async function AdminCatalogPage({
   const basicChecksEnabled = await basicCategoryChecksEnabled(db).catch(
     () => false,
   );
-  const reviewedCategoryIds = superAdmin
+  const reviewedCategoryIds = canOrganise
     ? await db
         .prepare(`SELECT category_id AS id FROM category_template_states`)
         .all<{ id: string }>()
@@ -92,7 +93,8 @@ export default async function AdminCatalogPage({
         reviewedCategoryIds={reviewedCategoryIds}
         basicChecksEnabled={basicChecksEnabled}
         initialTab={params?.view === 'occasions' ? 'occasions' : 'categories'}
-        canManageParents={superAdmin}
+        canManageParents={canOrganise}
+        canSetDefaults={superAdmin}
       />
     </div>
   );

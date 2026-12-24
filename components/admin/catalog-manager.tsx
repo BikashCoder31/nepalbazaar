@@ -53,6 +53,7 @@ export function CatalogManager({
   occasionImagesAvailable,
   initialTab = 'categories',
   canManageParents = false,
+  canSetDefaults = canManageParents,
   reviewedCategoryIds,
   basicChecksEnabled = false,
 }: {
@@ -61,6 +62,7 @@ export function CatalogManager({
   occasionImagesAvailable: boolean;
   initialTab?: 'categories' | 'occasions';
   canManageParents?: boolean;
+  canSetDefaults?: boolean;
   reviewedCategoryIds?: readonly string[];
   basicChecksEnabled?: boolean;
 }) {
@@ -91,7 +93,8 @@ export function CatalogManager({
           reviewedCategoryIds={reviewedCategoryIds}
           basicChecksEnabled={basicChecksEnabled}
           imagesAvailable
-          isSuperAdmin={canManageParents}
+          canOrganise={canManageParents}
+          isSuperAdmin={canSetDefaults}
         />
       </TabsContent>
       <TabsContent value="occasions">
@@ -100,7 +103,8 @@ export function CatalogManager({
           title="Gift occasions"
           rows={occasions}
           imagesAvailable={occasionImagesAvailable}
-          isSuperAdmin={canManageParents}
+          canOrganise={canManageParents}
+          isSuperAdmin={canSetDefaults}
         />
       </TabsContent>
     </Tabs>
@@ -299,6 +303,7 @@ function TaxonomySection({
   rows,
   imagesAvailable,
   isSuperAdmin,
+  canOrganise,
   reviewedCategoryIds,
   basicChecksEnabled = false,
 }: {
@@ -307,6 +312,7 @@ function TaxonomySection({
   rows: readonly ManagedTaxonomyRow[];
   imagesAvailable: boolean;
   isSuperAdmin: boolean;
+  canOrganise: boolean;
   reviewedCategoryIds?: readonly string[];
   basicChecksEnabled?: boolean;
 }) {
@@ -513,7 +519,7 @@ function TaxonomySection({
             Hidden ({rows.length - visible.length})
           </option>
           {kind === 'category' &&
-            isSuperAdmin &&
+            canOrganise &&
             reviewed &&
             (rows.some(needsRules) || filter === 'rules') && (
               <option value="rules">
@@ -573,11 +579,11 @@ function TaxonomySection({
         {kind === 'category' && (
           <p>
             {basicChecksEnabled || isSuperAdmin
-              ? 'Categories you add get basic checks automatically. A Super Admin can add extra rules if needed.'
+              ? 'Categories you add get basic checks automatically. Staff with the categories job can add extra rules if needed.'
               : 'Ask a Super Admin to turn on basic checks for all categories before staff publish new listings.'}
           </p>
         )}
-        {kind === 'category' && isSuperAdmin && !reviewed && (
+        {kind === 'category' && canOrganise && !reviewed && (
           <p role="alert">
             We couldn’t check which rules are ready. Open the rules for a
             category to check it.
@@ -746,7 +752,7 @@ function TaxonomySection({
                   nameEn: data.get('nameEn'),
                   sortOrder: Number(data.get('sortOrder')),
                   isActive: data.get('isActive') === 'on',
-                  ...(kind === 'category' && isSuperAdmin
+                  ...(kind === 'category' && canOrganise
                     ? {
                         parentId: data.get('parentId') || null,
                         expectedParentId: editing?.parentId ?? null,
@@ -840,7 +846,7 @@ function TaxonomySection({
                     required
                   />
                 </label>
-                {kind === 'category' && isSuperAdmin ? (
+                {kind === 'category' && canOrganise ? (
                   <label className="flex min-h-11 items-center gap-3 text-sm">
                     <span className="grid gap-2">
                       Parent category
@@ -1076,7 +1082,7 @@ function TaxonomySection({
               </div>
               <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
                 {kind === 'category' &&
-                  isSuperAdmin &&
+                  canOrganise &&
                   Boolean(row.isActive) && (
                     <Link
                       className="section-link inline-flex min-h-11 items-center text-sm font-semibold"
