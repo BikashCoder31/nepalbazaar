@@ -93,6 +93,7 @@ for (const operator of ['reviewer','cash-only']) void test(operator + ' keyboard
   await page.getByLabel('Amount received in our bank').fill('0.01');
   await page.getByLabel('Courier’s statement or bank reference').fill('REFERENCE-FROM-STATEMENT');
   await page.getByLabel('Verified bank credit').selectOption(receipt.id);
+  await page.locator('p').getByText('FICTIONAL-ORIGINAL-BANK-CREDIT', { exact: true }).waitFor();
   await page.getByLabel('How this credit matches the parcel').fill('Checked the company bank statement and matched this parcel.');
   assert.ok(await review.isDisabled());
   await page.getByLabel('Amount received in our bank').fill(String(amount / 100));
