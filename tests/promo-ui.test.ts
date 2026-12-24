@@ -348,7 +348,7 @@ async function apply(h: Awaited<ReturnType<typeof mounted>>, code = 'SAVE10') {
 async function place(h: Awaited<ReturnType<typeof mounted>>) {
   await h.page.getByRole('checkbox').last().press('Space');
   await h.page
-    .getByRole('button', { name: 'Place COD order', exact: true })
+    .getByRole('button', { name: 'Place order', exact: true })
     .click();
   await h.page.getByText('Order fixture uncertain').waitFor();
 }
@@ -717,7 +717,7 @@ void test('an uncertain checkout retries the exact intent even after the display
         (response) => new URL(response.url()).pathname === '/api/checkout',
       ),
       h.page
-        .getByRole('button', { name: 'Place COD order', exact: true })
+        .getByRole('button', { name: 'Place order', exact: true })
         .click(),
     ]);
     assert.equal(
@@ -743,7 +743,7 @@ void test('lost promo checkout response survives reload and unavailable campaign
     h.loseOrder();
     await h.page.getByRole('checkbox').last().press('Space');
     await h.page
-      .getByRole('button', { name: 'Place COD order', exact: true })
+      .getByRole('button', { name: 'Place order', exact: true })
       .click();
     await h.page
       .locator('form[data-form-id="commerce.checkout"]')
@@ -764,7 +764,7 @@ void test('lost promo checkout response survives reload and unavailable campaign
     await (
       (await retry.count())
         ? retry
-        : h.page.getByRole('button', { name: 'Place COD order', exact: true })
+        : h.page.getByRole('button', { name: 'Place order', exact: true })
     ).click();
     await h.page.getByText('Order fixture uncertain').waitFor();
     assert.deepEqual(
@@ -811,7 +811,7 @@ void test('lost promo checkout response survives reload and unavailable campaign
       .click();
     await retry.waitFor({ state: 'detached' });
     await h.page
-      .getByRole('button', { name: 'Place COD order', exact: true })
+      .getByRole('button', { name: 'Place order', exact: true })
       .click();
     await h.page.getByText('Order fixture uncertain').waitFor();
     const changed = h.requests.filter((r) => r.path === '/api/checkout')[2]
@@ -832,7 +832,7 @@ void test('lost promo checkout can replay after reload even when the completed o
     h.loseOrder();
     await h.page.getByRole('checkbox').last().press('Space');
     await h.page
-      .getByRole('button', { name: 'Place COD order', exact: true })
+      .getByRole('button', { name: 'Place order', exact: true })
       .click();
     await h.page
       .locator('form[data-form-id="commerce.checkout"]')
@@ -857,7 +857,7 @@ void test('lost promo checkout can replay after reload even when the completed o
     );
     assert.equal(
       await h.page
-        .getByRole('button', { name: 'Place COD order', exact: true })
+        .getByRole('button', { name: 'Place order', exact: true })
         .count(),
       0,
     );
@@ -886,7 +886,7 @@ void test('checkout storage failure prevents dispatch and malformed retained met
     });
     await h.page.getByRole('checkbox').last().press('Space');
     await h.page
-      .getByRole('button', { name: 'Place COD order', exact: true })
+      .getByRole('button', { name: 'Place order', exact: true })
       .click();
     await h.page.getByText(/No order was sent/).waitFor();
     assert.equal(
@@ -952,7 +952,7 @@ void test('async checkout intent hashing guards duplicate real submits before di
     });
     await h.page.getByRole('checkbox').last().press('Space');
     await h.page
-      .getByRole('button', { name: 'Place COD order', exact: true })
+      .getByRole('button', { name: 'Place order', exact: true })
       .click();
     await h.page
       .getByRole('button', { name: 'Placing order…', exact: true })
@@ -986,7 +986,7 @@ void test('lost promo checkout replays its original credit choice after reload w
     h.loseOrder();
     await h.page.getByRole('checkbox').last().press('Space');
     await h.page
-      .getByRole('button', { name: 'Place COD order', exact: true })
+      .getByRole('button', { name: 'Place order', exact: true })
       .click();
     await h.page
       .locator('form[data-form-id="commerce.checkout"]')

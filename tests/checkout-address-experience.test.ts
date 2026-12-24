@@ -52,7 +52,7 @@ async function fixture(query = '') {
     } });
     if (url.pathname === '/api/account/contact-verification') {
       const status = { email: 'buyer@example.test', phone: query.includes('missingPhone') ? null : '+9779811111111', emailVerified: !query.includes('emailCode'), phoneVerified: false };
-      if (request.method() === 'PATCH') return route.fulfill({ json: {status:{...status,phone:'+9779811111111'}} });
+      if (request.method() === 'PATCH') return route.fulfill({ json: {status:{...status,phone:(request.postDataJSON() as {phone:string}).phone}} });
       if (request.method() === 'POST') return route.fulfill({ json: {verified:false,token:'x'.repeat(43),expiresAt:Date.now()+600000} });
       return route.fulfill({ json: status });
     }
@@ -67,7 +67,7 @@ async function fixture(query = '') {
   });
   await page.goto('https://checkout-address.test/' + query);
   await page.addScriptTag({ content: await componentBundle() });
-  if (query.includes('missingPhone')) await page.getByLabel('Contact phone').waitFor();
+  if (query.includes('missingPhone')) await page.locator('#recipientPhone').waitFor();
   else if (query.includes('emailCode')) await page.getByRole('button',{name:'Send email code'}).waitFor();
   else await page.getByRole('link', { name: 'Change contact details', exact: true }).waitFor();
   await page.locator('input[name="formVersion"]').waitFor({ state: 'attached' });
@@ -104,18 +104,12 @@ void test('phone and desktop checkout take the buyer to the missing detail and p
       await page.getByRole('button',{name:'Review and accept the terms to continue'}).click();
       await checkFocus('label[for="checkout-terms"] [role="checkbox"]');
       await terms.check();
-      assert.equal(await pay.isDisabled(),true);
-      await page.getByRole('button',{name:'Save your contact phone before paying'}).click();
-      await checkFocus('#checkout-contact-mobile');
-      await page.getByRole('button',{name:'Save contact phone',exact:true}).click();
-      await checkFocus('#checkout-contact-mobile');
-      assert.equal(await page.locator('#checkout-contact-mobile').getAttribute('aria-invalid'),'true');
+      assert.equal(await pay.isEnabled(),true);
+      assert.equal(await page.getByRole('button',{name:'Save contact phone'}).count(),0);
       assert.equal(await page.locator('#locality').inputValue(),'Fixture lane');
       assert.equal(await page.locator('#recipientPhone').inputValue(),'9822222222');
+      await page.getByRole('button',{name:'Change: Who is it for?'}).click();
     }
-    await page.locator('#checkout-contact-mobile').fill('9811111111');
-    await page.getByRole('button',{name:'Save contact phone',exact:true}).click();
-    await page.getByRole('link',{name:'Change contact details'}).waitFor();
     await openCheckoutPayment(page);
     assert.equal(await page.getByRole('checkbox',{name:/I agree to the customer terms/}).isChecked(),true);
     await page.getByRole('button',{name:'Continue to Fonepay',exact:true}).click();
@@ -166,11 +160,11 @@ void test('recipient switches retain edited address fields and optional recipien
 void test('checkout labels required and optional fields and explains automatic address saving', async () => {
   const h = await fixture();
   try {
-    for (const id of ['recipientName', 'recipientPhone', 'customerEmail', 'customerPhone', 'district', 'municipality', 'locality']) {
+    for (const id of ['recipientName', 'recipientPhone', 'customerEmail', 'district', 'municipality', 'locality']) {
       assert.equal(await h.page.locator('#' + id).getAttribute('required'), '', id);
-      assert.match(await h.page.locator('label[for="' + id + '"]').innerText(), /required/i, id);
+      assert.doesNotMatch(await h.page.locator('label[for="' + id + '"]').innerText(), /required/i, id);
     }
-    assert.match(await h.page.locator('label[for="province"]').innerText(), /required/i);
+    assert.doesNotMatch(await h.page.locator('label[for="province"]').innerText(), /required/i);
     assert.equal(await h.page.locator('#province').getAttribute('aria-required'), 'true');
     for (const id of ['ward', 'landmark', 'postalCode']) {
       assert.equal(await h.page.locator('#' + id).getAttribute('required'), null);
@@ -178,13 +172,15 @@ void test('checkout labels required and optional fields and explains automatic a
     }
     await openCheckoutAddress(h.page);
     await h.page.locator('[data-checkout-fields="2"]').getByRole('button', { name: 'Continue', exact: true }).click();
-    const deliveryStep = h.page.locator('[data-checkout-fields="3"]');
+    assert.equal(await h.page.locator('[data-checkout-fields="3"]').count(),0);
+    const deliveryStep = h.page.locator('[data-checkout-fields="4"] details').filter({hasText:'Estimated arrival:'});
+    await deliveryStep.locator('summary').click();
     await deliveryStep.getByText(/^Estimated arrival:/).waitFor();
     assert.doesNotMatch(await deliveryStep.innerText(), /transit(?:MinDays|MaxDays| time)|preparation time|destination rate/i);
     await openCheckoutPayment(h.page);
-    assert.equal(await h.page.getByRole('button', { name: 'Place COD order', exact: true }).isDisabled(), true, 'Terms are still unaccepted');
+    assert.equal(await h.page.getByRole('button', { name: 'Place order', exact: true }).isDisabled(), true, 'Terms are still unaccepted');
     await h.page.getByRole('checkbox', { name: /I agree to the customer terms/ }).check();
-    assert.equal(await h.page.getByRole('button', { name: 'Place COD order', exact: true }).isEnabled(), true);
+    assert.equal(await h.page.getByRole('button', { name: 'Place order', exact: true }).isEnabled(), true);
     await openCheckoutAddress(h.page);
     await h.page.getByText(/delivery address.*saved automatically/i).waitFor();
     assert.equal(await h.page.getByRole('checkbox', { name: /Save this address for future orders/ }).count(), 0);
@@ -209,20 +205,19 @@ void test('new address requires an explicit province and a missing buyer mobile 
     await h.page.locator('#locality').fill('Sample tole');
     await openCheckoutPayment(h.page);
     await h.page.getByRole('checkbox', { name: /I agree to the customer terms/ }).check();
-    await h.page.getByRole('button', { name:'Place COD order',exact:true }).click();
+    await h.page.getByRole('button', { name:'Place order',exact:true }).click();
     await h.page.getByRole('alert').filter({hasText:'Fixture only; no order created.'}).waitFor();
     assert.equal(h.posts.length,1);
     assert.equal((h.posts[0] as {address:{province:string}}).address.province,'Bagmati');
   } finally { await h.browser.close(); }
   const missing = await fixture('?missingPhone');
   try {
-    const contactPhone = missing.page.getByRole('textbox', { name: 'Contact phone', exact: true });
-    assert.equal(await contactPhone.inputValue(), '');
+    const contactPhone = missing.page.locator('#recipientPhone');
+    assert.equal(await contactPhone.inputValue(), '', 'never assume a saved recipient owns the buyer account');
     assert.equal(await contactPhone.isEditable(), true);
-    assert.equal(await missing.page.locator('#recipientPhone').inputValue(), '9822222222');
-    await openCheckoutPayment(missing.page);
-    await missing.page.getByRole('checkbox', { name: /I agree to the customer terms/ }).check();
-    assert.equal(await missing.page.getByRole('button', { name: 'Place COD order', exact: true }).isDisabled(), true);
+    await missing.page.getByRole('button',{name:'Continue',exact:true}).click();
+    assert.equal(await missing.page.locator('#recipientPhone').getAttribute('aria-invalid'),'true');
+    assert.equal(await missing.page.locator('[data-checkout-fields="4"]').isVisible(),false);
     assert.equal(missing.posts.length, 0);
   } finally { await missing.browser.close(); }
 });

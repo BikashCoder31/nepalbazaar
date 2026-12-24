@@ -59,9 +59,9 @@ export default async function CheckoutPage({ searchParams }: {
     ? await listCustomerAddresses(database, customer.userId)
     : [];
   return (
-    <div className="min-h-screen bg-[#f5efe3] text-[#14213d]">
+    <div className="min-h-dvh bg-[#f5efe3] text-[#14213d]">
       <CheckoutHeader />
-      <main tabIndex={-1} id="main-content" className="mx-auto w-full max-w-[1264px] px-4 pb-16 pt-6 md:px-12 md:pb-20 md:pt-9 min-[1360px]:px-0">
+      <main tabIndex={-1} id="main-content" className="work-screen mx-auto w-full max-w-[1264px] px-4 pb-16 pt-6 md:px-12 md:pb-20 md:pt-9 min-[1360px]:px-0">
         <h1 className="font-heading text-4xl leading-none tracking-tight sm:text-5xl">Checkout</h1>
         <div className="mt-6">
           <CheckoutForm

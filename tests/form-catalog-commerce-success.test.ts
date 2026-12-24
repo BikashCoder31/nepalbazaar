@@ -69,7 +69,7 @@ const retainedValues = (form: FixtureLocator) => form.evaluate((element) => Arra
 
 async function submitAttempt(page: FixturePage, form: FixtureLocator, expectEnabled = true) {
   const completed = await page.evaluate(() => (window as unknown as { __completed: number }).__completed);
-  await form.getByRole('button', { name: /Send return request|Send complaint|Submit response|Send reply to Hastabazaar|Issue gift card|Redeem into wallet|Place COD order/ }).click();
+  await form.getByRole('button', { name: /Send return request|Send complaint|Submit response|Send reply to Hastabazaar|Issue gift card|Redeem into wallet|Place order/ }).click();
   await page.waitForFunction((previous) => (window as unknown as { __completed: number }).__completed > previous, completed);
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   if (expectEnabled) {
@@ -77,7 +77,7 @@ async function submitAttempt(page: FixturePage, form: FixtureLocator, expectEnab
     await page.waitForFunction((id) => {
       const buttons = document.querySelector(`form[data-form-id="${id}"]`)?.querySelectorAll('button');
       return buttons && Array.from(buttons).some((button) => !button.disabled &&
-        /Send return request|Send complaint|Submit response|Send reply to Hastabazaar|Issue gift card|Redeem into wallet|Place COD order/.test(button.textContent ?? ''));
+        /Send return request|Send complaint|Submit response|Send reply to Hastabazaar|Issue gift card|Redeem into wallet|Place order/.test(button.textContent ?? ''));
     }, formId);
   }
 }
@@ -167,13 +167,13 @@ for (const [mode, formId] of modes) void test(`${formId} retains attempts and in
       assert.deepEqual(await retainedValues(form), expectedValues, `${formId}: malformed success must retain all values`);
       assert.equal(await page.evaluate(() => (window as unknown as { __refreshes: number }).__refreshes), 0,
         `${formId}: malformed success must not refresh`);
-      assert.equal(await form.getByRole('button', { name: /Send return request|Send complaint|Submit response|Send reply to Hastabazaar|Issue gift card|Redeem into wallet|Place COD order/ }).isEnabled(), true);
+      assert.equal(await form.getByRole('button', { name: /Send return request|Send complaint|Submit response|Send reply to Hastabazaar|Issue gift card|Redeem into wallet|Place order/ }).isEnabled(), true);
     }
     for (const failure of ['lost', { status: 409, body: '{"error":"Correct the details."}' }] as const) {
       reply = failure;
       await submitAttempt(page, form);
       await page.getByRole('alert').first().waitFor();
-      await form.getByRole('button', { name: /Send return request|Send complaint|Submit response|Send reply to Hastabazaar|Issue gift card|Redeem into wallet|Place COD order/ }).waitFor();
+      await form.getByRole('button', { name: /Send return request|Send complaint|Submit response|Send reply to Hastabazaar|Issue gift card|Redeem into wallet|Place order/ }).waitFor();
       await page.waitForFunction(() => !document.querySelector('form button[type="submit"]:disabled'));
       assert.deepEqual(await retainedValues(form), expectedValues);
     }
@@ -192,13 +192,13 @@ for (const [mode, formId] of modes) void test(`${formId} retains attempts and in
     if (mode === 'checkout') {
       const priorRequests = payloads.length;
       const priorCompleted = await page.evaluate(() => (window as unknown as { __completed: number }).__completed);
-      await form.getByRole('button', { name: 'Place COD order' }).click();
+      await form.getByRole('button', { name: 'Place order' }).click();
       await form.getByText(/This order differs from the prior attempt/).waitFor();
       assert.equal(payloads.length, priorRequests, 'changed checkout context must not dispatch a POST');
       assert.equal(await page.evaluate(() => (window as unknown as { __completed: number }).__completed), priorCompleted);
       assert.equal(payloads.at(-1)?.id, firstId, 'blocked changed context retains the original attempt');
       assert.equal(await form.getByLabel('Case context').inputValue(), 'SIMULATED corrected context');
-      assert.equal(await form.getByRole('button', { name: 'Place COD order' }).isEnabled(), true);
+      assert.equal(await form.getByRole('button', { name: 'Place order' }).isEnabled(), true);
       await form.getByLabel('Case context').fill('SIMULATED retained context');
     }
     reply = { status: 200, body: '{"error":"Current config changed.","code":"stale_version"}' };
@@ -213,7 +213,7 @@ for (const [mode, formId] of modes) void test(`${formId} retains attempts and in
         : mode === 'gift-issue' ? { id: 'gift-1', amountPaisa: 10000, duplicate: true, code: null }
           : mode === 'gift-redeem' ? { id: 'gift-1', amountPaisa: 10000, duplicate: false }
             : { orderNumber: 'HK-20260928-ABCDEF' }) };
-    await form.getByRole('button', { name: /Send return request|Send complaint|Submit response|Send reply to Hastabazaar|Issue gift card|Redeem into wallet|Place COD order/ }).click();
+    await form.getByRole('button', { name: /Send return request|Send complaint|Submit response|Send reply to Hastabazaar|Issue gift card|Redeem into wallet|Place order/ }).click();
     if (mode === 'checkout') await page.waitForFunction(() => location.pathname === '/orders/HK-20260928-ABCDEF' && new URLSearchParams(location.search).get('placed') === '1');
     else await page.waitForFunction(() => (window as unknown as { __refreshes: number }).__refreshes === 1);
     assert.equal(payloads.at(-1)?.id, firstId);
@@ -235,7 +235,7 @@ for (const [mode, formId] of modes) void test(`${formId} retains attempts and in
       }
       await submitAttempt(page, form, false);
       await page.getByText(mode === 'checkout' ? /Checkout details changed/ : /This form changed while/).first().waitFor();
-      assert.equal(await form.getByRole('button', { name: /Send return request|Send complaint|Submit response|Send reply to Hastabazaar|Issue gift card|Redeem into wallet|Place COD order/ }).isDisabled(), true);
+      assert.equal(await form.getByRole('button', { name: /Send return request|Send complaint|Submit response|Send reply to Hastabazaar|Issue gift card|Redeem into wallet|Place order/ }).isDisabled(), true);
     }
   } finally { await page.close(); await browser.close(); }
 });

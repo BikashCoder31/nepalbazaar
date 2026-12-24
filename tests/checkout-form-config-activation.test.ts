@@ -190,10 +190,11 @@ async function fixture(
 void test('a buyer can save a missing phone inline while checkout still requires email verification', async () => {
   const h = await fixture(true, false, [], true);
   try {
-    const phone = h.page.getByLabel('Contact phone', { exact: true });
+    const phone = h.page.locator('#recipientPhone');
+    await h.page.locator('#recipientName').fill('Test Buyer');
     await phone.fill('98 3333 3333', { timeout: 5000 });
     const response = h.page.waitForResponse(r => r.url().endsWith('/api/account/contact-verification') && r.request().method() === 'PATCH');
-    await h.page.getByRole('button', { name: 'Save contact phone', exact: true }).click();
+    await h.page.getByRole('button', { name: 'Continue', exact: true }).click();
     assert.equal((await response).status(), 200);
     await h.page.getByText('Contact phone saved.', { exact: true }).waitFor();
     assert.deepEqual(h.phoneRequests.map(body => JSON.parse(body)), [{ phone: '+9779833333333' }]);
@@ -201,7 +202,7 @@ void test('a buyer can save a missing phone inline while checkout still requires
     assert.equal(await h.page.evaluate(() => window.location.pathname), '/');
     await h.page.getByRole('button', { name: 'Send email code', exact: true }).waitFor();
     await openCheckoutPayment(h.page);
-    assert.equal(await h.page.getByRole('button', { name: 'Place COD order', exact: true }).isDisabled(), true);
+    assert.equal(await h.page.getByRole('button', { name: 'Place order', exact: true }).isDisabled(), true);
   } finally {
     await h.browser.close();
   }
@@ -228,7 +229,7 @@ void test('guest checkout retains its sign-in gate without requesting a protecte
     );
     assert.equal(
       await h.page
-        .locator('button[aria-label="Place COD order"]')
+        .locator('button[aria-label="Place order"]')
         .isDisabled(),
       true,
     );
@@ -253,7 +254,7 @@ void test('signed-in checkout requests and renders its published order fields', 
     );
     assert.deepEqual(h.configRequests, ['/api/forms/commerce.checkout']);
     await h.page
-      .getByRole('button', { name: 'Place COD order', exact: true })
+      .getByRole('button', { name: 'Place order', exact: true })
       .waitFor();
     assert.equal(
       await h.page.getByText('Preparing checkout…', { exact: true }).count(),
@@ -283,7 +284,7 @@ void test('signed-in checkout still reports a real form configuration failure an
     assert.deepEqual(h.configRequests, ['/api/forms/commerce.checkout']);
     assert.equal(
       await h.page
-        .getByRole('button', { name: 'Place COD order', exact: true })
+        .getByRole('button', { name: 'Place order', exact: true })
         .isDisabled(),
       true,
     );
@@ -333,7 +334,7 @@ for (const [scenario, fields] of [
           () => document.querySelector('input[name="formVersion"]') !== null,
         );
         const submit = h.page.getByRole('button', {
-          name: 'Place COD order',
+          name: 'Place order',
           exact: true,
         });
         await h.page.locator('label[for="checkout-terms"]').click();

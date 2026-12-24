@@ -285,7 +285,7 @@ for (const failure of [404, 503, 'network'] as const) {
         await h.page.locator('label[for="checkout-terms"]').click();
         assert.equal(
           await h.page
-            .getByRole('button', { name: 'Place COD order', exact: true })
+            .getByRole('button', { name: 'Place order', exact: true })
             .isDisabled(),
           true,
         );
@@ -308,7 +308,7 @@ for (const failure of [404, 503, 'network'] as const) {
         );
         assert.equal(
           await h.page
-            .getByRole('button', { name: 'Place COD order', exact: true })
+            .getByRole('button', { name: 'Place order', exact: true })
             .isDisabled(),
           true,
         );
@@ -342,7 +342,7 @@ for (const failure of [404, 503, 'network'] as const) {
         );
         assert.equal(
           await h.page
-            .getByRole('button', { name: 'Place COD order', exact: true })
+            .getByRole('button', { name: 'Place order', exact: true })
             .isEnabled(),
           true,
         );
@@ -371,7 +371,7 @@ void test('stale checkout refresh retains custom answers and original idempotent
     await h.page.getByLabel('Delivery note').fill('Call before delivery');
     await h.page.locator('label[for="checkout-terms"]').click();
     await h.page
-      .getByRole('button', { name: 'Place COD order', exact: true })
+      .getByRole('button', { name: 'Place order', exact: true })
       .click();
     const retry = h.page.getByRole('button', {
       name: 'Retry loading checkout',
@@ -383,7 +383,8 @@ void test('stale checkout refresh retains custom answers and original idempotent
     assert.equal((first.reviewedQuote as {policyContext:string}).policyContext, 'a'.repeat(64));
     assert.equal((first.reviewedQuote as {lines:unknown[]}).lines.length, 1);
     assert.deepEqual((first.reviewedQuote as {lines:unknown[]}).lines[0],{id:'fictional-item',sellerId:'fictional-seller',pricePaisa:120000,quantity:1,offerId:'fictional-medium',offerVersionId:'offer-v1',publicVersionId:'public-v1',revision:2});
-    await h.page.getByText('Size: Medium · 2 piece per offer · FICTIONAL-MEDIUM',{exact:true}).waitFor();
+    await h.page.getByText('Size: Medium · 2 pieces',{exact:true}).waitFor();
+    assert.equal(await h.page.getByText(/FICTIONAL-MEDIUM/).count(),0);
     assert.equal(first.formVersion, 1);
     assert.deepEqual(first.customAnswers, [
       { fieldId: 'delivery_note', value: 'Call before delivery' },
@@ -425,7 +426,7 @@ void test('stale checkout refresh retains custom answers and original idempotent
       'refresh must not automatically resend an uncertain order',
     );
     await h.page
-      .getByRole('button', { name: 'Place COD order', exact: true })
+      .getByRole('button', { name: 'Place order', exact: true })
       .click();
     await h.page
       .getByText(
@@ -488,7 +489,7 @@ void test('quote review cannot clear original retry identity while a checkout re
   try {
     await h.page.getByLabel('Delivery note').fill('Call before delivery');
     await h.page.locator('label[for="checkout-terms"]').click();
-    await h.page.getByRole('button', { name: 'Place COD order', exact: true }).click();
+    await h.page.getByRole('button', { name: 'Place order', exact: true }).click();
     const review = h.page.getByRole('button', { name: 'Review updated checkout', exact: true });
     await review.waitFor();
     const before = await h.page.evaluate(() => Object.entries(sessionStorage).sort(([a],[b]) => a.localeCompare(b)));
