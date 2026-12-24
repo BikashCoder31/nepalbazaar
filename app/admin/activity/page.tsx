@@ -19,6 +19,9 @@ import { loadQueryPresentationConfig, queryFieldPresentation } from '@/lib/catal
 export const metadata={title:'Who changed what'};
 export const dynamic='force-dynamic';
 
+function OwnRecord({event}:{event:BusinessActivity}){
+ return <>{event.ownOrder===1?' · own order':event.ownRequest===1?' · own request':''}{event.ownShop===1?' · own shop':''}</>;
+}
 function ActivityRecord({ event }: { event: BusinessActivity }) {
  const href = auditDestination(event.subjectType, event.subjectId);
  return href
@@ -82,14 +85,14 @@ export default async function BusinessActivityPage({searchParams}:{searchParams:
     {groupActivity(events).map(event => <li key={event.id}>
       <details className="group">
         <summary className="min-h-11 cursor-pointer py-4 wrap-anywhere">
-          <strong>{describeAction(event.action)}</strong> · {event.subjectName || event.subjectId || 'Not recorded'}
+          <strong>{describeAction(event.action)}</strong> · {event.subjectId==='workspace'?'Hastabazaar':event.subjectName || event.subjectId || 'Not recorded'}<OwnRecord event={event}/>
           <span className="mt-1 block text-sm text-muted-foreground">{event.actorName ?? (!event.actorId && /^(system|cron|automation|job)[._]/.test(event.action)?'Done automatically':'Not recorded')} · {taskTime(event.createdAt)}</span>
         </summary>
         <dl className="grid gap-3 pb-4 text-sm wrap-anywhere sm:grid-cols-2">
           <div><dt className="font-semibold">Date and time</dt><dd><RecordedTime timestamp={event.createdAt} /></dd></div>
           <div><dt className="font-semibold">Record</dt><dd><ActivityRecord event={event} /></dd></div>
           <div><dt className="font-semibold">Staff account ID</dt><dd>{event.actorId ?? 'Not recorded'}</dd></div>
-          {event.related?.map(item=><div key={item.id}><dt className="font-semibold">Also recorded</dt><dd>{describeAction(item.action)} · {taskTime(item.createdAt)}</dd></div>)}
+          {event.related?.map(item=><div key={item.id}><dt className="font-semibold">Also recorded</dt><dd>{describeAction(item.action)}<OwnRecord event={item}/> · {taskTime(item.createdAt)}</dd></div>)}
           <div><dt className="font-semibold">Exact action</dt><dd>{event.action}</dd></div>
         </dl>
       </details>

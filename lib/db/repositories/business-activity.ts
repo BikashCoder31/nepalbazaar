@@ -19,6 +19,7 @@ export function auditFilters(input: Record<string,string|undefined>) {
 }
 export interface BusinessActivity {
  id:string; actorId:string|null; actorName:string|null; action:string; subjectType:string; subjectId:string; createdAt:number;
+ ownOrder?:number; ownShop?:number; ownRequest?:number;
  subjectName?:string|null; requestId?:string|null; related?:BusinessActivity[];
 }
 export const activityAreas={
@@ -76,6 +77,9 @@ export async function listBusinessActivity(db:D1Database,staff:PermissionSubject
  const offset=Number.isSafeInteger(page)&&page>=1&&page<1e7?(page-1)*pageSize:0;
  const rows=await db.prepare(`SELECT a.id,a.actor_id AS actorId,u.display_name AS actorName,a.action,
    a.subject_type AS subjectType,a.subject_id AS subjectId,a.created_at AS createdAt,a.request_id AS requestId,
+   CASE WHEN JSON_VALID(a.next_json) THEN CASE WHEN JSON_EXTRACT(a.next_json,'$.ownOrder')=TRUE THEN 1 ELSE 0 END ELSE 0 END AS ownOrder,
+   CASE WHEN JSON_VALID(a.next_json) THEN CASE WHEN JSON_EXTRACT(a.next_json,'$.ownShop')=TRUE THEN 1 ELSE 0 END ELSE 0 END AS ownShop,
+   CASE WHEN JSON_VALID(a.next_json) THEN CASE WHEN JSON_EXTRACT(a.next_json,'$.ownRequest')=TRUE THEN 1 ELSE 0 END ELSE 0 END AS ownRequest,
    ${subject} AS subjectName FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id
    LEFT JOIN orders o ON a.subject_type IN ('order','order_action') AND o.id=a.subject_id
    LEFT JOIN seller_profiles s ON a.subject_type IN ('seller','seller_profile') AND s.id=a.subject_id

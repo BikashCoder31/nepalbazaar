@@ -4675,6 +4675,16 @@ void test('R014 filters recorded audit fields without exposing private snapshots
     );
     assert.equal(rows.length, 1);
     assert.equal(rows[0].id, 'audit-filter');
+    assert.equal(rows[0].ownOrder,0);
+    assert.equal(rows[0].ownShop,0);
+    await db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,next_json,created_at)
+      VALUES ('own-filter','admin-1','company.account.evidence_viewed','company_bank_account','workspace',?,?)`)
+      .bind(JSON.stringify({ownOrder:true,ownShop:true,private:'secret'}),time+1).run();
+    const recorded=await listBusinessActivity(db,{role:'super_admin'},{q:'proof for the company bank'});
+    assert.equal(recorded.length,1);
+    assert.equal(recorded[0].ownOrder,1);
+    assert.equal(recorded[0].ownShop,1);
+    assert.doesNotMatch(JSON.stringify(recorded),/private|secret/);
     assert.ok(!JSON.stringify(rows).includes('private'));
     assert.equal(
       (
