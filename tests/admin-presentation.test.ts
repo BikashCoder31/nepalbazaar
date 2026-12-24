@@ -46,7 +46,7 @@ void test('staff navigation denies unknown roles, exposes own responsibilities a
     const granted=permissions.filter(key=>!key.startsWith('job.'));
     assert.equal(adminNavigation('admin',granted).some(item=>item.href===href),false,href);
     assert.equal(adminNavigation('admin',permissions).some(item=>item.href===href),
-      ['/admin/promo-codes','/admin/activity','/admin/gift-cards','/admin/offers'].includes(href),href);
+      ['/admin/promo-codes','/admin/activity','/admin/gift-cards','/admin/offers','/admin/homepage'].includes(href),href);
     assert.equal(
       adminNavigation('super_admin').some((item) => item.href === href),
       true,
@@ -179,8 +179,10 @@ void test('homepage controls present Hero slides first with every approved edita
   ]);
   assert.match(
     page,
-    /requireStaffPage\('\/admin\/homepage', 'business_settings\.view'\)/,
+    /requireStaffPage\('\/admin\/homepage', 'job\.catalog'\)/,
   );
+  assert.match(page, /const settings = actor\.role === 'super_admin'/);
+  assert.match(page, /\{settings && hero && occasionSlides \? <>[\s]*<HomepageHeroManager/);
   const heroPosition = page.indexOf('<HomepageHeroManager');
   const searchPosition = page.indexOf('data-form-id="staff.homepage-filter"');
   assert.ok(heroPosition >= 0 && searchPosition >= 0, 'Both hero editor and registered product search must exist.');
@@ -270,7 +272,7 @@ void test('responsive admin media preserves moderation and homepage authority an
   assert.match(review, /<figcaption[\s\S]*?\{media\.originalName\}/);
   assert.match(
     homepage,
-    /requireStaffPage\('\/admin\/homepage', 'business_settings\.view'\)/,
+    /requireStaffPage\('\/admin\/homepage', 'job\.catalog'\)/,
   );
   assert.match(homepage, /<HomepageVisibilityControl/);
   assert.match(layout, /requireStaffPage\('\/admin'\)/);
