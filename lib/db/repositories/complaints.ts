@@ -467,10 +467,15 @@ export async function addCustomerComplaintReply(
 }
 
 // A shop must never see a reply written privately by a different seller.
-const shopCase=complaintSelect.replace('complaints.seller_response AS sellerResponse',
-  `(SELECT ce.internal_note FROM complaint_events ce WHERE ce.complaint_id=complaints.id
+const shopCase=complaintSelect
+  .replace('FROM complaints INNER JOIN orders', 'FROM complaints LEFT JOIN orders')
+  .replace('orders.order_number AS orderNumber', "COALESCE(orders.order_number,'Not recorded') AS orderNumber")
+  .replace('complaints.seller_response AS sellerResponse',
+  `COALESCE((SELECT ce.internal_note FROM complaint_events ce WHERE ce.complaint_id=complaints.id
     AND ce.actor_id=shop.user_id AND ce.actor_type='seller' AND ce.action='seller_responded'
-    ORDER BY ce.created_at DESC,ce.id DESC LIMIT 1) AS sellerResponse`)
+    ORDER BY ce.created_at DESC,ce.id DESC LIMIT 1),
+    CASE WHEN complaints.seller_id=shop.id AND complaints.seller_responded_by=shop.user_id
+      THEN complaints.seller_response END) AS sellerResponse`)
   +` JOIN seller_profiles shop ON shop.id=? AND ${complaintSellerSql('complaints','shop')}`;
 
 export async function listComplaintsForSeller(
