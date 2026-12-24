@@ -229,3 +229,5 @@ export default async function PayoutsPage({ searchParams }: { searchParams?: Pro
     </div>
   );
 }
+
+export const metadata = { title: 'Payouts · Admin' };

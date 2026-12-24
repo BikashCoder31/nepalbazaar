@@ -308,3 +308,5 @@ export default async function OffersPage({
     </div>
   );
 }
+
+export const metadata = { title: 'Offers · Admin' };

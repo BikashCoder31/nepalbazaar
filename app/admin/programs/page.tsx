@@ -87,3 +87,5 @@ export default async function ProgramsPage({searchParams = Promise.resolve({})}:
     </div>
   );
 }
+
+export const metadata = { title: 'Seller programmes · Admin' };

@@ -104,3 +104,5 @@ export default async function SellerFinancePage() {
     </div>
   </div>;
 }
+
+export const metadata = { title: 'Earnings · Seller Studio' };

@@ -103,3 +103,5 @@ export default async function NotInUsePage() {
     </section>
   </div>;
 }
+
+export const metadata = { title: 'Other tools · Admin' };

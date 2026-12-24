@@ -79,3 +79,5 @@ export default async function SellerProfilePage({ searchParams }: {
     </div>
   );
 }
+
+export const metadata = { title: 'Shop profile · Seller Studio' };

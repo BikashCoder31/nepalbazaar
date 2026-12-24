@@ -285,3 +285,5 @@ export default async function HomepageProductControlsPage({
     </div></HomepageAccessBoundary>
   );
 }
+
+export const metadata = { title: 'Homepage · Admin' };

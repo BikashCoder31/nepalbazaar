@@ -558,3 +558,5 @@ export default async function OrderEmails({
     </div>
   );
 }
+
+export const metadata = { title: 'Order emails · Admin' };

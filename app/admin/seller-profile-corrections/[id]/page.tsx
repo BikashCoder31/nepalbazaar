@@ -12,3 +12,5 @@ export default async function ProfileCorrectionPage({params,searchParams}:{param
  const target = shop + '?correction=' + encodeURIComponent(id) + '#shop-correction-' + encodeURIComponent(id);
  redirect(returnTo ? withAdminReturnTo(target, returnTo) : shop + '#public-profile');
 }
+
+export const metadata = { title: 'Shop profile correction · Admin' };

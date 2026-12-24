@@ -14,3 +14,5 @@ export default async function FeeProgramPage({searchParams=Promise.resolve({})}:
  const workspace=await readFeeProgramWorkspace(requireDatabase(env as unknown as {DB?:D1Database}),{id:actor.id,authSubject:actor.authSubject},{cohortAfter:query.cohortAfter,cohortRoute:view==='programs'?'managed_maker':undefined});
  return <FeeProgramWorkspaceView actorId={actor.id} workspace={workspace} view={view} status={status as FeeProgramStatus} cohortAfter={query.cohortAfter} returnTo={safeAdminReturnTo(query.returnTo)}/>;
 }
+
+export const metadata = { title: 'Fees · Admin' };

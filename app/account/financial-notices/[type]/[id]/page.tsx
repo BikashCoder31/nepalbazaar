@@ -33,3 +33,5 @@ export default async function FinancialNoticePage({
   }
   return <FinancialNoticeRecord record={record} />;
 }
+
+export const metadata = { title: 'Payment update' };

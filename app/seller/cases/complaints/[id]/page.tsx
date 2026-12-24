@@ -110,3 +110,5 @@ export default async function SellerComplaintCasePage({
     </div>
   );
 }
+
+export const metadata = { title: 'Complaint details · Seller Studio' };

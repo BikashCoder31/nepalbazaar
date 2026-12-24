@@ -76,3 +76,5 @@ export default async function SellerReviews() {
     </div>
   );
 }
+
+export const metadata = { title: 'Reviews · Seller Studio' };

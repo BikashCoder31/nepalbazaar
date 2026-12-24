@@ -51,3 +51,5 @@ export default async function FormCatalogDetailPage({ params }: { params: Promis
       </CardContent></Card>}
   </div>;
 }
+
+export const metadata = { title: 'Edit form · Admin' };

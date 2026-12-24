@@ -81,3 +81,5 @@ export default async function StaffNotificationsPage({ searchParams }: { searchP
       staffView={{ observedAt: observedTime(), timings, reviews }} /> : <p role="alert">Couldn’t load your notifications. Refresh this page to try again.</p>}
   </div>;
 }
+
+export const metadata = { title: 'Notifications · Admin' };

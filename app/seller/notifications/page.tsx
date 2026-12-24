@@ -24,3 +24,5 @@ export default async function SellerNotificationsPage() {
     </div>
   );
 }
+
+export const metadata = { title: 'Notifications · Seller Studio' };

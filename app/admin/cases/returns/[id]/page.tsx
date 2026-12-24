@@ -374,3 +374,5 @@ function Detail({
     </div>
   );
 }
+
+export const metadata = { title: 'Return details · Admin' };

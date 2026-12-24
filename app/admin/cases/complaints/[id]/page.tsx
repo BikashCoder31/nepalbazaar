@@ -173,3 +173,5 @@ function Detail({
     </div>
   );
 }
+
+export const metadata = { title: 'Complaint details · Admin' };

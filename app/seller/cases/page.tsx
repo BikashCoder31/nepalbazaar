@@ -76,3 +76,5 @@ export default async function SellerCasesPage({ searchParams }: { searchParams: 
     </section>
   </div>;
 }
+
+export const metadata = { title: 'Returns and complaints · Seller Studio' };

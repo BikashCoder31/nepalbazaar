@@ -29,3 +29,5 @@ export default async function AdminCasesPage({ searchParams }: {
     </div>
   );
 }
+
+export const metadata = { title: 'Returns and complaints · Admin' };

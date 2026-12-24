@@ -97,3 +97,5 @@ export default async function AdminCatalogPage({
     </div>
   );
 }
+
+export const metadata = { title: 'Categories and gifts · Admin' };

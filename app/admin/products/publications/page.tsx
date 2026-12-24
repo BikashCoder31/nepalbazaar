@@ -79,3 +79,5 @@ export default async function ProductPublicationQueue({
     </CatalogQueue>
   );
 }
+
+export const metadata = { title: 'Published products · Admin' };

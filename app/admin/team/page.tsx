@@ -96,3 +96,5 @@ export default async function TeamAccessPage({ searchParams }: { searchParams?: 
     />
   );
 }
+
+export const metadata = { title: 'Add or remove staff · Admin' };

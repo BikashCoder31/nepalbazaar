@@ -140,3 +140,5 @@ export default async function WalletPage({ searchParams }: {
     </CustomerWallet>
   );
 }
+
+export const metadata = { title: 'My wallet' };

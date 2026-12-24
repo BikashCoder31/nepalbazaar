@@ -776,3 +776,5 @@ export default async function SellerApplicationPage({
     </div></StaffReviewAccessBoundary>
   );
 }
+
+export const metadata = { title: 'Shop details · Admin' };

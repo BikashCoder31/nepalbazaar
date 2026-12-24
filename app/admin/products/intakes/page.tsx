@@ -75,3 +75,5 @@ export default async function ProductAssistanceQueue({
     </CatalogQueue>
   );
 }
+
+export const metadata = { title: 'Product help requests · Admin' };

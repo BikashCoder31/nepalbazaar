@@ -35,3 +35,5 @@ export default async function LinkGooglePage() {
     </>}
   </main>;
 }
+
+export const metadata = { title: 'Link Google account' };

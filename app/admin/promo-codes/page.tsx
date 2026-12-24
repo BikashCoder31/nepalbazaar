@@ -84,3 +84,5 @@ export default async function PromoCodesPage({
     </div>
   );
 }
+
+export const metadata = { title: 'Promo codes · Admin' };

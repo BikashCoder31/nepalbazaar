@@ -26,3 +26,5 @@ export default async function RefundFinancePage({searchParams}:{searchParams:Pro
   canReviewRecoveries={can(actor,'payout.prepare')||can(actor,'refund.view')} canOpenOrder={can(actor,'order.manage')}
   canVerifyIncoming={can(actor,'payment.receipt.verify')}/>;
 }
+
+export const metadata = { title: 'Refunds to customers · Admin' };

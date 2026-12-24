@@ -77,3 +77,5 @@ export default async function DeliveryRatesPage() {
     </section>
   </div>;
 }
+
+export const metadata = { title: 'Delivery rates · Admin' };

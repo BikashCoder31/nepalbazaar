@@ -22,3 +22,5 @@ export default async function PaymentOrderPage({params}:{params:Promise<{id:stri
  }
  return <PaidOrderRelease review={review} actorId={viewer.id}/>;
 }
+
+export const metadata = { title: 'Order payment details · Admin' };

@@ -78,3 +78,5 @@ export default async function LoyaltyPage({
     </div>
   );
 }
+
+export const metadata = { title: 'Reward points · Admin' };

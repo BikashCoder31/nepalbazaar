@@ -105,3 +105,5 @@ export default async function StaffAccessDeniedPage() {
     </main>
   );
 }
+
+export const metadata = { title: 'Staff access denied' };

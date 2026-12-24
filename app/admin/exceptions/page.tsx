@@ -68,3 +68,5 @@ export default async function ExceptionsPage() {
     </section>
   </div>;
 }
+
+export const metadata = { title: 'Exceptions · Admin' };

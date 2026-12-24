@@ -41,3 +41,5 @@ export default async function FinancialNoticePage({
     <AdminPageTitle><h1 className="font-heading text-3xl">{record.title}</h1></AdminPageTitle>
   </>} />;
 }
+
+export const metadata = { title: 'Payment update · Admin' };

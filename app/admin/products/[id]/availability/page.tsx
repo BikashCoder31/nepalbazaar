@@ -52,3 +52,5 @@ export default async function ProductAvailabilityPage({ params }: { params: Prom
     </main>
   );
 }
+
+export const metadata = { title: 'Stock and availability · Admin' };

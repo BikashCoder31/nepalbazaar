@@ -9,3 +9,5 @@ export default async function ReminderPage({params}:{params:Promise<{id:string}>
  const destination=await resolveReminderDestination(requireDatabase(env as unknown as {DB?:D1Database}),actor.id,id,'staff');
  if(!destination)notFound();redirect(destination);
 }
+
+export const metadata = { title: 'Reminder · Admin' };
