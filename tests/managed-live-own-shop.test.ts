@@ -16,7 +16,7 @@ void test('one active Super Admin can clear, open and pause their own managed sh
   sqlite.exec("UPDATE user_roles SET role='admin' WHERE user_id='reviewer' AND role='super_admin'");
   const upgrade=readFileSync('drizzle/0181_single_super_admin_reviews.sql','utf8');
   const start=upgrade.indexOf('DROP TRIGGER managed_clearance_upload_source;');
-  const end=upgrade.indexOf('DROP TRIGGER recovery_retirement_original_proof;');
+  const end=upgrade.indexOf('DROP TRIGGER recovery_repayment_attribution_source;');
   assert.ok(start>=0 && end>start);
   sqlite.exec(upgrade.slice(start,end));
   const saved=await addReviewedLiveClearance(actor,'ownshop');

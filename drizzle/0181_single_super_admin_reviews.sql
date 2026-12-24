@@ -127,6 +127,29 @@ WHEN NOT (EXISTS(SELECT 1 FROM seller_profiles seller JOIN users owner ON owner.
   AND HEX(actor.id)=HEX(NEW.actor_id) AND HEX(role.user_id)=HEX(actor.id) AND HEX(role.role)=HEX('super_admin') AND HEX(actor.status)=HEX('active')))
 BEGIN SELECT RAISE(ABORT,'managed_live_current_source_required'); END;
 --> statement-breakpoint
+-- Match the payer to this shop or original order before allowing a personal credit.
+DROP TRIGGER recovery_repayment_attribution_source;
+--> statement-breakpoint
+CREATE TRIGGER recovery_repayment_attribution_source BEFORE INSERT ON seller_recovery_repayment_attributions
+WHEN length(trim(NEW.evidence_reference))<8 OR length(NEW.evidence_reference)>1500 OR length(trim(NEW.reason))<10 OR length(NEW.reason)>1500 OR length(trim(NEW.public_message))<10 OR length(NEW.public_message)>1500 OR NOT EXISTS(SELECT 1 FROM seller_recovery_cases c JOIN seller_profiles seller ON seller.id=c.seller_id
+ JOIN company_money_receipts r ON r.id=NEW.receipt_id JOIN company_receipt_controls control ON control.receipt_id=r.id
+ JOIN users actor ON actor.id=NEW.actor_id JOIN user_roles role ON role.user_id=actor.id AND role.role='super_admin'
+ WHERE c.id=NEW.case_id AND c.revision=NEW.case_revision AND c.approved_by IS NOT NULL AND c.blocker IS NULL
+ AND c.approved_cap_paisa<=c.confirmed_paisa AND c.state IN('open','part_recovered','repayment_plan','disputed') AND seller.user_id=NEW.owner_user_id AND json_extract(c.original_source_json,'$.ownerId')=NEW.owner_user_id
+ AND r.kind='bank_credit' AND r.status='verified' AND r.currency='NPR' AND NOT EXISTS(SELECT 1 FROM customer_refund_reversals returned_customer WHERE returned_customer.receipt_id=r.id) AND r.payer_user_id=NEW.payer_user_id AND control.revision=NEW.receipt_revision
+ AND actor.status='active'
+ AND HEX(actor.id)=HEX(NEW.actor_id) AND HEX(role.user_id)=HEX(actor.id)
+ AND HEX(role.role)=HEX('super_admin') AND HEX(actor.status)=HEX('active')
+ AND ((HEX(actor.id)=HEX(r.payer_user_id) AND
+        (HEX(actor.id)=HEX(seller.user_id) OR HEX(actor.id)=HEX(json_extract(c.original_source_json,'$.customerId'))))
+   OR (actor.id<>NEW.payer_user_id AND NOT EXISTS(
+         SELECT 1 FROM company_receipt_conflicts conflict WHERE conflict.receipt_id=r.id AND conflict.user_id=actor.id)))
+ AND NOT EXISTS(SELECT 1 FROM company_receipt_reversals reversal WHERE reversal.receipt_id=r.id AND NOT EXISTS(SELECT 1 FROM seller_recovery_receipt_reversal_reviews review WHERE review.reversal_id=reversal.id AND review.receipt_id=r.id AND review.amount_paisa=reversal.amount_minor AND review.state='completed'))
+ AND NOT EXISTS(SELECT 1 FROM seller_recovery_allocations a WHERE a.receipt_id=r.id)
+ AND NOT EXISTS(SELECT 1 FROM manual_receipt_uses u WHERE u.receipt_id=r.id AND u.state<>'released')
+ AND NEW.amount_paisa<=r.amount_minor-COALESCE((SELECT SUM(reversal.amount_minor) FROM company_receipt_reversals reversal WHERE reversal.receipt_id=r.id),0) AND NEW.amount_paisa<=c.approved_cap_paisa-c.absorbed_paisa-c.disputed_paisa-c.historical_recovered_paisa+c.restored_paisa-COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))) FROM seller_recovery_allocations a WHERE a.case_id=c.id),0))
+BEGIN SELECT RAISE(ABORT,'recovery_repayment_attribution_current_source_required'); END;
+--> statement-breakpoint
 -- Current Super Admin, original case and financial proofs are all required.
 DROP TRIGGER recovery_retirement_original_proof;
 --> statement-breakpoint
