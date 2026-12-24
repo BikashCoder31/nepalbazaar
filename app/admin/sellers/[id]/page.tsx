@@ -222,7 +222,7 @@ export default async function SellerApplicationPage({
     staff.role === 'super_admin' && independent
       ? database.prepare(`SELECT u.id,u.email,u.display_name AS displayName,CASE WHEN EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='admin') THEN 'admin' ELSE 'seller' END AS role FROM users u WHERE u.id=? AND u.status='active' AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role IN ('seller','admin')) AND NOT EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role='super_admin')`).bind(application.userId).first<{id:string;email:string;displayName:string;role:'admin'|'seller'}>()
       : null,
-    registered ? null : getManagedMakerDetailsForReview(database,id,staff.id),
+    registered || staff.role!=='super_admin' ? null : getManagedMakerDetailsForReview(database,id,staff.id),
     registered ? null : readManagedApplicationTerms(database,id),
     database.prepare(`SELECT purpose,locality FROM seller_operational_addresses WHERE seller_id=? AND purpose IN ('pickup','returns') ORDER BY purpose`)
       .bind(id).all<{purpose:string;locality:string}>(),
@@ -598,7 +598,7 @@ export default async function SellerApplicationPage({
               </dl>
             </CardContent>
           </Card>
-          <PublicProfileReview actorId={staff.id} sellerId={id} workspace={publicProfile} canReview={staff.role==='super_admin'}/>
+          <PublicProfileReview actorId={staff.id} sellerId={id} workspace={publicProfile} canReview={independent && detailsAccess}/>
           <Card>
             <CardHeader>
               <CardTitle>Seller-role restrictions and deletion safety</CardTitle>

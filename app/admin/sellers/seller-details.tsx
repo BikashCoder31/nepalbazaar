@@ -88,7 +88,7 @@ export async function SellerDetails({db, actorId, allowOwnShop, canClose, query}
           <Link href={href(page,shop.id)} prefetch={false} aria-current={id===shop.id?'page':undefined}
             className="flex min-h-16 items-center gap-3 p-3 first:rounded-t-2xl last:rounded-b-2xl hover:bg-secondary aria-current:bg-[#e9edf6]">
             <Store aria-hidden="true" className="size-5 shrink-0"/>
-            <span className="min-w-0 flex-1 wrap-anywhere"><strong>{shop.tradingName||shop.legalName}</strong>
+            <span className="min-w-0 flex-1 wrap-anywhere"><strong>{shop.publicName||shop.tradingName||shop.legalName}</strong>
               <span className="block text-sm text-muted-foreground">{!shop.documentCount?'No papers on file':!shop.productCount?'No products yet':shop.ownerName+' · '+shop.district}</span>
             </span><ChevronRight aria-hidden="true" className="size-4 shrink-0"/>
           </Link>
@@ -113,9 +113,9 @@ export async function SellerDetails({db, actorId, allowOwnShop, canClose, query}
             {/^[^\s?@]+@[^\s?@]+$/.test(application.supportEmail) && <a className={button} href={'mailto:'+application.supportEmail}><Mail size={18}/>Message</a>}
           </div>
           <section className={panel}><h2 className={title}>Shop page</h2>
-            <Line label="Shop name" value={name??''} href={path+'#seller-registration'}/>
+            {edit('publicName')}
             {edit('description')}
-            <Line label="Town" value={application.publicCity||application.municipality} href={path+'#seller-registration'}/>
+            {edit('publicCity')}
           </section>
           <section className={panel}><h2 className={title}>Owner</h2>
             <Line label="Full name" value={application.representativeName} href={path+'#seller-registration'}/>

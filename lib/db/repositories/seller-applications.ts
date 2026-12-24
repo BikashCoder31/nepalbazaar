@@ -10,7 +10,9 @@ import { applicationDocumentProblemsGuard, openApplicationPayoutFix, readApplica
 import { getRegisteredSellerTerms, prepareSellerCommissionAcceptance } from './marketplace-settings';
 import { currentCommissionConsentPredicate } from './commission-continuity-proof';
 import { CommissionRateUnavailableError } from './business-settings';
-import { buildManagedMakerDetailStatements, requireManagedMakerSuperAdmin, ManagedMakerAuthorityError, managedAgreementVersionForSeller } from './managed-maker-details';
+import { publicProfileFieldSql } from '../../sellers/public-profile-sql';
+import { sellerJobGuard } from '../../staff/seller-job';
+import { buildManagedMakerDetailStatements, ManagedMakerAuthorityError, managedAgreementVersionForSeller } from './managed-maker-details';
 import { validateManagedMakerIdentity, MANAGED_MAKER_AGREEMENT_VERSION } from '../../sellers/managed-identity';
 import { businessNotificationStatements } from '../../operations/business-notifications';
 import type {
@@ -642,6 +644,7 @@ export async function updateSellerParticipationPublicProfile(
 }
 
 export interface SellerRegistryRow extends SellerReviewQueueRow {
+  publicName?: string|null;
   ownerName: string;
   ownerEmail: string;
   accountStatus: string;
@@ -724,6 +727,7 @@ export async function listSellerRegistry(
         seller_profiles.application_reference AS applicationReference,
         seller_profiles.legal_name AS legalName,
         seller_profiles.trading_name AS tradingName,
+        ${publicProfileFieldSql('publicName')} AS publicName,
         seller_profiles.representative_name AS representativeName,
         seller_profiles.support_email AS supportEmail,
         seller_profiles.support_phone AS supportPhone,
@@ -840,8 +844,8 @@ export async function getSellerApplicationForReview(
     .first<{ route: string | null; managedHistory: number }>();
   let canReadManagedEvidence = false;
   if (route?.route === 'managed_maker') {
-    await requireManagedMakerSuperAdmin(database, actorId ?? '');
-    canReadManagedEvidence = true;
+    const authority=await sellerJobGuard(database,actorId??'',sellerId,['job.shops','job.seller_details'],ManagedMakerAuthorityError);
+    canReadManagedEvidence = authority.role==='super_admin';
   } else if (actorId) {
     const authority = await staffMutationGuard(database,actorId,'seller.application.review',ManagedMakerAuthorityError);
     canReadManagedEvidence = authority.role === 'super_admin';
@@ -877,8 +881,8 @@ export async function getSellerApplicationForReview(
         participation.participation_route AS participationRoute,
         participation.application_stage AS applicationStage,
         participation.tax_status AS taxStatus,
-        participation.public_name AS publicName,
-        participation.public_city AS publicCity,
+        COALESCE(${publicProfileFieldSql('publicName')},participation.public_name) AS publicName,
+        COALESCE(${publicProfileFieldSql('publicCity')},participation.public_city) AS publicCity,
         participation.commercial_model AS commercialModel,
         participation.legal_seller_reference AS legalSellerReference,
         participation.invoice_issuer_reference AS invoiceIssuerReference,
@@ -943,6 +947,10 @@ export async function getSellerApplicationForReview(
       .all<SellerModerationEventRow>(),
   ]);
 
+  if(route?.route==='managed_maker') {
+    const fresh=await sellerJobGuard(database,actorId??'',sellerId,['job.shops','job.seller_details'],ManagedMakerAuthorityError);
+    canReadManagedEvidence=canReadManagedEvidence&&fresh.role==='super_admin';
+  }
   // Historical maker ID/PAN evidence stays private even after the active route changes.
   const documents = documentsResult.results.filter(document => canReadManagedEvidence
     || document.kind!=='bank_verification' && !(route?.managedHistory && ['representative_identity','pan_certificate'].includes(document.kind)));

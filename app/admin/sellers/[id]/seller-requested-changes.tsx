@@ -8,7 +8,7 @@ import type { readSellerRequestedChanges } from '@/lib/admin/seller-requested-ch
 
 type Details = Awaited<ReturnType<typeof readSellerRequestedChanges>>;
 type Field = keyof Details['values'];
-const labels = {email:'Shop email',phone:'Shop phone',pickupAddress:'Pickup address',returnAddress:'Return address',description:'Shop description'};
+const labels = {email:'Shop email',phone:'Shop phone',pickupAddress:'Pickup address',returnAddress:'Return address',description:'Shop description',publicName:'Shop name',publicCity:'Town'};
 const fields = Object.keys(labels) as Field[];
 const input = 'block mt-1 w-full min-w-0 rounded-lg border border-[#c7b9a6] bg-white px-3 py-2.5 font-normal text-base';
 const hint = 'text-sm text-[#465575]';
@@ -16,7 +16,7 @@ const hint = 'text-sm text-[#465575]';
 export function SellerRequestedChanges({actorId,sellerId,details,field}:{actorId:string;sellerId:string;details:Details;field?:Field}) {
   const [message,setMessage]=useState('');
   return <>
-    {message && <output className="block rounded-xl bg-green-50 px-4 py-3 text-sm font-semibold text-green-900">{message}</output>}
+    {message && <output className="block rounded-xl bg-green-50 px-4 py-3 text-sm font-semibold text-green-900">{message} {message.includes('Shop profile')&&<a className="inline-flex min-h-11 items-center underline" href={'/admin/sellers/'+encodeURIComponent(sellerId)+'#public-profile'}>Review changes</a>}</output>}
     <ChangeForm key={details.revision} actorId={actorId} sellerId={sellerId} details={details} field={field} notify={setMessage}/>
   </>;
 }
@@ -56,7 +56,7 @@ function ChangeForm({actorId,sellerId,details,notify,field}:{
       const result=await response.json() as {ok?:boolean;error?:string;result?:{descriptionReview?:boolean;noticeFailed?:boolean}};
       if(!response.ok||!result.ok) { setError(result.error || 'Check the details and try again.');return; }
       setSaved(true);
-      notify(result.result?.noticeFailed?'Saved. Some email notices could not be sent. Tell the seller about the change.':result.result?.descriptionReview?'Saved. The description is waiting for review in Shop profile.':'Saved. The seller can see the updates in Shop profile.');
+      notify(result.result?.noticeFailed?'Saved. Some email notices could not be sent. Tell the seller about the change.':result.result?.descriptionReview?'Saved. Open Shop profile to review the public changes.':'Saved. The seller can see the updates in Shop profile.');
       refresh(()=>router.refresh());
     } catch { setError('We could not check whether this saved. Try the same change again.'); }
     finally { setSaving(false); }
@@ -65,7 +65,10 @@ function ChangeForm({actorId,sellerId,details,notify,field}:{
     <details>
       {field ? <summary className="seller-detail-line cursor-pointer">
         <span>{labels[field]}</span><strong>{details.values[field] || 'Not added yet'}</strong>
-        <span className="section-link font-semibold underline">{details.values[field] ? 'Change' : 'Add'}</span>
+        <span className="flex flex-wrap items-center justify-end gap-x-3">
+          <span className="section-link inline-flex min-h-11 items-center font-semibold underline">{details.values[field] ? 'Change' : 'Add'}</span>
+          {(field==='publicName'||field==='publicCity')&&<a className="section-link inline-flex min-h-11 items-center underline" href={'/admin/sellers/'+encodeURIComponent(sellerId)+'#seller-registration'}>Review</a>}
+        </span>
       </summary> : <summary className="min-h-12 cursor-pointer py-3.5 text-base font-semibold">Edit details for the seller</summary>}
       {!details.active?<output className="block pb-4">This account is inactive. Check the seller’s account first.</output>:saved?
         <button className="min-h-11 underline" onClick={()=>window.location.reload()}>See saved details</button>:
@@ -79,7 +82,7 @@ function ChangeForm({actorId,sellerId,details,notify,field}:{
                 {labels[key]}
                 {key==='description'?<textarea {...props} rows={3} maxLength={2000}/>:
                   <input {...props} type={key==='email'?'email':key==='phone'?'tel':'text'} autoComplete="off"
-                    maxLength={key==='email'?254:key==='phone'?16:500}/>}
+                    maxLength={key==='email'?254:key==='phone'?16:key==='publicName'?160:key==='publicCity'?120:500}/>}
               </label>;
             })}
           </fieldset>
@@ -89,7 +92,7 @@ function ChangeForm({actorId,sellerId,details,notify,field}:{
             {changed.map(k=><p key={k}><strong>{labels[k]}</strong> · {details.values[k]||'Empty'} → {values[k]||'Empty'}</p>)}
             {(changed.includes('pickupAddress')||changed.includes('returnAddress'))&&<p>Use the full address for future orders. The old map pin will be cleared.</p>}
             {changed.includes('pickupAddress')&&<p>Check the courier branch for the new pickup address before taking orders.</p>}
-            {changed.includes('description')&&<p>We’ll save the description for review. Customers see it after approval in Shop profile.</p>}
+            {changed.some(key=>['description','publicName','publicCity'].includes(key))&&<p>Customers see these changes after approval in Shop profile. The legal name and registered address stay the same.</p>}
           </div>}
           <label className="block font-semibold">Why did the seller ask for this change?
             <textarea rows={2} className={input} aria-describedby={'reason-'+(field??'all')} required minLength={10} maxLength={1000} value={reason} disabled={busy}
