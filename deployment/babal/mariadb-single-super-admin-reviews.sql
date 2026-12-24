@@ -159,6 +159,9 @@ CREATE OR REPLACE TRIGGER refunds_single_sa_insert BEFORE INSERT ON refunds FOR 
           AND EXISTS (SELECT 1 FROM staff_permission_profiles grants WHERE HEX(grants.user_id)=HEX(u.id)
             AND json_valid(grants.permissions_json) AND JSON_TYPE(grants.permissions_json)='ARRAY' AND JSON_CONTAINS(grants.permissions_json,JSON_QUOTE('job.refunds'))=1))))
  THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='refunds_approval_requires_active_super_admin'; END IF; END$$
+DELIMITER ;
+
+DELIMITER $$
 CREATE OR REPLACE TRIGGER refunds_single_sa_update BEFORE UPDATE ON refunds FOR EACH ROW BEGIN IF (NOT(NEW.high_value_approved_by<=>OLD.high_value_approved_by) OR NOT(NEW.approved_by<=>OLD.approved_by) OR (NEW.status='approved' AND OLD.status<>'approved')) AND NEW.high_value_approved_by=NEW.approved_by AND NOT EXISTS(
       SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
       WHERE HEX(u.id)=HEX(NEW.high_value_approved_by) AND HEX(u.status)=HEX('active') AND (

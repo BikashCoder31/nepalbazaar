@@ -44,7 +44,7 @@ export function migrationSteps(manifest, phase) {
   requireThat(phase === 'owner', 'Use core, owner or pricing for --phase');
   const ownerCount = manifest.ownerAppliedMigrations.length;
   const fonepay = manifest.ownerAppliedMigrations[9];
-  requireThat(ownerCount === 9 || ((ownerCount >= 10 && ownerCount <= 16) &&
+  requireThat(ownerCount === 9 || ((ownerCount >= 10 && ownerCount <= 17) &&
     fonepay.path === 'deployment/babal/mariadb-fonepay-checkout.sql' &&
     fonepay.d1?.path === 'drizzle/0173_fonepay_checkout.sql' && fonepay.requiresWriterPause === true),
   'Unexpected owner manifest length or Fonepay migration');
@@ -78,11 +78,17 @@ export function migrationSteps(manifest, phase) {
       company.d1?.path === 'drizzle/0179_company_sale_permits.sql' && company.requiresWriterPause === true,
     'Unexpected owner migration 0179 or writer-pause requirement');
   }
-  if (ownerCount === 16) {
+  if (ownerCount >= 16) {
     const replacement = manifest.ownerAppliedMigrations[15];
     requireThat(replacement.path === 'deployment/babal/mariadb-company-sale-replacement.sql' &&
       replacement.d1?.path === 'drizzle/0180_company_sale_replacement.sql' && replacement.requiresWriterPause === true,
     'Unexpected owner migration 0180 or writer-pause requirement');
+  }
+  if (ownerCount === 17) {
+    const reviews = manifest.ownerAppliedMigrations[16];
+    requireThat(reviews.path === 'deployment/babal/mariadb-single-super-admin-reviews.sql' &&
+      reviews.d1?.path === 'drizzle/0181_single_super_admin_reviews.sql' && reviews.requiresWriterPause === true,
+    'Unexpected owner migration 0181 or writer-pause requirement');
   }
   return manifest.ownerAppliedMigrations.map((entry, index) => {
     // 0176 only adjusts D1 expression depth and has no MariaDB companion.

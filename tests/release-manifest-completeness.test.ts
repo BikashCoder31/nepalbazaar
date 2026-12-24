@@ -268,6 +268,7 @@ void test('historical release generation covers its maintained non-reset SQL inv
             const name='refunds_single_sa_'+event.toLowerCase();
             assert.deepEqual(entry.requiredTriggerShapes[name],{timing:'BEFORE',event,table:'refunds'});
             const sql=entry.requiredExactTriggerDefinitions[name];
+            assert.doesNotMatch(sql,/CREATE OR REPLACE TRIGGER|DELIMITER|\$\$/i);
             for(const required of ['job.refunds','source_order.customer_id<>u.id','rr.requested_by=u.id','shop.user_id=u.id'])
               assert.ok(sql.includes(required),required);
           }
