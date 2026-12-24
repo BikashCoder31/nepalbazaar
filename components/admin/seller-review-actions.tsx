@@ -2,8 +2,8 @@
 
 import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
-import { useSellerCorrection } from './seller-review-progress';
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useSellerReviewProgress } from './seller-review-progress';
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, FilePenLine, SearchCheck, XCircle } from 'lucide-react';
 
@@ -139,11 +139,18 @@ export function SellerReviewActions({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const correction = useSellerCorrection(sellerId);
+  const progress = useSellerReviewProgress(sellerId);
   const [startedFor, setStartedFor] = useState<string | null>(null);
   // Only a confirmed start can expose the note early. Decisions still need the
   // refreshed record, including current document problems and approval rights.
   const loadingReview = status === 'submitted' && startedFor === sellerId;
+  // A slow record refresh should never resend a decision or reset the note.
+  const recheckDocuments = useEffectEvent(() => router.refresh());
+  useEffect(() => {
+    if (!loadingReview) return;
+    const retry = window.setTimeout(() => recheckDocuments(), 4000);
+    return () => window.clearTimeout(retry);
+  }, [loadingReview, sellerId]);
   const [payoutAccountReference, setPayoutAccountReference] = useState('');
   const [settlementTermsReference, setSettlementTermsReference] = useState('');
 
@@ -168,7 +175,7 @@ export function SellerReviewActions({
 
   const available = registrationIntake && !canApproveRegistration
     ? actions.filter(item => !item.action.startsWith('approve')) : actions;
-  const waitingForSeller = status === 'needs_changes' || (status === 'under_review' && correction?.requested);
+  const waitingForSeller = status === 'needs_changes' || (status === 'under_review' && progress?.pendingStatus === 'needs_changes');
   if (waitingForSeller || available.length === 0) {
     return (
       <div className="space-y-3">
@@ -230,7 +237,8 @@ export function SellerReviewActions({
       setAttemptRevision((revision) => revision + 1);
       fingerprint.current = null;
       setStartedFor(selected.action === 'start_review' ? sellerId : null);
-      if (selected.action === 'request_changes') correction?.confirm();
+      if (selected.action === 'start_review') progress?.confirm('under_review');
+      if (selected.action === 'request_changes') progress?.confirm('needs_changes');
       setMessage(selected.action === 'request_changes' ? 'Review decision saved.' :
         selected.action === 'start_review' ? 'Review started. Check the documents and record the next decision.' : 'Review decision saved. Application approval and activation readiness remain separate.');
       setSelected(null);

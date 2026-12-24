@@ -113,7 +113,7 @@ void test('seller review opens with the submitted evidence and saves decisions f
     `,loader:'tsx',resolveDir:process.cwd()},write:false,bundle:true,platform:'browser',
       define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'navigation',setup(builder){
         builder.onResolve({filter:/^next\/navigation$/},()=>({path:'router',namespace:'test'}));
-        builder.onLoad({filter:/^router$/,namespace:'test'},()=>({contents:'export function useRouter(){return {refresh(){}}}'}));
+        builder.onLoad({filter:/^router$/,namespace:'test'},()=>({contents:'export function useRouter(){return {refresh(){window.reviewReads=(window.reviewReads??0)+1}}}'}));
       }}]});
     const {chromium} = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright') as {chromium: BrowserType};
     const browser = await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
@@ -201,11 +201,16 @@ void test('seller review opens with the submitted evidence and saves decisions f
         };
         await draw();
         await decide('Start review');
+        assert.equal(await page.locator('[data-review-status]').innerText(),'Under review');
         // Delay the server response so the reviewer can start typing.
         await page.getByLabel('Review note',{exact:true}).fill('Start with this note.');
         assert.equal(await page.getByRole('button',{name:'Start review'}).count(),0);
         assert.equal(await page.getByRole('button',{name:'Hold, ask to fix first'}).count(),0);
         await page.getByRole('button',{name:'Check again',exact:true}).waitFor();
+        // If the first read stalls, retry the read once without resending the decision.
+        await page.waitForFunction(() => (window as Window & {reviewReads?:number}).reviewReads === 2);
+        assert.equal(await page.getByLabel('Review note',{exact:true}).inputValue(),'Start with this note.');
+        assert.equal(await page.getByRole('button',{name:'Hold, ask to fix first'}).count(),0);
         const started = await record({params:Promise.resolve({id})});
         const current = componentProps(started,'SellerRecord')?.applicationReview as ReactNode;
         await page.evaluate(props => {
