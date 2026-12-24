@@ -463,3 +463,81 @@ CREATE OR REPLACE TRIGGER refunds_single_sa_update BEFORE UPDATE ON refunds FOR 
             AND json_valid(grants.permissions_json) AND JSON_TYPE(grants.permissions_json)='ARRAY' AND JSON_CONTAINS(grants.permissions_json,JSON_QUOTE('job.refunds'))=1))))
  THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='refunds_approval_requires_active_super_admin'; END IF; END$$
 DELIMITER ;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER cod_receipt_allocation_cap BEFORE INSERT ON cod_company_receipt_allocations FOR EACH ROW BEGIN
+ IF NOT EXISTS(SELECT 1 FROM manual_receipt_uses u JOIN company_money_receipts r ON r.id=u.receipt_id WHERE u.id=NEW.receipt_use_id AND u.kind='cod' AND u.target_id=NEW.shipping_job_id AND u.receipt_id=NEW.receipt_id AND u.amount_minor=NEW.amount_paisa AND u.state='allocated' AND r.status='verified' AND r.currency='NPR') OR NOT EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
+   WHERE HEX(u.id)=HEX(NEW.approved_by) AND HEX(u.status)=HEX('active')
+   AND (HEX(r.role)=HEX('super_admin') OR (HEX(r.role)=HEX('admin')
+     AND EXISTS(SELECT 1 FROM staff_permission_profiles grants
+       WHERE HEX(grants.user_id)=HEX(u.id) AND json_valid(grants.permissions_json) AND JSON_TYPE(grants.permissions_json)='ARRAY'
+       AND JSON_CONTAINS(grants.permissions_json,JSON_QUOTE('job.cash'))=1)
+     AND EXISTS(SELECT 1 FROM shipping_jobs j JOIN shipping_parcels p ON p.shipping_job_id=j.id
+       JOIN orders o ON o.id=j.order_id JOIN seller_profiles s ON s.id=j.seller_id
+       WHERE j.id=NEW.shipping_job_id AND o.payment_mode='cod' AND s.user_id<>u.id
+         AND (o.customer_id IS NULL OR o.customer_id<>u.id)
+         AND (p.rider_user_id IS NULL OR p.rider_user_id<>u.id)) AND NOT EXISTS(SELECT 1 FROM company_receipt_conflicts conflict
+       WHERE conflict.receipt_id=NEW.receipt_id AND conflict.user_id=u.id)
+     AND NOT EXISTS(SELECT 1 FROM parcel_cash_records claimed
+       WHERE claimed.id=NEW.cash_record_id AND claimed.rider_user_id=u.id)))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='cod_actual_receipt_required'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM shipping_parcels p WHERE p.shipping_job_id=NEW.shipping_job_id AND NEW.amount_paisa+COALESCE((SELECT SUM(a.amount_paisa) FROM cod_company_receipt_allocations a WHERE a.shipping_job_id=p.shipping_job_id),0)+COALESCE((SELECT SUM(d.amount_paisa) FROM cod_approved_deductions d WHERE d.shipping_job_id=p.shipping_job_id),0)<=p.collected_paisa) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='cod_collection_allocation_exceeded'; END IF;
+ IF EXISTS(SELECT 1 FROM parcel_cash_records c WHERE c.id=NEW.cash_record_id AND (c.shipping_job_id<>NEW.shipping_job_id OR c.kind<>'remittance' OR c.status NOT IN('pending','posted') OR NEW.amount_paisa+COALESCE((SELECT SUM(a.amount_paisa) FROM cod_company_receipt_allocations a WHERE a.cash_record_id=c.id),0)>c.amount_paisa)) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='cod_claim_allocation_changed'; END IF;
+END$$
+DELIMITER ;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER cod_deduction_cap BEFORE INSERT ON cod_approved_deductions FOR EACH ROW BEGIN
+ IF NOT EXISTS(SELECT 1 FROM parcel_courier_costs c WHERE c.id=NEW.courier_cost_id AND c.shipping_job_id=NEW.shipping_job_id AND NEW.amount_paisa+COALESCE((SELECT SUM(d.amount_paisa) FROM cod_approved_deductions d WHERE d.courier_cost_id=c.id),0)<=c.amount_paisa) OR NOT EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
+   WHERE HEX(u.id)=HEX(NEW.approved_by) AND HEX(u.status)=HEX('active')
+   AND (HEX(r.role)=HEX('super_admin') OR (HEX(r.role)=HEX('admin')
+     AND EXISTS(SELECT 1 FROM staff_permission_profiles grants
+       WHERE HEX(grants.user_id)=HEX(u.id) AND json_valid(grants.permissions_json) AND JSON_TYPE(grants.permissions_json)='ARRAY'
+       AND JSON_CONTAINS(grants.permissions_json,JSON_QUOTE('job.cash'))=1)
+     AND EXISTS(SELECT 1 FROM shipping_jobs j JOIN shipping_parcels p ON p.shipping_job_id=j.id
+       JOIN orders o ON o.id=j.order_id JOIN seller_profiles s ON s.id=j.seller_id
+       WHERE j.id=NEW.shipping_job_id AND o.payment_mode='cod' AND s.user_id<>u.id
+         AND (o.customer_id IS NULL OR o.customer_id<>u.id)
+         AND (p.rider_user_id IS NULL OR p.rider_user_id<>u.id))))) OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(NEW.party_allocation_json,'$.party')),'')<>'company' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='cod_authorized_company_cost_required'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM shipping_parcels p WHERE p.shipping_job_id=NEW.shipping_job_id AND NEW.amount_paisa+COALESCE((SELECT SUM(a.amount_paisa) FROM cod_company_receipt_allocations a WHERE a.shipping_job_id=p.shipping_job_id),0)+COALESCE((SELECT SUM(d.amount_paisa) FROM cod_approved_deductions d WHERE d.shipping_job_id=p.shipping_job_id),0)<=p.collected_paisa) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='cod_collection_allocation_exceeded'; END IF;
+END$$
+DELIMITER ;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER parcel_cash_records_single_sa_insert BEFORE INSERT ON parcel_cash_records FOR EACH ROW BEGIN IF (NEW.kind='remittance' AND NEW.status='posted' AND (NEW.approved_by IS NULL OR ((NEW.approved_by=NEW.created_by OR NEW.approved_by=NEW.rider_user_id) AND NOT EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
+   WHERE HEX(u.id)=HEX(NEW.approved_by) AND HEX(u.status)=HEX('active')
+   AND (HEX(r.role)=HEX('super_admin') OR (HEX(r.role)=HEX('admin')
+     AND EXISTS(SELECT 1 FROM staff_permission_profiles grants
+       WHERE HEX(grants.user_id)=HEX(u.id) AND json_valid(grants.permissions_json) AND JSON_TYPE(grants.permissions_json)='ARRAY'
+       AND JSON_CONTAINS(grants.permissions_json,JSON_QUOTE('job.cash'))=1)
+     AND EXISTS(SELECT 1 FROM shipping_jobs j JOIN shipping_parcels p ON p.shipping_job_id=j.id
+       JOIN orders o ON o.id=j.order_id JOIN seller_profiles s ON s.id=j.seller_id
+       WHERE j.id=NEW.shipping_job_id AND o.payment_mode='cod' AND s.user_id<>u.id
+         AND (o.customer_id IS NULL OR o.customer_id<>u.id)
+         AND (p.rider_user_id IS NULL OR p.rider_user_id<>u.id))
+     AND (NEW.rider_user_id IS NULL OR NEW.rider_user_id<>u.id)
+     AND EXISTS(SELECT 1 FROM cod_company_receipt_allocations a
+       WHERE a.cash_record_id=NEW.id AND a.shipping_job_id=NEW.shipping_job_id
+         AND a.approved_by=u.id AND a.amount_paisa=NEW.amount_paisa
+         AND NOT EXISTS(SELECT 1 FROM company_receipt_conflicts conflict
+           WHERE conflict.receipt_id=a.receipt_id AND conflict.user_id=u.id)))))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='parcel_cash_records_approval_requires_active_super_admin'; END IF; END$$
+DELIMITER ;
+
+DELIMITER $$
+CREATE OR REPLACE TRIGGER parcel_cash_records_single_sa_update BEFORE UPDATE ON parcel_cash_records FOR EACH ROW BEGIN IF (NEW.kind='remittance' AND NEW.status='posted' AND (NEW.approved_by IS NULL OR ((NEW.approved_by=NEW.created_by OR NEW.approved_by=NEW.rider_user_id) AND NOT EXISTS(SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
+   WHERE HEX(u.id)=HEX(NEW.approved_by) AND HEX(u.status)=HEX('active')
+   AND (HEX(r.role)=HEX('super_admin') OR (HEX(r.role)=HEX('admin')
+     AND EXISTS(SELECT 1 FROM staff_permission_profiles grants
+       WHERE HEX(grants.user_id)=HEX(u.id) AND json_valid(grants.permissions_json) AND JSON_TYPE(grants.permissions_json)='ARRAY'
+       AND JSON_CONTAINS(grants.permissions_json,JSON_QUOTE('job.cash'))=1)
+     AND EXISTS(SELECT 1 FROM shipping_jobs j JOIN shipping_parcels p ON p.shipping_job_id=j.id
+       JOIN orders o ON o.id=j.order_id JOIN seller_profiles s ON s.id=j.seller_id
+       WHERE j.id=NEW.shipping_job_id AND o.payment_mode='cod' AND s.user_id<>u.id
+         AND (o.customer_id IS NULL OR o.customer_id<>u.id)
+         AND (p.rider_user_id IS NULL OR p.rider_user_id<>u.id))
+     AND (NEW.rider_user_id IS NULL OR NEW.rider_user_id<>u.id)
+     AND EXISTS(SELECT 1 FROM cod_company_receipt_allocations a
+       WHERE a.cash_record_id=NEW.id AND a.shipping_job_id=NEW.shipping_job_id
+         AND a.approved_by=u.id AND a.amount_paisa=NEW.amount_paisa
+         AND NOT EXISTS(SELECT 1 FROM company_receipt_conflicts conflict
+           WHERE conflict.receipt_id=a.receipt_id AND conflict.user_id=u.id)))))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='parcel_cash_records_approval_requires_active_super_admin'; END IF; END$$
+DELIMITER ;

@@ -34,9 +34,24 @@ CREATE TABLE product_availability_events(product_id VARCHAR(40),revision INT,pre
 INSERT INTO product_publication_links VALUES('p','draft');
 INSERT INTO product_intake_drafts VALUES('draft','one');
 CREATE TABLE refunds(id VARCHAR(40) PRIMARY KEY,status VARCHAR(40),amount_paisa INT,wallet_credit_paisa INT,referral_discount_paisa INT,promo_discount_paisa INT,processed_by VARCHAR(40),approved_by VARCHAR(40),high_value_approved_by VARCHAR(40),order_id VARCHAR(40),return_request_id VARCHAR(40));
-CREATE TABLE orders(id VARCHAR(40),customer_id VARCHAR(40));
+CREATE TABLE orders(id VARCHAR(40),customer_id VARCHAR(40),payment_mode VARCHAR(20));
+CREATE TABLE shipping_jobs(id VARCHAR(40),seller_id VARCHAR(40),order_id VARCHAR(40));
+CREATE TABLE shipping_parcels(shipping_job_id VARCHAR(40),collected_paisa INT,rider_user_id VARCHAR(40));
+CREATE TABLE parcel_cash_records(id VARCHAR(40),shipping_job_id VARCHAR(40),kind VARCHAR(40),status VARCHAR(40),amount_paisa INT,rider_user_id VARCHAR(40),approved_by VARCHAR(40),created_by VARCHAR(40));
+CREATE TABLE parcel_courier_costs(id VARCHAR(40),shipping_job_id VARCHAR(40),amount_paisa INT);
+CREATE TABLE manual_receipt_uses(id VARCHAR(40),receipt_id VARCHAR(40),kind VARCHAR(40),target_id VARCHAR(40),amount_minor INT,state VARCHAR(40));
+CREATE TABLE company_money_receipts(id VARCHAR(40),status VARCHAR(40),currency VARCHAR(40));
+CREATE TABLE company_receipt_conflicts(receipt_id VARCHAR(40),user_id VARCHAR(40));
+CREATE TABLE cod_company_receipt_allocations(receipt_use_id VARCHAR(40),shipping_job_id VARCHAR(40),receipt_id VARCHAR(40),amount_paisa INT,cash_record_id VARCHAR(40),approved_by VARCHAR(40));
+CREATE TABLE cod_approved_deductions(shipping_job_id VARCHAR(40),courier_cost_id VARCHAR(40),amount_paisa INT,party_allocation_json TEXT,approved_by VARCHAR(40));
+INSERT INTO shipping_jobs VALUES('job','s','order');
+INSERT INTO shipping_parcels VALUES('job',110,NULL);
+INSERT INTO parcel_cash_records VALUES('claim','job','remittance','pending',100,NULL,NULL,'two');
+INSERT INTO parcel_courier_costs VALUES('cost','job',15);
+INSERT INTO manual_receipt_uses VALUES('used','receipt','cod','job',100,'allocated');
+INSERT INTO company_money_receipts VALUES('receipt','verified','NPR');
 CREATE TABLE return_requests(id VARCHAR(40),requested_by VARCHAR(40));
-INSERT INTO orders VALUES ('order','customer');
+INSERT INTO orders VALUES ('order','customer','cod');
 INSERT INTO return_requests VALUES ('case','customer');
 CREATE TABLE staff_permission_profiles(user_id VARCHAR(40),permissions_json TEXT);
 CREATE TABLE order_items(order_id VARCHAR(40),seller_id VARCHAR(40),id VARCHAR(40));
@@ -69,7 +84,9 @@ VALUES ('proposal','s','p',3,120,'proposed','not_received','not_inspected','not_
 INSERT INTO seller_route_transition_applications
 (id,seller_id,from_route,to_route,status,legal_name,registration_authority,registration_number,tax_mode,tax_registration_number,evidence_references_json,agreement_version,agreement_language,agreement_accepted_at,requested_by,request_id,version,created_at,updated_at)
 VALUES ('change-one','s','managed_maker','registered_seller','submitted','Test Shop','Test office','1','PAN','111111111','[]','a','en',1,'one','r2',1,1,1);`;
-const tables=['seller_recovery_repayment_attributions','managed_clearance_evidence_intents','managed_clearance_evidence_files','managed_live_clearances','managed_live_activation_decisions','seller_recovery_payout_retirements','seller_recovery_partial_sources','seller_recovery_company_deductions','seller_recovery_unpaid_corrections','seller_recovery_carrier_reviews','seller_recovery_payout_return_reviews','seller_recovery_carrier_unpaid_reviews','seller_recovery_cases','seller_recovery_calculation_reviews','seller_recovery_calculation_answers','product_publication_links','product_intake_drafts','product_publication_heads','product_availability_states','product_availability_events','payouts','managed_payouts','payout_entries','seller_ledger_entries','managed_supplier_payments','managed_supplier_obligations','orders','return_requests','refunds','staff_permission_profiles','order_items','refund_obligations','outgoing_payment_packets','managed_supply_records','seller_route_transition_applications','seller_profiles','products','users','user_roles','payout_transfer_packets','managed_payout_allocations'];
+const tables=['shipping_jobs','shipping_parcels','parcel_cash_records','parcel_courier_costs','manual_receipt_uses',
+ 'company_money_receipts','company_receipt_conflicts','cod_company_receipt_allocations','cod_approved_deductions',
+ 'seller_recovery_repayment_attributions','managed_clearance_evidence_intents','managed_clearance_evidence_files','managed_live_clearances','managed_live_activation_decisions','seller_recovery_payout_retirements','seller_recovery_partial_sources','seller_recovery_company_deductions','seller_recovery_unpaid_corrections','seller_recovery_carrier_reviews','seller_recovery_payout_return_reviews','seller_recovery_carrier_unpaid_reviews','seller_recovery_cases','seller_recovery_calculation_reviews','seller_recovery_calculation_answers','product_publication_links','product_intake_drafts','product_publication_heads','product_availability_states','product_availability_events','payouts','managed_payouts','payout_entries','seller_ledger_entries','managed_supplier_payments','managed_supplier_obligations','orders','return_requests','refunds','staff_permission_profiles','order_items','refund_obligations','outgoing_payment_packets','managed_supply_records','seller_route_transition_applications','seller_profiles','products','users','user_roles','payout_transfer_packets','managed_payout_allocations'];
 const decide="UPDATE managed_supply_records SET decided_by=created_by WHERE id='proposal';";
 const review="UPDATE seller_route_transition_applications SET reviewed_by=requested_by WHERE id='change-one';";
 const sha=rows=>createHash('sha256').update(JSON.stringify(rows)).digest('hex');
@@ -86,6 +103,35 @@ function compare(run,sql,upgrade,readRows){
   const after=digest();
   assert.deepEqual(before,after);
   console.log(JSON.stringify({before,after}));
+  const match="INSERT INTO cod_company_receipt_allocations VALUES('used','job','receipt',100,'claim','two');";
+  const deduct=`INSERT INTO cod_approved_deductions VALUES('job','cost',10,'{"party":"company"}','two');`;
+  const blockedCash=()=>{
+    assert.throws(()=>run(match),/cod_actual_receipt_required/);
+    assert.throws(()=>run(deduct),/cod_authorized_company_cost_required/);
+  };
+  blockedCash();
+  run(`UPDATE staff_permission_profiles SET permissions_json='["job.cash"]'; UPDATE users SET status='disabled' WHERE id='two';`);
+  blockedCash();
+  run("UPDATE users SET status='active' WHERE id='two'; UPDATE orders SET customer_id='two';");
+  blockedCash();
+  run("UPDATE orders SET customer_id='customer'; UPDATE seller_profiles SET user_id='two';");
+  blockedCash();
+  run("UPDATE seller_profiles SET user_id='one'; UPDATE shipping_parcels SET rider_user_id='two';");
+  blockedCash();
+  run("UPDATE shipping_parcels SET rider_user_id=NULL; UPDATE company_money_receipts SET status='pending';");
+  assert.throws(()=>run(match),/cod_actual_receipt_required/);
+  run("UPDATE company_money_receipts SET status='verified';");
+  assert.throws(()=>run(match.replace(',100,',',99,')),/cod_actual_receipt_required/);
+  const post="UPDATE parcel_cash_records SET status='posted',approved_by='two' WHERE id='claim';";
+  assert.throws(()=>run(post),/parcel_cash_records_approval_requires/);
+  run(match);
+  run("UPDATE parcel_cash_records SET rider_user_id='two';");
+  assert.throws(()=>run(post),/parcel_cash_records_approval_requires/);
+  run("UPDATE parcel_cash_records SET rider_user_id=NULL;");
+  run(post);
+  assert.throws(()=>run(deduct.replace(',10,',',11,')),/cod_collection_allocation_exceeded/);
+  run(deduct);
+  run("UPDATE staff_permission_profiles SET permissions_json='[]';");
   const approve="UPDATE refunds SET approved_by='two',high_value_approved_by='two' WHERE id='refund';";
   const insert="INSERT INTO refunds VALUES('large','approved',65000,5000,0,0,NULL,'two','two','order','case');";
   const denied=()=>{for(const sql of [approve,insert])assert.throws(()=>run(sql),/refunds_approval_requires_active_super_admin/);};
