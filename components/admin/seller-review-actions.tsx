@@ -138,6 +138,10 @@ export function SellerReviewActions({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [startedFor, setStartedFor] = useState<string | null>(null);
+  // Only a confirmed start can expose the note early. Decisions still need the
+  // refreshed record, including current document problems and approval rights.
+  const loadingReview = status === 'submitted' && startedFor === sellerId;
   const [payoutAccountReference, setPayoutAccountReference] = useState('');
   const [settlementTermsReference, setSettlementTermsReference] = useState('');
 
@@ -222,6 +226,7 @@ export function SellerReviewActions({
       clearSessionAttempt(attemptKey);
       setAttemptRevision((revision) => revision + 1);
       fingerprint.current = null;
+      setStartedFor(selected.action === 'start_review' ? sellerId : null);
       setMessage(selected.action === 'start_review' ? 'Review started. Check the documents and record the next decision.' : 'Review decision saved. Application approval and activation readiness remain separate.');
       setSelected(null);
       setReason('');
@@ -240,7 +245,7 @@ export function SellerReviewActions({
         <p className="text-sm">Only a Super Admin can approve this registration.</p> : null}
 
       <output className="block text-sm font-medium" aria-live="polite">{pending ? 'Saving review decision…' : message}</output>
-      {status === 'under_review' ? (
+      {status === 'under_review' || loadingReview ? (
         <div className="space-y-2">
           <label htmlFor="review-note" className="text-sm font-semibold">
             Review note
@@ -311,7 +316,10 @@ export function SellerReviewActions({
       ) : null}
 
       <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl bg-[#14213D] p-3 text-white">
-        {available.map((definition) => {
+        {loadingReview ? <>
+          <output>Checking the latest documents before you decide.</output>
+          <Button type="button" variant="outline" className="min-h-11 text-[#14213D]" onClick={() => router.refresh()}>Check again</Button>
+        </> : available.map((definition) => {
           const Icon = definition.icon;
           return (
             <Button

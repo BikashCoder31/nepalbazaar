@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import type { Connection, RowDataPacket } from 'mysql2/promise';
 import type { BrowserContext, Page, Request } from 'playwright-core';
@@ -130,21 +129,6 @@ async function sellerBankViewIds(db: Connection, ownerId: string, sellerId: stri
   return rows.map(row => row.id);
 }
 
-async function assertSellerReviewAuditCommitted(db: Connection, ownerId: string, sellerId: string, before: Set<string>, signal: AbortSignal) {
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    signal.throwIfAborted();
-    const views = await sellerBankViewIds(db, ownerId, sellerId, Math.min(2_500, Math.max(1, deadline - Date.now())));
-    const appended = views.filter(id => !before.has(id)).length;
-    if (appended > 0) {
-      assert.equal(appended, 1, 'One protected bank view is expected during the final Seller review setup');
-      return;
-    }
-    if (Date.now() < deadline) await delay(Math.min(200, deadline - Date.now()), undefined, { signal });
-  }
-  assert.fail('The final Seller review refresh did not commit its protected bank-view audit before the read-only inventory');
-}
-
 type BrowserViews = Awaited<ReturnType<typeof bindSelectedBrowserViews>>;
 
 async function readOnlyInventory(db: Connection, selectedViews?: BrowserViews) {
@@ -259,10 +243,8 @@ export async function runRecordedWorkBrowser(options: {
         options.onStep?.(label + ' on application ' + (index + 1));
         if (status === 'needs_changes') await form.getByLabel('Review note', { exact: true }).fill('Fictional test review requests more business details.');
         await form.getByRole('button', { name: label, exact: true }).click();
-        const beforeBankViews = page === ownerPage && status === 'needs_changes'
-          ? new Set(await sellerBankViewIds(db, owner.id, application.id))
-          : null;
-        const refresh = page === ownerPage ? waitForSellerReviewRefresh(page, sellerUrl, reviewUrl) : null;
+        const beforeBankViews = await sellerBankViewIds(db, page === ownerPage ? owner.id : reviewer.id, application.id);
+        const refresh = waitForSellerReviewRefresh(page, sellerUrl, reviewUrl);
         const request = page.waitForResponse(response => response.request().method() === 'POST' && response.url() === reviewUrl);
         await page.getByRole('alertdialog').getByRole('button', { name: label, exact: true }).click();
         const response = await request;
@@ -270,22 +252,23 @@ export async function runRecordedWorkBrowser(options: {
         assert.equal((await response.json()).status, status);
         const [profiles] = await db.query<RowDataPacket[]>('SELECT status FROM seller_profiles WHERE id=?', [application.id]);
         assert.equal(profiles[0]?.status, status, 'The real source application must retain the transition');
-        if (refresh) {
-          options.onStep?.('verify the seller record refresh after ' + label);
-          const refreshed = await refresh;
-          assert.ok(refreshed && refreshed.status() === 200, 'Observe the successful review-triggered Seller Flight before continuing');
-          if (beforeBankViews) {
-            options.onStep?.('verify the final protected bank-view audit');
-            await assertSellerReviewAuditCommitted(db, owner.id, application.id, beforeBankViews, signal);
-          }
-        }
+        options.onStep?.('verify the seller record refresh after ' + label);
+        const refreshed = await refresh;
+        assert.ok(refreshed && refreshed.status() === 200, 'Observe the successful review-triggered Seller Flight before continuing');
+        await refreshed.finished();
         if (status === 'under_review') {
-          // The action already refreshes the seller record. A second browser
-          // navigation can leave another audited bank view in flight. The new
-          // note field proves the refreshed UI arrived even if Flight streams.
+          options.onStep?.('check the refreshed note and request changes button on application ' + (index + 1));
           await form.getByLabel('Review note', { exact: true }).waitFor();
-          await page.waitForURL(origin + '/admin/sellers/' + application.id);
+          await form.getByRole('button', { name: 'Hold, ask to fix first', exact: true }).waitFor();
+          await page.waitForURL(sellerUrl);
+        } else {
+          await page.getByText('Waiting for the seller to update the application.', { exact: false }).first().waitFor();
         }
+        // Normal review never reveals a bank account. The separate Show flow
+        // records one private view and is covered in seller-bank-job-browser.
+        const afterViews = await sellerBankViewIds(db, page === ownerPage ? owner.id : reviewer.id, application.id);
+        assert.deepEqual(afterViews, beforeBankViews);
+        assert.equal(afterViews.length, 0);
       }
     }
     const [events] = await db.query<RowDataPacket[]>(`SELECT actor_id AS actor,subject_id AS subject,action,created_at AS at
@@ -344,7 +327,7 @@ export async function runRecordedWorkBrowser(options: {
       await openWork();
       await group(ownerPage, reviewer.id).getByRole('cell', { name: '2', exact: true }).waitFor();
       await group(ownerPage, owner.id).getByRole('cell', { name: '1', exact: true }).waitFor();
-      await openActivityPanel(ownerPage, 'Filter all changes by date, person or action');
+      await openActivityPanel(ownerPage, 'Filter by date, person or action');
       const filter = ownerPage.locator('form[data-form-id="staff.activity-filter"]');
       await filter.locator('[name="actor"]').fill(reviewer.id);
       const applyDate = async (start: string, end: string) => {

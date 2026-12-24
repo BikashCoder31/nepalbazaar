@@ -192,6 +192,11 @@ void test('seller review opens with the submitted evidence and saves decisions f
         };
         await draw();
         await decide('Start review');
+        // The simulated router delays the new record until draw().
+        await page.getByLabel('Review note',{exact:true}).fill('Start with this note.');
+        assert.equal(await page.getByRole('button',{name:'Start review'}).count(),0);
+        assert.equal(await page.getByRole('button',{name:'Hold, ask to fix first'}).count(),0);
+        await page.getByRole('button',{name:'Check again',exact:true}).waitFor();
         await draw();
         const history=page.locator('#seller-history');
         await history.locator('summary').click();
