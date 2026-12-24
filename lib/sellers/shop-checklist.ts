@@ -220,7 +220,7 @@ function assembleChecklist({ registrationAccepted=false,sellerId, now, readiness
       detail: 'Hastabazaar is reviewing your ability to take new orders.', sources: [sellerId],
       staffAction: { label: 'Check restrictions', href: '#seller-readiness' } }),
   ];
-  if (readiness?.stage === 'approved_for_activation' && profile.firstProduct === 'needed') sell.push(box({
+  if (readiness?.stage === 'approved_for_activation' && profile?.firstProduct === 'needed') sell.push(box({
     id:'first_product', label:'First product', status:'missing', turn:'seller',
     detail:firstProductRequest, ask:firstProductRequest,
     sellerAction:{label:'Add product', href:'/seller/products/new'},
@@ -300,7 +300,7 @@ function assembleChecklist({ registrationAccepted=false,sellerId, now, readiness
     sources: bankDocuments?.map(doc => doc.id),
   }));
   if (readiness?.blockers.some(blocker => blocker.capability === 'payouts' && blocker.sourceId.startsWith('hold:'))) payouts.push(box({
-    id: 'payout_review', label: 'Payout review', status: 'waiting', turn: 'staff', detail: profile.bankHeld ? 'We are still checking your bank account.' : 'Hastabazaar is reviewing your payout details.',
+    id: 'payout_review', label: 'Payout review', status: 'waiting', turn: 'staff', detail: profile?.bankHeld ? 'We are still checking your bank account.' : 'Hastabazaar is reviewing your payout details.',
     staffAction: { label: 'Open payout checks', href: '#seller-readiness' },
   }));
 

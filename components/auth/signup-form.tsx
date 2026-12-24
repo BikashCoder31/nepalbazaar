@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type SubmitEvent, type ReactNode } from 'react';
 
 export function SignupForm({ children, errors, buttonClass }: {
   children: ReactNode;
@@ -11,7 +11,7 @@ export function SignupForm({ children, errors, buttonClass }: {
   const [message,setMessage] = useState('');
   const running = useRef(false);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (running.current) return;
     const form = event.currentTarget;
