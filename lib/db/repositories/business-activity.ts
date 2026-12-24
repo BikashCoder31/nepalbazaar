@@ -49,7 +49,7 @@ export function groupActivity(events:BusinessActivity[]) {
  }
  return rows;
 }
-export async function listBusinessActivity(db:D1Database,staff:PermissionSubject,input:Record<string,string|undefined>):Promise<BusinessActivity[]> {
+export async function listBusinessActivity(db:D1Database,staff:PermissionSubject,input:Record<string,string|undefined>,pageSize:20|100=100):Promise<BusinessActivity[]> {
  if(!can(staff,'job.reports'))throw new Error('Ask a Super Admin for Reports and history.');
  const f=auditFilters(input);const where:string[]=[];const values:(string|number)[]=[];
  for(const [column,value] of [['a.action',f.action],['a.actor_id',f.actor],['a.subject_type',f.type],['a.subject_id',input.subject]] as const)if(value){where.push(column+' = ?');values.push(value);}
@@ -73,7 +73,7 @@ export async function listBusinessActivity(db:D1Database,staff:PermissionSubject
    where.push('('+parts.join(' OR ')+')');
  }
  const page=Number(input.page??1);
- const offset=Number.isSafeInteger(page)&&page>=1&&page<1e7?(page-1)*100:0;
+ const offset=Number.isSafeInteger(page)&&page>=1&&page<1e7?(page-1)*pageSize:0;
  const rows=await db.prepare(`SELECT a.id,a.actor_id AS actorId,u.display_name AS actorName,a.action,
    a.subject_type AS subjectType,a.subject_id AS subjectId,a.created_at AS createdAt,a.request_id AS requestId,
    ${subject} AS subjectName FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id
@@ -81,8 +81,8 @@ export async function listBusinessActivity(db:D1Database,staff:PermissionSubject
    LEFT JOIN seller_profiles s ON a.subject_type IN ('seller','seller_profile') AND s.id=a.subject_id
    LEFT JOIN products p ON a.subject_type='product' AND p.id=a.subject_id
    LEFT JOIN users customer ON a.subject_type='user' AND customer.id=a.subject_id
-   ${where.length?' WHERE '+where.join(' AND '):''} ORDER BY a.created_at DESC,a.id DESC LIMIT 100 OFFSET ?`)
-   .bind(...values,offset).all<BusinessActivity>();
+   ${where.length?' WHERE '+where.join(' AND '):''} ORDER BY a.created_at DESC,a.id DESC LIMIT ? OFFSET ?`)
+   .bind(...values,pageSize,offset).all<BusinessActivity>();
  return rows.results;
 }
 /** Exact source-emitted action/type pairs. Completion means the named step was recorded, never all related settlement. */

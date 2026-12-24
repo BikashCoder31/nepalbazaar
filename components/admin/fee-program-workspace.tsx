@@ -53,17 +53,20 @@ function FeeRecord({ row, current }: { row: FeeProgramSource; current: string })
 }
 
 export function FeeProgramWorkspaceView({
-  workspace, view = 'overview', status = 'all', returnTo, actorId, cohortAfter,
+  workspace, view = 'overview', status = 'all', returnTo, actorId, cohortAfter, page = 1,
 }: {
   workspace: FeeProgramWorkspace; view?: FeeProgramView; status?: FeeProgramStatus;
-  returnTo?: string; actorId?: string; cohortAfter?: string;
+  returnTo?: string; actorId?: string; cohortAfter?: string; page?: number;
 }) {
-  const href = (v: FeeProgramView, s: FeeProgramStatus) => withAdminReturnTo('/admin/fees?' + new URLSearchParams({
-    view: v, ...(s === 'all' ? {} : { status: s }), ...(cohortAfter ? { cohortAfter } : {}),
+  const href = (v: FeeProgramView, s: FeeProgramStatus, pageNumber = 1) => withAdminReturnTo('/admin/fees?' + new URLSearchParams({
+    view: v, ...(pageNumber > 1 ? { page: String(pageNumber) } : {}), ...(s === 'all' ? {} : { status: s }), ...(cohortAfter ? { cohortAfter } : {}),
   }), returnTo);
-  const current = href(view, status);
   const rows = workspace.sources.filter(row => (view === 'overview' || view === 'history' || row.view === view)
     && (status === 'all' || row.status === status));
+  const pageSize = 6;
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const activePage = Math.min(page, pageCount);
+  const current = href(view, status, activePage);
   const missing = workspace.sources.filter(row => row.status === 'unknown').map(row => row.label);
   if (workspace.preview?.waiver === 'unknown') missing.push('Current customer fee waiver');
   if (workspace.cohortUnavailable || workspace.cohorts?.unavailable) missing.push('Seller and maker checks');
@@ -89,8 +92,13 @@ export function FeeProgramWorkspaceView({
     </output> : null}
     {view === 'history' ? <p>Open a record to see past changes, actual use and results. Spending shopping credit counts as payment. It does not add another discount.</p> : null}
     {rows.length ? <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-      {rows.map((row, index) => <FeeRecord row={row} current={current} key={row.key + ':' + row.status + ':' + index} />)}
+      {rows.slice((activePage - 1) * pageSize, activePage * pageSize).map((row, index) => <FeeRecord row={row} current={current} key={row.key + ':' + row.status + ':' + index} />)}
     </div> : <p>No records match these filters in the available list.</p>}
+    {pageCount > 1 && <nav aria-label="Fee pages" className="flex flex-wrap items-center gap-3">
+      {activePage > 1 && <Link className={filter} href={href(view, status, activePage - 1)}>Previous</Link>}
+      <span>Page {activePage} of {pageCount} · {rows.length} records</span>
+      {activePage < pageCount && <Link className={filter} href={href(view, status, activePage + 1)}>Next</Link>}
+    </nav>}
     {['overview','seller-fees','programs'].includes(view) ? workspace.cohorts
       ? <FeeProgramCohortsView cohort={workspace.cohorts} currentHref={current} nextHref={workspace.cohorts.nextCursor
         ? withAdminReturnTo('/admin/fees?' + new URLSearchParams({ view, ...(status === 'all' ? {} : { status }), cohortAfter: workspace.cohorts.nextCursor }) + '#native-program-cohorts', returnTo) : null} />

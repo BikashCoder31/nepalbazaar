@@ -77,7 +77,7 @@ export default async function HomepageProductControlsPage({
       query,
       visibility,
       page,
-      pageSize: 30,
+      pageSize: 10,
     }),
     getEffectiveBusinessSetting(database, 'homepage_hero_slides', asOf),
     listBusinessSettingHistory(database, 'homepage_hero_slides'),

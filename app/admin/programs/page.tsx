@@ -78,12 +78,18 @@ export default async function ProgramsPage({searchParams = Promise.resolve({})}:
         workspace={workspace}
       />
       {cohort?<FeeProgramCohortsView cohort={cohort} currentHref={currentHref} nextHref={cohort.nextCursor?withAdminReturnTo('/admin/programs?'+nextQuery+'#native-program-cohorts',params.returnTo):null}/>:<output className="block">We could not load the accepted terms, maker details or approval checks. Reload the page before making a decision.</output>}
+      <details open={Boolean(params.financeAfter||params.sellerId)||undefined} className="min-w-0 space-y-4 rounded-2xl border bg-card px-4">
+        <summary className="min-h-12 cursor-pointer py-3 font-semibold">Check and send maker payments</summary>
       <ManagedSettlementControls ownerId={staff.id} workspace={finance} asOf={now}
         simulationAllowed={Boolean(bindings.HASTABAZAAR_RUNTIME_ENV?.trim()) && environment.simulationAllowed} />
+      </details>
+      <details open={Boolean(params.setting)||undefined} className="min-w-0 space-y-4 rounded-2xl border bg-card px-4">
+      <summary className="min-h-12 cursor-pointer py-3 font-semibold">Change programme settings</summary>
       <section id="program-settings" className="min-w-0 space-y-4 scroll-mt-6">
         <div><h2 className="font-heading text-2xl">Program settings</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">Check the settings and their history before saving or scheduling a change. Turning on a programme still requires all approval checks.</p></div>
         <BusinessSettingsManager actorId={staff.id} initialSettings={initialSettings as readonly BusinessSettingsAdminItem[]} asOf={now} initialKey={initialSettings.find(item=>item.key===params.setting)?.key} simulationAllowed={Boolean(bindings.HASTABAZAAR_RUNTIME_ENV?.trim())&&environment.simulationAllowed} />
       </section>
+      </details>
     </div>
   );
 }

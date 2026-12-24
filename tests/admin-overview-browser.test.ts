@@ -59,8 +59,8 @@ void test('Today shows its tasks and owners across widths, and preserves authori
    if(url.pathname==='/admin'){
     const page=await overview.default({searchParams:params}),today=propsOf(page,'TodayOverview');
     if(today){
-     const {metrics,sidebar,...board}=today;
-     return{kind:'today',actorId:globalThis.overviewBrowserActor,board,metrics:propsOf(metrics,'TodayWorkSummaries'),orders:propsOf(sidebar,'OverviewOrdersByStage'),health:propsOf(sidebar,'OverviewHealth'),decisions:propsOf(sidebar,'OverviewRecentDecisions')};
+     const {metrics,sidebar,jobSearch,...board}=today;
+     return{kind:'today',actorId:globalThis.overviewBrowserActor,board,jobSearch:propsOf(jobSearch,'TodayJobSearch'),metrics:propsOf(metrics,'TodayWorkSummaries'),orders:propsOf(sidebar,'OverviewOrdersByStage'),health:propsOf(sidebar,'OverviewHealth'),decisions:propsOf(sidebar,'OverviewRecentDecisions')};
     }
     const queue=propsOf(page,'SharedReviewQueue');assert.ok(queue);
     return{kind:'queue',actorId:globalThis.overviewBrowserActor,queue};
@@ -75,19 +75,20 @@ void test('Today shows its tasks and owners across widths, and preserves authori
   }
   const origin='https://overview.fixture.test',entry=`
    import React,{useEffect,useState}from'react';import{createRoot}from'react-dom/client';
+   import {TodayJobSearch} from './components/admin/today-job-search';
    import AdminLayout from './app/admin/layout';
    import{NotificationList}from'./components/account/notification-list';
    import{SharedReviewQueue}from'./components/admin/shared-review-queue';import{OverviewOrdersByStage,TodayWorkSummaries}from'./components/admin/overview-work-summaries';import{OverviewHealth,OverviewHealthProvider}from'./components/admin/overview-health';import{OverviewRecentDecisions}from'./components/admin/overview-recent-decisions';import{ReviewBackLink}from'./components/admin/review-back-link';import{TodayOverview}from'./components/admin/overview-today';
    function App(){const[model,setModel]=useState(null),[error,setError]=useState('');async function load(href=location.href){setModel(null);try{const response=await fetch('/fixture/view?href='+encodeURIComponent(href));const body=await response.json();if(!response.ok)throw Error(body.error);setModel(body)}catch(error){setError(String(error))}}
     useEffect(()=>{window.fixtureRefresh=()=>load();window.fixtureNavigate=href=>{history.pushState(null,'',href);return load(href)};void load()},[]);
-    return <main className='mx-auto max-w-6xl space-y-5 p-4'><button onClick={async()=>{await fetch('/fixture/actor',{method:'POST'});await load()}}>Switch fixture actor</button>{error?<p role='alert'>{error}</p>:null}{model?<div key={model.actorId} className='space-y-5'><p>Current fixture actor: {model.actorId}</p>{model.kind==='inbox'?<div className='today-notifications'><NotificationList {...model.inbox}/></div>:model.kind==='today'?<OverviewHealthProvider actorId={model.actorId} initial={model.health?.checks}><TodayOverview {...model.board} metrics={<TodayWorkSummaries {...model.metrics}/>} sidebar={<aside><OverviewOrdersByStage {...model.orders}/><OverviewHealth {...model.health}/><OverviewRecentDecisions {...model.decisions}/></aside>}/></OverviewHealthProvider>:model.kind==='queue'?<><h1>Review tasks</h1><SharedReviewQueue {...model.queue}/></>:<><h1>Original authorized record</h1><p>{model.path}</p><ReviewBackLink {...model.back}/></>}</div>:<p>Loading original authorized source…</p>}</main>
+    return <main className='mx-auto max-w-6xl space-y-5 p-4'><button onClick={async()=>{await fetch('/fixture/actor',{method:'POST'});await load()}}>Switch fixture actor</button>{error?<p role='alert'>{error}</p>:null}{model?<div key={model.actorId} className='space-y-5'><p>Current fixture actor: {model.actorId}</p>{model.kind==='inbox'?<div className='today-notifications'><NotificationList {...model.inbox}/></div>:model.kind==='today'?<OverviewHealthProvider actorId={model.actorId} initial={model.health?.checks}><TodayOverview {...model.board} jobSearch={<TodayJobSearch {...model.jobSearch}/>} metrics={<TodayWorkSummaries {...model.metrics}/>} sidebar={<aside><OverviewOrdersByStage {...model.orders}/><OverviewHealth {...model.health}/><OverviewRecentDecisions {...model.decisions}/></aside>}/></OverviewHealthProvider>:model.kind==='queue'?<><h1>Review tasks</h1><SharedReviewQueue {...model.queue}/></>:<><h1>Original authorized record</h1><p>{model.path}</p><ReviewBackLink {...model.back}/></>}</div>:<p>Loading original authorized source…</p>}</main>
    }
    const root = createRoot(document.getElementById('root'));
    async function mountShell(href) {
      history.pushState(null, '', href);
      const model = location.pathname === '/admin' ? await (await fetch('/fixture/view?href=/admin')).json() : null;
      const children = model && <OverviewHealthProvider actorId={model.actorId} initial={model.health?.checks}>
-       <TodayOverview {...model.board} metrics={<TodayWorkSummaries {...model.metrics}/>}
+       <TodayOverview {...model.board} jobSearch={<TodayJobSearch {...model.jobSearch}/>} metrics={<TodayWorkSummaries {...model.metrics}/>}
          sidebar={<aside><OverviewOrdersByStage {...model.orders}/><OverviewHealth {...model.health}/><OverviewRecentDecisions {...model.decisions}/></aside>} />
      </OverviewHealthProvider>;
      root.render(await AdminLayout({children}));
@@ -208,6 +209,11 @@ void test('Today shows its tasks and owners across widths, and preserves authori
     assert.equal(layout.ownersVisible,true,`Every task shows an owner pill at ${width}px`);
     if(width===390)assert.ok(layout.firstTaskBottom<844,'First task is readable on the opening phone screen');
    }
+   const job=page.getByRole('searchbox',{name:'What do you want to do?'});
+   await job.fill('courier');
+   await page.locator('#today-job-0').waitFor({state:'visible'});
+   await job.press('Escape');
+   assert.equal(await job.inputValue(),'');
    const cover=page.locator('.today-task img').first();
    assert.equal(await cover.getAttribute('src'),'/api/seller/product-intakes/media/photo?caseId='+f.sent.caseId);
    // The intercepted storage request fails. The task must retain its icon and working link.

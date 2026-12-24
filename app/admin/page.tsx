@@ -353,8 +353,8 @@ export default async function AdminDashboardPage({ searchParams }: {
     <OverviewHealthProvider key={staff.id} actorId={staff.id} initial={checks}>
       <TodayOverview actorId={staff.id} firstName={staff.displayName.trim().split(/\s+/)[0]} observedAt={now}
         returnTo={returnTo} tasks={today.rows} partialSources={[...partialSources, ...today.partial]} paymentChecks={paymentChecks} maintenance={maintenance?.value}
+        jobSearch={jobSearch}
         metrics={<>
-          {jobSearch}
           <TodayWorkSummaries orders={today.orders} products={products} courierCash={today.courierCash} cases={cases} checks={checks}/>
           {maintenance === null && <output className="today-queue-notice">Couldn’t check when the shop will pause. <Link href="/admin/runtime-controls" className="section-link">Check maintenance</Link></output>}
           {emailWarning === null && <output className="today-queue-notice">Couldn’t check email delivery. <Link href="/admin/business-emails" className="section-link">Check outgoing emails</Link></output>}

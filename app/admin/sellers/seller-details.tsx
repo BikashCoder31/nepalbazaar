@@ -1,6 +1,7 @@
 import { SellerOrderControls } from './[id]/seller-order-controls';
 import { getCurrentSellerRestriction,restrictionIsActive,sellerOpenBalances } from '@/lib/db/repositories/seller-governance';
 import { BankReveal } from '@/components/admin/bank-reveal';
+import { AdminPageTitle } from '@/components/admin/page-help';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, ChevronRight, Mail, Phone, Search, Store } from 'lucide-react';
@@ -71,7 +72,7 @@ export async function SellerDetails({db, actorId, allowOwnShop, canClose, query}
   const pending=[...latest.values()].filter(status=>status==='pending').length;
   return <div className="work-screen space-y-5 text-[#14213d]">
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="section-title">Seller details</h1>
+      <div><AdminPageTitle><h1 className="section-title">Seller details</h1></AdminPageTitle>
         <p className="mt-2 text-muted-foreground">Choose a shop to check its details and make changes.</p></div>
       <Link href="/admin/sellers?workspace=directory" className="section-link inline-flex min-h-12 items-center">All shops</Link>
     </header>

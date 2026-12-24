@@ -36,7 +36,7 @@ export default async function BusinessActivityPage({searchParams}:{searchParams:
    params.set('page',String(value));return '/admin/activity?'+params;
  }
  const presentationPromise=loadQueryPresentationConfig(db,'staff.activity-filter');
- let events:BusinessActivity[]=[];let error='';try{events=await listBusinessActivity(db,staff,filters);}catch(e){error=e instanceof Error&&/date|Filters/.test(e.message)?e.message:'Business activity is unavailable. Refresh and try again.';}
+ let events:BusinessActivity[]=[];let error='';try{events=await listBusinessActivity(db,staff,filters,20);}catch(e){error=e instanceof Error&&/date|Filters/.test(e.message)?e.message:'Business activity is unavailable. Refresh and try again.';}
  const work=await getAdminWorkSummary(db,staff.role,staff.permissions,staff.id);
  const presentation=await presentationPromise;
  const queues=[['Seller applications awaiting review',work.sellers,'/admin/sellers'],['Products awaiting review',work.products,'/admin/products'],['Orders with items ready for pickup',work.readyOrders,'/admin/orders'],['Active returns',work.returns,'/admin/cases'],['Active complaints',work.complaints,'/admin/cases'],['Seller payout requests awaiting preparation',work.payoutRequests,'/admin/payouts'],['Payouts awaiting Super Admin decision',work.approvals?.payouts??0,'/admin/payouts'],['Returns awaiting high-value decision',work.approvals?.highValueRefunds??0,'/admin/cases']] as const;
@@ -48,7 +48,7 @@ export default async function BusinessActivityPage({searchParams}:{searchParams:
  <section className="rounded-2xl border bg-card px-4 py-2 sm:px-6">
  <div className="flex flex-wrap items-center justify-between gap-3 py-3">
    <h2 className="font-heading text-[23px]">Latest changes</h2>
-   <p className="text-sm text-muted-foreground">Up to 100 matching actions · Nepal time</p>
+   <p className="text-sm text-muted-foreground">Up to 20 matching actions per page · Nepal time</p>
  </div>
 
 
@@ -98,7 +98,7 @@ export default async function BusinessActivityPage({searchParams}:{searchParams:
   <nav aria-label="Changes" className="flex items-center gap-5 py-3">
     {page>1&&<Link className="inline-flex min-h-12 items-center underline" href={pageHref(page-1)}>Newer</Link>}
     <span>Page {page}</span>
-    {events.length===100&&<Link className="inline-flex min-h-12 items-center underline" href={pageHref(page+1)}>Older</Link>}
+    {events.length===20&&<Link className="inline-flex min-h-12 items-center underline" href={pageHref(page+1)}>Older</Link>}
   </nav>
  </>}
  <details className="border-t text-sm">

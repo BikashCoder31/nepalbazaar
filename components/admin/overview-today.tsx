@@ -122,11 +122,12 @@ type TodayOverviewProps = {
   observedAt: number;
   returnTo: string;
   maintenance?: MaintenanceWindow | null;
+  jobSearch?: ReactNode;
   metrics: ReactNode;
   sidebar: ReactNode;
 };
 
-export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, firstName, observedAt, returnTo, metrics, sidebar, maintenance }: TodayOverviewProps) {
+export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, firstName, observedAt, returnTo, jobSearch, metrics, sidebar, maintenance }: TodayOverviewProps) {
   const router = useRouter();
   const initialView = 'open' as const;
   const [{ view, filters }, setView] = useState(() => readTodayFilters(new URL(returnTo, 'https://hastabazaar.invalid').searchParams, initialView));
@@ -277,6 +278,7 @@ export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, f
           <CalendarDays size={17} aria-hidden="true" /> {todayDate.format(observedAt)}
         </time>
       </header>
+      {jobSearch}
       <p className="text-base text-[#465573]">{queue.action.length} {queue.action.length===1?'job needs':'jobs need'} attention.
         {!filters.sort && queue.overdue.length ? ' Late jobs are first.' : ''}</p>
       {maintenance && maintenance.endsAt > observedAt ? <p className="today-queue-notice">
