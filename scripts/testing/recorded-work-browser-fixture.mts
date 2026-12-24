@@ -255,7 +255,13 @@ export async function runRecordedWorkBrowser(options: {
         options.onStep?.('verify the seller record refresh after ' + label);
         const refreshed = await refresh;
         assert.ok(refreshed && refreshed.status() === 200, 'Observe the successful review-triggered Seller Flight before continuing');
-        await refreshed.finished();
+        // The Flight response can stream past the point at which the new
+        // record appears. Check the server-rendered header and controls the
+        // reviewer actually receives, independently of the local save note.
+        options.onStep?.('read the updated seller status after ' + label + ' on application ' + (index + 1));
+        await page.locator('[data-seller-record] header')
+          .getByText(status === 'under_review' ? 'Under review' : 'Needs changes', { exact: true })
+          .waitFor({ timeout: 20_000 });
         if (status === 'under_review') {
           options.onStep?.('check the refreshed note and request changes button on application ' + (index + 1));
           await form.getByLabel('Review note', { exact: true }).waitFor();
