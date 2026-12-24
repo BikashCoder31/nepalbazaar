@@ -2,7 +2,7 @@ import {calculateServiceDueAt} from '../workflows/service-clock';
 import {buildFormAnswerInsert} from '../db/repositories/form-answers';
 import type {CommerceForm} from '../db/repositories/commerce-form-replay';
 import {checkoutCommitClock} from '../checkout/commit-policy-guards';
-import {staffMutationGuard,staffReadGuard} from '../db/repositories/staff-mutation-guard';
+import {staffReadGuard} from '../db/repositories/staff-mutation-guard';
 import {commandReceipt,type CommandContext} from '../workflows/contracts';
 import {digestFormRequest} from '../forms/client-submission';
 import {caseBusinessNotificationStatements} from '../operations/business-notifications';

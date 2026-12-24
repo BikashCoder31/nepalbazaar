@@ -371,6 +371,7 @@ export default async function AdminDashboardPage({ searchParams }: {
             {bankTransfers === null ? <output>We couldn’t count transfers. Open the transfer list to check them.</output>
               : <p className="text-sm">{count.format(bankTransfers)} {bankTransfers === 1 ? 'transfer needs' : 'transfers need'} attention.</p>}
           </section> : null}
+          {can(staff,'job.seller_details') && <Link href="/admin/sellers?workspace=details" className="section-link inline-flex min-h-12 items-center">Manage seller details</Link>}
           <OverviewOrdersByStage orders={today.orders}/>
           <OverviewHealth checks={checks} returnTo={returnTo}/>
           <OverviewRecentDecisions decisions={recentDecisions} partial={reviewDecisions===null||financeAllowed} actorId={staff.id} auditHref={auditHref}/>

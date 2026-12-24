@@ -39,6 +39,17 @@ export async function sellerBankState(db: D1Database, sellerId: string,caseId?:s
     revision: await digestFormRequest({sellerId,...row,caseId:change?.id??null,caseVersion:change?.version??null}), reference: row.reference,change,
     identityRevision:row.identityRevision,bankRevision:row.bankRevision };
 }
+// The shop page needs status and document links only. Never return the raw change or account.
+export async function bankReviewSummary(db:D1Database,sellerId:string,actorId:string,now:number) {
+  await sellerJobGuard(db,actorId,sellerId,['job.shops','job.seller_details'],SellerBankError);
+  const state=await sellerBankState(db,sellerId,undefined,now);
+  const current=state.reference?.startsWith('BENEFICIARY:')?await db.prepare(
+    'SELECT id,verified_at AS verifiedAt FROM seller_beneficiary_versions WHERE seller_id=? AND id=?'
+  ).bind(sellerId,state.reference.slice('BENEFICIARY:'.length)).first<{id:string;verifiedAt:number}>():null;
+  const proposed=state.change?.proposedJson ? {documentId:(JSON.parse(state.change.proposedJson) as {documentId:string}).documentId}:null;
+  return {revision:state.revision,status:state.status,current,proposed,change:state.change?{status:state.change.status}:null};
+}
+
 /** Full details have their own current-authority check and access receipt; normal queues use references. */
 export async function privateBankWorkspace(db:D1Database,sellerId:string,actorId:string,audience:'staff'|'owner',now:number,caseId?:string) {
   const authority=audience==='staff'?await sellerJobGuard(db,actorId,sellerId,['job.shops','job.seller_details'],SellerBankError):null;

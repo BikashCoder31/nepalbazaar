@@ -14,7 +14,7 @@ type Field = typeof keys[number];
 type Values = Record<Field,string>;
 type Diff = { field:Field; before:string; after:string };
 type Profile = {
-  owner:string; active:string; updated:number; status:string; municipality:string;
+  owner:string; ownerEmail:string; active:string; updated:number; status:string; municipality:string;
   email:string; phone:string; description:string|null; version:number; about:string;
   intakeVersion:number|null; intakeAt:number|null; answers:string|null;
 };
@@ -45,7 +45,7 @@ export async function registrationAnswerSource(db:D1Database,id:string,version:n
 
 async function current(db:D1Database,id:string,actorId:string) {
   const [shop,places]=await Promise.all([
-    db.prepare(`SELECT s.user_id AS owner,u.status AS active,s.updated_at AS updated,s.status,s.municipality,
+    db.prepare(`SELECT s.user_id AS owner,u.email AS ownerEmail,u.status AS active,s.updated_at AS updated,s.status,s.municipality,
       s.support_email AS email,s.support_phone AS phone,s.business_description AS description,
       p.version,p.about,r.version AS intakeVersion,r.updated_at AS intakeAt,r.answers_json AS answers
       FROM seller_profiles s JOIN users u ON u.id=s.user_id
@@ -121,7 +121,7 @@ function validate(input:ChangeInput, saved:Values, municipality:string) {
   return changes;
 }
 
-export async function saveSellerRequestedChanges(db:D1Database,input:ChangeInput) {
+export async function saveSellerRequestedChanges(db:D1Database,input:ChangeInput, onEmailChange?:(addresses:string[])=>Promise<boolean>) {
   const {sellerId:id,actorId,now,requestId,expectedRevision}=input;
   const authority=await sellerJobGuard(db,actorId,id,['job.seller_details'],PublicProfileAuthorityError);
   const {shop,places,answers,values,revision}=await current(db,id,actorId);
@@ -171,7 +171,7 @@ export async function saveSellerRequestedChanges(db:D1Database,input:ChangeInput
   if(has('email')||has('phone')) {
     statements.push(db.prepare('UPDATE seller_public_profile_states SET support_request_id=? WHERE seller_id=?').bind(requestId,id),
       ...await operationalBusinessNotificationStatements(db,{kind:'seller.support_contact',sourceId:id,eventId:requestId,actorId,now,
-        detail:'A Super Admin updated your shop contact details at your request. Check them in Shop profile. Your sign-in details stayed the same.'}));
+        detail:'A staff member updated your shop contact details at your request. Check them in Shop profile. Your sign-in details stayed the same.'}));
   }
   // Only the existing profile review can publish a change. Keep drafts, media and publication timing intact.
   const correctionId=has('description')&&next.description!==shop.about?crypto.randomUUID():null;
@@ -188,12 +188,13 @@ export async function saveSellerRequestedChanges(db:D1Database,input:ChangeInput
         actorId,now,'The seller asked us to update the shop description.',requestId),
       publicProfileTaskInsert(db,correctionId,now,now,true),
       ...await operationalBusinessNotificationStatements(db,{kind:'seller.profile_correction',sourceId:correctionId,eventId:requestId,actorId,now,
-        status:'requested',detail:'A Super Admin saved your new shop description for review. Your current public description stays the same until approval.'}));
+        status:'requested',detail:'A staff member saved your new shop description for review. Your current public description stays the same until approval.'}));
   }
   const payload:EventPayload={changes,reason:input.reason.trim(),source,intakeVersion:shop.intakeVersion===null?null:shop.intakeVersion+1};
   statements.push(db.prepare(`INSERT INTO seller_public_profile_events(id,seller_id,actor_id,action,reason,payload_json,created_at)
-    VALUES(?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,actorId,eventName,'A Super Admin saved changes requested by the seller.',JSON.stringify(payload),now));
+    VALUES(?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),id,actorId,eventName,'A staff member saved changes requested by the seller.',JSON.stringify(payload),now));
   const result=await intent.commit(statements,{descriptionReview:!!correctionId});
+  const sent=has('email') && onEmailChange ? await onEmailChange([shop.ownerEmail,shop.email,next.email]).catch(()=>false) : true;
   if(correctionId) await routeNewReviewTask(db,{sourceType:'public_profile_correction',sourceId:correctionId},now);
-  return result;
+  return sent ? result : {descriptionReview:!!correctionId,noticeFailed:true};
 }

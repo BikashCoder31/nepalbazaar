@@ -1,3 +1,6 @@
+import { SellerOrderControls } from './[id]/seller-order-controls';
+import { getCurrentSellerRestriction,restrictionIsActive,sellerOpenBalances } from '@/lib/db/repositories/seller-governance';
+import { BankReveal } from '@/components/admin/bank-reveal';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, ChevronRight, Mail, Phone, Search, Store } from 'lucide-react';
@@ -22,7 +25,12 @@ function Line({label, value, href, action='Review'}: {label:string; value:string
   </div>;
 }
 
-export async function SellerDetails({db, actorId, allowOwnShop, query}:{db:D1Database; allowOwnShop?:boolean; actorId:string; query:Query}) {
+async function readRestriction(db:D1Database,id:string){
+  const value=await getCurrentSellerRestriction(db,id);
+  return {value,active:restrictionIsActive(value,Date.now())};
+}
+
+export async function SellerDetails({db, actorId, allowOwnShop, canClose, query}:{db:D1Database; canClose?:boolean; allowOwnShop?:boolean; actorId:string; query:Query}) {
   const filters=normalizeQueueFilters({q:query.q},sellerQueueStatuses);
   const size=12;
   const counts=await getSellerRegistryCounts(db,filters);
@@ -45,11 +53,13 @@ export async function SellerDetails({db, actorId, allowOwnShop, query}:{db:D1Dat
   if(id && (!application || (!allowOwnShop && application.userId===actorId))) notFound();
   // A bookmarked shop can be outside the current search page.
   const listed=shops.find(shop=>shop.id===id);
-  const [details, readiness, selected]=application ? await Promise.all([
+  const [details, readiness, selected, restriction, balances]=application ? await Promise.all([
     readSellerRequestedChanges(db,application.id,actorId),
     getSellerReadiness(db,application.id).catch(()=>null),
     listed ?? listSellerRegistry(db,1,1,{},application.id).then(rows=>rows[0]),
-  ]) : [null,null,null];
+    canClose ? readRestriction(db,application.id):null,
+    canClose ? sellerOpenBalances(db,application.id):null,
+  ]) : [null,null,null,null,null];
   const path='/admin/sellers/'+encodeURIComponent(id??'');
   const name=application?.publicName || application?.tradingName || application?.legalName;
   const phone=application?.supportPhone.replace(/[ ()-]/g,'');
@@ -113,6 +123,7 @@ export async function SellerDetails({db, actorId, allowOwnShop, query}:{db:D1Dat
           </section>
           <section className={panel}><h2 className={title}>Money</h2>
             <Line label="Bank account" value={bank==='missing'?'Not added yet':bank==='verified'?'Checked':bank?'Needs a check':'Check status'} href={path+'#seller-bank'}/>
+            {bank && bank!=='missing' && <BankReveal key={id} actorId={actorId} sellerId={id}/>}
           </section>
           <section className={panel}><h2 className={title}>Papers</h2>
             <Line label="ID and business papers" value={pending?pending+' waiting for review':latest.size?latest.size+' on file':'Not added yet'} href={path+'#seller-evidence'}/>
@@ -125,7 +136,9 @@ export async function SellerDetails({db, actorId, allowOwnShop, query}:{db:D1Dat
               </Link>)}
           </nav>
           <div className="flex flex-wrap gap-3"><Link href={path} className={button}>Open seller record</Link>
-            <Link href={path+'#seller-order-controls'} className="section-link inline-flex min-h-12 items-center underline">Review order limits</Link>
+            {canClose && <Link href={path+'#seller-order-controls'} className="section-link inline-flex min-h-12 items-center underline">Review order limits</Link>}
+            {canClose && balances && <SellerOrderControls sellerId={id} sellerName={name||'this shop'} restriction={restriction?.value??null}
+              restricted={!!restriction?.active} closeShop={restriction?.value?.mode!=='disabled'} balances={balances}/>}
           </div>
         </article>
       </StaffReviewAccessBoundary> : <p className="seller-choose rounded-2xl border bg-card p-6">Choose a shop from the list to see its details.</p>}

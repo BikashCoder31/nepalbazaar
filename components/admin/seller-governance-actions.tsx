@@ -43,8 +43,10 @@ function kathmanduLocalTime(value: string): number | null {
 
 export function SellerGovernanceActions({
   sellerId,
-  current,
+  current, closeShop=false, canCheckRetention=true,
 }: {
+  closeShop?:boolean;
+  canCheckRetention?:boolean;
   sellerId: string;
   current: {
     mode: SellerRestrictionMode;
@@ -63,7 +65,7 @@ export function SellerGovernanceActions({
   const attemptPresent = useSyncExternalStore(subscribeToAttempt,
     () => hasSessionAttempt(attemptKey), () => false);
   const [mode, setMode] = useState<SellerRestrictionMode>(
-    current?.mode ?? 'active',
+    closeShop ? 'disabled' : current?.mode ?? 'active',
   );
   const [obligationMode, setObligationMode] =
     useState<ExistingObligationMode>(
@@ -161,7 +163,7 @@ export function SellerGovernanceActions({
           >
             <option value="active">Active</option>
             <option value="suspended">Suspended until a set time</option>
-            <option value="disabled">Disabled indefinitely</option>
+            <option value="disabled">Closed until you reopen it</option>
           </NativeSelect>
         </label>
         <label htmlFor="seller-obligation-mode" className="space-y-1 text-sm font-semibold">
@@ -257,22 +259,20 @@ export function SellerGovernanceActions({
             })
           }
         >
-          {pending ? 'Saving…' : 'Record seller decision'}
+          {pending ? 'Saving…' : mode==='disabled'?'Close this shop':'Record seller decision'}
         </Button>
-        <Button
+        {canCheckRetention && <Button
           type="button"
           disabled={pending}
           variant="outline"
           onClick={() => send({ action: 'deletion_preflight' })}
         >
-          Run non-destructive deletion preflight
-        </Button>
+          Check which records must stay
+        </Button>}
       </div>
       <p className="text-xs leading-5 text-muted-foreground">
         Unsafe-goods or suspected-fraud cases cannot automatically continue
-        fulfillment. A deletion preflight only inventories obligations and
-        retention gates; it never deletes orders, invoices, refunds,
-        settlements, evidence, or accounts.
+        delivery. No records will be deleted.
       </p>
       {message ? (
         <output className="block text-sm font-medium" aria-live="polite">

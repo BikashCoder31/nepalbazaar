@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { companyStoreMakerFixture } from './helpers/company-store-maker-fixture';
-import { sellerBankState, submitSellerBankDetails, reviewSellerBankDetails } from '../lib/sellers/bank-details';
+import { bankReviewSummary, privateBankWorkspace, sellerBankState, submitSellerBankDetails, reviewSellerBankDetails } from '../lib/sellers/bank-details';
 import { prepareSellerPayout } from '../lib/db/repositories/payouts';
 import { getManagedClearanceScope } from '../lib/managed-commerce/live-clearance';
 import { readProtectedAdminOutcome } from '../lib/sellers/protected-admin-recovery';
@@ -26,6 +26,18 @@ void test('bank details stay pending until independently reviewed and stale/fore
     await assert.rejects(submitSellerBankDetails(f.db, { ...input, actorId: 'another-user' }));
     await submitSellerBankDetails(f.db, input);
     const pending = await sellerBankState(f.db, 'maker'); assert.equal(pending.status, 'pending');
+    const views=()=>f.sqlite.prepare("SELECT next_json FROM audit_logs WHERE action='seller.bank_details.viewed' AND subject_id='maker'").all();
+    const previous=views().length;
+    const summary=await bankReviewSummary(f.db,'maker','reviewer',f.now);
+    assert.equal(summary.proposed?.documentId,input.document.id);
+    assert.equal(JSON.stringify(summary).includes(input.details.bankAccountNumber),false);
+    assert.equal(views().length,previous);
+    await assert.rejects(privateBankWorkspace(f.db,'maker','foreign','staff',f.now));
+    assert.equal(views().length,previous);
+    const revealed=await privateBankWorkspace(f.db,'maker','reviewer','staff',f.now);
+    assert.equal(revealed.proposed?.details.bankAccountNumber,input.details.bankAccountNumber);
+    assert.equal(views().length,previous+1);
+    assert.equal(JSON.stringify(views()).includes(input.details.bankAccountNumber),false);
     await assert.rejects(prepareSellerPayout(f.db, payout), /verified payout destination/);
     await assert.rejects(submitSellerBankDetails(f.db, input), /changed/);
     await assert.rejects(reviewSellerBankDetails(f.db, { sellerId: 'maker', actorId: seller.userId, revision: pending.revision, reference: 'REVIEW-1', reason: 'Independently checked fictional evidence', now: f.now }));

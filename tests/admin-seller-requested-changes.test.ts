@@ -26,7 +26,9 @@ void test('a requested shop edit changes only the selected seller details and re
       reason:'The seller asked us to correct the details by phone.',
       changes:{email:'Shop@local.hastabazaar.test',phone:'+9779800000001',pickupAddress:'12 Loom Lane, Kathmandu',
         returnAddress:'4 Return Street, Kathmandu',description:'A small clay studio making handmade cups.'}};
-    const save=(patch:Record<string,unknown>={},actor='reviewer')=>staffPublicProfileCommand(db,id,actor,{...body,...patch},now+10);
+    const recipients:string[][]=[];
+    const save=(patch:Record<string,unknown>={},actor='reviewer')=>staffPublicProfileCommand(db,id,actor,{...body,...patch},now+10,
+      async addresses=>{recipients.push(addresses);return true;});
     await assert.rejects(save({},f.actorId),/permission/);
     await assert.rejects(readSellerRequestedChanges(db,id,f.actorId),/permission/);
     for(const patch of [{reason:' '},{confirmed:false},{changes:{phone:'invalid'}},{changes:{email:'bad'}},
@@ -35,6 +37,8 @@ void test('a requested shop edit changes only the selected seller details and re
       await assert.rejects(save(patch));
     assert.deepEqual(await read(),original);
     await save();await save();
+    assert.equal(recipients.length,1);
+    assert.deepEqual(recipients[0].slice(1),[original.values.email,body.changes.email.toLowerCase()]);
     const after=await read();
     assert.deepEqual(after.values,{...body.changes,email:body.changes.email.toLowerCase()});
     assert.equal(after.history.length,1);
@@ -61,7 +65,7 @@ void test('a requested shop edit changes only the selected seller details and re
   } finally { f.sqlite.close(); }
 });
 
-void test('concurrent edits, self-review and revoked staff access fail without partial writes',async()=>{
+void test('only an active Super Admin can review their own shop and conflicting edits fail without partial writes',async()=>{
   const f=await companyStoreMakerFixture();
   try {
     const {db,sqlite,sellerId:id,now}=f;
@@ -73,9 +77,12 @@ void test('concurrent edits, self-review and revoked staff access fail without p
     assert.equal((await readSellerRequestedChanges(db,id,'reviewer')).history.length,0);
     const seller=await getSellerApplicationForReview(db,id,'reviewer');
     assert.ok(seller);
-    await assert.rejects(readOverviewData(db,seller,f.actorId,{},true),/different Super Admin/);
+    await assert.rejects(readOverviewData(db,seller,f.actorId,{},true),/permission/);
     sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(f.actorId);
-    await assert.rejects(readSellerRequestedChanges(db,id,f.actorId),/another Super Admin/);
+    const own=await readSellerRequestedChanges(db,id,f.actorId);
+    const other=await readSellerRequestedChanges(db,id,'reviewer');
+    assert.deepEqual(own.values,other.values);
+    assert.notEqual(own.revision,other.revision);
     const fresh=await readSellerRequestedChanges(db,id,'reviewer');
     f.setBeforeBatch(()=>{sqlite.exec("DELETE FROM user_roles WHERE user_id='reviewer' AND role='super_admin'");});
     await assert.rejects(staffPublicProfileCommand(db,id,'reviewer',{action:'seller_requested_changes',requestId:'guard-test-2',

@@ -53,10 +53,10 @@ function ChangeForm({actorId,sellerId,details,notify,field}:{
         body:JSON.stringify({...JSON.parse(payload),requestId:retry.current.id}),
       });
       if([401,403].includes(response.status)) { deny?.();return; }
-      const result=await response.json() as {ok?:boolean;error?:string;result?:{descriptionReview?:boolean}};
+      const result=await response.json() as {ok?:boolean;error?:string;result?:{descriptionReview?:boolean;noticeFailed?:boolean}};
       if(!response.ok||!result.ok) { setError(result.error || 'Check the details and try again.');return; }
       setSaved(true);
-      notify(result.result?.descriptionReview?'Saved. The description is waiting for review in Shop profile.':'Saved. The seller can see the updates in Shop profile.');
+      notify(result.result?.noticeFailed?'Saved. Some email notices could not be sent. Tell the seller about the change.':result.result?.descriptionReview?'Saved. The description is waiting for review in Shop profile.':'Saved. The seller can see the updates in Shop profile.');
       refresh(()=>router.refresh());
     } catch { setError('We could not check whether this saved. Try the same change again.'); }
     finally { setSaving(false); }

@@ -534,7 +534,10 @@ export default async function AdminOrderPage({
               {address.recipientName}
               {address.locality ? ' in ' + address.locality : ''} · {itemCount}{' '}
               {itemCount === 1 ? 'item' : 'items'}
-              {sellerNames.length ? ' from ' + sellerNames.join(', ') : ''}
+              {sellerNames.length ? ' from ' : ''}
+              {Array.from(sellerById,([sellerId,name],index)=><span key={sellerId}>{index?', ':''}
+                {can(staff,'job.seller_details') ? <Link className="underline" href={'/admin/sellers?seller='+encodeURIComponent(sellerId)}>{name}</Link> : name}
+              </span>)}
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">

@@ -130,6 +130,7 @@ type RecordProps = {
   restriction: Pick<SellerRestrictionRow, 'mode' | 'obligationMode' | 'reasonCode' | 'suspendedUntil' | 'version'> | null;
   restricted: boolean;
   mayManageSeller: boolean;
+  canCheckRetention?:boolean;
   tabs: readonly (readonly [SellerRecordTab, string])[];
   tab: SellerRecordTab;
   hrefFor: (tab: SellerRecordTab, page?: number) => string;
@@ -154,7 +155,7 @@ type RecordProps = {
 
 export function SellerRecord(props: RecordProps) {
   const {
-    name, avatar, meta, status, sellerId, phone, email, restriction, restricted, mayManageSeller, tabs, tab, hrefFor, rows,
+    name, avatar, meta, status, sellerId, phone, email, restriction, restricted, mayManageSeller, canCheckRetention, tabs, tab, hrefFor, rows,
     workCount, workLimited, page, standing, money, registered, payoutsHref, recoveryHref, documents, bank, agreement, notes, workUnavailable,
   } = props;
   const phoneTarget = phone.replace(/[().\s-]/g, '');
@@ -163,7 +164,7 @@ export function SellerRecord(props: RecordProps) {
   const tabTitle = tab === 'work' ? 'Open work for this seller' : sellerRecordTabs.find(([id]) => id === tab)?.[1];
   const paginated = tab === 'orders' || tab === 'products';
   const visibleRows = paginated ? rows.slice(0, recordPageSize) : rows;
-  const orderControls = mayManageSeller ? <SellerOrderControls sellerId={sellerId} sellerName={name} restricted={restricted} restriction={restriction} /> : null;
+  const orderControls = mayManageSeller ? <SellerOrderControls canCheckRetention={canCheckRetention} sellerId={sellerId} sellerName={name} restricted={restricted} restriction={restriction} /> : null;
   const returnTo = hrefFor(tab, page);
   const detailLink = (href: string) => href.startsWith('#') ? href : withAdminReturnTo(href, returnTo);
 

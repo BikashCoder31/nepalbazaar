@@ -58,7 +58,7 @@ export default async function SellerRegistryPage({
   }
   if (params.workspace==='details' || params.seller !== undefined) {
     if (!can(staff,'job.seller_details')) notFound();
-    return <SellerDetails db={database} actorId={staff.id} allowOwnShop={staff.role==='super_admin'} query={params} />;
+    return <SellerDetails db={database} actorId={staff.id} allowOwnShop={staff.role==='super_admin'} canClose={can(staff,'seller.suspend')} query={params} />;
   }
   const overview = params.workspace === 'overview';
   if (overview && staff.role !== 'super_admin') notFound();
