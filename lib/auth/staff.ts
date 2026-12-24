@@ -1,3 +1,4 @@
+import { accountCreated } from './account-history';
 import { recordStaffAuthorizationOutcome } from '@/lib/operations/authorization-audit';
 import {staffInvitationAcceptanceStatements} from '@/lib/operations/staff-invitation-grants';
 import { hasMailboxProof } from './mailbox-verification';
@@ -219,6 +220,7 @@ async function acceptMatchingInvitation(
           ) VALUES (?, ?, ?, NULL, ?, 'en-NP', 'active', ?, ?)`,
         )
         .bind(userId, identity.userId, email, displayName, now, now),
+      accountCreated(database,userId,now),
       database
         .prepare(
           `INSERT INTO user_roles (user_id, role, assigned_by, assigned_at)

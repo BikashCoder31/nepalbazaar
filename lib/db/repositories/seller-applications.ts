@@ -1,3 +1,4 @@
+import { accountCreated } from '../../auth/account-history';
 import { routeNewReviewTask, routeNewSellerDocuments } from '../../workflows/review-tasks';
 import {applicationEvents} from '../../admin/activity';
 import {
@@ -117,6 +118,7 @@ export async function createSellerApplication(
         now,
         now,
       ),
+    accountCreated(database,userId,now),
     database
       .prepare(
         `INSERT INTO user_roles (user_id, role, assigned_by, assigned_at)

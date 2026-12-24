@@ -1395,6 +1395,7 @@ for (const seller of [false,true]) void test(`same registration session keeps th
   const result=await m.verifyContactVerification(f.db,actor,'email',challenge.token!,code,1001,email);
   assert.equal(f.sqlite.prepare("SELECT password_hash FROM user_credentials WHERE user_id='buyer'").get()?.password_hash,'new-owner-hash');
   assert.equal(result.sessionToken,undefined);
+  assert.equal(f.sqlite.prepare("SELECT count(*) n FROM audit_logs WHERE action='account.email_verified' AND actor_id='buyer' AND subject_id='buyer'").get()?.n,1);
   assert.deepEqual(f.sqlite.prepare("SELECT token_hash FROM user_sessions WHERE user_id='buyer'").all().map(r=>r.token_hash),[actor.sessionHash]);
   assert.equal((await m.getContactVerificationStatus(f.db,actor)).emailVerified,true);
  } finally { f.sqlite.close(); }
@@ -1421,4 +1422,19 @@ void test('only the fresh mailbox session can replace the removed password, once
   assert.ok(record);
   assert.equal(await auth.verifyPassword('A fresh test password',record.passwordHash,record.passwordSalt),true);
  }finally {f.sqlite.close();}
+});
+
+void test('sign-in history follows a successful session only and contains no credentials',async()=>{
+ const f=fixture();
+ try{
+  const auth=await import('../lib/auth/hosted-session');
+  await assert.rejects(auth.createHostedSessionForUser(f.db,'buyer',10,{passwordHash:'wrong'}));
+  const rows=()=>f.sqlite.prepare("SELECT * FROM audit_logs WHERE action='account.signed_in'").all();
+  assert.equal(rows().length,0);
+  const token=await auth.createHostedSessionForUser(f.db,'buyer',11);
+  assert.equal(rows().length,1);
+  assert.equal(rows()[0].actor_id,'buyer');
+  assert.equal(rows()[0].created_at,11);
+  assert.equal(JSON.stringify(rows()).includes(token),false);
+ }finally{f.sqlite.close();}
 });

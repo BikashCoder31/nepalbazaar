@@ -357,7 +357,7 @@ export async function verifyContactVerification(
         db,
         actor.userId,
         now,
-        { mailbox: true, onPasswordRemoved: () => { choosePassword = true; } },
+        { mailbox: true, contactRotation: true, onPasswordRemoved: () => { choosePassword = true; } },
         db
           .prepare('DELETE FROM local_contact_captures WHERE token_hash=?')
           .bind(tokenHash),
