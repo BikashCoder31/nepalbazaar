@@ -420,13 +420,14 @@ export default async function AdminOrderPage({
       };
     if (order.status === 'dispatched')
       return {
-        title: 'Courier · deliver this order',
-        detail:
-          order.paymentMode === 'cod'
-            ? 'Record delivery and customer cash collection when confirmed.'
-            : 'Record delivery when the courier confirms receipt.',
-        label: 'Check delivery',
-        href: '#parcel-cash',
+        title: 'With courier · waiting for delivery',
+        detail: visibleParcels.some(parcel => parcel.method === 'own_rider' && parcel.status === 'dispatched')
+          ? 'Check the delivery agent’s proof before marking their parcel delivered.'
+          : order.paymentMode === 'cod'
+            ? 'Wait for the courier to confirm the customer received the parcel. Record any cash separately.'
+            : 'Mark the parcel delivered only after the courier confirms the customer received it.',
+        label: 'Record delivery',
+        href: '#courier',
       };
     const uncollected = visibleParcels
       .filter(parcel => parcel.status === 'delivered' && parcel.paymentMode === 'cod')

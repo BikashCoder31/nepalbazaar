@@ -133,7 +133,7 @@ void test('mounted financial staff forms retain opaque attempt IDs after uncerta
       <InvoiceAdjustmentForm invoices={[{id:'invoice-one',invoiceNumber:'SIM-INV',issuerReference:'SIM-ISSUER',adjustmentCount:0}]} reasonCodes={['correction']} />
       <ManagedMakerActivationForm sellerId="seller-one" acceptedTerms={{detailId:'activation-accepted-detail',retentionBps:900,agreementVersion:'managed-maker-sale-linked-2026-10-13-v1'}} />
       <ParcelControls orderId="order-one" actorId="admin" canPrepare={false} records={[]} compensation={[]}
-        parcels={[{id:'job-one',orderId:'order-one',sellerId:'seller-one',sellerName:'Maker',status:delivered?'delivered':'pickup_requested',
+        parcels={[{id:'job-one',orderId:'order-one',sellerId:'seller-one',sellerName:'Maker',status:delivered?'delivered':location.search==='?on-road'?'dispatched':'pickup_requested',
           actualCashPaisa:delivered?300:0,approvedDeductionsPaisa:0,remainingPaisa:delivered?700:0,correctionHeld:0,
           codDuePaisa:1000,collectedPaisa:delivered?1000:0,remittedPaisa:delivered?300:0,version:0,method:'courier',riderUserId:null,
           courierName:null,trackingCode:null,trackingUrl:null,deliveredAt:null,paymentMode:'cod',openBoxRequired:0,
@@ -194,8 +194,8 @@ void test('mounted financial staff forms retain opaque attempt IDs after uncerta
     await invoiceRetry.getByLabel('Review note').fill('Fictional changed evidence');
     await invoiceRetry.getByRole('button', { name: 'Issue simulated document' }).click();
     assert.equal(bodies[0].length, 2);
-    page.once('dialog', (dialog) => void dialog.accept());
     await invoiceRetry.getByRole('button', { name: 'Start a new attempt' }).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Start new attempt',exact:true}).click();
     await invoiceRetry.getByRole('button', { name: 'Issue simulated document' }).click();
     await page.waitForFunction(() => document.querySelector('form[data-form-id="staff.invoice-adjustment"]')?.textContent?.includes('Uncertain fixture response'));
     assert.equal(bodies[0].length, 3);
@@ -299,5 +299,27 @@ void test('mounted financial staff forms retain opaque attempt IDs after uncerta
     assert.equal(bodies[2].length, count+1);
     assert.equal(bodies[2][count].action, 'propose_remittance');
     assert.equal(bodies[2][count].amountPaisa, 515);
+    const courier = await browser.newPage();
+    await mockRoutes(courier);
+    for (const width of [390,820,1180,1366,1440]) {
+      await courier.setViewportSize({width,height:844});
+      await courier.goto('https://staff-retry.test/?on-road');
+      await courier.addScriptTag({content:bundle.outputFiles[0].text});
+      const form = courier.locator('form[data-form-id="staff.parcel-control"]');
+      assert.equal(await form.locator('select').first().inputValue(), 'deliver');
+      const confirm = form.getByRole('button',{name:'Mark parcel as delivered',exact:true});
+      assert.equal(await confirm.count(),1);
+      await form.getByLabel('Staff context').fill('Fictional courier check.');
+      const prior=bodies[2].length;
+      await confirm.click();
+      assert.equal(bodies[2].length,prior,'Cannot mark delivered without a note');
+      await form.getByLabel('Delivery note').fill('The test courier confirmed that the customer received this parcel.');
+      await confirm.click();
+      await courier.getByText('Parcel marked as delivered.', { exact:true }).waitFor({timeout:5000});
+      assert.equal(bodies[2].length,prior+1);
+      assert.equal(bodies[2][prior].action,'deliver');
+      assert.equal(bodies[2][prior].jobId,'job-one');
+      assert.equal(bodies[2][prior].amountPaisa,undefined,'Delivery does not record a cash payment');
+    }
   } finally { await browser.close(); }
 });
