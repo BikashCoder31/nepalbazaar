@@ -1,4 +1,5 @@
 export const actionWords:Readonly<Record<string,string>>={
+  'staff.role.changed':'Changed the staff role','team.offboard_staff':'Removed staff access',
   'account.registered':'Created an account','account.email_verified':'Verified the email address','account.signed_in':'Signed in',
   'order.first_cod_confirmed':'Confirmed the cash order by phone','order.cod_no_answer':'Called the customer but got no answer',
   'order.placed':'Placed the order','order.native-action':'Saved the order change','order.preparation.command':'Updated packing',

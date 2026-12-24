@@ -103,6 +103,10 @@ export async function sendAccountSecurityInvitation(
     html: emailHtml([explanation, expiry, privacy, unexpected], url.href),
   });
 }
+export async function sendStaffAccessNotice(bindings:AccountSecurityEmailBindings,to:string,description:string){
+  const lines=[description,'If this was unexpected, contact a Super Admin immediately.'];
+  await delivery(bindings,to).send({to,subject:'Hastabazaar staff access changed',text:lines.join('\n\n'),html:emailHtml(lines)});
+}
 export async function sendAccountSecurityNotice(
   bindings: AccountSecurityEmailBindings,
   message: {

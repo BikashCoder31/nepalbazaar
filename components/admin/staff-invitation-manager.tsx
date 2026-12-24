@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
+import {GrantWarning} from './staff-role-change';
 import { Plus, Trash2 } from 'lucide-react';
 import { ConfirmOperation } from '@/components/admin/confirm-operation';
 import { ConfiguredFields } from '@/components/forms/configured-fields';
@@ -52,6 +53,8 @@ function StaffInvitationManagerBody({
   const form = useRef<HTMLFormElement>(null);
   const inviteTrigger = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState(!collapsible);
+  const [role,setRole]=useState<'admin'|'super_admin'>('admin');
+  const password=useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState('');
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [templateId, setTemplateId] = useState('');
@@ -70,6 +73,7 @@ function StaffInvitationManagerBody({
   function clearDraft() {
     form.current?.reset();
     setEmail('');
+    setRole('admin');
     setPermissions([]);
     setTemplateId('');
     setReviewed(null);
@@ -105,7 +109,8 @@ function StaffInvitationManagerBody({
     setError('');
     await command.invite({
       email: candidate.email,
-      role: 'admin',
+      role,
+      ...(role==='super_admin'?{password:password.current?.value}:{}),
       permissions: candidate.permissions,
       ...candidate.configured,
     });
@@ -151,8 +156,8 @@ function StaffInvitationManagerBody({
             const values = readConfiguredSubmission(event.currentTarget, catalog.config, invitationBaseKeys);
             const data = new FormData(event.currentTarget);
             const currentEmail = data.get('email');
-            if (typeof currentEmail !== 'string' || data.get('role') !== 'admin') throw new Error('Review the staff email and role.');
-            const selected = validateAdminPermissions(data.getAll('permissions'));
+            if (typeof currentEmail !== 'string' || data.get('role') !== role) throw new Error('Review the staff email and role.');
+            const selected = role==='admin'?validateAdminPermissions(data.getAll('permissions')):[];
             setEmail(currentEmail);
             setPermissions(selected);
             setReviewed({
@@ -171,13 +176,21 @@ function StaffInvitationManagerBody({
       >
         <fieldset disabled={command.blocked} className="min-w-0 space-y-4">
           <FormGuide formId="staff.staff-invitation" />
-          <input type="hidden" name="role" value="admin" />
+          <fieldset>
+            <legend className="font-semibold">What kind of staff?</legend>
+            <div className="flex flex-wrap gap-5">{(['admin','super_admin'] as const).map(kind=>
+              <label key={kind} className="flex min-h-11 items-center gap-2"><input type="radio" value={kind} name="role" checked={role===kind} onChange={()=>setRole(kind)}/>{kind==='admin'?'Admin':'Super Admin'}</label>)}</div>
+          </fieldset>
+          {role==='super_admin'?<div className="grid gap-3"><GrantWarning/>
+            <Label htmlFor="staff-grant-password">Your own password</Label>
+            <Input ref={password} type="password" required autoComplete="current-password" maxLength={1024} id="staff-grant-password"/>
+          </div>:null}
           <div className="space-y-2">
             <Label htmlFor="staff-email">Staff email <span aria-hidden="true">*</span></Label>
             <Input id="staff-email" name="email" className="min-h-11" type="email" required maxLength={254} value={email}
               onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" />
           </div>
-          <fieldset className="min-w-0 space-y-3">
+          {role==='admin'?<fieldset className="min-w-0 space-y-3">
             <legend className="text-sm font-semibold">What they can do</legend>
             <div className="grid gap-2 sm:grid-cols-3">
               {STAFF_INVITATION_PRESETS.map((preset) => (
@@ -217,7 +230,7 @@ function StaffInvitationManagerBody({
               </div>
             </details>
             {!permissions.length ? <p className="text-sm text-muted-foreground">No work access selected.</p> : !activePreset ? <p className="break-words text-sm text-muted-foreground">Selected access: {describeAccess(permissions, ' · ')}</p> : null}
-          </fieldset>
+          </fieldset>:null}
           {catalog.config ? <ConfiguredFields config={catalog.config} baseKeys={invitationBaseKeys} /> : null}
           {!catalog.canSubmit ? (
             <div>
@@ -278,7 +291,7 @@ function StaffInvitationManagerBody({
         open={confirmInvite}
         onOpenChange={setConfirmInvite}
         title="Create this staff invitation?"
-        description={(reviewed?.email ?? email) + ' will be invited as Admin with ' +
+        description={role==='super_admin'?(reviewed?.email ?? email)+' will have full access when they accept. They can pay money, change fees and remove staff, including you.':(reviewed?.email ?? email) + ' will be invited as Admin with ' +
           (describeAccess(reviewed?.permissions ?? permissions, ', ') || 'no operational access') +
           '. An invitation email will be sent after confirmation.'}
         pending={busy}
