@@ -49,6 +49,17 @@ export function hostedSessionHash(requestHeaders: Headers): string | null {
   return token ? tokenHash(token) : null;
 }
 
+// The prefix is part of the token whose full hash must match the session row.
+// It is never accepted as proof by itself or read from a request body.
+export function isRegistrationSession(headers: Headers) {
+  return parseCookie(headers, hostedSessionCookieName)?.startsWith('signup.') === true;
+}
+
+export function mailboxSessionHash(headers: Headers) {
+  const token = parseCookie(headers, hostedSessionCookieName);
+  return token?.startsWith('mail.') ? tokenHash(token) : null;
+}
+
 function derivePassword(password: string, salt: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     scrypt(password, salt, 64, { N: 16_384, r: 8, p: 1 }, (error, value) => {
@@ -119,6 +130,8 @@ export async function createHostedSessionForUser(
   now = Date.now(),
   proof: {
     mailbox?: boolean;
+    registration?: boolean;
+    onPasswordRemoved?: () => void;
     passwordHash?: string;
     securityKey?: string;
     initialized?: boolean;
@@ -135,7 +148,8 @@ export async function createHostedSessionForUser(
     .first<{ id: string; isStaff: number; isSeller: number }>();
   if (!user) throw new Error('The account is not available.');
 
-  const token = Buffer.from(randomBytes(32)).toString('base64url');
+  const purpose = proof.mailbox ? 'mail.' : proof.registration && proof.passwordHash ? 'signup.' : '';
+  const token = purpose + Buffer.from(randomBytes(32)).toString('base64url');
   const statements = proof.mailbox
     ? mailboxClaimStatements(database, user.id, now)
     : [
@@ -143,6 +157,7 @@ export async function createHostedSessionForUser(
           .prepare('UPDATE users SET updated_at=updated_at WHERE id=?')
           .bind(user.id),
       ];
+  const passwordRemoval = proof.mailbox ? statements[2] : undefined;
   // Check proofs after acquiring the account lock, before mailbox rotation
   // deletes the originating session.
   if (versionGuard)
@@ -221,6 +236,8 @@ export async function createHostedSessionForUser(
   const results = await database.batch(statements);
   if (Number(results[sessionIndex].meta.changes) !== 1)
     throw new Error('Sign-in changed. Please try again.');
+  if (passwordRemoval && Number(results[statements.indexOf(passwordRemoval)].meta.changes) === 1)
+    proof.onPasswordRemoved?.();
   return token;
 }
 

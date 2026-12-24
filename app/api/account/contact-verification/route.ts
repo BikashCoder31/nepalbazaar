@@ -24,7 +24,7 @@ import {
   type ContactDeliveryEnvironment,
   localCaptureAvailable,
 } from '@/lib/auth/contact-delivery';
-import { hostedSessionCookie, hostedSessionHash } from '@/lib/auth/hosted-session';
+import { hostedSessionCookie, hostedSessionHash, isRegistrationSession } from '@/lib/auth/hosted-session';
 import { getLocalTestIdentity } from '@/lib/auth/local-test-access';
 
 export const dynamic = 'force-dynamic';
@@ -57,7 +57,7 @@ function failure(error: unknown) {
 async function requireContactActor(request: Request) {
   const customer = await requireExistingCustomerApi();
   assertCustomerIntent(request, customer.userId);
-  return { ...customer, sessionHash: hostedSessionHash(request.headers),
+  return { ...customer, sessionHash: hostedSessionHash(request.headers), registrationSession: isRegistrationSession(request.headers),
     localFixture: getLocalTestIdentity(request.headers)?.userId === customer.authSubject };
 }
 
@@ -151,6 +151,7 @@ export async function POST(request: Request): Promise<Response> {
     );
     const response = json({
       verified: true,
+      choosePassword: result.choosePassword,
       status: await getContactVerificationStatus(db, actor),
     });
     if (result.sessionToken)

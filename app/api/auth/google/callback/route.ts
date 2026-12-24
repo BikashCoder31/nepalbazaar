@@ -100,11 +100,12 @@ export async function GET(request: Request): Promise<Response> {
           .bind(userId, now),
       ]);
     }
+    let choosePassword = false;
     const session = await createHostedSessionForUser(
       database,
       userId,
       Date.now(),
-      { mailbox: true },
+      { mailbox: true, onPasswordRemoved: () => { choosePassword = true; } },
       undefined,
       undefined,
       database.prepare(`SELECT CASE WHEN EXISTS(
@@ -116,7 +117,7 @@ export async function GET(request: Request): Promise<Response> {
       Location: await securitySignInDestination(
         database,
         userId,
-        flow.returnTo,
+        choosePassword ? '/choose-password?return_to=' + encodeURIComponent(flow.returnTo) : flow.returnTo,
       ),
       'Cache-Control': 'no-store',
     });

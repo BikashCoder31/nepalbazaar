@@ -6,10 +6,10 @@ import { resolvePublishedForm } from '@/lib/forms/runtime';
 import Link from 'next/link';
 import { safeSignInReturnPath } from '@/lib/auth/sign-in-destination';
 export const metadata = { title: 'Reset password' };
-export default async function ResetPasswordPage({
+export async function PasswordForm({ owner,
   searchParams,
 }: {
-  searchParams: Promise<{ return_to?: string; error?: string }>;
+  owner?: string; searchParams: Promise<{ return_to?: string; error?: string }>;
 }) {
   const query = await searchParams;
   const back = safeSignInReturnPath(query.return_to);
@@ -27,11 +27,11 @@ export default async function ResetPasswordPage({
         <Link href="/" className="text-sm font-semibold text-primary">
           ← Hastabazaar
         </Link>
-        <h1 className="mt-6 font-heading text-4xl">Reset your password</h1>
+        <h1 className="mt-6 font-heading text-4xl">{owner?'Choose a new password':'Reset your password'}</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          If an active account exists for that email, a reset code may arrive.
+          {owner ? 'We removed the old password because it was set before we knew this email was yours. Choose a new one within 10 minutes.' : <>If an active account exists for that email, a reset code may arrive.
           Check your inbox and spam folder. The code expires in 10 minutes
-          and works in the browser where you requested it.
+          and works in the browser where you requested it.</>}
         </p>
         {query.error && errors[query.error] ? (
           <p role="alert" className="mt-5 text-sm text-destructive">
@@ -49,7 +49,7 @@ export default async function ResetPasswordPage({
 <p className="text-xs text-muted-foreground">* Required field</p>
 
           <input type="hidden" name="return_to" value={back} />
-          <label className="block text-sm font-medium">
+          {owner ? <><input type="hidden" name="claim" value="1"/><input type="hidden" name="owner" value={owner}/></> : <label className="block text-sm font-medium">
             Reset code
              <span aria-hidden="true">*</span><input
               name="code"
@@ -61,7 +61,7 @@ export default async function ResetPasswordPage({
               maxLength={6}
               className="mt-2 w-full rounded-xl border bg-background px-4 py-3 font-mono text-xl tracking-widest"
             />
-          </label>
+          </label>}
           <label className="block text-sm font-medium">
             New password
              <span aria-hidden="true">*</span><input
@@ -93,7 +93,7 @@ export default async function ResetPasswordPage({
           <input type="hidden" name="requestId" value={crypto.randomUUID()} />
           <ConfiguredFields config={config} baseKeys={['code', 'password', 'confirm_password', 'return_to', 'requestId', 'formVersion']} />
           <button className="min-h-11 w-full rounded-xl bg-primary px-5 py-3 font-semibold text-primary-foreground">
-            Reset password
+            {owner?'Save new password':'Reset password'}
           </button>
         </form>
         <div className="mt-5 flex flex-wrap gap-5 text-sm font-semibold text-primary">
@@ -113,4 +113,8 @@ export default async function ResetPasswordPage({
       </section>
     </main>
   );
+}
+
+export default function ResetPasswordPage(props: { searchParams: Promise<{ return_to?: string; error?: string }> }) {
+  return PasswordForm(props);
 }

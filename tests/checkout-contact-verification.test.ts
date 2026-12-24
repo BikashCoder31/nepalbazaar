@@ -856,6 +856,7 @@ void test('first email proof rotates a session and retains mailbox anti-preclaim
       1001,
     );
     assert.ok(result.sessionToken);
+    assert.equal(result.choosePassword,true);
     assert.equal(
       (await m.getContactVerificationStatus(f.db, f.actor)).emailVerified,
       true,
@@ -1377,4 +1378,47 @@ void test('actual order insertion rolls back if proof disappears between reading
   } finally {
     f.sqlite.close();
   }
+});
+
+for (const seller of [false,true]) void test(`same registration session keeps the password when verifying through ${seller?'seller application':'checkout'}`, async () => {
+ const f=fixture();
+ try {
+  const m=await feature();
+  const auth=await import('../lib/auth/hosted-session');
+  f.sqlite.exec("UPDATE users SET auth_subject='password:buyer' WHERE id='buyer'; INSERT INTO user_credentials(user_id,password_hash,password_salt,created_at,updated_at) VALUES ('buyer','new-owner-hash','salt',1,1)");
+  const session=await auth.createHostedSessionForUser(f.db,'buyer',1,{passwordHash:'new-owner-hash',registration:true});
+  const headers=new Headers({cookie:auth.hostedSessionCookie(session)});
+  const actor={userId:'buyer',authSubject:'password:buyer',sessionHash:auth.hostedSessionHash(headers),registrationSession:auth.isRegistrationSession(headers)};
+  let code='';
+  const email=seller?'buyer@local.hastabazaar.test':undefined;
+  const challenge=await m.requestContactVerification(f.db,actor,'email',async message=>{code=message.code},1000,email);
+  const result=await m.verifyContactVerification(f.db,actor,'email',challenge.token!,code,1001,email);
+  assert.equal(f.sqlite.prepare("SELECT password_hash FROM user_credentials WHERE user_id='buyer'").get()?.password_hash,'new-owner-hash');
+  assert.equal(result.sessionToken,undefined);
+  assert.deepEqual(f.sqlite.prepare("SELECT token_hash FROM user_sessions WHERE user_id='buyer'").all().map(r=>r.token_hash),[actor.sessionHash]);
+  assert.equal((await m.getContactVerificationStatus(f.db,actor)).emailVerified,true);
+ } finally { f.sqlite.close(); }
+});
+
+void test('only the fresh mailbox session can replace the removed password, once', async()=>{
+ const f=fixture();
+ try {
+  const m=await feature();
+  const {setClaimedPassword}=await import('../lib/auth/password-reset');
+  const auth=await import('../lib/auth/hosted-session');
+  f.sqlite.exec("INSERT INTO user_credentials(user_id,password_hash,password_salt,created_at,updated_at) VALUES ('buyer','other-browser','salt',1,1)");
+  let code='';
+  const challenge=await m.requestContactVerification(f.db,f.actor,'email',async message=>{code=message.code},1000);
+  const result=await m.verifyContactVerification(f.db,f.actor,'email',challenge.token!,code,1001);
+  assert.ok(result.sessionToken && result.choosePassword);
+  const hash=auth.mailboxSessionHash(new Headers({cookie:auth.hostedSessionCookie(result.sessionToken)}));
+  const replace=(session:string|null,at:number)=>setClaimedPassword(f.db,session,'buyer','A fresh test password',at,f.db.prepare('SELECT 1'),f.db.prepare('SELECT 1'));
+  assert.equal(await replace(f.actor.sessionHash,1002),false);
+  assert.equal(await replace(hash,601002),false);
+  assert.equal(await replace(hash,1002),true);
+  assert.equal(await replace(hash,1003),false);
+  const record=await auth.findCredentialByEmail(f.db,'buyer@local.hastabazaar.test');
+  assert.ok(record);
+  assert.equal(await auth.verifyPassword('A fresh test password',record.passwordHash,record.passwordSalt),true);
+ }finally {f.sqlite.close();}
 });

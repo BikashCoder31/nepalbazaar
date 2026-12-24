@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { CustomerAuthorizationError, requireExistingCustomerApi } from '@/lib/auth/customer';
 import { assertCustomerIntent } from '@/lib/auth/customer-intent';
 import { getLocalTestIdentity } from '@/lib/auth/local-test-access';
-import { hostedSessionCookie, hostedSessionHash } from '@/lib/auth/hosted-session';
+import { hostedSessionCookie, hostedSessionHash, isRegistrationSession } from '@/lib/auth/hosted-session';
 import { requireSellerCenterApi, SellerCenterAuthorizationError } from '@/lib/auth/seller-center';
 import {
   ContactVerificationError, requestContactVerification, verifyContactVerification,
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     const db = requireDatabase(environment);
     const actor = {
       ...customer,
-      sessionHash: hostedSessionHash(request.headers),
+      sessionHash: hostedSessionHash(request.headers), registrationSession: isRegistrationSession(request.headers),
       localFixture: getLocalTestIdentity(request.headers)?.userId === customer.authSubject,
     };
     const now = Date.now();
@@ -82,7 +82,7 @@ export async function POST(request: Request) {
       return reply({ ...result, capturedCode: captured?.code });
     }
     const result = await verifyContactVerification(db, actor, 'email', body.token as string, body.code as string, now, email);
-    const response = reply({ verified: true });
+    const response = reply({ verified: true, choosePassword: result.choosePassword });
     if (result.sessionToken) response.headers.append('Set-Cookie', hostedSessionCookie(result.sessionToken));
     return response;
   } catch (error) {

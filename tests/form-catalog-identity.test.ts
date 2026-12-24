@@ -856,7 +856,7 @@ void test('requesting another sign-in code stays on the code page and replaces t
   const stale = await submitCode(firstCookie, firstCode, 'verify-stale-code');
   assert.match(stale.headers.get('location')!, /error=invalid/);
   const ok = await submitCode(newCookie, latest, 'verify-latest-code');
-  assert.equal(ok.headers.get('location'), return_to);
+  assert.equal(ok.headers.get('location'), '/choose-password?return_to=' + encodeURIComponent(return_to));
   assert.match(ok.headers.get('set-cookie')!, /hastabazaar_session=/);
   assert.match(ok.headers.get('set-cookie')!, /hastabazaar_code_address=;.*Max-Age=0/);
   assert.match((await submitCode(newCookie, latest, 'verify-used-code')).headers.get('location')!, /error=invalid/);

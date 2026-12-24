@@ -22,6 +22,8 @@ import { assertNoIdentitySecrets, buildIdentityVersionGuard, identityVersionChan
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function redirectToRegister(request: Request, returnTo: string, error: string) {
+  if (request.headers.get('accept') === 'application/json')
+    return Response.json({error},{status:422,headers:{'Cache-Control':'no-store'}});
   const location = new URL('/register', request.url);
   location.searchParams.set('return_to', returnTo);
   location.searchParams.set('error', error);
@@ -114,11 +116,14 @@ export async function POST(request: Request): Promise<Response> {
     throw error;
   }
 
-  const token = await createHostedSessionForUser(database, userId, now, { passwordHash: passwordData.hash });
+  const token = await createHostedSessionForUser(database, userId, now, { passwordHash: passwordData.hash, registration: true });
+  const next = '/register?verify=1&return_to=' + encodeURIComponent(returnTo);
+  if (request.headers.get('accept') === 'application/json')
+    return Response.json({next},{headers:{'Set-Cookie':hostedSessionCookie(token),'Cache-Control':'no-store'}});
   return new Response(null, {
     status: 303,
     headers: {
-      Location: returnTo,
+      Location: next,
       'Set-Cookie': hostedSessionCookie(token),
       'Cache-Control': 'no-store',
     },
