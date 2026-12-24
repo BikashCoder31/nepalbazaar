@@ -86,7 +86,9 @@ function ChangeForm({actorId,sellerId,details,notify,field}:{
               </label>;
             })}
           </fieldset>
-          <p className={hint}>Customers may see the shop email and phone. Start the phone number with its country code. Addresses are private.</p>
+          {(!field||field==='email')&&<p className={hint}>Customers can see the shop email. We’ll tell the seller at both email addresses. This won’t change how they sign in.</p>}
+          {(!field||field==='phone')&&<p className={hint}>Customers can see this number. Start with the country code, such as +977.</p>}
+          {(!field||field==='pickupAddress'||field==='returnAddress')&&<p className={hint}>This address stays private. Include the street or a nearby landmark.</p>}
           {!!changed.length&&<div className="space-y-2 rounded-xl bg-[#f8f5ed] p-4">
             <h3 className="font-semibold">Check before saving</h3>
             {changed.map(k=><p key={k}><strong>{labels[k]}</strong> · {details.values[k]||'Empty'} → {values[k]||'Empty'}</p>)}
@@ -98,7 +100,7 @@ function ChangeForm({actorId,sellerId,details,notify,field}:{
             <textarea rows={2} className={input} aria-describedby={'reason-'+(field??'all')} required minLength={10} maxLength={1000} value={reason} disabled={busy}
               onChange={event=>{edit();setReason(event.target.value);}}/>
           </label>
-          <p id={'reason-'+(field??'all')} className={hint}>Use at least 10 characters. Keep passwords, ID numbers and bank details out of the reason.</p>
+          <p id={'reason-'+(field??'all')} className={hint}>The seller may see this reason. Write at least 10 characters. Leave out passwords, ID numbers and bank details.</p>
           <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 shrink-0" checked={confirmed}
             required disabled={busy} onChange={event=>setConfirmed(event.target.checked)}/>The seller asked for these changes and I checked them.</label>
           {error&&<p role="alert" className="font-semibold text-destructive">{error} <button type="button" className="min-h-11 underline" onClick={()=>window.location.reload()}>Reload saved details</button></p>}
