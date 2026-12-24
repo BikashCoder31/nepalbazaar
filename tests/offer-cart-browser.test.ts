@@ -120,6 +120,8 @@ void test('mounted exact choices update price/photo, survive lost responses, and
   assert.equal(await page.getByText('2 available for this option',{exact:true}).count(),0);
   assert.match(await page.locator('[data-public-offer-price]').textContent(),/1,000/);
   await page.goto('http://localhost:3018/review?seller');
+  await colour.waitFor();
+  assert.doesNotMatch(await colour.getAttribute('class') ?? '', /focus-within:outline/);
   await choice.selectOption('large');
   await colour.getByRole('button',{name:'Brick Red',exact:true}).click();
   await pack.selectOption('single');

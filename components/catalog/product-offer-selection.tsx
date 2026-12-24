@@ -187,7 +187,8 @@ function ScopedProductOfferProvider({ productId, offerSet, children, preview = f
   }
 
   return (
-    <OfferContext.Provider value={{ set: offerSet ?? null, ...state, ...summary, nextControl, focusNext, choose, clear, hydrated, busy: sending || Boolean(pending), setBusy, quantity, setQuantity }}>
+    <OfferContext.Provider value={{ set: offerSet ?? null, ...state, ...summary,
+      nextAxis: preview ? undefined : summary.nextAxis, nextControl, focusNext, choose, clear, hydrated, busy: sending || Boolean(pending), setBusy, quantity, setQuantity }}>
       <div className={'mt-5 grid min-w-0 items-start gap-6 ' + (phonePreview ? '' : 'md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] md:gap-8 xl:gap-x-16')}>
         {children}
       </div>
