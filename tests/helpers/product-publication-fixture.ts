@@ -5,6 +5,12 @@ import {saveProductWorkspace,submitProductIntake} from '../../lib/products/intak
 import {publishCategoryContract} from '../../lib/products/category-contracts';
 import {completeVersionFixture} from './complete-version-fixture';
 
+export function setProductAdmin(sqlite: Awaited<ReturnType<typeof productPublicationFixture>>['sqlite'], id:'reviewer'|'registered-owner') {
+  if (id==='reviewer') sqlite.exec("UPDATE user_roles SET role='admin' WHERE user_id='reviewer' AND role='super_admin'");
+  else sqlite.exec("INSERT INTO user_roles(user_id,role,assigned_at) VALUES('registered-owner','admin',1)");
+  sqlite.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES(?,?,1,'reviewer',1) ON CONFLICT(user_id) DO UPDATE SET permissions_json=excluded.permissions_json").run(id,JSON.stringify(['job.products']));
+}
+
 const category:CategoryDetailModel={categoryId:'cups',name:'Cups',parentId:null,status:'available',versionId:'cups-v1',revision:0,groups:[],contract:{recommendedGroups:[],publicationRules:[],orderingRules:[{field:'preparationDays',reason:'State the actual preparation promise before accepting orders.'}],eligibilityRequirements:[],labels:{}}};
 function snapshot():IntakeSnapshot{return {categoryId:'cups',answers:{nameEn:'Fictional new cup',descriptionEn:'One unused ceramic cup.',condition:'new',unitContents:'One cup',packQuantity:'1',inventoryQuantity:'9',price:'999',occasionIds:[]},offers:{axes:[],offers:[{id:'cup',selection:{},price:'800',compareAt:'',sku:'CUP',mediaId:'photo',stockFamilyKey:'cup',baseUnit:'piece',unitsPerOffer:'1',included:true,browseOnly:true,stockIntent:'9'}]},mediaIds:['photo'],privateReview:{note:'Private review note',licenceReference:'Private licence reference'},formContext:{version:1,publishedAt:0,fields:[],answers:[],issues:[]}} as IntakeSnapshot;}
 export async function productPublicationDraftFixture(compareAt='',now?:number,orderable=false,matrix?:OfferMatrix,extraMediaIds:string[]=[]){

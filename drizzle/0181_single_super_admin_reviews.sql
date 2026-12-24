@@ -86,6 +86,23 @@ CREATE TRIGGER seller_route_transition_applications_own_insert BEFORE INSERT ON 
 CREATE TRIGGER seller_route_transition_applications_own_update BEFORE UPDATE ON seller_route_transition_applications WHEN (NEW.reviewed_by IS NOT OLD.reviewed_by OR NEW.requested_by IS NOT OLD.requested_by) AND NEW.reviewed_by=NEW.requested_by AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
       WHERE HEX(sa.id)=HEX(NEW.reviewed_by) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin')) BEGIN SELECT RAISE(ABORT,'active_super_admin_required'); END;
 --> statement-breakpoint
+DROP TRIGGER availability_event_source;
+--> statement-breakpoint
+CREATE TRIGGER availability_event_source BEFORE INSERT ON product_availability_events WHEN NEW.revision<>COALESCE((SELECT revision+1 FROM product_availability_states WHERE product_id=NEW.product_id),0)
+ OR NEW.previous_event_id IS NOT (SELECT last_event_id FROM product_availability_states WHERE product_id=NEW.product_id)
+ OR NEW.owner_paused<>CASE WHEN NEW.kind IN ('owner_pause','owner_stop') THEN 1 WHEN NEW.kind='owner_resume' THEN 0 ELSE COALESCE((SELECT owner_paused FROM product_availability_states WHERE product_id=NEW.product_id),0) END
+ OR NEW.owner_withdrawn<>CASE WHEN NEW.kind='owner_stop' THEN 1 WHEN NEW.kind='owner_restore' THEN 0 ELSE COALESCE((SELECT owner_withdrawn FROM product_availability_states WHERE product_id=NEW.product_id),0) END
+ OR NEW.staff_withdrawn<>CASE WHEN NEW.kind='staff_withdraw' THEN 1 WHEN NEW.kind='staff_restore' THEN 0 ELSE COALESCE((SELECT staff_withdrawn FROM product_availability_states WHERE product_id=NEW.product_id),0) END
+ OR NOT EXISTS(SELECT 1 FROM users u JOIN products p ON p.id=NEW.product_id JOIN seller_profiles s ON s.id=p.seller_id WHERE u.id=NEW.actor_id AND u.status='active' AND ((NEW.kind LIKE 'owner_%' AND s.user_id=u.id AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND r.role IN ('seller','customer'))) OR (NEW.kind IN ('staff_withdraw','staff_restore') AND HEX(u.id)=HEX(NEW.actor_id) AND HEX(u.status)=HEX('active')
+  AND EXISTS(SELECT 1 FROM user_roles r WHERE HEX(r.user_id)=HEX(u.id)
+    AND (HEX(r.role)=HEX('super_admin') OR (HEX(r.role)=HEX('admin') AND s.user_id<>u.id
+      AND NOT EXISTS(SELECT 1 FROM product_publication_links l JOIN product_intake_drafts d ON d.id=l.draft_id
+        WHERE l.product_id=p.id AND d.owner_id=u.id)
+      AND EXISTS(SELECT 1 FROM staff_permission_profiles g WHERE HEX(g.user_id)=HEX(u.id)
+        AND json_valid(g.permissions_json) AND json_type(g.permissions_json)='array' AND EXISTS(SELECT 1 FROM json_each(g.permissions_json) job WHERE job.value='job.products'))))))))
+ OR (NEW.kind IN ('owner_resume','owner_restore','staff_restore') AND NOT EXISTS(SELECT 1 FROM product_publication_heads h JOIN products p ON p.id=h.product_id WHERE h.product_id=NEW.product_id AND h.current_version_id=NEW.public_version_id AND p.status='published'))
+ OR (NEW.kind='owner_resume' AND (NEW.staff_withdrawn=1 OR NEW.owner_withdrawn=1)) BEGIN SELECT RAISE(ABORT,'availability_event_source'); END;
+--> statement-breakpoint
 DROP TRIGGER registered_actual_execution_packet;
 --> statement-breakpoint
 CREATE TRIGGER registered_actual_execution_packet BEFORE UPDATE ON payouts WHEN NEW.status<>OLD.status AND NEW.status IN('processing','paid','failed') AND NOT EXISTS(SELECT 1 FROM payout_transfer_packets p JOIN users u ON u.id=NEW.processed_by JOIN user_roles r ON r.user_id=u.id WHERE p.registered_payout_id=NEW.id AND p.state=NEW.status AND p.amount_paisa=NEW.amount_paisa AND u.status='active' AND (r.role='super_admin' OR (

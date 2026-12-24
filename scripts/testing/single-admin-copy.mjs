@@ -8,7 +8,14 @@ const read=file=>readFileSync(file,'utf8');
 const base=`
 CREATE TABLE users (id VARCHAR(191) PRIMARY KEY,status VARCHAR(20));
 CREATE TABLE user_roles (user_id VARCHAR(191),role VARCHAR(20));
-CREATE TABLE products (id VARCHAR(191) PRIMARY KEY);
+CREATE TABLE products (id VARCHAR(191) PRIMARY KEY,seller_id VARCHAR(40),status VARCHAR(40));
+CREATE TABLE product_publication_links(product_id VARCHAR(40),draft_id VARCHAR(40));
+CREATE TABLE product_intake_drafts(id VARCHAR(40),owner_id VARCHAR(40));
+CREATE TABLE product_publication_heads(product_id VARCHAR(40),current_version_id VARCHAR(40));
+CREATE TABLE product_availability_states(product_id VARCHAR(40),revision INT,last_event_id VARCHAR(40),owner_paused INT,owner_withdrawn INT,staff_withdrawn INT);
+CREATE TABLE product_availability_events(product_id VARCHAR(40),revision INT,previous_event_id VARCHAR(40),kind VARCHAR(40),owner_paused INT,owner_withdrawn INT,staff_withdrawn INT,actor_id VARCHAR(40),public_version_id VARCHAR(40));
+INSERT INTO product_publication_links VALUES('p','draft');
+INSERT INTO product_intake_drafts VALUES('draft','one');
 CREATE TABLE refunds(id VARCHAR(40) PRIMARY KEY,status VARCHAR(40),amount_paisa INT,wallet_credit_paisa INT,referral_discount_paisa INT,promo_discount_paisa INT,processed_by VARCHAR(40),approved_by VARCHAR(40),high_value_approved_by VARCHAR(40),order_id VARCHAR(40),return_request_id VARCHAR(40));
 CREATE TABLE orders(id VARCHAR(40),customer_id VARCHAR(40));
 CREATE TABLE return_requests(id VARCHAR(40),requested_by VARCHAR(40));
@@ -37,7 +44,7 @@ INSERT INTO payout_transfer_packets(id,payout_model,registered_payout_id,seller_
 INSERT INTO users VALUES ('one','active'),('two','active');
 INSERT INTO user_roles VALUES ('one','super_admin'),('two','admin');
 INSERT INTO seller_profiles VALUES ('s','one');
-INSERT INTO products VALUES ('p');`;
+INSERT INTO products VALUES ('p','s','published');`;
 const records=`
 INSERT INTO managed_supply_records
 (id,seller_id,product_id,quantity_proposed,agreed_unit_paisa,status,possession_status,quality_status,ownership_record_status,risk_record_status,agreement_version,agreement_language,payout_beneficiary_reference,simulation_label,created_by,proposal_request_id,created_at)
@@ -45,7 +52,7 @@ VALUES ('proposal','s','p',3,120,'proposed','not_received','not_inspected','not_
 INSERT INTO seller_route_transition_applications
 (id,seller_id,from_route,to_route,status,legal_name,registration_authority,registration_number,tax_mode,tax_registration_number,evidence_references_json,agreement_version,agreement_language,agreement_accepted_at,requested_by,request_id,version,created_at,updated_at)
 VALUES ('change-one','s','managed_maker','registered_seller','submitted','Test Shop','Test office','1','PAN','111111111','[]','a','en',1,'one','r2',1,1,1);`;
-const tables=['payouts','managed_payouts','payout_entries','seller_ledger_entries','managed_supplier_payments','managed_supplier_obligations','orders','return_requests','refunds','staff_permission_profiles','order_items','refund_obligations','outgoing_payment_packets','managed_supply_records','seller_route_transition_applications','seller_profiles','products','users','user_roles','payout_transfer_packets','managed_payout_allocations'];
+const tables=['product_publication_links','product_intake_drafts','product_publication_heads','product_availability_states','product_availability_events','payouts','managed_payouts','payout_entries','seller_ledger_entries','managed_supplier_payments','managed_supplier_obligations','orders','return_requests','refunds','staff_permission_profiles','order_items','refund_obligations','outgoing_payment_packets','managed_supply_records','seller_route_transition_applications','seller_profiles','products','users','user_roles','payout_transfer_packets','managed_payout_allocations'];
 const decide="UPDATE managed_supply_records SET decided_by=created_by WHERE id='proposal';";
 const review="UPDATE seller_route_transition_applications SET reviewed_by=requested_by WHERE id='change-one';";
 const sha=rows=>createHash('sha256').update(JSON.stringify(rows)).digest('hex');
@@ -104,6 +111,16 @@ function compare(run,sql,upgrade,readRows){
   run("UPDATE payouts SET amount_paisa=7000;");
   run(pay);
   assert.throws(()=>run("UPDATE payouts SET status='paid';"),/payout_requires_actual_execution_packet/);
+  const withdraw=actor=>"INSERT INTO product_availability_events VALUES('p',0,NULL,'staff_withdraw',0,0,1,'"+actor+"',NULL);";
+  const denyWithdrawal=()=>assert.throws(()=>run(withdraw('two')),/availability_event_source/);
+  run(withdraw('one'));
+  denyWithdrawal();
+  run('UPDATE staff_permission_profiles SET permissions_json=\'["job.products"]\'; UPDATE seller_profiles SET user_id=\'two\';');
+  denyWithdrawal();
+  run("UPDATE seller_profiles SET user_id='one'; UPDATE product_intake_drafts SET owner_id='two';");
+  denyWithdrawal();
+  run("UPDATE product_intake_drafts SET owner_id='one';");
+  run(withdraw('two'));
   run(decide+review);
   run("UPDATE users SET status='suspended' WHERE id='one'; UPDATE managed_supply_records SET decided_by=NULL;");
   assert.throws(()=>run(decide),/active_super_admin_required/);

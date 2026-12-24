@@ -15,7 +15,7 @@ export interface ProductAvailabilityInput {productId:string;action:ProductAvaila
 class AvailabilityPermissionError extends OfferError {constructor(message:string){super(message,403);}}
 async function authority(db:D1Database,actorId:string,productId:string,staff:boolean){
  if(!staff)return offerAuthority(db,actorId,productId);
- const result=await staffMutationGuard(db,actorId,'product.review',AvailabilityPermissionError,'super_admin');
+ const result=await staffMutationGuard(db,actorId,'job.products',AvailabilityPermissionError);
  return [...result.statements,...await productStaffPartyGuards(db,actorId,productId)];
 }
 async function productSource(db:D1Database,productId:string){const row=await db.prepare('SELECT p.name_en AS name,p.seller_id AS sellerId,s.user_id AS ownerId FROM products p JOIN seller_profiles s ON s.id=p.seller_id WHERE p.id=?').bind(productId).first<{name:string;sellerId:string;ownerId:string}>();if(!row)throw new OfferError('This product is unavailable.',404);return row;}

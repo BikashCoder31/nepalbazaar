@@ -121,7 +121,7 @@ void test('one active Super Admin can accept documented supply and an Admin or s
   const before=fingerprint();
   // This reduced fixture omits tables referenced by unrelated legacy triggers.
   f.sqlite.exec('PRAGMA legacy_alter_table=ON');
-  f.sqlite.exec(upgrade.split('DROP TRIGGER registered_actual_execution_packet;')[0]);
+  f.sqlite.exec(upgrade.split('DROP TRIGGER availability_event_source;')[0]);
   f.sqlite.exec('PRAGMA legacy_alter_table=OFF');
   assert.equal(fingerprint(),before);
   assert.equal(f.sqlite.prepare('SELECT count(*) n FROM managed_supply_records').get()?.n,1);

@@ -61,7 +61,7 @@ export async function getProductPublicationReview(db:D1Database,actorId:string,c
  const priceReferences=await reviewPriceReferences(db,candidate.productId,candidate.sellerId,candidate.offerVersionId,snapshot.offers);
 
  if(canReview)await offerAuthority(db,actorId,candidate.productId,true);else await staffMutationGuard(db,actorId,'product.publish',PublicationPermissionError);
- const availability=await productAvailabilityState(db,candidate.productId);let canManageAvailability=false;try{await staffMutationGuard(db,actorId,'product.review',PublicationPermissionError,'super_admin');canManageAvailability=true;}catch(error){if(!(error instanceof PublicationPermissionError))throw error;}
+ const availability=await productAvailabilityState(db,candidate.productId);let canManageAvailability=false;try{await staffMutationGuard(db,actorId,'job.products',PublicationPermissionError);canManageAvailability=true;}catch(error){if(!(error instanceof PublicationPermissionError))throw error;}
  const operationalStock=canReview?await getProductStockAllocations(db,candidate.productId):[];
  const legacyStock=canReview&&!offer!.inventoryMapped?await db.prepare('SELECT sku,inventory_quantity AS available FROM products WHERE id=?').bind(candidate.productId).first<{sku:string;available:number}>():null;
  const priceHistory=canReview?await orderablePriceObservations(db,candidate.productId,candidate.sellerId):[];

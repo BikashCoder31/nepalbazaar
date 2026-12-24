@@ -86,6 +86,10 @@ const replacementGuard = replacement?.requiredExactTriggerDefinitions?.company_s
 const replacementKey = replacement?.requiredUniqueIndexes?.['company_sale_lines.PRIMARY']?.join(',');
 if (replacement && (!replacementGuard || replacementKey !== 'permit_id,attempt'))
   throw new Error('Missing company sale replacement requirements');
+// The eight revised packet and allocation guards replace their 0174 versions.
+// An old guard never satisfies the new step. Exact digests keep the report small.
+const reviewGuards = manifest.ownerAppliedMigrations?.find(step =>
+  step.d1.path === 'drizzle/0181_single_super_admin_reviews.sql')?.requiredExactTriggerDefinitions ?? {};
 const actionDigest = definition => createHash('sha256').update(definition.replaceAll('\r\n', '\n')).digest('hex');
 
 function addTriggers(requirements, shapes, exact, migration) {
@@ -97,13 +101,14 @@ function addTriggers(requirements, shapes, exact, migration) {
       : undefined);
     const details = { migration, event, timing };
     if (definition) {
-      if (migration === '0179' || migration === '0180') {
+      if (migration === '0179' || migration === '0180' || migration === '0181') {
         const successor = migration === '0179' && name === 'company_sale_line_source' && replacementGuard
           ? actionDigest(replacementGuard) : null;
         add('trigger-exact', table, name, actionDigest(definition), { ...details, successor });
       } else {
         add('trigger-exact', table, name, definitionPattern(definition), {
-          ...details, successor: companyGuards[name] ? actionDigest(companyGuards[name]) : null,
+          ...details, successor: migration === '0174' && reviewGuards[name]
+            ? actionDigest(reviewGuards[name]) : companyGuards[name] ? actionDigest(companyGuards[name]) : null,
         });
       }
     } else {
@@ -290,7 +295,7 @@ matches AS (
       AND (e.event = '' OR o.event = e.event)
       AND (e.timing = '' OR o.timing = e.timing)
       AND IF(e.kind = 'trigger-exact',
-             IF(e.migration IN ('0179','0180'),
+             IF(e.migration IN ('0179','0180','0181'),
                 SHA2(REPLACE(o.objectValue,CONCAT(CHAR(13),CHAR(10)),CHAR(10)),256)=e.expected,
                 o.objectValue REGEXP e.expected) OR (e.successor IS NOT NULL AND
                   SHA2(REPLACE(o.objectValue,CONCAT(CHAR(13),CHAR(10)),CHAR(10)),256)=e.successor),
