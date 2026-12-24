@@ -31,7 +31,7 @@ void test('native raw clearance requires explicit assessments and post-review ro
   for(const mutation of ['role','party']){
    const review=await getManagedLiveActivationReview(base,'reviewer',f.sellerId);let fired=false;
    const db={prepare:base.prepare.bind(base),async batch(statements:D1PreparedStatement[]){if(!fired){fired=true;await(mutation==='role'?base.prepare("UPDATE users SET status='disabled' WHERE id='reviewer'"):base.prepare("UPDATE seller_profiles SET user_id='reviewer' WHERE id=?").bind(f.sellerId)).run();}return base.batch(statements);}} as D1Database;
-   await assert.rejects(activateManagedMakerLive(db,f.ctx('native-commit-'+mutation,String(review.participationVersion)),{sellerId:f.sellerId,readinessDigest:review.readinessDigest,clearanceId:c.clearanceId,reason:'An actor or personally interested source changing after review must invalidate the whole exact live decision.'}),{status:403});assert.equal(fired,true);
+   await assert.rejects(activateManagedMakerLive(db,f.ctx('native-commit-'+mutation,String(review.participationVersion)),{sellerId:f.sellerId,readinessDigest:review.readinessDigest,clearanceId:c.clearanceId,reason:'An actor or personally interested source changing after review must invalidate the whole exact live decision.'}),{status:mutation==='role'?403:409});assert.equal(fired,true);
    assert.equal((await base.prepare('SELECT COUNT(*) n FROM managed_live_activation_decisions').first<{n:number}>())!.n,0);assert.equal((await base.prepare('SELECT application_stage stage FROM seller_participation_profiles WHERE seller_id=?').bind(f.sellerId).first<{stage:string}>())!.stage,'approved_for_activation');
    if(mutation==='role')await base.prepare("UPDATE users SET status='active' WHERE id='reviewer'").run();
   }
