@@ -2435,7 +2435,7 @@ void test('seller earnings and payouts enforce immutable ledger and maker-checke
       ]),
       [
         ['seller-2', 1_672_000],
-        ['seller-1', 264_000],
+        ['seller-1', 88_000], // Item 3 is still under return review.
       ],
     );
     assert.equal(
@@ -2499,7 +2499,7 @@ void test('seller earnings and payouts enforce immutable ledger and maker-checke
     const capital=await legacyPayoutCapital(db),packet=await payoutTransfers.preparePayoutTransfer(db,capital.ctx('payout-packet'),{model:'registered',payoutId:prepared.id,accountVersionId:capital.accountVersionId,reason:'Bind the original verified beneficiary, actual reserved earnings and free company funds.'});
     await payoutTransfers.approvePayoutTransfer(db,capital.ctx('payout-approved','0'),{packetId:packet.id,reason:'Approve this exact original funded manual payout instruction.'});
     await payoutTransfers.startPayoutTransfer(db,capital.ctx('payout-started','1'),{packetId:packet.id,reason:'Record the actual original fictional manual instruction as processing.'});
-    const actual={packetId:packet.id,outcome:'paid' as const,amountPaisa:264000,bankAt:Date.now()-100,transactionIdentity:'BANK-PAYOUT-001',completedTransferConfirmed:true,exactBeneficiaryConfirmed:true,evidenceReference:'FICTIONAL-INDEPENDENT-COMPLETED-ORIGINAL-PAYOUT',reason:'Reconcile the actual original transfer and exact retained beneficiary once.'},paidContext=capital.ctx('payout-paid','2');
+    const actual={packetId:packet.id,outcome:'paid' as const,amountPaisa:88000,bankAt:Date.now()-100,transactionIdentity:'BANK-PAYOUT-001',completedTransferConfirmed:true,exactBeneficiaryConfirmed:true,evidenceReference:'FICTIONAL-INDEPENDENT-COMPLETED-ORIGINAL-PAYOUT',reason:'Reconcile the actual original transfer and exact retained beneficiary once.'},paidContext=capital.ctx('payout-paid','2');
     await payoutTransfers.recordPayoutTransferOutcome(db,paidContext,actual);await payoutTransfers.recordPayoutTransferOutcome(db,paidContext,actual);
     const paid = await db
       .prepare(
@@ -2511,7 +2511,7 @@ void test('seller earnings and payouts enforce immutable ledger and maker-checke
       { ...paid },
       {
         status: 'paid',
-        amountPaisa: 264_000,
+        amountPaisa: 88_000,
         approvedBy: 'super-1',
         providerReference: 'BANK-PAYOUT-001',
         eventCount: 4,
@@ -2520,7 +2520,7 @@ void test('seller earnings and payouts enforce immutable ledger and maker-checke
     );
     const summary = await getSellerFinanceSummary(db, 'seller-1', payoutNow);
     assert.equal(summary.availablePaisa, 0);
-    assert.equal(summary.paidPaisa, 264_000);
+    assert.equal(summary.paidPaisa, 88_000);
 
     const rejected = await prepareSellerPayout(db, {
       sellerId: 'seller-2',

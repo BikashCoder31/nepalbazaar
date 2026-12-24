@@ -24,7 +24,7 @@ export async function readTeamPolicyRegister(db:D1Database,now:number){
   {id:'seller_verification',label:'Seller verification and activation',dutyId:'seller_operations',href:'/admin/sellers',version:null,status:'Native source-specific evidence and decisions'},
   {id:'product_review',label:'Products, category rules and publication',dutyId:'products',href:'/admin/products',version:null,status:'Native submitted/form/category versions'},
   {id:'orders_care',label:'Fulfillment, cancellation, returns and care',dutyId:'customer_care',href:'/admin/orders',version:null,status:'Original case/order policy versions'},
-  {id:'finance',label:'Payments, refunds, payouts and recovery',dutyId:'finance_preparation',href:'/admin/finance',version:null,status:'Original money source and protected execution'},
+  {id:'finance',label:'Payments, refunds, payouts and recovery',dutyId:'finance_preparation',href:'/admin/payments',version:null,status:'Original money source and protected execution'},
   {id:'commercial',label:'Fees, promotions and commercial programs',dutyId:'policy_coordination',href:'/admin/business-settings',version:null,status:'Native current and scheduled settings below'},
   {id:'technical',label:'Forms, email and incident procedures',dutyId:'system_incidents',href:'/admin/system-health',version:null,status:'Current service/source evidence; new backup program deferred'},
   {id:'native_operating_procedure',label:'Company operating procedure',dutyId:'policy_coordination',href:'/admin/legal-policies',version:control.active?.id??null,status:control.active?'Current approved active original':control.scheduled?'Scheduled original; not yet active':control.approval?'Approved original; not active':'No active operating procedure'},

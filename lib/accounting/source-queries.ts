@@ -1,3 +1,4 @@
+import { logDatabaseFailure } from '../db/safe-error';
 import { independentLedgerSql as independent, independentOrderItemSql } from '../payments/company-owned';
 import { managedSettlementReadySql } from '../managed-commerce/settlement-readiness';
 import { currentPlatformServiceFeeSql } from '../db/repositories/platform-service-fee';
@@ -77,7 +78,8 @@ const net = `COALESCE((SELECT SUM(x.amount_paisa) FROM managed_settlement_entrie
  -COALESCE((SELECT SUM(a.amount_paisa) FROM managed_payout_allocations a WHERE a.entitlement_id=e.id AND a.disposition='paid'),0)
  -COALESCE((SELECT SUM(x.amount_paisa) FROM managed_payout_entries pe JOIN managed_payouts p ON p.id=pe.payout_id JOIN managed_settlement_entries x ON x.id=pe.settlement_entry_id WHERE x.entitlement_id=e.id AND p.status='paid' AND NOT EXISTS(SELECT 1 FROM managed_payout_allocations a WHERE a.payout_id=p.id AND a.entitlement_id=e.id)),0)`;
 
-function makerCte(now: number, mariaDb: boolean) {
+function makerCte(mariaDb: boolean) {
+  const now = '(SELECT observed FROM accounting_clock)';
   // SQLite would otherwise inline the refund aggregates repeatedly and exceed
   // workerd's100 aggregate/column limit. MariaDB has no MATERIALIZED syntax.
   const as = mariaDb ? 'AS' : 'AS MATERIALIZED';
@@ -101,9 +103,10 @@ function makerCte(now: number, mariaDb: boolean) {
       FROM maker_sellers ms LEFT JOIN maker_positions mp ON mp.seller_id=ms.seller_id GROUP BY ms.seller_id)`;
 }
 
-function definitions(q: AccountingQuery, now: number): Definition[] {
+function definitions(): Definition[] {
+  const now = '(SELECT observed FROM accounting_clock)';
   const flow = (column: string) =>
-    `${column}>=${q.fromAt} AND ${column}<${q.toExclusive}`;
+    `${column}>=(SELECT start_at FROM accounting_clock) AND ${column}<(SELECT end_at FROM accounting_clock)`;
   const out: Definition[] = [];
   function metric(
     group: AccountingGroup,
@@ -707,9 +710,7 @@ export async function readAccountingSources(
   observedAt: number,
   environment: string,
 ): Promise<AccountingSourceBundle> {
-  const mariaDb = (db as unknown as { dialect?: string }).dialect === 'mariadb';
-  const defs = definitions(query, observedAt),
-    available = new Set<AccountingGroup>(),
+  const available = new Set<AccountingGroup>(),
     issues: AccountingIssue[] = [];
   const probes = new Map<string, Promise<boolean>>();
   for (const table of Object.keys(accountingColumns))
@@ -723,7 +724,8 @@ export async function readAccountingSources(
             )
             .all();
           return true;
-        } catch {
+        } catch (error) {
+          logDatabaseFailure('accounting schema ' + table, error);
           return false;
         }
       })(),
@@ -737,15 +739,22 @@ export async function readAccountingSources(
         message: `${group}: required source records are unavailable. Review readiness; no data was created or repaired.`,
       });
   }
+  return readSnapshot(db, query, observedAt, environment, available, issues, true);
+}
+
+// On a failed read, isolate the broken sources. Only the last, single successful
+// snapshot is displayed. Figures from different reads must never be added together.
+async function readSnapshot(db: D1Database, query: AccountingQuery, observedAt: number,
+  environment: string, available: Set<AccountingGroup>, issues: AccountingIssue[],
+  recover: boolean): Promise<AccountingSourceBundle> {
+  const mariaDb = (db as unknown as { dialect?: string }).dialect === 'mariadb';
+  const defs = definitions();
   const metrics = missingMetrics(defs, available);
   const parts: string[] = [],
-    ctes: string[] = [];
+    ctes: string[] = ['accounting_clock AS (SELECT ? AS observed, ? AS start_at, ? AS end_at)'];
   if (available.has('makers'))
     ctes.push(
-      makerCte(
-        observedAt,
-        mariaDb,
-      ),
+      makerCte(mariaDb),
     );
   const rows = [...available].flatMap(sourceRows).map(sql => unionBranch(sql, mariaDb, true));
   const emptyRows =
@@ -868,7 +877,7 @@ export async function readAccountingSources(
       .prepare(
         `WITH ${ctes.join(',')} SELECT * FROM combined ORDER BY tag,recordedAt DESC,sourceKind DESC,HEX(sourceKey) DESC`,
       )
-      .bind(...bindings)
+      .bind(observedAt, query.fromAt, query.toExclusive, ...bindings)
       .all<Raw>();
     const dataRows: AccountingSourceRow[] = [];
     const coverage: { source: string; available: boolean; rowCount: number }[] =
@@ -928,7 +937,19 @@ export async function readAccountingSources(
           m.status = 'needs_review';
           if (m.key === 'maker_payable') m.amountPaisa = null;
         }
-  } catch {
+  } catch (error) {
+    logDatabaseFailure('accounting ' + (available.size === 1 ? [...available][0] : 'snapshot'), error);
+    if (recover && available.size > 1) {
+      const healthy = new Set<AccountingGroup>();
+      const retryIssues = issues.filter(issue => issue.code === 'source_unavailable');
+      for (const group of available) {
+        const check = await readSnapshot(db, query, observedAt, environment, new Set([group]), [], false);
+        if (check.coverage.some(row => row.source === group && row.available)) healthy.add(group);
+        else retryIssues.push({ code: 'source_unavailable', message: group + ": We couldn't load this. Try again." });
+      }
+      if (healthy.size && healthy.size < available.size)
+        return readSnapshot(db, query, observedAt, environment, healthy, retryIssues, false);
+    }
     output.metrics = defs.map(
       ({ expression: _expression, group: _group, ...d }) => ({
         ...d,
@@ -948,7 +969,7 @@ export async function readAccountingSources(
     issues.push({
       code: 'source_unavailable',
       message:
-        'The financial snapshot could not be read safely. No data was changed.',
+        "We couldn't load this. Try again.",
     });
   }
   const finalMetrics = [...output.metrics];

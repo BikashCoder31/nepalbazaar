@@ -17,9 +17,9 @@ function cases(entitlement: string) {
   };
 }
 
-export function managedSettlementReadySql(entitlement = 'e', now = Date.now()) {
+export function managedSettlementReadySql(entitlement = 'e', now: number | '(SELECT observed FROM accounting_clock)' = Date.now()) {
   alias(entitlement);
-  if (!Number.isSafeInteger(now) || now < 0) throw new RangeError('Invalid settlement time.');
+  if (now !== '(SELECT observed FROM accounting_clock)' && (!Number.isSafeInteger(now) || now < 0)) throw new RangeError('Invalid settlement time.');
   const related = cases(entitlement);
   return `${entitlement}.earned_at IS NOT NULL AND ${entitlement}.earned_at<=${now} AND ${entitlement}.hold_until<=${now}
     AND ${entitlement}.dispute_hold_reason IS NULL
@@ -49,9 +49,9 @@ export async function getManagedSettlementBlockers(db: D1Database, input: { sell
   if (row.holdUntil === null || row.holdUntil > input.now) blockers.push({ kind: 'holding_period', message: 'The delivery holding period has not ended.', href: '/admin/programs' });
   if (row.needsCredit) blockers.push({kind:'fonepay_credit',message:'Match the Fonepay payment to the company bank credit on the order.',href:'/admin/orders'});
   if (row.dispute) blockers.push({ kind: 'recorded_hold', message: 'A recorded dispute hold needs review.', href: '/admin/programs' });
-  if (row.hasReturn) blockers.push({ kind: 'return', message: 'A related return is still open.', href: '/admin/returns' });
-  if (row.hasComplaint) blockers.push({ kind: 'complaint', message: 'A related complaint or its order attribution needs review.', href: '/admin/complaints' });
-  if (row.hasRefund||!refundReady) blockers.push({ kind: 'refund', message: 'A refund is unfinished or its maker adjustment needs reconciliation.', href: '/admin/returns' });
+  if (row.hasReturn) blockers.push({ kind: 'return', message: 'A related return is still open.', href: '/admin/cases?view=returns' });
+  if (row.hasComplaint) blockers.push({ kind: 'complaint', message: 'A related complaint or its order attribution needs review.', href: '/admin/cases?view=complaints' });
+  if (row.hasRefund||!refundReady) blockers.push({ kind: 'refund', message: 'A refund is unfinished or its maker adjustment needs reconciliation.', href: '/admin/cases?view=returns' });
   if (!blockers.length) blockers.push({ kind: 'payment_evidence', message: 'The original delivery and payment facts need review.', href: '/admin/orders' });
   return blockers;
 }

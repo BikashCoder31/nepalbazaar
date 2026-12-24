@@ -1,3 +1,5 @@
+import { logDatabaseFailure } from '@/lib/db/safe-error';
+import { ReadFailure } from '@/components/ui/read-failure';
 import { taskTime } from '@/lib/admin/task-time';
 import { ReportRecords } from '@/components/admin/report-records';
 import { adminNavigation } from '@/lib/admin/navigation';
@@ -90,10 +92,15 @@ export default async function StaffFormHistoryPage({ searchParams }: { searchPar
       kinds = recent.kinds;
       history = recent;
     }
-  } catch { notFound(); }
+  } catch (error) {
+    if (error instanceof Error && 'digest' in error && /^NEXT_|^VINEXT_/.test(String(error.digest))) throw error;
+    if (error instanceof Error && error.message === 'History cursor is invalid.') return <ReadFailure href={path} badLink />;
+    logDatabaseFailure('staff form history', error);
+    return <ReadFailure href={path} />;
+  }
 
   const authorized = answer ? [answer] : history?.items ?? [];
-  const labels = staff.role === 'super_admin' ? await staffHistoryLabels(database, authorized).catch(() => null) : null;
+  const labels = staff.role === 'super_admin' ? await staffHistoryLabels(database, authorized).catch(error => { logDatabaseFailure('staff history labels', error); return null; }) : null;
   const actorName = (item: StaffHistoryItem) => item.actorId === staff.id ? 'You' :
     item.actorId ? labels?.staff.get(item.actorId) : undefined;
   const describe = (item: StaffHistoryItem) => item.subjectType === 'business_setting' ? labels?.settings.get(item.subjectId) : undefined;

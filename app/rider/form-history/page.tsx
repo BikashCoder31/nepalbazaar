@@ -1,3 +1,4 @@
+import { ReadFailure } from '@/components/ui/read-failure';
 import { isRiderPortalEnabled } from '@/lib/riders/availability';
 import { RiderProgramHold } from '@/components/rider/rider-program-hold';
 import { env } from 'cloudflare:workers';
@@ -31,7 +32,7 @@ export default async function RiderFormHistoryPage({ searchParams }: {
   try {
     before = readHistoryCursor(query?.beforeAt, query?.beforeId);
     after = readHistoryCursor(query?.afterAt, query?.afterId);
-  } catch { notFound(); }
+  } catch { return <ReadFailure href="/rider/form-history" badLink />; }
 
   if (query?.id) {
     if (await riderHistoryOwner(db, kind, query.id) !== user.userId) notFound();

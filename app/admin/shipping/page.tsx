@@ -1,3 +1,4 @@
+import { ReadFailure } from '@/components/ui/read-failure';
 import { AdminPageTitle } from '@/components/admin/page-help';
 import { taskTime } from '@/lib/admin/task-time';
 import { StaffReviewAccessBoundary } from '@/components/admin/staff-review-access-boundary';
@@ -89,7 +90,7 @@ async function renderShippingHistory({ db, staff, query }: {
   try {
     before = readHistoryCursor(query?.beforeAt, query?.beforeId);
     after = readHistoryCursor(query?.afterAt, query?.afterId);
-  } catch { notFound(); }
+  } catch { return <ReadFailure href="/admin/shipping" badLink />; }
   let answers = null;
   if (query?.historyEvent) {
     if (query.historyEvent.length > 191) notFound();
