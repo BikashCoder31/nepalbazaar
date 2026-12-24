@@ -84,6 +84,7 @@ export function sellerQueueWhere(filters: AdminQueueFilters) {
       'seller_profiles.application_reference',
       'seller_profiles.support_email',
       'seller_profiles.support_phone',
+      'seller_profiles.representative_name',
       'owner.display_name',
       'owner.email',
       'owner.phone',

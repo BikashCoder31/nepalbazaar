@@ -699,8 +699,13 @@ export async function listSellerRegistry(
   page = 1,
   pageSize = 50,
   filters: AdminQueueFilters = {},
+  sellerId?: string,
 ): Promise<readonly SellerRegistryRow[]> {
   const where = sellerQueueWhere(filters);
+  if (sellerId) {
+    where.sql += (where.sql ? ' AND ' : 'WHERE ') + 'seller_profiles.id = ?';
+    where.values.push(sellerId);
+  }
   if (!Number.isInteger(page) || page < 1) {
     throw new RangeError('Seller registry page must be a positive integer.');
   }

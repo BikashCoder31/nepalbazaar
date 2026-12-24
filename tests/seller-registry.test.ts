@@ -145,6 +145,8 @@ void test('seller registry includes approved and closed applications with detail
       secondPage.map((seller) => seller.id),
       ['seller-approved', 'seller-submitted'],
     );
+    assert.deepEqual(await listSellerRegistry(setup.database, 1, 1, {}, 'seller-approved'), [secondPage[0]]);
+    assert.deepEqual(await listSellerRegistry(setup.database, 1, 1, { q: 'submitted shop' }, 'seller-approved'), []);
     assert.equal(secondPage[0].documentCount, 2);
     assert.equal(secondPage[0].productCount, 2);
     assert.equal(secondPage[0].orderCount, 2);

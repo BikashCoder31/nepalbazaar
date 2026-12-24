@@ -455,6 +455,7 @@ export default async function SellerApplicationPage({
         <ReviewBackLink actorId={staff.id} returnTo={backHref}/>
         {canSeeOverview && <Link className="section-link inline-flex min-h-11 items-center" href={withAdminReturnTo(recordHref+'?tab=overview',backHref)}>Seller overview</Link>}
       </div>
+      {canSeeOverview && <Link className="section-link inline-flex min-h-12 items-center" href={'/admin/sellers?seller='+encodeURIComponent(id)}>Manage seller details</Link>}
       {!reviewing && requestedChanges}
       <SellerRecord
         name={submission?.tradingName || sellerName} avatar={publicPhoto ? '/api/profile-media/' + encodeURIComponent(publicPhoto.id) : undefined}

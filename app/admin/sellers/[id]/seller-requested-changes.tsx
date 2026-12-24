@@ -13,15 +13,16 @@ const fields = Object.keys(labels) as Field[];
 const input = 'block mt-1 w-full min-w-0 rounded-lg border border-[#c7b9a6] bg-white px-3 py-2.5 font-normal text-base';
 const hint = 'text-sm text-[#465575]';
 
-export function SellerRequestedChanges({actorId,sellerId,details}:{actorId:string;sellerId:string;details:Details}) {
+export function SellerRequestedChanges({actorId,sellerId,details,field}:{actorId:string;sellerId:string;details:Details;field?:Field}) {
   const [message,setMessage]=useState('');
   return <>
     {message && <output className="block rounded-xl bg-green-50 px-4 py-3 text-sm font-semibold text-green-900">{message}</output>}
-    <ChangeForm key={details.revision} actorId={actorId} sellerId={sellerId} details={details} notify={setMessage}/>
+    <ChangeForm key={details.revision} actorId={actorId} sellerId={sellerId} details={details} field={field} notify={setMessage}/>
   </>;
 }
 
-function ChangeForm({actorId,sellerId,details,notify}:{
+function ChangeForm({actorId,sellerId,details,notify,field}:{
+  field?:Field;
   actorId:string;sellerId:string;details:Details;notify:(message:string)=>void;
 }) {
   const router=useRouter();
@@ -60,15 +61,18 @@ function ChangeForm({actorId,sellerId,details,notify}:{
     } catch { setError('We could not check whether this saved. Try the same change again.'); }
     finally { setSaving(false); }
   }
-  return <section id="seller-corrections" aria-label="Help with seller details" className="min-w-0 scroll-mt-28 rounded-2xl border bg-card px-4 py-1 text-sm [overflow-wrap:anywhere]">
+  return <section id={field ? 'edit-'+field : 'seller-corrections'} aria-label={field?labels[field]:'Help with seller details'} className={field?'min-w-0 px-4 text-base [overflow-wrap:anywhere]':'min-w-0 scroll-mt-28 rounded-2xl border bg-card px-4 py-1 text-sm [overflow-wrap:anywhere]'}>
     <details>
-      <summary className="min-h-12 cursor-pointer py-3.5 text-base font-semibold">Edit details for the seller</summary>
+      {field ? <summary className="seller-detail-line cursor-pointer">
+        <span>{labels[field]}</span><strong>{details.values[field] || 'Not added yet'}</strong>
+        <span className="section-link font-semibold underline">{details.values[field] ? 'Change' : 'Add'}</span>
+      </summary> : <summary className="min-h-12 cursor-pointer py-3.5 text-base font-semibold">Edit details for the seller</summary>}
       {!details.active?<output className="block pb-4">This account is inactive. Check the seller’s account first.</output>:saved?
         <button className="min-h-11 underline" onClick={()=>window.location.reload()}>See saved details</button>:
         <form data-form-id="staff.public-profile-correction-request" className="space-y-4 pb-4" onSubmit={submit}>
           <p className={hint}>Only change what the seller asked for. Signing in, bank details and approval stay the same.</p>
-          <fieldset disabled={busy} className="grid min-w-0 gap-4 md:grid-cols-2">
-            {fields.map(key=>{
+          <fieldset disabled={busy} className={field?'grid min-w-0 gap-4':'grid min-w-0 gap-4 md:grid-cols-2'}>
+            {(field ? [field] : fields).map(key=>{
               const props={className:input,value:values[key],required:changed.includes(key),
                 onChange:(event:{target:{value:string}})=>{edit();setValues({...values,[key]:event.target.value});}};
               return <label key={key} className={'min-w-0 font-semibold '+(key==='description'?'md:col-span-2':'')}>
@@ -88,10 +92,10 @@ function ChangeForm({actorId,sellerId,details,notify}:{
             {changed.includes('description')&&<p>We’ll save the description for review. Customers see it after approval in Shop profile.</p>}
           </div>}
           <label className="block font-semibold">Why did the seller ask for this change?
-            <textarea rows={2} className={input} required minLength={10} maxLength={1000} value={reason} disabled={busy}
+            <textarea rows={2} className={input} aria-describedby={'reason-'+(field??'all')} required minLength={10} maxLength={1000} value={reason} disabled={busy}
               onChange={event=>{edit();setReason(event.target.value);}}/>
           </label>
-          <p className={hint}>Use at least 10 characters. Keep passwords, ID numbers and bank details out of the reason.</p>
+          <p id={'reason-'+(field??'all')} className={hint}>Use at least 10 characters. Keep passwords, ID numbers and bank details out of the reason.</p>
           <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 shrink-0" checked={confirmed}
             required disabled={busy} onChange={event=>setConfirmed(event.target.checked)}/>The seller asked for these changes and I checked them.</label>
           {error&&<p role="alert" className="font-semibold text-destructive">{error} <button type="button" className="min-h-11 underline" onClick={()=>window.location.reload()}>Reload saved details</button></p>}
@@ -101,7 +105,7 @@ function ChangeForm({actorId,sellerId,details,notify}:{
           </div>
         </form>}
     </details>
-    {details.history.length>0&&<details className="border-t">
+    {!field && details.history.length>0&&<details className="border-t">
       <summary className="min-h-11 cursor-pointer py-3 font-semibold">Changes made for this seller · {details.history.length}</summary>
       <ol className="divide-y">{details.history.map(entry=><li key={entry.id} className="space-y-1 py-3">
         <strong>{entry.actor}</strong> · {taskTime(entry.at)} · Nepal time
