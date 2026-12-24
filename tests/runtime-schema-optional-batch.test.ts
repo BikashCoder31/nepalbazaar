@@ -2,13 +2,26 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { inspectCurrentRuntimeSchema } from '../lib/operations/runtime-schema-readiness.mjs';
 
-function historicalSchema() {
+void test('all migrations in order are ready and each replaced approval rule is still required', () => {
+  execFileSync(process.execPath, [fileURLToPath(new URL('./helpers/check-full-runtime-schema.mjs', import.meta.url))], {
+    env: { ...process.env, NODE_OPTIONS: '' },
+  });
+});
+
+function historicalSchema(beforeNewReviews = false) {
   const sqlite = new DatabaseSync(':memory:');
   const directory = new URL('../drizzle/', import.meta.url);
   for (const name of readdirSync(directory).filter(name => /^\d{4}_.+\.sql$/.test(name) && name < '0164_').sort()) {
     sqlite.exec(readFileSync(new URL(name, directory), 'utf8'));
+  }
+  // The legacy harness models the pre-0181 installation. Outside that
+  // harness mandatory updates still apply, even with no optional features.
+  if (!beforeNewReviews && readdirSync(directory).includes('0181_single_super_admin_reviews.sql')) {
+    sqlite.exec(readFileSync(new URL('0181_single_super_admin_reviews.sql', directory), 'utf8'));
   }
   return sqlite;
 }
@@ -184,12 +197,17 @@ void test('a simulated preview accepts absent Fonepay storage and rejects a part
 });
 
 void test('the preview accepts the old and complete new approval guards and rejects a partial replacement', () => {
-  const sqlite = historicalSchema();
+  const sqlite = historicalSchema(true);
   try {
     const name = 'parcel_cash_records_single_sa_insert';
     const original = sqlite.prepare('SELECT sql FROM sqlite_master WHERE type=\'trigger\' AND name=?').get(name)?.sql;
     assert.equal(typeof original, 'string');
-    sqlite.exec(readFileSync(new URL('../drizzle/0174_single_super_admin_conflict_decisions.sql', import.meta.url), 'utf8'));
+    const directory = new URL('../drizzle/', import.meta.url);
+    sqlite.exec(readFileSync(new URL('0174_single_super_admin_conflict_decisions.sql', directory), 'utf8'));
+    if (readdirSync(directory).includes('0181_single_super_admin_reviews.sql')) {
+      assert.equal(inspectCurrentRuntimeSchema(sqlite).ready, false);
+      sqlite.exec(readFileSync(new URL('0181_single_super_admin_reviews.sql', directory), 'utf8'));
+    }
     assert.equal(inspectCurrentRuntimeSchema(sqlite).ready, true);
     sqlite.exec('DROP TRIGGER ' + name);
     sqlite.exec(String(original));
