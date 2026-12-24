@@ -37,6 +37,20 @@ void test('the Pay sellers job records the actual Admin and only one registered 
  }finally{f.dispose();}
 });
 
+void test('one purchase by the Pay sellers Admin blocks the whole transfer before a bank instruction is created',async()=>{
+ const f=await payoutTransferFixture();try{
+  f.sqlite.exec("INSERT INTO user_roles(user_id,role,assigned_at) VALUES('customer','admin',1)");
+  f.sqlite.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES('customer',?,1,'reviewer',1)").run(JSON.stringify(['job.payouts']));
+  const item=f.sqlite.prepare("SELECT line.id FROM order_items line JOIN orders sale ON sale.id=line.order_id WHERE sale.customer_id='customer' AND sale.id=?").get(f.orderId);
+  assert.ok(item);
+  f.sqlite.prepare("INSERT INTO seller_ledger_entries(id,seller_id,type,amount_paisa,available_at,description,created_at,order_item_id) VALUES('personal-line','payout-seller','reserve_release',100,1,'Fictional mixed payout',1,?)").run(item.id);
+  f.sqlite.prepare("INSERT INTO payout_entries(payout_id,ledger_entry_id) VALUES(?,'personal-line')").run(f.payoutId);
+  const input={model:'registered' as const,payoutId:f.payoutId,accountVersionId:f.accountVersionId,reason:'A fictional batch including my own order.'};
+  await assert.rejects(preparePayoutTransfer(f.db,{...f.ctx('personal-line'),actorId:'customer'},input),{status:403});
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM payout_transfer_packets WHERE registered_payout_id=?').get(f.payoutId)?.n,0);
+ }finally{f.dispose();}
+});
+
 void test('registration blocks fresh decisions without blocking retirement or a sent payout outcome',async()=>{
  const f=await payoutTransferFixture();try{
   addModernPayoutRegistration(f.sqlite,f.sellerId,'registered');

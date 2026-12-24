@@ -16,7 +16,7 @@ import {preparePaymentException} from './payment-exceptions';
 import {currentFundingAccount,getRefundFundingAvailability,fundingAvailableSql} from './refund-funding';
 import {refundText} from './refund-obligations';
 import {readPayoutSource,PayoutTransferError,type PayoutModel} from './payout-transfer-sources';
-import {payoutRetainedSellerActorSql,payoutSellerActorSql,retainedPayoutOwner} from './payout-actor-scope';
+import {registeredPayoutBuyerSql,payoutRetainedSellerActorSql,payoutSellerActorSql,retainedPayoutOwner} from './payout-actor-scope';
 export {PayoutTransferError} from './payout-transfer-sources';
 
 class PayoutAuthorityError extends PayoutTransferError{constructor(message:string){super(message,403);}}
@@ -37,8 +37,11 @@ async function command(db:D1Database,ctx:CommandContext,action:string,subjectId:
  const retainedOwner=nativeSource.snapshot===undefined?undefined:retainedPayoutOwner(nativeSource.snapshot,nativeSource.model,nativeSource.id,sellerId);
  if(retainedOwner===null)throw new PayoutTransferError('The original payout instruction needs seller source reconciliation.',403);
  const ownership=retainedOwner===undefined?payoutSellerActorSql('user_id','?'):payoutRetainedSellerActorSql('user_id','?','?');
- const personal=`EXISTS(SELECT 1 FROM seller_profiles WHERE id=? AND ${ownership})`+retained;
- const personalBindings=[sellerId,ctx.actorId,ctx.actorId,...(retainedOwner===undefined?[]:[ctx.actorId,retainedOwner,ctx.actorId]),...(retained?[nativeSource.id,...Array(5).fill(ctx.actorId)]:[])];
+ const registered=nativeSource.model==='registered';
+ const personal=`EXISTS(SELECT 1 FROM seller_profiles WHERE id=? AND ${ownership})`+retained+
+  (registered?' AND '+registeredPayoutBuyerSql:'');
+ const personalBindings=[sellerId,ctx.actorId,ctx.actorId,...(retainedOwner===undefined?[]:[ctx.actorId,retainedOwner,ctx.actorId]),...(retained?[nativeSource.id,...Array(5).fill(ctx.actorId)]:[]),
+  ...(registered?[ctx.actorId,nativeSource.id,ctx.actorId]:[])];
  if(!await db.prepare('SELECT 1 WHERE '+personal).bind(...personalBindings).first())throw new PayoutTransferError('This payout requires an eligible operator for its original seller and earnings.',403);
  const source={action:'payout.transfer.'+action,subjectType:'payout_transfer',subjectId};
  const read=async()=>{try{return await commandReceipt(db,ctx,source,payload);}catch(error){if(error instanceof Error&&error.message==='Request reference was already used for different command content.')throw new PayoutTransferError(error.message);throw error;}};
