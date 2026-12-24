@@ -1238,7 +1238,7 @@ export async function reviewReturnAsAdmin(
       deliveryRefundPaisa=options.deliveryRefundPaisa??approvedDelivery;
       if(deliveryRefundPaisa!==approvedDelivery)throw new ReturnConflictError(voluntaryPolicyVersion
         ? 'Use the delivery amount in the accepted voluntary return terms.'
-        : 'Refund the exact attributable original delivery allocation, including eligible no-fault returns.');
+        : approvedDelivery===0?'Leave the delivery charge at NPR 0 for this return.':`Also refund the NPR ${(approvedDelivery/100).toLocaleString('en-NP',{maximumFractionDigits:2})} delivery charge.`);
       if (pricedRefund && itemRefundPaisa!==pricedRefund.itemPaisa)
         throw new ReturnConflictError('Use the exact saved buyer merchandise amount for the approved units.');
       if (!Number.isSafeInteger(itemRefundPaisa) || itemRefundPaisa<0 ||

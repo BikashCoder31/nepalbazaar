@@ -948,6 +948,10 @@ export async function operationalBusinessNotificationStatements(
     const source=(await import('./financial-notice-sources')).financialOperationalSource(db,e);
     if(!source)throw new Error('Financial notification source is unavailable.');
     ({guard,guardValues,ownerSql,ownerValues,audience,staffPermission,relatedType,subject,staffGuard='1=1',staffGuardValues=[]}=source);
+    // Keep the staff history and alerts for failures or returned money. Intermediate checks are private.
+    const internal=['packet_prepared','packet_approved','packet_started','packet_submitted','funding_blocked','packet_voided'];
+    if((e.kind==='finance.refund' && [...internal,'destination_submitted','destination_verified'].includes(e.status??'')) ||
+       (e.kind==='finance.payout' && internal.includes(e.status??''))) ownerSql=null;
   }else if(e.kind==='programme.updated'){
     const source=(await import('./programme-notice-sources')).programmeOperationalSource(db,e);
     if(!source)throw new Error('Programme notification source is unavailable.');

@@ -6080,9 +6080,9 @@ function beforeAuditBatch(db: D1Database, interleave: () => Promise<unknown>): D
 void test('F02 standard delivery refunds preserve actual cancelled original allocation and prior reservations',async()=>{
  const f=await databaseFixture(),db=f.database as unknown as D1Database;try{
   const shares=await prepareLegacyCancelledDeliveryOrder(db),first=await auditReturn(db),second=await auditReturn(db,'item-3');
-  await assert.rejects(reviewReturnAsAdmin(db,auditReview(first.id,'audit-over-refund',60000)),/exact attributable original delivery/);
+  await assert.rejects(reviewReturnAsAdmin(db,auditReview(first.id,'audit-over-refund',60000)),/delivery charge/);
   await reviewReturnAsAdmin(db,auditReview(first.id,'audit-valid-refund',shares.get('item-1')!));
-  await assert.rejects(reviewReturnAsAdmin(db,auditReview(second.id,'audit-prior-refund',40000)),/exact attributable original delivery/);
+  await assert.rejects(reviewReturnAsAdmin(db,auditReview(second.id,'audit-prior-refund',40000)),/delivery charge/);
   await reviewReturnAsAdmin(db,auditReview(second.id,'audit-remaining-refund',shares.get('item-3')!));
   assert.equal((await db.prepare("SELECT SUM(delivery_amount_paisa) n FROM refunds WHERE order_id='order-1'").first<{n:number}>())?.n,40000);
   assert.equal((await db.prepare("SELECT delivery_charge_paisa n FROM orders WHERE id='order-1'").first<{n:number}>())?.n,60000);
@@ -6583,7 +6583,7 @@ async function auditFailedDeliveryRefund(db:D1Database){
 void test('F02 failed refund retains its exact delivery entitlement through another lawful refund and fresh retry',async()=>{
  const f=await databaseFixture(),db=f.database as unknown as D1Database;try{
   const {a,b,shares,original}=await auditFailedDeliveryRefund(db);
-  await assert.rejects(reviewReturnAsAdmin(db,auditReview(b.id,'audit-steal-failed-entitlement',40000)),/exact attributable original delivery/);
+  await assert.rejects(reviewReturnAsAdmin(db,auditReview(b.id,'audit-steal-failed-entitlement',40000)),/delivery charge/);
   assert.equal((await db.prepare('SELECT status FROM refunds WHERE return_request_id=?').bind(a.id).first<{status:string}>())?.status,'failed');
   await reviewReturnAsAdmin(db,auditReview(b.id,'audit-own-delivery-b'));const other=await startLegacyReturnPacket(db,{caseId:b.id,actorId:'super-1'});await other.complete();
   const retry=await startLegacyReturnPacket(db,{caseId:a.id,actorId:'super-1'});assert.equal(retry.obligationId,original.obligationId);assert.notEqual(retry.packetId,original.packetId);await retry.complete();await retry.complete();

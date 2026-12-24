@@ -225,6 +225,7 @@ export function RefundFundingReview({workspace,actorId,query={},returnTo,canRevi
      <h2 id="refund-queue-title" className="font-semibold">Refunds to pay</h2>
      <p className="mt-1 text-sm text-[#46536F]">Check the amount and payment method for each approved refund. If the bank result is unclear, check it before trying again.</p>
     </div>
+    {workspace.sources.length>0 && <div className="space-y-3 border-t p-4"><h3 className="font-semibold">Approved · Ready to check</h3>{workspace.sources.map(source=><article id={"refund-source-"+source.sourceId} key={source.kind+source.sourceId} className="rounded border p-4"><p>{source.label} · {refundReason(source.kind)} · Cash {money(source.cashPaisa)}</p>{canManageRefunds?<FinancialAction actorId={actorId} scope={source.sourceId} action="open" label="Check this refund" onRecorded={opened} revision={null} input={{kind:source.kind,sourceId:source.sourceId}} fields={[reason]}/>:null}</article>)}{workspace.pages.sources.nextCursor?<Link rel="next" className={refundLink} href={pageHref({sourceCursor:workspace.pages.sources.nextCursor})}>More approved refunds</Link>:null}</div>}
     {!exact?<div className="flex flex-wrap items-center gap-3 px-4 pb-3">
       <QueueOrder oldest={query.sort==='oldest'} latestHref={pageHref({sort:null,cursor:null,sourceCursor:null})} oldestHref={pageHref({sort:'oldest',cursor:null,sourceCursor:null})}/>
       {canManageRefunds?<Link className="text-sm font-semibold text-red-800 underline" href="/admin?reviewType=refund_obligation&reviewPriority=overdue">Overdue reviews</Link>:null}
@@ -245,7 +246,7 @@ export function RefundFundingReview({workspace,actorId,query={},returnTo,canRevi
        status={refundStatus(row)} href={exact?'#refund-obligation-'+row.id:href} selected={row.id===selected?.id}
        linkLabel={!exact&&workspace.obligations.length===1?'Open this refund':undefined}/>;
      })}
-    </ul> : <p className="border-t border-[#E4DACA] px-4 py-4 text-sm text-[#46536F]">No refunds here.</p>}
+    </ul> : workspace.sources.length ? null : <p className="border-t border-[#E4DACA] px-4 py-4 text-sm text-[#46536F]">No refunds found here.</p>}
     {workspace.pages.obligations.nextCursor?<Link rel="next" className={refundLink+' m-2'} href={pageHref({cursor:workspace.pages.obligations.nextCursor})}>More refunds</Link>:null}
    </section>
    {selected ? <section id={'refund-obligation-'+selected.id} aria-label="Refund details" className={refundPanel+' scroll-mt-20 space-y-4 p-4 sm:p-5'}>
@@ -257,7 +258,7 @@ export function RefundFundingReview({workspace,actorId,query={},returnTo,canRevi
   <section className={refundPanel+' space-y-4 p-4 sm:p-5'}>
    <div>
     <h2 className="font-heading text-xl font-semibold">Refunds &amp; funding</h2>
-    <p className="mt-1 text-sm text-[#46536F]">Find the original payment and review its destination, funding and outcome.{canManageRefunds ? ' Send approved manual bank transfers through the bank.' : null}</p>
+    <p className="mt-1 text-sm text-[#46536F]">Check who should be paid, where the money comes from and whether it was sent.{canManageRefunds ? ' Send approved manual bank transfers through the bank.' : null}</p>
    </div>
    <form data-form-id="staff.refund-funding-filter" method="get" className="flex min-w-0 flex-wrap items-end gap-3">
     {(['sort','case','obligation','returnLoss','returnSatisfaction'] as const).map(key=>query[key]?<input key={key} type="hidden" name={key} value={query[key]}/>:null)}
@@ -273,7 +274,6 @@ export function RefundFundingReview({workspace,actorId,query={},returnTo,canRevi
    </form>
    {canVerifyIncoming?<Link className={refundLink+' text-sm'} href={withAdminReturnTo('/admin/payments?view=incoming',currentHref)}>Incoming payments and owned Finance exceptions</Link>:null}
   </section>
-  <section className={refundPanel+' space-y-3 p-4 sm:p-5'}><h2 className="font-heading text-xl font-semibold">Approved refunds for Finance to open</h2>{workspace.sources.length?workspace.sources.map(source=><article id={"refund-source-"+source.sourceId} key={source.kind+source.sourceId} className="rounded border p-4"><p>{source.label} · {refundReason(source.kind)} · Cash {money(source.cashPaisa)}</p>{canManageRefunds?<FinancialAction actorId={actorId} scope={source.sourceId} action="open" label="Open refund for payment" onRecorded={opened} revision={null} input={{kind:source.kind,sourceId:source.sourceId}} fields={[reason]}/>:null}</article>):<p>No more approved refunds to open here.</p>}{workspace.pages.sources.nextCursor?<Link rel="next" className={refundLink} href={pageHref({sourceCursor:workspace.pages.sources.nextCursor})}>More approved refunds</Link>:null}</section>
   <details id="refund-company-funding" className={refundPanel+' scroll-mt-20 px-4 sm:px-5'}><summary className="min-h-11 cursor-pointer py-3 font-semibold">Company funds and proof</summary><section className="space-y-3 pb-4">{!workspace.funding.length?<p className="text-sm text-[#46536F]">No verified company funding account is available.</p>:null}{workspace.funding.map(account=><article key={account.versionId} className="rounded border p-4"><p>{account.label} · {account.availablePaisa===null?'Available funds need verification':money(account.availablePaisa)+' available after recorded restrictions and reservations'}{account.asOf!==null?' · Statement as of '+date(account.asOf):''}</p>{workspace.superAdmin?<FinanceEvidenceUpload actorId={actorId} mode="staff" scope={{kind:'company_account',id:account.versionId}}/>:null}{workspace.superAdmin?<FinancialAction actorId={actorId} scope={account.versionId} action="verify_funding" label="Verify actual company funds" revision={account.revision===null?null:String(account.revision)} input={{accountVersionId:account.versionId}} fields={[{name:'statementIdentity',label:'Unique actual bank statement identity'},{name:'asOf',label:'Actual statement time (Nepal)',type:'date'},{name:'cashPaisa',label:'Actual bank cash balance (NPR)',type:'money'},{name:'restrictedPaisa',label:'Customer, seller and unrelated restricted money (NPR)',type:'money'},evidence,{name:'restrictionsReference',label:'Restricted-money reconciliation reference'},{name:'availableFundsConfirmed',label:'I verified actual available company funds and excluded money belonging to others.',type:'checkbox'},reason]}/>:null}</article>)}</section></details>
   {selected ? <section className={refundPanel+' space-y-4 p-4 sm:p-5'}><h2 className="font-heading text-xl font-semibold">Original refund record</h2>{[selected].map(row=>{
    const destinations=workspace.destinations.filter(item=>item.obligationId===row.id),packets=workspace.packets.filter(item=>item.obligationId===row.id),live=packets.find(item=>!['failed','void'].includes(item.state));

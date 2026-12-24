@@ -39,9 +39,12 @@ void test('private refund instructions recover a committed route after lost ackn
     return route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});
    });
    const page=await context.newPage();await page.goto(origin+'/refunds');await page.addScriptTag({content:code});
-   await page.getByLabel('Exact account holder',{exact:true}).fill('Fictional Private Beneficiary');await page.getByLabel('Bank',{exact:true}).fill('Fictional Private Bank');await page.getByLabel('Branch',{exact:true}).fill('Fictional Private Branch');await page.getByLabel('Account number',{exact:true}).fill('TEST-SECRET-NEW-001');
-   await page.getByLabel('Protected account-holder evidence reference',{exact:true}).fill('FICTIONAL-PRIVATE-NEW-EVIDENCE');await page.getByLabel('My explicit authorization naming this recipient and account',{exact:true}).fill('I authorize this original refund to my specifically identified private account.');await page.getByLabel('Reason and any nominated-recipient relationship',{exact:true}).fill('My own revised original account has independently verifiable ownership evidence.');
-   await page.getByRole('button',{name:'Save private instructions for verification',exact:true}).click();await page.getByText('Fictional lost refund acknowledgement',{exact:true}).waitFor();
+   await page.getByLabel('Name on the account',{exact:true}).fill('Fictional Private Beneficiary');await page.getByLabel('Bank',{exact:true}).fill('Fictional Private Bank');await page.getByLabel('Branch',{exact:true}).fill('Fictional Private Branch');await page.getByLabel('Account number',{exact:true}).fill('TEST-SECRET-NEW-001');
+   await page.getByRole('checkbox',{name:/This is my own account/}).check();
+   assert.equal(await page.getByRole('button',{name:'Save bank details'}).isDisabled(),true);
+   await page.getByText('Already have a code for your proof?').click();
+   await page.getByLabel('File code',{exact:true}).fill('FICTIONAL-PRIVATE-NEW-EVIDENCE');
+   await page.getByRole('button',{name:'Save bank details',exact:true}).click();await page.getByText('Fictional lost refund acknowledgement',{exact:true}).waitFor();
    const stored=await page.evaluate(()=>({session:Object.values(sessionStorage),local:Object.values(localStorage)}));assert.equal(stored.session.length,1);assert.match(stored.session[0],/^[0-9a-f-]{36}$/i);assert.deepEqual(stored.local,[]);
    await page.reload();await page.addScriptTag({content:code});await page.getByRole('button',{name:'Check saved instructions',exact:true}).click();await page.getByText('The original action was recorded. Current case facts have been refreshed.',{exact:true}).waitFor();
    assert.equal(posts,1);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM refund_destination_versions WHERE obligation_id=?').get(f.obligationId)!.n,2);

@@ -176,7 +176,7 @@ void test('native F02 independent competing approvals reserve one current delive
   await saveOriginalDelivery(f);
   await db.prepare('UPDATE orders SET current_delivery_paisa=40000,current_subtotal_paisa=200000,current_total_paisa=240000,current_wallet_paisa=0,current_discount_paisa=0 WHERE id=?').bind(f.order).run();
   const [a,b]=[await createReturn(f),await createReturn(f,1)];
-  await assert.rejects(reviewReturnAsAdmin(db,review(f,a.id,f.prefix+'-oversized',60000)),/exact attributable original delivery/);
+  await assert.rejects(reviewReturnAsAdmin(db,review(f,a.id,f.prefix+'-oversized',60000)),/delivery charge/);
   const concurrent=simultaneousBatches(db,'delivery approval');
   const results=await Promise.allSettled([reviewReturnAsAdmin(concurrent,review(f,a.id,f.prefix+'-approve-a',30000)),reviewReturnAsAdmin(concurrent,review(f,b.id,f.prefix+'-approve-b',30000))]);
   assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
@@ -367,7 +367,7 @@ void test('native F02 failed refund restart and new approval retain distinct ori
   await recordRefundPacketOutcome(db,{actorId:financeActor,requestId:f.prefix+'-confirmed-no-debit',expectedRevision:'2',now:Date.now()},
     {packetId:original.packetId,outcome:'failed',failureBasis:'no_debit',evidenceReference:'FICTIONAL-ORIGINAL-NO-DEBIT',reason:'Independent fictional bank evidence confirms the original instruction made no debit.'});
   assert.equal((await db.prepare('SELECT status FROM refunds WHERE return_request_id=?').bind(a.id).first<{status:string}>())?.status,'failed');
-  await assert.rejects(reviewReturnAsAdmin(db,review(f,b.id,f.prefix+'-would-steal-original',60000)),/exact attributable original delivery/);
+  await assert.rejects(reviewReturnAsAdmin(db,review(f,b.id,f.prefix+'-would-steal-original',60000)),/delivery charge/);
   const concurrent=simultaneousBatches(db,'delivery approval and retry packet');
   const retryDb=withBatch(db,statements=>{
     const preparesPacket=statements.some(statement=>(statement as D1PreparedStatement&{sql?:string}).sql?.startsWith('INSERT INTO outgoing_payment_packets'));
