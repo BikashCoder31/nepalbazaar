@@ -45,6 +45,32 @@ PREPARE relax_rule FROM @relax;
 EXECUTE relax_rule;
 DEALLOCATE PREPARE relax_rule;
 
+-- An active Super Admin may handle their own shop. Keep evidence and all other checks.
+DELIMITER $$
+CREATE OR REPLACE TRIGGER managed_clearance_upload_source BEFORE INSERT ON managed_clearance_evidence_intents FOR EACH ROW BEGIN IF (NOT (EXISTS(SELECT 1 FROM seller_profiles seller JOIN users owner ON owner.id=seller.user_id JOIN users actor ON actor.id=NEW.uploaded_by JOIN user_roles role ON role.user_id=actor.id AND role.role='super_admin'
+   WHERE seller.id=NEW.seller_id AND owner.status='active' AND EXISTS(SELECT 1 FROM user_roles owner_access WHERE owner_access.user_id=owner.id AND owner_access.role='customer') AND actor.status='active'
+  AND HEX(actor.id)=HEX(NEW.uploaded_by) AND HEX(role.user_id)=HEX(actor.id) AND HEX(role.role)=HEX('super_admin') AND HEX(actor.status)=HEX('active'))) OR NEW.object_key<>CONCAT('private/managed-clearance-evidence/',NEW.id)) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_current_source_required'; END IF; END$$
+DELIMITER ;
+DELIMITER $$
+CREATE OR REPLACE TRIGGER managed_clearance_retained_file_source BEFORE INSERT ON managed_clearance_evidence_files FOR EACH ROW BEGIN IF (NOT EXISTS(SELECT 1 FROM managed_clearance_evidence_intents intent WHERE intent.id=NEW.id AND EXISTS(SELECT 1 FROM seller_profiles seller JOIN users owner ON owner.id=seller.user_id JOIN users actor ON actor.id=intent.uploaded_by JOIN user_roles role ON role.user_id=actor.id AND role.role='super_admin'
+   WHERE seller.id=intent.seller_id AND owner.status='active' AND EXISTS(SELECT 1 FROM user_roles owner_access WHERE owner_access.user_id=owner.id AND owner_access.role='customer') AND actor.status='active'
+  AND HEX(actor.id)=HEX(intent.uploaded_by) AND HEX(role.user_id)=HEX(actor.id) AND HEX(role.role)=HEX('super_admin') AND HEX(actor.status)=HEX('active')))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_current_source_required'; END IF; END$$
+DELIMITER ;
+DELIMITER $$
+CREATE OR REPLACE TRIGGER managed_live_clearance_actor BEFORE INSERT ON managed_live_clearances FOR EACH ROW BEGIN IF (NOT (EXISTS(SELECT 1 FROM seller_profiles seller JOIN users owner ON owner.id=seller.user_id JOIN users actor ON actor.id=NEW.reviewed_by JOIN user_roles role ON role.user_id=actor.id AND role.role='super_admin'
+   WHERE seller.id=NEW.seller_id AND owner.status='active' AND EXISTS(SELECT 1 FROM user_roles owner_access WHERE owner_access.user_id=owner.id AND owner_access.role='customer') AND actor.status='active'
+  AND HEX(actor.id)=HEX(NEW.reviewed_by) AND HEX(role.user_id)=HEX(actor.id) AND HEX(role.role)=HEX('super_admin') AND HEX(actor.status)=HEX('active')))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_current_source_required'; END IF; END$$
+DELIMITER ;
+DELIMITER $$
+CREATE OR REPLACE TRIGGER managed_live_clearance_revocation BEFORE UPDATE ON managed_live_clearances FOR EACH ROW BEGIN IF (NOT (NEW.id <=> OLD.id) OR NOT (NEW.seller_id <=> OLD.seller_id) OR NOT (NEW.owner_id <=> OLD.owner_id) OR NOT (NEW.model <=> OLD.model) OR NOT (NEW.material_scope_digest <=> OLD.material_scope_digest) OR NOT (NEW.company_scope_digest <=> OLD.company_scope_digest) OR NOT (NEW.financial_scope_id <=> OLD.financial_scope_id) OR NOT (NEW.issuer_model <=> OLD.issuer_model) OR NOT (NEW.issuer_scope_digest <=> OLD.issuer_scope_digest) OR NOT (NEW.scope_json <=> OLD.scope_json) OR NOT (NEW.evidence_ids_json <=> OLD.evidence_ids_json) OR NOT (NEW.issuer <=> OLD.issuer) OR NOT (NEW.external_reference <=> OLD.external_reference) OR NOT (NEW.issued_at <=> OLD.issued_at) OR NOT (NEW.effective_from <=> OLD.effective_from) OR NOT (NEW.valid_until <=> OLD.valid_until) OR NOT (NEW.reviewed_by <=> OLD.reviewed_by) OR NOT (NEW.reviewed_at <=> OLD.reviewed_at) OR NOT (NEW.request_id <=> OLD.request_id) OR NOT (NEW.reason <=> OLD.reason) OR OLD.state<>'active' OR NEW.state<>'revoked' OR NEW.revision<>OLD.revision+1 OR NEW.revoked_at IS NULL OR length(NEW.revocation_reason)<8 OR NOT (EXISTS(SELECT 1 FROM seller_profiles seller JOIN users owner ON owner.id=seller.user_id JOIN users actor ON actor.id=NEW.revoked_by JOIN user_roles role ON role.user_id=actor.id AND role.role='super_admin'
+   WHERE seller.id=NEW.seller_id  AND actor.status='active'
+  AND HEX(actor.id)=HEX(NEW.revoked_by) AND HEX(role.user_id)=HEX(actor.id) AND HEX(role.role)=HEX('super_admin') AND HEX(actor.status)=HEX('active')))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_clearance_history_retained'; END IF; END$$
+DELIMITER ;
+DELIMITER $$
+CREATE OR REPLACE TRIGGER managed_live_activation_actor BEFORE INSERT ON managed_live_activation_decisions FOR EACH ROW BEGIN IF (NOT (EXISTS(SELECT 1 FROM seller_profiles seller JOIN users owner ON owner.id=seller.user_id JOIN users actor ON actor.id=NEW.actor_id JOIN user_roles role ON role.user_id=actor.id AND role.role='super_admin'
+   WHERE seller.id=NEW.seller_id AND owner.status='active' AND EXISTS(SELECT 1 FROM user_roles owner_access WHERE owner_access.user_id=owner.id AND owner_access.role='customer') AND actor.status='active'
+  AND HEX(actor.id)=HEX(NEW.actor_id) AND HEX(role.user_id)=HEX(actor.id) AND HEX(role.role)=HEX('super_admin') AND HEX(actor.status)=HEX('active')))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_current_source_required'; END IF; END$$
+DELIMITER ;
 -- Current Super Admin, original case and financial proofs are all required.
 DELIMITER $$
 CREATE OR REPLACE TRIGGER recovery_retirement_original_proof BEFORE INSERT ON seller_recovery_payout_retirements FOR EACH ROW BEGIN IF (NOT EXISTS(SELECT 1 FROM seller_recovery_cases c JOIN seller_profiles seller ON seller.id=c.seller_id

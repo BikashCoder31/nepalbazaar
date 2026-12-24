@@ -86,6 +86,47 @@ CREATE TRIGGER seller_route_transition_applications_own_insert BEFORE INSERT ON 
 CREATE TRIGGER seller_route_transition_applications_own_update BEFORE UPDATE ON seller_route_transition_applications WHEN (NEW.reviewed_by IS NOT OLD.reviewed_by OR NEW.requested_by IS NOT OLD.requested_by) AND NEW.reviewed_by=NEW.requested_by AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
       WHERE HEX(sa.id)=HEX(NEW.reviewed_by) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin')) BEGIN SELECT RAISE(ABORT,'active_super_admin_required'); END;
 --> statement-breakpoint
+-- An active Super Admin may handle their own shop. Keep evidence and all other checks.
+DROP TRIGGER managed_clearance_upload_source;
+--> statement-breakpoint
+CREATE TRIGGER managed_clearance_upload_source BEFORE INSERT ON managed_clearance_evidence_intents
+WHEN NOT (EXISTS(SELECT 1 FROM seller_profiles seller JOIN users owner ON owner.id=seller.user_id JOIN users actor ON actor.id=NEW.uploaded_by JOIN user_roles role ON role.user_id=actor.id AND role.role='super_admin'
+   WHERE seller.id=NEW.seller_id AND owner.status='active' AND EXISTS(SELECT 1 FROM user_roles owner_access WHERE owner_access.user_id=owner.id AND owner_access.role='customer') AND actor.status='active'
+  AND HEX(actor.id)=HEX(NEW.uploaded_by) AND HEX(role.user_id)=HEX(actor.id) AND HEX(role.role)=HEX('super_admin') AND HEX(actor.status)=HEX('active'))) OR NEW.object_key<>'private/managed-clearance-evidence/'||NEW.id
+BEGIN SELECT RAISE(ABORT,'managed_live_current_source_required'); END;
+--> statement-breakpoint
+DROP TRIGGER managed_clearance_retained_file_source;
+--> statement-breakpoint
+CREATE TRIGGER managed_clearance_retained_file_source BEFORE INSERT ON managed_clearance_evidence_files
+WHEN NOT EXISTS(SELECT 1 FROM managed_clearance_evidence_intents intent WHERE intent.id=NEW.id AND EXISTS(SELECT 1 FROM seller_profiles seller JOIN users owner ON owner.id=seller.user_id JOIN users actor ON actor.id=intent.uploaded_by JOIN user_roles role ON role.user_id=actor.id AND role.role='super_admin'
+   WHERE seller.id=intent.seller_id AND owner.status='active' AND EXISTS(SELECT 1 FROM user_roles owner_access WHERE owner_access.user_id=owner.id AND owner_access.role='customer') AND actor.status='active'
+  AND HEX(actor.id)=HEX(intent.uploaded_by) AND HEX(role.user_id)=HEX(actor.id) AND HEX(role.role)=HEX('super_admin') AND HEX(actor.status)=HEX('active')))
+BEGIN SELECT RAISE(ABORT,'managed_live_current_source_required'); END;
+--> statement-breakpoint
+DROP TRIGGER managed_live_clearance_actor;
+--> statement-breakpoint
+CREATE TRIGGER managed_live_clearance_actor BEFORE INSERT ON managed_live_clearances
+WHEN NOT (EXISTS(SELECT 1 FROM seller_profiles seller JOIN users owner ON owner.id=seller.user_id JOIN users actor ON actor.id=NEW.reviewed_by JOIN user_roles role ON role.user_id=actor.id AND role.role='super_admin'
+   WHERE seller.id=NEW.seller_id AND owner.status='active' AND EXISTS(SELECT 1 FROM user_roles owner_access WHERE owner_access.user_id=owner.id AND owner_access.role='customer') AND actor.status='active'
+  AND HEX(actor.id)=HEX(NEW.reviewed_by) AND HEX(role.user_id)=HEX(actor.id) AND HEX(role.role)=HEX('super_admin') AND HEX(actor.status)=HEX('active')))
+BEGIN SELECT RAISE(ABORT,'managed_live_current_source_required'); END;
+--> statement-breakpoint
+DROP TRIGGER managed_live_clearance_revocation;
+--> statement-breakpoint
+CREATE TRIGGER managed_live_clearance_revocation BEFORE UPDATE ON managed_live_clearances
+WHEN NEW.id IS NOT OLD.id OR NEW.seller_id IS NOT OLD.seller_id OR NEW.owner_id IS NOT OLD.owner_id OR NEW.model IS NOT OLD.model OR NEW.material_scope_digest IS NOT OLD.material_scope_digest OR NEW.company_scope_digest IS NOT OLD.company_scope_digest OR NEW.financial_scope_id IS NOT OLD.financial_scope_id OR NEW.issuer_model IS NOT OLD.issuer_model OR NEW.issuer_scope_digest IS NOT OLD.issuer_scope_digest OR NEW.scope_json IS NOT OLD.scope_json OR NEW.evidence_ids_json IS NOT OLD.evidence_ids_json OR NEW.issuer IS NOT OLD.issuer OR NEW.external_reference IS NOT OLD.external_reference OR NEW.issued_at IS NOT OLD.issued_at OR NEW.effective_from IS NOT OLD.effective_from OR NEW.valid_until IS NOT OLD.valid_until OR NEW.reviewed_by IS NOT OLD.reviewed_by OR NEW.reviewed_at IS NOT OLD.reviewed_at OR NEW.request_id IS NOT OLD.request_id OR NEW.reason IS NOT OLD.reason OR OLD.state<>'active' OR NEW.state<>'revoked' OR NEW.revision<>OLD.revision+1 OR NEW.revoked_at IS NULL OR length(NEW.revocation_reason)<8 OR NOT (EXISTS(SELECT 1 FROM seller_profiles seller JOIN users owner ON owner.id=seller.user_id JOIN users actor ON actor.id=NEW.revoked_by JOIN user_roles role ON role.user_id=actor.id AND role.role='super_admin'
+   WHERE seller.id=NEW.seller_id  AND actor.status='active'
+  AND HEX(actor.id)=HEX(NEW.revoked_by) AND HEX(role.user_id)=HEX(actor.id) AND HEX(role.role)=HEX('super_admin') AND HEX(actor.status)=HEX('active')))
+BEGIN SELECT RAISE(ABORT,'managed_live_clearance_history_retained'); END;
+--> statement-breakpoint
+DROP TRIGGER managed_live_activation_actor;
+--> statement-breakpoint
+CREATE TRIGGER managed_live_activation_actor BEFORE INSERT ON managed_live_activation_decisions
+WHEN NOT (EXISTS(SELECT 1 FROM seller_profiles seller JOIN users owner ON owner.id=seller.user_id JOIN users actor ON actor.id=NEW.actor_id JOIN user_roles role ON role.user_id=actor.id AND role.role='super_admin'
+   WHERE seller.id=NEW.seller_id AND owner.status='active' AND EXISTS(SELECT 1 FROM user_roles owner_access WHERE owner_access.user_id=owner.id AND owner_access.role='customer') AND actor.status='active'
+  AND HEX(actor.id)=HEX(NEW.actor_id) AND HEX(role.user_id)=HEX(actor.id) AND HEX(role.role)=HEX('super_admin') AND HEX(actor.status)=HEX('active')))
+BEGIN SELECT RAISE(ABORT,'managed_live_current_source_required'); END;
+--> statement-breakpoint
 -- Current Super Admin, original case and financial proofs are all required.
 DROP TRIGGER recovery_retirement_original_proof;
 --> statement-breakpoint
