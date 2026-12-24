@@ -815,7 +815,7 @@ export async function authorizeFormAnswerRead(
     const parent = await db.prepare(`SELECT 1 AS valid FROM gift_cards WHERE id=?
       AND issuance_request_id=? AND issued_by=? LIMIT 1`)
       .bind(answerSet.subjectId, answerSet.requestId, viewer.id).first();
-    return Boolean(parent) && currentStaffGrant(db, viewer, 'admin.invite');
+    return Boolean(parent) && currentStaffGrant(db, viewer, 'job.offers');
   }
   if (answerSet.formId === 'commerce.gift-card-redeem') {
     if (answerSet.subjectType !== 'gift_card_redemption' || viewer.role !== 'customer' ||
