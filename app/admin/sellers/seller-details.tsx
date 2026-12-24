@@ -1,5 +1,8 @@
 import { SellerOrderControls } from './[id]/seller-order-controls';
 import { getCurrentSellerRestriction,restrictionIsActive,sellerOpenBalances } from '@/lib/db/repositories/seller-governance';
+import { bankReviewSummary, bankReviewOptions } from '@/lib/sellers/bank-details';
+import { readApplicationDocumentProblems, readSellerPayoutFixes } from '@/lib/sellers/payout-fixes';
+import { BankCheck } from './bank-check';
 import { BankReveal } from '@/components/admin/bank-reveal';
 import { AdminPageTitle } from '@/components/admin/page-help';
 import Link from 'next/link';
@@ -14,7 +17,7 @@ import { normalizeQueueFilters, sellerQueueStatuses } from '@/lib/admin/queue-fi
 import { getSellerReadiness } from '@/lib/sellers/readiness';
 import { SellerRequestedChanges } from './[id]/seller-requested-changes';
 
-type Query = { seller?:string; q?:string; page?:string };
+type Query = { seller?:string; bank?:string; q?:string; page?:string };
 const panel = 'min-w-0 divide-y rounded-2xl border bg-card';
 const button = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#b7b1a9] bg-white px-4 font-semibold';
 const title = 'px-4 py-3 text-xl font-semibold';
@@ -66,7 +69,15 @@ export async function SellerDetails({db, actorId, allowOwnShop, canClose, query}
   const phone=application?.supportPhone.replace(/[ ()-]/g,'');
   const edit=(field:keyof NonNullable<typeof details>['values'])=>id && details &&
     <SellerRequestedChanges key={id+field} sellerId={id} actorId={actorId} details={details} field={field}/>;
-  const bank=readiness?.bankStatus;
+  // Only load the staff review when requested. No account numbers enter the page props.
+  const reviewing=application && query.bank==='review';
+  const registered=reviewing && application.participationRoute!=='managed_maker';
+  const [summary,fixes,problems]=reviewing ? await Promise.all([
+    bankReviewSummary(db,application.id,actorId),
+    registered && application.status==='approved' ? readSellerPayoutFixes(db,application.id) : [],
+    registered && application.status==='under_review' ? readApplicationDocumentProblems(db,application.id) : [],
+  ]) : [null,[],[]] as const;
+  const bank=summary?.status??readiness?.bankStatus;
   const latest=new Map<string,string>();
   for(const doc of [...(application?.documents??[])].sort((a,b)=>a.uploadedAt-b.uploadedAt || a.id.localeCompare(b.id))) latest.set(doc.kind,doc.status);
   const pending=[...latest.values()].filter(status=>status==='pending').length;
@@ -122,9 +133,16 @@ export async function SellerDetails({db, actorId, allowOwnShop, canClose, query}
             {selected && <Line label="Sign-in email" value={selected.ownerEmail} href={path} action="Account"/>}
             {edit('phone')}{edit('email')}
           </section>
-          <section className={panel}><h2 className={title}>Money</h2>
-            <Line label="Bank account" value={bank==='missing'?'Not added yet':bank==='verified'?'Checked':bank?'Needs a check':'Check status'} href={path+'#seller-bank'}/>
-            {bank && bank!=='missing' && <BankReveal key={id} actorId={actorId} sellerId={id}/>}
+          <section id="seller-bank" className={panel+" scroll-mt-28"}><h2 className={title}>Money</h2>
+            <Line label="Bank account" value={bank==='missing'?'Not added yet':bank==='verified'?'Checked':bank?'Needs a check':'Check status'} action={reviewing?'Close review':'Review'}
+              href={href(page,id)+(reviewing?'':'&bank=review')+'#seller-bank'}/>
+            {(summary ? summary.current||summary.proposed : bank && bank!=='missing') &&
+              <BankReveal key={id+(summary?.revision??'')} actorId={actorId} sellerId={id} revision={summary?.revision}/>}
+            {summary && <>
+              <BankCheck actorId={actorId} sellerId={id} revision={summary.revision}
+                hasAccount={!!summary.current} options={bankReviewOptions(summary,fixes,problems)}/>
+              <Link className="section-link inline-flex min-h-12 items-center px-4 underline" href={path+'#seller-bank'}>Open bank record</Link>
+            </>}
           </section>
           <section className={panel}><h2 className={title}>Papers</h2>
             <Line label="ID and business papers" value={pending?pending+' waiting for review':latest.size?latest.size+' on file':'Not added yet'} href={path+'#seller-evidence'}/>

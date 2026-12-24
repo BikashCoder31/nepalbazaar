@@ -41,7 +41,7 @@ import { can } from '@/lib/marketplace/permissions';
 
 import { isPendingPayoutReference } from '@/lib/sellers/onboarding';
 import { getManagedProgramWorkspace } from '@/lib/managed-commerce/program-workspace';
-import {bankReviewSummary} from '@/lib/sellers/bank-details';
+import {bankReviewSummary,bankReviewOptions} from '@/lib/sellers/bank-details';
 import {BankReveal} from '@/components/admin/bank-reveal';
 import {PublicProfileReview} from '@/components/admin/public-profile-review';
 import {getPublicProfileWorkspace} from '@/lib/sellers/public-profile';
@@ -437,10 +437,7 @@ export default async function SellerApplicationPage({
   const bankReview = <>
           {bank?<div id={reviewing && !bank.current && !bank.proposed ? undefined : 'seller-bank'} className="scroll-mt-28">{bank.current||bank.proposed ? <BankReveal key={bank.revision} actorId={staff.id} sellerId={id} revision={bank.revision}/> : null}</div>:null}
           {bank?<SellerBankReview actorId={staff.id} sellerId={id} revision={bank.revision}
-            payoutFix={payoutFixes.some(fix=>fix.kind==='bank_verification')}
-            canDecide={bank.change?.status==='open'&&!!bank.proposed&&
-              !payoutFixes.some(fix=>fix.kind==='bank_verification'&&fix.waitingFor==='seller')&&
-              !documentProblems.some(problem=>problem.documentId===bank.proposed?.documentId)}/>:null}
+            {...bankReviewOptions(bank,payoutFixes,documentProblems)}/>:null}
   </>;
   const paymentReferences = <>
                   <Detail label={isPendingPayoutReference(application.payoutAccountReference??'') ? 'Submitted bank details — pending verification' : 'Verified receiving account reference'}>

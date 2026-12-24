@@ -40,7 +40,7 @@ export async function sellerBankState(db: D1Database, sellerId: string,caseId?:s
     identityRevision:row.identityRevision,bankRevision:row.bankRevision };
 }
 // The shop page needs status and document links only. Never return the raw change or account.
-export async function bankReviewSummary(db:D1Database,sellerId:string,actorId:string,now:number) {
+export async function bankReviewSummary(db:D1Database,sellerId:string,actorId:string,now=Date.now()) {
   await sellerJobGuard(db,actorId,sellerId,['job.shops','job.seller_details'],SellerBankError);
   const state=await sellerBankState(db,sellerId,undefined,now);
   const current=state.reference?.startsWith('BENEFICIARY:')?await db.prepare(
@@ -48,6 +48,22 @@ export async function bankReviewSummary(db:D1Database,sellerId:string,actorId:st
   ).bind(sellerId,state.reference.slice('BENEFICIARY:'.length)).first<{id:string;verifiedAt:number}>():null;
   const proposed=state.change?.proposedJson ? {documentId:(JSON.parse(state.change.proposedJson) as {documentId:string}).documentId}:null;
   return {revision:state.revision,status:state.status,current,proposed,change:state.change?{status:state.change.status}:null};
+}
+
+// Both staff views use the same decision and never need the full account number to render it.
+export function bankReviewOptions(
+  bank: Pick<Awaited<ReturnType<typeof bankReviewSummary>>, 'change'|'proposed'>,
+  fixes: readonly { kind:string; waitingFor:'seller'|'staff' }[],
+  problems: readonly {documentId:string}[],
+) {
+  const bankFixes=fixes.filter(fix=>fix.kind==='bank_verification');
+  const needsPaper=bankFixes.some(fix=>fix.waitingFor==='seller')
+    || problems.some(problem=>problem.documentId===bank.proposed?.documentId);
+  return {
+    payoutFix:bankFixes.length>0,
+    canDecide:bank.change?.status==='open' && !!bank.proposed && !needsPaper,
+    needsPaper,
+  };
 }
 
 /** Full details have their own current-authority check and access receipt; normal queues use references. */

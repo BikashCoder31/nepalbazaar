@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { companyStoreMakerFixture } from './helpers/company-store-maker-fixture';
-import { bankReviewSummary, privateBankWorkspace, sellerBankState, submitSellerBankDetails, reviewSellerBankDetails } from '../lib/sellers/bank-details';
+import { bankReviewOptions, bankReviewSummary, privateBankWorkspace, sellerBankState, submitSellerBankDetails, reviewSellerBankDetails } from '../lib/sellers/bank-details';
 import { prepareSellerPayout } from '../lib/db/repositories/payouts';
 import { getManagedClearanceScope } from '../lib/managed-commerce/live-clearance';
 import { readProtectedAdminOutcome } from '../lib/sellers/protected-admin-recovery';
@@ -30,6 +30,11 @@ void test('bank details stay pending until independently reviewed and stale/fore
     const previous=views().length;
     const summary=await bankReviewSummary(f.db,'maker','reviewer',f.now);
     assert.equal(summary.proposed?.documentId,input.document.id);
+    assert.equal(bankReviewOptions(summary,[],[]).canDecide,true);
+    assert.equal(bankReviewOptions({...summary,change:null},[],[]).canDecide,false);
+    assert.equal(bankReviewOptions(summary,[],[{documentId:input.document.id}]).canDecide,false);
+    assert.equal(bankReviewOptions(summary,[{kind:'bank_verification',waitingFor:'seller'}],[]).canDecide,false);
+    assert.equal(bankReviewOptions(summary,[{kind:'bank_verification',waitingFor:'staff'}],[]).canDecide,true);
     assert.equal(JSON.stringify(summary).includes(input.details.bankAccountNumber),false);
     assert.equal(views().length,previous);
     await assert.rejects(privateBankWorkspace(f.db,'maker','foreign','staff',f.now));
