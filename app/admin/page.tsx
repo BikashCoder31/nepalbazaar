@@ -20,6 +20,7 @@ import { readMaintenanceWindow } from '@/lib/operations/runtime-controls';
 import {ReviewTaskConflict} from '@/lib/workflows/review-tasks';
 import {staffMutationGuard} from '@/lib/db/repositories/staff-mutation-guard';
 import { can, isMoneyViewOnly } from '@/lib/marketplace/permissions';
+import { TodayJobSearch } from '@/components/admin/today-job-search';
 import { adminNavigation } from '@/lib/admin/navigation';
 import { env } from 'cloudflare:workers';
 import Link from 'next/link';
@@ -139,6 +140,7 @@ export default async function AdminDashboardPage({ searchParams }: {
     },
   ];
   const tasks = adminNavigation(staff.role, staff.permissions);
+  const jobSearch=<TodayJobSearch key={staff.id} tools={tasks.map(({href,label,description})=>({href,label,description}))}/>;
   const visibleQueues = queues.filter(queue => tasks.some(task => task.href === queue.href)).sort((a,b) => (b.value??-1)-(a.value??-1));
   const hasPendingWork = visibleQueues.some(queue => (queue.value??0) > 0);
   // A partial source failure may show Unknown; loss of the page's original reader scope may not return old private summaries.
@@ -341,7 +343,7 @@ export default async function AdminDashboardPage({ searchParams }: {
       </details>
   );
   if (!today) {
-    return <div className="today-reviews space-y-5"><AdminPageTitle><h1 className="section-title">Tasks to review</h1></AdminPageTitle>{reviewQueue}{reports}</div>;
+    return <div className="today-reviews space-y-5"><AdminPageTitle><h1 className="section-title">Tasks to review</h1></AdminPageTitle>{jobSearch}{reviewQueue}{reports}</div>;
   }
   const cases = can(staff,'support.manage') ? stats ? stats.returns + stats.complaints : null : undefined;
   const products = can(staff, 'product.review') ? stats?.products ?? null : undefined;
@@ -352,6 +354,7 @@ export default async function AdminDashboardPage({ searchParams }: {
       <TodayOverview actorId={staff.id} firstName={staff.displayName.trim().split(/\s+/)[0]} observedAt={now}
         returnTo={returnTo} tasks={today.rows} partialSources={[...partialSources, ...today.partial]} paymentChecks={paymentChecks} maintenance={maintenance?.value}
         metrics={<>
+          {jobSearch}
           <TodayWorkSummaries orders={today.orders} products={products} courierCash={today.courierCash} cases={cases} checks={checks}/>
           {maintenance === null && <output className="today-queue-notice">Couldn’t check when the shop will pause. <Link href="/admin/runtime-controls" className="section-link">Check maintenance</Link></output>}
           {emailWarning === null && <output className="today-queue-notice">Couldn’t check email delivery. <Link href="/admin/business-emails" className="section-link">Check outgoing emails</Link></output>}

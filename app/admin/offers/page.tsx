@@ -157,6 +157,7 @@ export default async function OffersPage({
 
   return (
     <div className="grid min-w-0 gap-4">
+      <h1 className="section-title">Offers</h1>
       <nav
         aria-label="Offer status"
         className="flex min-w-0 flex-wrap items-center gap-2"

@@ -62,7 +62,7 @@ export default async function AccountPage() {
     { label: 'Refer a friend', detail: 'Share your code', href: '/account/referrals', Icon: UsersRound },
     { label: 'Addresses', detail: addresses.length ? addresses.slice(0, 2).map(address => address.label).join(' · ') : 'Save a delivery address', href: '/account/addresses', Icon: MapPin },
     { label: 'Profile & sign-in', detail: 'Contact details and security', href: '/account/profile', Icon: UserRound },
-    { label: 'Notifications', detail: summary?.unread ? `${summary.unread} unread` : 'You’re caught up', href: '/account/notifications', Icon: Bell },
+    { label: 'Notifications', detail: summary?.unread ? `${summary.unread} unread` : 'No unread messages', href: '/account/notifications', Icon: Bell },
   ];
 
   return (
@@ -89,7 +89,7 @@ export default async function AccountPage() {
               <Check className="size-5" aria-hidden="true" />
             </span>
             <div className="min-w-0 text-sm">
-              <p className="font-semibold">You’re caught up</p>
+              <p className="font-semibold">No order replies due</p>
               <p className="mt-0.5 leading-relaxed text-[#465573]">When an order needs an answer, a payment or a review, it shows here first.</p>
             </div>
           </div>

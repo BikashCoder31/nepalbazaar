@@ -309,7 +309,7 @@ export function CartView({ serviceFee, customerId, savedProducts = [], walletBal
                             <Link href={itemHref} className="font-semibold text-[#14213d] hover:underline">{item.nameEn}</Link>
                             {item.selectedOffer ? (
                               <p className="text-sm text-[#655848]">{options.join(' · ') || 'Standard option'}
-                                <span className="block text-xs">{item.selectedOffer.unitsPerOffer} {item.selectedOffer.baseUnit}{item.selectedOffer.unitsPerOffer === 1 ? '' : 's'} per sales unit · SKU {item.selectedOffer.sku}</span>
+                                {item.selectedOffer.unitsPerOffer>1 && <span className="block text-sm">{item.selectedOffer.unitsPerOffer} {item.selectedOffer.baseUnit}s in each pack</span>}
                               </p>
                             ) : null}
                             <SellerDisclosure companyOwned={item.companyOwned} managed={item.participationRoute === 'managed_maker'} supplierName={item.makerName ?? item.tradingName} legalSellerName={item.legalSellerName} />

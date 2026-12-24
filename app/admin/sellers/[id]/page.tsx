@@ -3,7 +3,6 @@ import { ApplicationReview } from './application-review';
 import { readSellerApplicationSubmission } from '@/lib/admin/seller-application-review';
 import { AdminPageTitle } from '@/components/admin/page-help';
 import { readRecordMessages, RecordMessages } from '@/components/admin/record-messages';
-import { SellerApplicationQueue } from '@/components/admin/seller-application-queue';
 import { sellerDocumentLabel } from '@/components/admin/seller-document-label';
 import { StepLine, type StepLineStep } from '@/components/ui/step-line';
 import {registrationEvidenceKinds} from '@/lib/sellers/document-policy';
@@ -36,7 +35,7 @@ import { StatusBadge } from '@/components/admin/status-badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { requireStaffPage } from '@/lib/auth/staff';
 import { requireDatabase } from '@/lib/db/d1';
-import { getSellerApplicationForReview, listSellerApplicationsForReview, type SellerApplicationDetail } from '@/lib/db/repositories/seller-applications';
+import { getSellerApplicationForReview, type SellerApplicationDetail } from '@/lib/db/repositories/seller-applications';
 import { getSellerGovernance, restrictionIsActive } from '@/lib/db/repositories/seller-governance';
 import { can } from '@/lib/marketplace/permissions';
 
@@ -208,7 +207,7 @@ export default async function SellerApplicationPage({
   const [
     onboarding, intake, submission, recoveryTarget, managedDetails, managedTerms,
     operationalAddresses, governance, managedProgram, acceptedManagedTerms,
-    applications, publicExtras, standing, money, extraWork, tabRows, payoutHistory, staffNotes,
+    publicExtras, standing, money, extraWork, tabRows, payoutHistory, staffNotes,
     documentProblems, payoutFixes, assistance,
   ] = await Promise.all([
     staff.role === 'super_admin' ? getSellerOnboardingChecklist(database, {
@@ -230,7 +229,6 @@ export default async function SellerApplicationPage({
     getSellerGovernance(database, id),
     getManagedProgramWorkspace(database, id),
     registered ? null : readAcceptedManagedTerms(database, id),
-    applying && !overview ? listSellerApplicationsForReview(database) : [],
     getReviewedPublicProfileExtras(database, id, observedAt).catch(() => null),
     readSellerStanding(database, id, staff, independent, cancellationSchema),
     allowedFinance && registered ? readSellerMoney(database, id, observedAt) : null,
@@ -518,7 +516,7 @@ export default async function SellerApplicationPage({
       />
       <AdminSellerPayoutFixes fixes={payoutFixes}/>
       <div className={applying ? 'grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(13rem,15rem)_minmax(0,1fr)]' : 'min-w-0'}>
-        {applying ? <SellerApplicationQueue actorId={staff.id} applications={applications} selected={id} observedAt={observedAt} /> : null}
+        {applying && <Link className="section-link inline-flex min-h-12 items-center" href="/admin/sellers">All seller applications</Link>}
         <article aria-label="Seller application and evidence" className="min-w-0 space-y-6">
 
       {applying && !reviewing ? <StepLine steps={applicationSteps} label="Seller review progress" className="md:max-lg:grid-cols-1" /> : null}
