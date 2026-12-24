@@ -16,7 +16,10 @@ void test('Team original-outcome GET never provisions or accepts an invited iden
  try{
   assert.ok(f.sqlite.prepare('PRAGMA database_list').all().every(row=>row.file===''));
   const {createStaffInvitation}=await import('../lib/db/repositories/staff');
-  const invitation=await createStaffInvitation(f.db,{email:'pending-team@local.hastabazaar.test',role:'super_admin',invitedBy:'reviewer',now:f.now});
+  const input={email:'pending-team@local.hastabazaar.test',role:'super_admin' as const,invitedBy:'reviewer',now:f.now};
+  await assert.rejects(createStaffInvitation(f.db,input),/Confirm your password/);
+  f.sqlite.exec("CREATE TABLE IF NOT EXISTS user_credentials(user_id TEXT PRIMARY KEY,password_hash TEXT,password_salt TEXT); INSERT INTO user_credentials(user_id,password_hash,password_salt) VALUES('reviewer','test-hash','test-salt');");
+  const invitation=await createStaffInvitation(f.db,{...input,passwordProof:{hash:'test-hash',salt:'test-salt'}});
   const before=f.sqlite.prepare('SELECT COUNT(*) n FROM users').get()!.n;
   const {getStaffUser} = await import('../lib/auth/staff');
   assert.equal(await getStaffUser({readOnly:true}), null, 'Showing the shopping account notice must never accept an invitation.');
