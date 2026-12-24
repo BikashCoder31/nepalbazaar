@@ -422,7 +422,7 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
       ) : null}
       {highValue ? (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-          As Super Admin, check the amount and proof. Approval lets staff prepare the refund. No money is sent here.
+          Check the amount and proof. Approval lets staff prepare the refund. No money is sent here.
         </div>
       ) : null}
       {missingHistory ? <div className="space-y-2 rounded-lg bg-muted p-3 text-sm">
