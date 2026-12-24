@@ -78,7 +78,9 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
   const [chosenStructure, setChosenStructure] = useState(() => recordedStructure ?? 'individual');
   const applicant = structureLocked ? recordedStructure : chosenStructure;
   const [tax, setTax] = useState<'business_pan_only' | 'vat_registered'>(initial?.answers.taxStatus?.[0] === 'vat_registered' ? 'vat_registered' : 'business_pan_only');
-  const [sameAddress, setSameAddress] = useState(Boolean(initial?.answers.pickupAddress?.[0] && initial.answers.pickupAddress[0] === initial.answers.returnAddress?.[0]
+  const [separatePickup,setSeparatePickup]=useState(!wizard || Boolean(initial));
+  const [changeCountry,setChangeCountry]=useState(!wizard);
+  const [sameAddress, setSameAddress] = useState((wizard && !initial) || Boolean(initial?.answers.pickupAddress?.[0] && initial.answers.pickupAddress[0] === initial.answers.returnAddress?.[0]
     && (initial.answers.pickupMapPin?.[0] ?? '') === (initial.answers.returnMapPin?.[0] ?? '')));
   const [pickupPin, setPickupPin] = useState(() => parseRegistrationMapPin(initial?.answers.pickupMapPin?.[0]));
   const [returnPin, setReturnPin] = useState(() => parseRegistrationMapPin(initial?.answers.returnMapPin?.[0]));
@@ -128,7 +130,11 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
     const pickup = values.identityAnswers.pickupMapPin?.[0] ?? initial?.answers.pickupMapPin?.[0] ?? '';
     const returns = values.identityAnswers.returnMapPin?.[0] ?? initial?.answers.returnMapPin?.[0] ?? '';
     setSeparateReturn(null);
-    setSameAddress(values.addressesMatch && pickup === returns);
+    const savedPickup=values.identityAnswers.pickupAddress?.[0]?.trim();
+    const savedReturn=values.identityAnswers.returnAddress?.[0]?.trim();
+    const fresh=wizard&&!initial&&!savedPickup&&!savedReturn&&!pickup&&!returns;
+    setSeparatePickup(!fresh);
+    setSameAddress(fresh || (values.addressesMatch && pickup === returns));
     setPickupPin(parseRegistrationMapPin(pickup));
     setReturnPin(parseRegistrationMapPin(returns));
     setPhoneCountry(values.phoneCountry);
@@ -274,13 +280,23 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
     setStep(destination);
     if (focus) requestAnimationFrame(() => document.getElementById(controlId + 'step-' + destination)?.focus());
   }
+  function copyEnteredAddress(){
+    const form=formRef.current, controls=addressControls();
+    if(!form||!controls||separatePickup||lockedFields.includes('pickupAddress'))return;
+    const get=(name:string)=>(form.elements.namedItem(name) as HTMLInputElement|null)?.value.trim()??'';
+    const ward=get('ward');
+    controls.pickup.value=[get('locality'),ward?'Ward '+ward:'',get('municipality'),get('district'),get('province')].filter(Boolean).join(', ');
+    if(sameAddress)controls.returns.value=controls.pickup.value;
+  }
   function checkAddress(){
+    copyEnteredAddress();
     const form=formRef.current;
     if(!form)return false;
     const controls=addressControls();
     if(sameAddress&&controls)controls.returns.value=controls.pickup.value;
     const issue=registrationAddressIssue(name=>(form.elements.namedItem(name) as HTMLInputElement|null)?.value??'');
     setAddressError(issue);
+    if(issue?.field==='pickupAddress')setSeparatePickup(true);
     if(!issue)return true;
     if(wizard)openStep(contactStep,false);
     requestAnimationFrame(()=>{
@@ -399,6 +415,7 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
       </div>;
     }
     return (
+      <div className="min-w-0 space-y-1" key={name}>
       <label key={name} className="grid min-w-0 gap-1.5 text-sm font-medium">
         {name === 'governmentIdDescription' && identityType !== 'citizenship'
           ? `Recorded ${identityType ? identityType.replaceAll('_', ' ') : 'identity'} number` : label}
@@ -410,6 +427,11 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
           pattern={['personalPan', 'taxRegistrationNumber'].includes(name) ? '[0-9]{9}' : undefined} />
         {addressErrorText(name)}
       </label>
+        {wizard && <div className="text-sm text-muted-foreground">
+        {name==='governmentIdDescription' && <span className="font-normal">We check this number against your ID to confirm who owns the shop.</span>}
+        {(name==='personalPan'||name==='taxRegistrationNumber') && <span className="font-normal">We use this number to check your tax records. Enter the 9 digits on your PAN card.</span>}
+        </div>}
+      </div>
     );
   }
   const submitButton = <Button type="submit" size={workspace ? 'workspace' : undefined} variant={workspace ? 'workspace-decision' : undefined}
@@ -457,7 +479,7 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
     <h2 id={controlId + 'step-' + index} tabIndex={-1} className="mb-5 scroll-mt-44 font-heading text-3xl leading-tight outline-none">{steps[index][2]}</h2>;
 
   return (
-    <form ref={formRef} onSubmit={submit} onChange={draft.changed} noValidate={wizard}
+    <form ref={formRef} onSubmit={submit} onChange={()=>{copyEnteredAddress();draft.changed();}} noValidate={wizard}
       onInvalidCapture={event => {
         if (grouped && event.target instanceof HTMLElement) {
           const group = event.target.closest('details');
@@ -474,8 +496,9 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
         <summary className="min-h-11 cursor-pointer py-3 font-semibold">Registration items to complete ({initial.missing.length})</summary>
         <ul className="list-disc space-y-1 pb-4 pl-5 text-sm">{initial.missing.map((item, index) => <li key={index}>{item}</li>)}</ul>
       </details> : null}
-      <div className={wizard ? 'grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,2.1fr)] xl:grid-cols-[minmax(0,0.9fr)_minmax(0,2.1fr)_minmax(0,1.1fr)]' : 'grid min-w-0 gap-4'}>
+      <div className={wizard ? 'grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,2.1fr)]' : 'grid min-w-0 gap-4'}>
         {wizard ? <nav aria-label="Application steps" className="relative min-w-0 overflow-x-auto pb-1 lg:pb-0">
+          <p className="mb-2 text-base font-semibold" aria-live="polite">Step {step+1} of {steps.length}</p>
           <ol className="flex w-max items-center gap-1.5 lg:w-full lg:flex-col lg:items-stretch">
             {steps.map(([label, detail], index) => <li key={label} className="min-w-0">
               <button type="button" aria-current={step === index ? 'step' : undefined} onClick={() => openStep(index)}
@@ -595,7 +618,10 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
                   }}>Use sign-in email</Button> : null}
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <label htmlFor={controlId + 'phoneCountry'} className="grid min-w-0 gap-1.5 text-sm font-medium">Phone country
+                  {!changeCountry && phoneCountry==='NP' && <div className="flex flex-wrap items-center gap-3">Nepal (+977)
+                    <button type="button" className="min-h-12 underline" onClick={()=>setChangeCountry(true)}>Change country</button>
+                  </div>}
+                  <label htmlFor={controlId + 'phoneCountry'} className={!changeCountry && phoneCountry==='NP'?'hidden':'grid min-w-0 gap-1.5 text-sm font-medium'}>Phone country
                     <NativeSelect id={controlId + 'phoneCountry'} className={selectStyle} name="phoneCountry" value={phoneCountry} onChange={event => setPhoneCountry(event.target.value)}>
                       {sellerPhoneCountries.map(country => <NativeSelectOption key={country.code} value={country.code}>{country.name} (+{country.dial})</NativeSelectOption>)}
                     </NativeSelect>
@@ -621,10 +647,13 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
                   const pickup = name === 'pickupAddress';
                   const purpose = pickup ? 'pickup' : 'return';
                   return <div key={name} className="space-y-3 text-sm" hidden={sameAddress && !pickup}>
+                    {pickup&&!separatePickup&&<p>We’ll collect parcels from the address above. <button type="button" className="min-h-12 underline" onClick={()=>setSeparatePickup(true)}>Use a different pickup address</button></p>}
+                    <div hidden={pickup&&!separatePickup}>
                     <label htmlFor={addressId(name)} className="block font-medium">{label}</label>
                     <Input {...addressProps(name)} required={pickup||!sameAddress} name={name} className={fieldStyle+" scroll-mt-48"} defaultValue={value(name)} maxLength={maximum}
                       placeholder="Street or tole, ward no., landmark, municipality, district, province"
                       onInput={event => syncAddress(event.currentTarget)} />
+                    </div>
                     {addressErrorText(name)}
                     {showLocationPickers && (pickup || !sameAddress) ? <RegistrationAddressPin purpose={purpose}
                       point={pickup ? pickupPin : returnPin}
@@ -755,7 +784,7 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
           </fieldset>
         </div>
 
-        {wizard ? <aside className={panel + ' space-y-4 text-sm lg:col-start-2 xl:col-auto'}>
+        {wizard && step===steps.length-1 ? <aside className={panel + ' space-y-4 text-sm lg:col-start-2'}>
           <div>
             <h2 className="font-semibold">Before you submit</h2>
             <p className="mt-2 leading-relaxed text-[#465573]">Choose how to sell, verify your email, complete your pickup and return addresses, and review the agreements. Map pins are optional. You can save a draft at any step.</p>
@@ -763,10 +792,10 @@ function OwnedSellerRegistrationIntakeForm({ accountId, accountEmail, managedTer
           <div className="border-t border-[#E4DACA] pt-4">
             <h2 className="font-semibold">After you submit</h2>
             <p className="mt-2 leading-relaxed text-[#465573]">Hastabazaar reviews your application by hand. You can draft products while you wait. Each is reviewed before it goes live.</p>
-            <Link href="#seller-guide" className="inline-flex min-h-11 items-center font-semibold text-[#A8232E] underline">Written seller guide</Link>
           </div>
         </aside> : null}
       </div>
+      {wizard && <Link href="#seller-guide" className="inline-flex min-h-11 items-center font-semibold text-[#A8232E] underline">Written seller guide</Link>}
     </form>
   );
 }
