@@ -153,3 +153,22 @@ void test('registered seller re-uploads, product assistance and original payout 
     assert.equal(after.doneToday,desk.doneToday+1);
   } finally { f.dispose(); }
 });
+
+void test('only an active Super Admin can see their own prepared payment in the seller desk', async () => {
+  const f=await productPublicationFixture();
+  try {
+    const owner='registered-owner';
+    f.sqlite.prepare(`INSERT INTO payouts(id,seller_id,payout_number,status,amount_paisa,destination_reference,
+      prepared_by,scheduled_for,created_at,updated_at) VALUES('personal','registered','OWN','prepared',1000,'FIXTURE','delegate',?,?,?)`)
+      .run(f.now,f.now,f.now);
+    const role=f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,?,1)");
+    role.run(owner,'super_admin');
+    const read=()=>readSellerDesk(f.db,owner,f.now+100);
+    assert.equal((await read()).items.filter(row=>row.id==='payout_candidate:personal').length,1);
+    f.sqlite.prepare("UPDATE users SET status='disabled' WHERE id=?").run(owner);
+    await assert.rejects(read);
+    f.sqlite.prepare("UPDATE users SET status='active' WHERE id=?").run(owner);
+    f.sqlite.prepare("UPDATE user_roles SET role='admin' WHERE user_id=? AND role='super_admin'").run(owner);
+    await assert.rejects(read);
+  } finally {f.dispose();}
+});
