@@ -9,6 +9,16 @@ const base=`
 CREATE TABLE users (id VARCHAR(191) PRIMARY KEY,status VARCHAR(20));
 CREATE TABLE user_roles (user_id VARCHAR(191),role VARCHAR(20));
 CREATE TABLE products (id VARCHAR(191) PRIMARY KEY);
+CREATE TABLE refunds(id VARCHAR(40) PRIMARY KEY,status VARCHAR(40),amount_paisa INT,wallet_credit_paisa INT,referral_discount_paisa INT,promo_discount_paisa INT,processed_by VARCHAR(40));
+CREATE TABLE staff_permission_profiles(user_id VARCHAR(40),permissions_json TEXT);
+CREATE TABLE order_items(order_id VARCHAR(40),seller_id VARCHAR(40));
+CREATE TABLE refund_obligations(id VARCHAR(40),source_kind VARCHAR(40),source_id VARCHAR(40),order_id VARCHAR(40),customer_id VARCHAR(40));
+CREATE TABLE outgoing_payment_packets(obligation_id VARCHAR(40),state VARCHAR(40),amount_paisa INT,started_by VARCHAR(40),recorded_by VARCHAR(40),bank_at INT,transaction_identity_hash VARCHAR(40),evidence_reference VARCHAR(120));
+INSERT INTO refunds VALUES ('refund','approved',65000,5000,0,0,NULL);
+INSERT INTO refund_obligations VALUES ('bill','return_refund','refund','order','customer');
+INSERT INTO outgoing_payment_packets VALUES ('bill','processing',60000,'two',NULL,NULL,NULL,NULL);
+INSERT INTO order_items VALUES ('order','s');
+INSERT INTO staff_permission_profiles VALUES ('two','[]');
 CREATE TABLE seller_profiles (id VARCHAR(191) PRIMARY KEY,user_id VARCHAR(191));
 CREATE TABLE managed_payout_allocations (id VARCHAR(191) PRIMARY KEY,actor_id VARCHAR(191),payout_id VARCHAR(191),entitlement_id VARCHAR(191));
 CREATE TABLE payout_transfer_packets (id VARCHAR(191) PRIMARY KEY,payout_model VARCHAR(50),managed_payout_id VARCHAR(191),state VARCHAR(50),prepared_by VARCHAR(191),approved_by VARCHAR(191),recorded_by VARCHAR(191),started_by VARCHAR(191));
@@ -23,7 +33,7 @@ VALUES ('proposal','s','p',3,120,'proposed','not_received','not_inspected','not_
 INSERT INTO seller_route_transition_applications
 (id,seller_id,from_route,to_route,status,legal_name,registration_authority,registration_number,tax_mode,tax_registration_number,evidence_references_json,agreement_version,agreement_language,agreement_accepted_at,requested_by,request_id,version,created_at,updated_at)
 VALUES ('change-one','s','managed_maker','registered_seller','submitted','Test Shop','Test office','1','PAN','111111111','[]','a','en',1,'one','r2',1,1,1);`;
-const tables=['managed_supply_records','seller_route_transition_applications','seller_profiles','products','users','user_roles','payout_transfer_packets','managed_payout_allocations'];
+const tables=['refunds','staff_permission_profiles','order_items','refund_obligations','outgoing_payment_packets','managed_supply_records','seller_route_transition_applications','seller_profiles','products','users','user_roles','payout_transfer_packets','managed_payout_allocations'];
 const decide="UPDATE managed_supply_records SET decided_by=created_by WHERE id='proposal';";
 const review="UPDATE seller_route_transition_applications SET reviewed_by=requested_by WHERE id='change-one';";
 const sha=rows=>createHash('sha256').update(JSON.stringify(rows)).digest('hex');
@@ -40,6 +50,22 @@ function compare(run,sql,upgrade,readRows){
   const after=digest();
   assert.deepEqual(before,after);
   console.log(JSON.stringify({before,after}));
+  const startRefund="UPDATE refunds SET status='processing',processed_by='two' WHERE id='refund';";
+  const blocked=()=>assert.throws(()=>run(startRefund),/refund_requires_actual_execution_packet/);
+  blocked();
+  run(`UPDATE staff_permission_profiles SET permissions_json='["job.refunds"]';UPDATE refund_obligations SET customer_id='two';`);
+  blocked();
+  run("UPDATE refund_obligations SET customer_id='customer'; UPDATE seller_profiles SET user_id='two';");
+  blocked();
+  run("UPDATE seller_profiles SET user_id='one'; UPDATE outgoing_payment_packets SET amount_paisa=60001;");
+  blocked();
+  run("UPDATE outgoing_payment_packets SET amount_paisa=60000;");
+  run(startRefund);
+  run("UPDATE outgoing_payment_packets SET state='paid',recorded_by='two';");
+  const finishRefund="UPDATE refunds SET status='paid' WHERE id='refund';";
+  assert.throws(()=>run(finishRefund),/refund_requires_actual_execution_packet/);
+  run("UPDATE outgoing_payment_packets SET bank_at=1,transaction_identity_hash='fictional-id',evidence_reference='fictional-reference';");
+  run(finishRefund);
   run(decide+review);
   run("UPDATE users SET status='suspended' WHERE id='one'; UPDATE managed_supply_records SET decided_by=NULL;");
   assert.throws(()=>run(decide),/active_super_admin_required/);
@@ -62,7 +88,18 @@ if(process.argv.includes('--mariadb')){
  execFileSync('docker',['run','--detach','--rm','--network','none','--name',name,'--tmpfs','/var/lib/mysql','-e','MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1','mariadb:10.11.20','--skip-networking','--character-set-server=utf8mb4','--collation-server=utf8mb4_unicode_ci']);
  try{
    const run=(sql,db=true)=>execFileSync('docker',['exec','-i',name,'mariadb','-uroot','--batch','--skip-column-names',...(db?['isolated']:[])],{encoding:'utf8',input:sql,stdio:'pipe'});
-   for(let i=0;;i++){try{run('CREATE DATABASE isolated;',false);break;}catch(error){if(i===60)throw error;await new Promise(r=>setTimeout(r,500));}}
+   // The entry point briefly starts a temporary server before handing over to mariadbd.
+   for(let i=0;;i++) {
+     try {
+       const pidOne=execFileSync('docker',['exec',name,'cat','/proc/1/comm'],{encoding:'utf8'}).trim();
+       if(pidOne!=='mariadbd') throw new Error('Waiting for isolated MariaDB.');
+       run('CREATE DATABASE isolated;',false);
+       break;
+     } catch(error) {
+       if(i===60)throw error;
+       await new Promise(r=>setTimeout(r,500));
+     }
+   }
    const schema=base+read('deployment/babal/mariadb-managed-fixed-supply.sql').split('\n').filter(line=>/^CREATE TABLE IF NOT EXISTS .(managed_supply_records|seller_route_transition_applications). /.test(line)).join('\n')+records;
    compare(run,schema,read('deployment/babal/mariadb-single-super-admin-reviews.sql'),q=>run(q).trim().split('\n').filter(Boolean));
    console.log('MariaDB passed');

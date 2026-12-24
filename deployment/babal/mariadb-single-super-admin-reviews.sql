@@ -100,3 +100,17 @@ CREATE OR REPLACE TRIGGER managed_live_packet_void_parties BEFORE UPDATE ON payo
     AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
       WHERE HEX(sa.id)=HEX(NEW.recorded_by) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin'))))))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='managed_live_packet_party_requires_independent_actor'; END IF; END$$
 DELIMITER ;
+
+-- A delegated refund still requires the original payment, actor, exact amount and proof.
+DELIMITER $$
+CREATE OR REPLACE TRIGGER refund_execution_packet_required BEFORE UPDATE ON refunds FOR EACH ROW BEGIN IF (NEW.status<>OLD.status AND NEW.status IN('processing','paid','failed') AND (NOT EXISTS(SELECT 1 FROM outgoing_payment_packets p JOIN refund_obligations o ON o.id=p.obligation_id JOIN users u ON u.id=NEW.processed_by JOIN user_roles role ON role.user_id=u.id
+  WHERE o.source_kind='return_refund' AND o.source_id=NEW.id AND p.state=NEW.status AND p.amount_paisa=NEW.amount_paisa-NEW.wallet_credit_paisa-NEW.referral_discount_paisa-NEW.promo_discount_paisa
+  AND u.status='active' AND (role.role='super_admin' OR (
+    HEX(role.role)=HEX('admin') AND HEX(u.id)=HEX(NEW.processed_by)
+    AND o.customer_id<>u.id
+    AND NOT EXISTS (SELECT 1 FROM order_items line JOIN seller_profiles shop ON shop.id=line.seller_id
+      WHERE line.order_id=o.order_id AND shop.user_id=u.id)
+    AND EXISTS (SELECT 1 FROM staff_permission_profiles grants WHERE HEX(grants.user_id)=HEX(u.id)
+      AND json_valid(grants.permissions_json) AND JSON_CONTAINS(grants.permissions_json,JSON_QUOTE('job.refunds'))=1))) AND (CASE WHEN NEW.status='processing' THEN p.started_by ELSE p.recorded_by END)=u.id
+  AND (NEW.status<>'paid' OR p.amount_paisa=0 OR p.bank_at IS NOT NULL AND p.transaction_identity_hash IS NOT NULL AND length(p.evidence_reference)>=8)))) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='refund_requires_actual_execution_packet'; END IF; END$$
+DELIMITER ;

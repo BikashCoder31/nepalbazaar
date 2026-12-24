@@ -1729,7 +1729,7 @@ export async function prepareReturnOperationStatements(
     throw new ReturnConflictError('Return form context is invalid.');
   const financial=['start_refund','complete_refund','fail_refund'].includes(options.action);
   const authority = await staffMutationGuard(database, options.actorId,
-    financial?'refund.approve.standard':'order.manage', ReturnConflictError, financial?'super_admin':options.actorRole);
+    financial?'job.refunds':'order.manage', ReturnConflictError, options.actorRole);
   if(financial&&!execution)throw new ReturnConflictError('Use the verified refund funding packet and its actual bank outcome.');
   const catalogDigest = await digestFormRequest({ caseId: options.returnRequestId,
     actorId: options.actorId, actorRole: options.actorRole, action: options.action,

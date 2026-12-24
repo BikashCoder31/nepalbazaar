@@ -147,6 +147,7 @@ function readCursor(value:string|undefined,source=false):QueueCursor|null{
 const writeCursor=(cursor:QueueCursor)=>encodeURIComponent(JSON.stringify(cursor));
 export async function getRefundFinanceWorkspace(db:D1Database,actorId:string,caseId?:string,obligationId?:string,options:RefundWorkspacePageOptions={}){
  const authority=await staffReadGuard(db,actorId,['refund.approve.standard','refund.view'],AccessError),superAdmin=authority.role==='super_admin';
+ const canPayRefund=superAdmin||authority.permissions?.includes('job.refunds')===true;
  const limit=options.limit??100;
  if(!Number.isSafeInteger(limit)||limit<1||limit>100||options.search!==undefined&&(typeof options.search!=='string'||options.search.length>160))throw new RefundObligationError('Use a search of up to 160 characters and a page of 1–100 records.',400);
  const search=options.search?.trim()??'',cursor=readCursor(options.cursor),sourceCursor=readCursor(options.sourceCursor,true);
@@ -160,21 +161,21 @@ export async function getRefundFinanceWorkspace(db:D1Database,actorId:string,cas
  const workOnly=options.workOnly?"AND (r.state<>'completed' OR EXISTS(SELECT 1 FROM customer_refund_reversals returned WHERE returned.obligation_id=r.id))":'';
  const rows=await db.prepare(`SELECT ${activity} AS activityAt,${moneyColumns},o.order_number AS orderNumber,u.display_name AS customerName,owner.display_name AS ownerName,
    CASE WHEN ${independentRefundSql(db,'r','viewer.id','viewer.super_admin')} THEN 1 ELSE 0 END AS independentReviewer,
-   CASE WHEN viewer.super_admin=1 AND r.source_kind='cancellation' AND EXISTS(SELECT 1 ${availableFonepaySql(db)}) THEN 1 ELSE 0 END AS canRecordFonepay,
-   CASE WHEN viewer.super_admin=1 AND ${verifiedFonepayRefundSql(db,'r')} THEN
+   CASE WHEN viewer.can_pay=1 AND r.source_kind='cancellation' AND EXISTS(SELECT 1 ${availableFonepaySql(db)}) THEN 1 ELSE 0 END AS canRecordFonepay,
+   CASE WHEN viewer.can_pay=1 AND ${verifiedFonepayRefundSql(db,'r')} THEN
      (SELECT fp.private_details_json FROM refund_obligation_events fp WHERE fp.obligation_id=r.id AND fp.action='fonepay_refunded')
    END AS fonepayDetails,
    r.source_snapshot_json AS sourceSnapshotJson,original.item_amount_paisa AS itemPaisa,original.delivery_amount_paisa AS deliveryPaisa
    FROM refund_obligations r LEFT JOIN orders o ON o.id=r.order_id JOIN users u ON u.id=r.customer_id JOIN users owner ON owner.id=r.owner_id
    LEFT JOIN refunds original ON r.source_kind='return_refund' AND original.id=r.source_id AND original.order_id=r.order_id
-   CROSS JOIN (SELECT ? AS id,? AS super_admin) viewer
+   CROSS JOIN (SELECT ? AS id,? AS super_admin,? AS can_pay) viewer
    WHERE (r.state<>'completed' OR ?=1 OR
-     (viewer.super_admin=1 AND r.source_kind='cancellation' AND EXISTS(
+     (viewer.can_pay=1 AND r.source_kind='cancellation' AND EXISTS(
        SELECT 1 FROM refund_obligation_events fp WHERE fp.obligation_id=r.id AND fp.action='fonepay_refunded'))
      OR r.source_kind='return_refund' AND EXISTS(
      SELECT 1 FROM outgoing_payment_packets packet WHERE packet.obligation_id=r.id AND packet.state='paid' AND packet.amount_paisa>0))
    ${scope} ${searchSql} ${after} ${workOnly} ORDER BY ${rank},${sortTime} ${direction},r.id LIMIT ?`)
-   .bind(actorId,superAdmin?1:0,caseId||obligationId?1:0,...values,...obligationId?[obligationId]:[],...search?[search,search,search,search]:[],
+   .bind(actorId,superAdmin?1:0,canPayRefund?1:0,caseId||obligationId?1:0,...values,...obligationId?[obligationId]:[],...search?[search,search,search,search]:[],
      ...after?[cursor!.rank,cursor!.rank,cursor!.at,cursor!.at,cursor!.id]:[],limit+1).all<RefundAdminRow>();
  const moreObligations=rows.results.length>limit;rows.results=rows.results.slice(0,limit);
  const ids=rows.results.map(row=>row.id),placeholders=ids.map(()=>'?').join(',')||'NULL';
@@ -194,9 +195,9 @@ export async function getRefundFinanceWorkspace(db:D1Database,actorId:string,cas
    bank.bank_at AS bankAt,bank.transaction_identity AS transactionIdentity
    FROM outgoing_payment_packets packet
    JOIN refund_obligations r ON r.id=packet.obligation_id
-   CROSS JOIN (SELECT ? AS id,? AS super_admin) viewer
+   CROSS JOIN (SELECT ? AS id,? AS super_admin,? AS can_pay) viewer
    LEFT JOIN company_payment_account_versions funding_account ON funding_account.id=packet.account_version_id
-   LEFT JOIN users reviewer ON viewer.super_admin=1 AND reviewer.id=viewer.id AND ${independentRefundSql(db,'r','viewer.id','viewer.super_admin')}
+   LEFT JOIN users reviewer ON viewer.can_pay=1 AND reviewer.id=viewer.id AND ${independentRefundSql(db,'r','viewer.id','viewer.super_admin')}
      AND (packet.account_version_id IS NULL OR (funding_account.id IS NOT NULL AND NOT ${responseScopeContains(db,'funding_account.conflicts_json','viewer.id')}))
    LEFT JOIN users preparer ON reviewer.id IS NOT NULL AND preparer.id=packet.prepared_by
    LEFT JOIN users approver ON reviewer.id IS NOT NULL AND approver.id=packet.approved_by
@@ -217,7 +218,7 @@ export async function getRefundFinanceWorkspace(db:D1Database,actorId:string,cas
      AND bank.packet_id=packet.id AND bank.identity_hash=packet.transaction_identity_hash AND bank.account_version_id=packet.account_version_id
      AND bank.amount_paisa=packet.amount_paisa AND bank.bank_at=packet.bank_at AND bank.transaction_identity=packet.transaction_identity
    WHERE packet.obligation_id IN(${placeholders}) ORDER BY packet.prepared_at,packet.id`)
-   .bind(actorId,superAdmin?1:0,...ids).all<RefundAdminPacketRow>();
+   .bind(actorId,superAdmin?1:0,canPayRefund?1:0,...ids).all<RefundAdminPacketRow>();
  const reversals=await db.prepare(`SELECT reversal.id,reversal.obligation_id obligationId,reversal.packet_id packetId,reversal.receipt_id receiptId,reversal.amount_paisa amountPaisa,reversal.created_at createdAt,d.kind dispositionKind,d.retry_obligation_id retryObligationId,d.correction_id correctionId FROM customer_refund_reversals reversal LEFT JOIN customer_refund_reversal_dispositions d ON d.reversal_id=reversal.id WHERE reversal.obligation_id IN(${placeholders}) ORDER BY reversal.created_at,reversal.id`).bind(...ids).all<CustomerRefundReversalSummary>();
  const returnedCredits=superAdmin?await db.prepare(`SELECT packet.id packetId,receipt.id,control.revision,receipt.amount_minor amountPaisa,receipt.bank_at bankAt,receipt.transaction_identity label FROM outgoing_payment_packets packet JOIN refund_obligations original ON original.id=packet.obligation_id JOIN company_money_receipts receipt ON receipt.payer_user_id=original.customer_id AND receipt.account_version_id=packet.account_version_id JOIN company_receipt_controls control ON control.receipt_id=receipt.id WHERE original.id IN(${placeholders}) AND original.source_kind='return_refund' AND packet.state='paid' AND packet.amount_paisa>0 AND receipt.kind='bank_credit' AND receipt.status='verified' AND receipt.currency='NPR' AND receipt.bank_at>packet.bank_at AND receipt.amount_minor<=packet.amount_paisa-COALESCE((SELECT SUM(prior.amount_paisa) FROM customer_refund_reversals prior WHERE prior.packet_id=packet.id),0) AND NOT EXISTS(SELECT 1 FROM customer_refund_reversals prior WHERE prior.receipt_id=receipt.id) AND NOT EXISTS(SELECT 1 FROM company_receipt_reversals reversed WHERE reversed.receipt_id=receipt.id) AND NOT EXISTS(SELECT 1 FROM manual_receipt_uses used WHERE used.receipt_id=receipt.id AND used.state<>'released') AND NOT EXISTS(SELECT 1 FROM seller_recovery_allocations used WHERE used.receipt_id=receipt.id) ORDER BY receipt.bank_at,receipt.id LIMIT 100`).bind(...ids).all<CustomerReturnedCreditSummary>():{results:[] as CustomerReturnedCreditSummary[]};
  const destinations=await db.prepare(`SELECT d.id,d.obligation_id AS obligationId,d.status,d.revision,d.details_json AS details,d.relationship,d.customer_authorization AS authorization,d.evidence_reference AS evidenceReference,h.revision AS headRevision,h.version_id=d.id AS current FROM refund_destination_versions d JOIN refund_destination_heads h ON h.obligation_id=d.obligation_id WHERE d.obligation_id IN(${placeholders}) ORDER BY d.number DESC`).bind(...ids).all<Omit<RefundDestinationSummary,'label'|'privateReview'|'current'>&{details:string;authorization:string;evidenceReference:string;current:number}>();
@@ -231,7 +232,7 @@ export async function getRefundFinanceWorkspace(db:D1Database,actorId:string,cas
  const moreSources=sources.results.length>limit;sources.results=sources.results.slice(0,limit);
  const accounts=await db.prepare(`SELECT v.id AS versionId,v.account_id AS accountId,v.details_json AS details,a.statement_id AS statementId,a.revision,s.as_of AS asOf,${fundingAvailableSql()} AS availablePaisa FROM company_payment_account_versions v JOIN company_payment_accounts h ON h.latest_version_id=v.id LEFT JOIN company_funding_accounts a ON a.account_id=v.account_id LEFT JOIN company_funding_statements s ON s.id=a.statement_id WHERE v.status='verified' ORDER BY v.created_at,v.id`).all<Omit<RefundFundingSummary,'label'>&{details:string}>();
  const funding=accounts.results.filter(row=>['both','payment_source'].includes(JSON.parse(row.details).purpose)).map(({details,...row})=>({...row,label:masked(JSON.parse(details))}));
- const independentObligations=new Set(superAdmin?rows.results.filter(row=>row.independentReviewer).map(row=>row.id):[]);
+ const independentObligations=new Set(canPayRefund?rows.results.filter(row=>row.independentReviewer).map(row=>row.id):[]);
  const reviewableDestinations=destinations.results.map(({details,authorization,evidenceReference,current,...row}):RefundDestinationSummary=>{
   const bankDetails=JSON.parse(details) as RefundBankDetails;
   const basic={...row,current:Boolean(current),label:masked(bankDetails)};
@@ -245,7 +246,7 @@ export async function getRefundFinanceWorkspace(db:D1Database,actorId:string,cas
  ]:[])]);
  const lastObligation=rows.results.at(-1),lastSource=sources.results.at(-1);
  const pages={search,limit,obligations:{nextCursor:moreObligations&&lastObligation?writeCursor({rank:lastObligation.state==='completed'?1:0,at:options.oldest?lastObligation.authorizedAt:lastObligation.activityAt??lastObligation.authorizedAt,id:lastObligation.id}):null},sources:{nextCursor:moreSources&&lastSource?writeCursor({at:lastSource.authorizedAt,kind:lastSource.kind,id:lastSource.sourceId}):null}};
- return {pages,superAdmin,customerRefundReversals:reversals.results,returnedCredits:returnedCredits.results,
+ return {pages,superAdmin,canPayRefund,customerRefundReversals:reversals.results,returnedCredits:returnedCredits.results,
   obligations:rows.results.map(summarizeRefundObligation),packets:packets.results.map(summarizeRefundPacket),sources:sources.results,
   funding,destinations:reviewableDestinations};
 }

@@ -254,7 +254,12 @@ void test('historical release generation covers its maintained non-reset SQL inv
           continue;
         }
         if (index === 16) {
-          assert.equal(Object.keys(entry.requiredTriggerShapes).length, 12);
+          assert.equal(Object.keys(entry.requiredTriggerShapes).length, 13);
+          assert.deepEqual(entry.requiredTriggerShapes.refund_execution_packet_required, { timing:'BEFORE', event:'UPDATE', table:'refunds' });
+          const paymentRule=entry.requiredExactTriggerDefinitions.refund_execution_packet_required;
+          assert.match(paymentRule,/job\.refunds/);
+          assert.match(paymentRule,/transaction_identity_hash IS NOT NULL/);
+          assert.match(paymentRule,/o\.customer_id<>u\.id/);
           assert.equal(entry.requiredTriggerShapes.managed_supply_records_own_insert.event, 'INSERT');
           assert.equal(entry.requiredTriggerShapes.seller_route_transition_applications_own_update.event, 'UPDATE');
           for(const sql of Object.values(entry.requiredExactTriggerDefinitions))assert.match(String(sql),/super_admin/);
