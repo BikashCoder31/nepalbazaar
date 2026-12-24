@@ -64,7 +64,17 @@ export async function disposeProtectedHolds(db:D1Database,input:Command&{caseId:
     for(const capability of capabilities)statements.push(...protectedGuard(db,'EXISTS(SELECT 1 FROM seller_capability_holds WHERE case_id=? AND capability=? AND released_at IS NULL)',[input.caseId,capability]),
       db.prepare('UPDATE seller_capability_holds SET released_at=?,released_by=?,release_reason=?,release_request_id=? WHERE case_id=? AND capability=? AND released_at IS NULL')
         .bind(input.now,input.actorId,reason,input.requestId,input.caseId,capability));
-    if(capabilities.includes('new_orders'))statements.push(...protectedGuard(db,`EXISTS(SELECT 1 FROM products restoration_product WHERE restoration_product.seller_id=? AND ${publicProductEligibility('restoration_product',input.now)})`,[current.sellerId]));
+    // The scoped update above cannot lift another case's hold. Requiring a
+    // purchasable listing while a second case still blocks all purchases
+    // would prevent either review from closing. The last release must prove
+    // that a product can actually be ordered in this same transaction.
+    if(capabilities.includes('new_orders'))statements.push(...protectedGuard(db,`(
+      EXISTS(SELECT 1 FROM seller_capability_holds remaining
+        WHERE remaining.seller_id=? AND remaining.case_id<>?
+          AND remaining.capability='new_orders' AND remaining.released_at IS NULL)
+      OR EXISTS(SELECT 1 FROM products restoration_product
+        WHERE restoration_product.seller_id=? AND ${publicProductEligibility('restoration_product',input.now)})
+    )`,[current.sellerId,input.caseId,current.sellerId]));
   }
   statements.push(db.prepare(`UPDATE seller_protected_change_cases SET version=version+1,reviewed_by=?,reviewed_at=?,review_reason=?,evidence_reference=?,operation_request_id=?,updated_at=? WHERE id=?`)
     .bind(input.actorId,input.now,reason,reference,eventId,input.now,input.caseId),
