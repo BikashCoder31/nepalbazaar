@@ -265,7 +265,23 @@ export async function runRecordedWorkBrowser(options: {
         if (status === 'under_review') {
           options.onStep?.('check the refreshed note and request changes button on application ' + (index + 1));
           await form.getByLabel('Review note', { exact: true }).waitFor();
-          await form.getByRole('button', { name: 'Hold, ask to fix first', exact: true }).waitFor();
+          const decision = form.getByRole('button', { name: 'Hold, ask to fix first', exact: true });
+          // If the document refresh stalls even after its retry, follow the same
+          // recovery as a reviewer. Never repeat the POST or discard a draft.
+          try {
+            await decision.waitFor({ timeout: 8_000 });
+          } catch (error) {
+            if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error;
+            options.onStep?.('reload the pending document list on application ' + (index + 1));
+            assert.equal(await form.getByLabel('Review note', { exact: true }).inputValue(), '');
+            await form.getByRole('button', { name: 'Check again', exact: true }).click();
+            const reload = page.getByRole('dialog', { name: 'Reload review?' });
+            await reload.getByText(/Unsaved notes and changes/).waitFor();
+            await reload.getByRole('button', { name: 'Reload review', exact: true }).click();
+          }
+          options.onStep?.('verify decision access with the latest documents on application ' + (index + 1));
+          await decision.waitFor();
+          await page.locator('[data-seller-record] > header').getByText('Under review', { exact: true }).waitFor();
           await page.waitForURL(sellerUrl);
         } else {
           await page.getByText('Waiting for the seller to update the application.', { exact: false }).first().waitFor();

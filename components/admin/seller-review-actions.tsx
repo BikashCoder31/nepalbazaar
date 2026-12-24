@@ -330,8 +330,13 @@ export function SellerReviewActions({
 
       <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl bg-[#14213D] p-3 text-white">
         {loadingReview ? <>
-          <output>Checking the latest documents before you decide.</output>
-          <Button type="button" variant="outline" className="min-h-11 text-[#14213D]" onClick={() => router.refresh()}>Check again</Button>
+          <output>Checking the latest documents before you decide. If they do not appear, reload the review.</output>
+          <Button type="button" variant="outline" className="min-h-11 text-[#14213D]" onClick={async () => {
+            if (await askBeforeChange(
+              'Your review has started. Reloading will show the latest documents. Unsaved notes and changes on this page will be lost.',
+              'Reload review',
+            )) window.location.reload();
+          }}>Check again</Button>
         </> : available.map((definition) => {
           const Icon = definition.icon;
           return (

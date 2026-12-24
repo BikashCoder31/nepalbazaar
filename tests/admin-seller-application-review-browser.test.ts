@@ -211,14 +211,35 @@ void test('seller review opens with the submitted evidence and saves decisions f
         await page.waitForFunction(() => (window as Window & {reviewReads?:number}).reviewReads === 2);
         assert.equal(await page.getByLabel('Review note',{exact:true}).inputValue(),'Start with this note.');
         assert.equal(await page.getByRole('button',{name:'Hold, ask to fix first'}).count(),0);
-        const started = await record({params:Promise.resolve({id})});
-        const current = componentProps(started,'SellerRecord')?.applicationReview as ReactNode;
-        await page.evaluate(props => {
-          (window as Window & {showReview?: (p:unknown)=>void}).showReview?.(props);
-        }, componentProps(current,'SellerReviewActions'));
-        await page.getByText('Under review',{exact:true}).and(page.locator('[data-review-status]')).waitFor();
+        const checkAgain=page.getByRole('button',{name:'Check again',exact:true});
+        const reload=page.getByRole('dialog',{name:'Reload review?'});
+        const savedCount=received.length;
+        await checkAgain.click();
+        await reload.getByText(/Unsaved notes and changes/).waitFor();
+        await reload.getByRole('button',{name:'Go back'}).click();
         assert.equal(await page.getByLabel('Review note',{exact:true}).inputValue(),'Start with this note.');
+        assert.equal(received.length,savedCount);
+        if (id==='new-maker') {
+          const started = await record({params:Promise.resolve({id})});
+          const current = componentProps(started,'SellerRecord')?.applicationReview as ReactNode;
+          await page.evaluate(props => {
+            (window as Window & {showReview?: (p:unknown)=>void}).showReview?.(props);
+          }, componentProps(current,'SellerReviewActions'));
+          await page.getByText('Under review',{exact:true}).and(page.locator('[data-review-status]')).waitFor();
+          assert.equal(await page.getByLabel('Review note',{exact:true}).inputValue(),'Start with this note.');
+        } else {
+          await page.getByLabel('Review note',{exact:true}).fill('');
+          await checkAgain.click();
+          const navigation=page.waitForRequest(request=>request.isNavigationRequest());
+          await reload.getByRole('button',{name:'Reload review',exact:true}).click();
+          const read=await navigation;
+          assert.equal(read.method(),'GET');
+          assert.equal(new URL(read.url()).pathname,'/admin/sellers/'+id);
+          await page.waitForLoadState('domcontentloaded');
+        }
         await draw();
+        assert.equal(received.length,savedCount);
+        assert.equal(await page.locator('[data-review-status]').innerText(),'Under review');
         const history=page.locator('#seller-history');
         await history.locator('summary').click();
         await history.getByText('Review started.',{exact:true}).waitFor();
