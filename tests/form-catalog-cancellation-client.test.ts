@@ -174,10 +174,10 @@ void test('mounted cancellation controls retain contextual attempts while server
     await customer('Fictional changed reason');
     await page.getByText('Customer 409 retry').waitFor();
     assert.equal(customerConfirm[1].requestId, customerConfirm[0].requestId);
-await page.getByRole('button', { name: 'Start a new cancellation attempt' }).click();
+    await page.getByRole('button', { name: 'Start a new cancellation attempt' }).click();
     await page.getByRole('dialog').getByRole('button',{name:'Go back',exact:true}).click();
     assert.equal(await page.evaluate((id: string) => Object.values(sessionStorage).includes(id), String(customerConfirm[0].requestId)), true);
-await page.getByRole('button', { name: 'Start a new cancellation attempt' }).click();
+    await page.getByRole('button', { name: 'Start a new cancellation attempt' }).click();
     await page.getByRole('dialog').getByRole('button',{name:'Start new attempt',exact:true}).click();
     await page.locator('form[data-form-id="commerce.order-cancellation"]').getByRole('button', { name: 'Review cancellation amounts' }).click();
     await page.locator('form[data-form-id="commerce.order-cancellation"]').getByRole('button', { name: 'Confirm cancellation and revised amount' }).click();

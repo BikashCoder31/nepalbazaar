@@ -78,17 +78,13 @@ void test('seller application retains one opaque request across lost response an
     assert.equal(requests[3].requestId, requests[2].requestId);
     assert.equal(await page.evaluate((key: string) => sessionStorage.getItem(key), storageKey), requests[2].requestId);
     const reset = page.getByRole('button', { name: /start a new application attempt/i });
-    page.once('dialog', async (dialog: { message(): string; dismiss(): Promise<void> }) => {
-      assert.match(dialog.message(), /duplicate|already have succeeded/i);
-      await dialog.dismiss();
-    });
     await reset.click();
+    assert.match(await page.getByRole('dialog').textContent() ?? '', /duplicate|already have succeeded/i);
+    await page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click();
     assert.equal(await page.evaluate((key: string) => sessionStorage.getItem(key), storageKey), requests[2].requestId);
-    page.once('dialog', async (dialog: { message(): string; accept(): Promise<void> }) => {
-      assert.match(dialog.message(), /duplicate|already have succeeded/i);
-      await dialog.accept();
-    });
     await reset.click();
+    assert.match(await page.getByRole('dialog').textContent() ?? '', /duplicate|already have succeeded/i);
+    await page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
     assert.equal(await page.evaluate((key: string) => sessionStorage.getItem(key), storageKey), null);
     await submit('Different Studio');
     await page.waitForFunction(() => document.body.textContent?.includes('HB-APPLICATION-TWO'));

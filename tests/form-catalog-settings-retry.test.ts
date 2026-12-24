@@ -184,13 +184,13 @@ void test('settings editors retain opaque exact retries through malformed replie
           if(step===2){
             assert.equal(await button.isEnabled(),false);
             if(target.mode==='general'){
-            page.once('dialog',(dialog:{dismiss():Promise<void>})=>dialog.dismiss());
             await form.getByRole('button',{name:/Start a new attempt/i}).click();
+            await page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click();
             assert.equal(await button.isEnabled(),false);
             assert.equal(await page.evaluate(()=> (window as unknown as {refreshCalls?:number}).refreshCalls??0),0);
             assert.equal(await page.evaluate((id:string)=>Object.values(sessionStorage).includes(id),String(expectedId)),true);
-            page.once('dialog',(dialog:{accept():Promise<void>})=>dialog.accept());
             await form.getByRole('button',{name:/Start a new attempt/i}).click();
+            await page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
             assert.equal(await page.evaluate(()=> (window as unknown as {refreshCalls?:number}).refreshCalls??0),1);
             assert.equal(await button.isEnabled(),false,'Refreshing configuration must finish before another submission.');
             assert.equal(await page.evaluate((id:string)=>Object.values(sessionStorage).includes(id),String(expectedId)),false);

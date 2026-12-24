@@ -8,7 +8,6 @@ type FixtureRoute = {
   abort(reason: string): Promise<void>;
   fulfill(response: { status: number; contentType: string; body: string }): Promise<void>;
 };
-type FixtureDialog = { message(): string; accept(): Promise<void>; dismiss(): Promise<void> };
 
 async function mounted(hydrate = false) {
   const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ??
@@ -104,10 +103,12 @@ void test('mounted inventory retries survive lost responses, reload, edits and e
     await other.getByRole('spinbutton').fill('5'); await other.getByLabel(/Context/).fill('Other fictional evidence');
     h.respond(503, { error: 'Uncertain fixture response' }); await other.getByRole('button', { name: 'Update stock' }).click(); await other.getByText('Uncertain fixture response').waitFor();
     assert.notEqual(h.requests[5].body.requestId, id, 'products require independent attempts');
-    h.page.once('dialog', (dialog: FixtureDialog) => void dialog.dismiss()); await form.getByRole('button', { name: 'Start a new attempt' }).click(); await submit();
+    await form.getByRole('button', { name: 'Start a new attempt' }).click();
+    await h.page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click(); await submit();
     assert.equal(h.requests[6].body.requestId, id, 'cancelled reset keeps the reference');
-    h.page.once('dialog', (dialog: FixtureDialog) => { assert.match(dialog.message(), /already|duplicate/i); void dialog.accept(); });
-    await form.getByRole('button', { name: 'Start a new attempt' }).click(); await submit();
+    await form.getByRole('button', { name: 'Start a new attempt' }).click();
+    assert.match(await h.page.getByRole('dialog').textContent() ?? '', /already|duplicate/i);
+    await h.page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click(); await submit();
     const replacement = h.requests[7].body.requestId; assert.notEqual(replacement, id);
     h.respond(409, { error: 'Updated form', code: 'stale_version' }); await submit();
     assert.equal(await h.page.evaluate(() => (window as unknown as { staleCalls: number }).staleCalls), 1);
@@ -131,8 +132,10 @@ void test('mounted invoice attempts are independent per selected invoice and ret
     await fill('Fictional changed invoice evidence'); await form.getByRole('button', { name: 'Issue simulated document' }).click();
     await form.getByText(/differs from the prior attempt/i).waitFor(); assert.equal(h.requests.length, 3);
     await h.reload(); await fill(); await submit(); assert.equal(h.requests[3].body.requestId, a);
-    h.page.once('dialog', (dialog: FixtureDialog) => void dialog.dismiss()); await form.getByRole('button', { name: 'Start a new attempt' }).click(); await submit(); assert.equal(h.requests[4].body.requestId, a);
-    h.page.once('dialog', (dialog: FixtureDialog) => void dialog.accept()); await form.getByRole('button', { name: 'Start a new attempt' }).click(); await submit(); const replacement = h.requests[5].body.requestId; assert.notEqual(replacement, a);
+    await form.getByRole('button', { name: 'Start a new attempt' }).click();
+    await h.page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click(); await submit(); assert.equal(h.requests[4].body.requestId, a);
+    await form.getByRole('button', { name: 'Start a new attempt' }).click();
+    await h.page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click(); await submit(); const replacement = h.requests[5].body.requestId; assert.notEqual(replacement, a);
     h.respond(400, { error: 'Invalid fixture' }); await form.getByRole('button', { name: 'Issue simulated document' }).click(); await form.getByText('Invalid fixture').waitFor(); assert.equal(h.requests[6].body.requestId, replacement);
     h.respond(409, { error: 'State fixture conflict', code: 'request_id_conflict' }); await form.getByRole('button', { name: 'Issue simulated document' }).click(); await form.getByText('State fixture conflict').waitFor(); assert.equal(h.requests[7].body.requestId, replacement);
     assert.equal(await h.page.evaluate(() => (window as unknown as { staleCalls?: number }).staleCalls ?? 0), 0);

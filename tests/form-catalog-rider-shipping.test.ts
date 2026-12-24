@@ -1213,15 +1213,13 @@ void test('mounted shipping console preserves lost action ID and requires confir
     await page.waitForFunction(() => document.body.textContent?.includes('different content'));
     assert.equal(attempts[3].requestId, original);
     const reset = page.getByRole('button', { name: 'Start a new shipping action attempt' });
-    page.once('dialog', async (dialog: { message(): string; dismiss(): Promise<void> }) => {
-      assert.match(dialog.message(), /duplicate/i); await dialog.dismiss();
-    });
     await reset.click();
+    assert.match(await page.getByRole('dialog').textContent() ?? '', /duplicate/i);
+    await page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click();
     assert.equal(await page.evaluate((value: string) => sessionStorage.getItem(value), key), original);
-    page.once('dialog', async (dialog: { message(): string; accept(): Promise<void> }) => {
-      assert.match(dialog.message(), /duplicate/i); await dialog.accept();
-    });
     await reset.click();
+    assert.match(await page.getByRole('dialog').textContent() ?? '', /duplicate/i);
+    await page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
     assert.equal(await page.evaluate((value: string) => sessionStorage.getItem(value), key), null);
     await form.getByRole('button', { name: 'Apply action' }).click();
     await page.waitForFunction((value: string) => sessionStorage.getItem(value) === null, key);

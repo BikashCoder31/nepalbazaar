@@ -7,13 +7,13 @@ type TestRoute = { request(): { url(): string; postData(): string | null };
   fulfill(options: { status: number; contentType: string; body: string }): Promise<void> };
 type TestLocator = { count(): Promise<number>; first(): TestLocator;
   locator(selector: string): TestLocator; getByLabel(label: string): TestLocator;
-  getByRole(role: string, options: { name: string }): TestLocator;
+  getByRole(role: string, options?: { name: string | RegExp; exact?:boolean }): TestLocator;
   fill(value: string): Promise<void>; click(): Promise<void>; isVisible(): Promise<boolean>;
   waitFor(options: { state: 'visible' | 'hidden' }): Promise<void> };
 type TestPage = { route(pattern: string, handler: (route: TestRoute) => Promise<void>): Promise<void>;
   goto(url: string): Promise<unknown>; reload(): Promise<unknown>;
   addScriptTag(options: { content: string }): Promise<unknown>;
-  locator(selector: string): TestLocator; getByRole(role: string, options: { name: string }): TestLocator;
+  locator(selector: string): TestLocator; getByRole(role: string, options?: { name: string | RegExp; exact?:boolean }): TestLocator;
   evaluate<T>(fn: () => T): Promise<T>;
   evaluate<T, A>(fn: (arg: A) => T, arg: A): Promise<T>; once(event: string, handler: (dialog: { dismiss(): Promise<void>; accept(): Promise<void> }) => void): void;
   waitForFunction(fn: () => boolean): Promise<unknown>;
@@ -146,11 +146,11 @@ void test('all five managed decisions preserve opaque attempts across lost repli
         await completed('Form changed.');
         assert.equal(requests[2]?.requestId, firstId);
         assert.equal(await page.evaluate(() => (window as unknown as { __staleCalls?: number }).__staleCalls ?? 0), 1);
-        page.once('dialog', (dialog) => { void dialog.dismiss(); });
         await form.getByRole('button', { name: 'Start a new attempt' }).click();
+        await page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click();
         assert.equal(await form.getByRole('button', { name: 'Start a new attempt' }).count(), 1);
-        page.once('dialog', (dialog) => { void dialog.accept(); });
         await form.getByRole('button', { name: 'Start a new attempt' }).click();
+        await page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
         response = 'success';
         await form.getByRole('button', { name: action === 'decide_supply' ? 'Record supply decision'
           : action === 'add_adjustment' ? 'Record adjustment'
