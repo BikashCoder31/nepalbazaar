@@ -1,7 +1,10 @@
+import { actionWords } from '../../admin/action-words';
 import { can, type Permission, type PermissionSubject } from '../../marketplace/permissions';
 
 export function auditDestination(type: string, id: string): string | null {
  if (!/^[a-zA-Z0-9_-]{1,160}$/.test(id)) return null;
+ if(type==='user')return '/admin/customers?customer='+encodeURIComponent(id);
+ if(type==='order_action')return '/admin/orders/'+encodeURIComponent(id);
  const queues:Record<string,string>={shipping_job:'/admin/shipping',data_rights_request:'/admin/privacy'};
  if(queues[type])return queues[type];
  if(type==='notification_queue'&&id==='order')return '/admin/order-emails';
@@ -14,15 +17,74 @@ export function auditFilters(input: Record<string,string|undefined>) {
  const from=day('from'), end=day('to');if(from!==undefined&&end!==undefined&&from>end)throw new Error('The end date must be on or after the start date.');
  return {action:clean('action'),actor:clean('actor'),type:clean('type'),from,to:end===undefined?undefined:end+86400000};
 }
-export interface BusinessActivity {id:string; actorId:string|null; actorName:string|null; action:string; subjectType:string; subjectId:string; createdAt:number;}
+export interface BusinessActivity {
+ id:string; actorId:string|null; actorName:string|null; action:string; subjectType:string; subjectId:string; createdAt:number;
+ subjectName?:string|null; requestId?:string|null; related?:BusinessActivity[];
+}
+export const activityAreas={
+ Orders:['order','order_action','order_cancellation_event','order_cancellation_review','shipping_job','return_request','complaint'],
+ Money:['payout','refund','refund_obligation','payout_request','payment','payment_exception','company_payment_account','bank_account','payout_packet'],
+ Shops:['seller','seller_profile','seller_document','seller_application','seller_document_workflow','seller_registration','seller_public_profile'],
+ Products:['product','product_offer','product_intake','category','category_media','occasion','product_publication'],
+ Staff:['staff','staff_member','staff_invitation','user_role','staff_authorization','staff_permission','review_task','team'],
+} as const;
+
+export function groupActivity(events:BusinessActivity[]) {
+ const rows:BusinessActivity[]=[];
+ const groups=new Map<string,BusinessActivity>();
+ for(const event of events){
+  const technical=['form.core_answers','order.native-action','order.preparation.command','product.workspace.saved'].includes(event.action);
+  const type=event.subjectType==='order_action'?'order':event.subjectType;
+  const key=JSON.stringify([event.actorId,type,event.subjectId,event.requestId]);
+  const previous=event.requestId&&event.subjectId?groups.get(key):undefined;
+  if(previous){
+    if(!technical && ['form.core_answers','order.native-action','order.preparation.command','product.workspace.saved'].includes(previous.action)){
+      const {related,...original}=previous;
+      Object.assign(previous,event,{related:[original,...(related??[])]});
+    }else (previous.related??=[]).push(event);
+  }else{
+    const row={...event};
+    groups.set(key,row);rows.push(row);
+  }
+ }
+ return rows;
+}
 export async function listBusinessActivity(db:D1Database,staff:PermissionSubject,input:Record<string,string|undefined>):Promise<BusinessActivity[]> {
  if(staff.role!=='super_admin')throw new Error('Super Admin access required.');
  const f=auditFilters(input);const where:string[]=[];const values:(string|number)[]=[];
- for(const [column,value] of [['a.action',f.action],['a.actor_id',f.actor],['a.subject_type',f.type]] as const)if(value){where.push(column+' = ?');values.push(value);}
+ for(const [column,value] of [['a.action',f.action],['a.actor_id',f.actor],['a.subject_type',f.type],['a.subject_id',input.subject]] as const)if(value){where.push(column+' = ?');values.push(value);}
  if(f.from!==undefined){where.push('a.created_at >= ?');values.push(f.from);}if(f.to!==undefined){where.push('a.created_at < ?');values.push(f.to);}
- const rows=await db.prepare('SELECT a.id,a.actor_id AS actorId,u.display_name AS actorName,a.action,a.subject_type AS subjectType,a.subject_id AS subjectId,a.created_at AS createdAt FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id'+(where.length?' WHERE '+where.join(' AND '):'')+' ORDER BY a.created_at DESC,a.id DESC LIMIT 100').bind(...values).all<BusinessActivity>();return rows.results;
+ const area=input.area;
+ if(area&&Object.hasOwn(activityAreas,area)){
+   const types=activityAreas[area as keyof typeof activityAreas];
+   where.push('a.subject_type IN ('+types.map(()=>'?').join(',')+')');values.push(...types);
+ }
+ const q=(input.q??'').trim().toLowerCase();
+ if(q.length>160)throw new Error('Filters must be at most 160 characters.');
+ const subject="COALESCE(o.order_number,s.trading_name,s.legal_name,p.name_en,customer.display_name,a.subject_id)";
+ if(q){
+   const fields=['u.display_name','a.actor_id','a.action','a.subject_type','a.subject_id',subject];
+   const parts=fields.map(field=>"INSTR(LOWER(COALESCE("+field+",'')),?)>0");
+   values.push(...fields.map(()=>q));
+   const names=Object.entries(actionWords).filter(([,sentence])=>sentence.toLowerCase().includes(q)).map(([name])=>name);
+   // One bound list for any number of matches. Action names contain no line breaks.
+   parts.push("INSTR(?, CONCAT(CHAR(10),a.action,CHAR(10)))>0");
+   values.push('\n'+names.join('\n')+'\n');
+   where.push('('+parts.join(' OR ')+')');
+ }
+ const page=Number(input.page??1);
+ const offset=Number.isSafeInteger(page)&&page>=1&&page<1e7?(page-1)*100:0;
+ const rows=await db.prepare(`SELECT a.id,a.actor_id AS actorId,u.display_name AS actorName,a.action,
+   a.subject_type AS subjectType,a.subject_id AS subjectId,a.created_at AS createdAt,a.request_id AS requestId,
+   ${subject} AS subjectName FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id
+   LEFT JOIN orders o ON a.subject_type IN ('order','order_action') AND o.id=a.subject_id
+   LEFT JOIN seller_profiles s ON a.subject_type IN ('seller','seller_profile') AND s.id=a.subject_id
+   LEFT JOIN products p ON a.subject_type='product' AND p.id=a.subject_id
+   LEFT JOIN users customer ON a.subject_type='user' AND customer.id=a.subject_id
+   ${where.length?' WHERE '+where.join(' AND '):''} ORDER BY a.created_at DESC,a.id DESC LIMIT 100 OFFSET ?`)
+   .bind(...values,offset).all<BusinessActivity>();
+ return rows.results;
 }
-
 /** Exact source-emitted action/type pairs. Completion means the named step was recorded, never all related settlement. */
 export const recordedActionMatrix:readonly {action:string;type:string;outcome:string;permissions:readonly Permission[];completed:boolean}[]=[
  {action:'product.review.started',type:'product',outcome:'Review started',permissions:['product.review'],completed:false},

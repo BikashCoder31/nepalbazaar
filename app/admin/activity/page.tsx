@@ -1,5 +1,5 @@
 import { taskTime } from '@/lib/admin/task-time';
-import { ReportRecords } from '@/components/admin/report-records';
+import { describeAction } from '@/lib/admin/action-words';
 import { AdminPageTitle } from '@/components/admin/page-help';
 import {RecordedDateRangeFields} from '@/components/admin/recorded-date-range-fields';
 import {RecordedTime} from '@/components/admin/recorded-time';
@@ -13,12 +13,11 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireStaffPage } from '@/lib/auth/staff';
 import { requireDatabase } from '@/lib/db/d1';
-import { listBusinessActivity, auditDestination, type BusinessActivity } from '@/lib/db/repositories/business-activity';
+import { activityAreas,groupActivity,listBusinessActivity, auditDestination, type BusinessActivity } from '@/lib/db/repositories/business-activity';
 import { getAdminWorkSummary } from '@/lib/db/repositories/admin-workspace';
 import { loadQueryPresentationConfig, queryFieldPresentation } from '@/lib/catalog/shop-query';
+export const metadata={title:'Who changed what'};
 export const dynamic='force-dynamic';
-
-const words = (value: string) => value.replace(/[._]+/g, ' ').replace(/^./, letter => letter.toUpperCase());
 
 function ActivityRecord({ event }: { event: BusinessActivity }) {
  const href = auditDestination(event.subjectType, event.subjectId);
@@ -29,7 +28,13 @@ function ActivityRecord({ event }: { event: BusinessActivity }) {
 
 export default async function BusinessActivityPage({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}) {
  const staff=await requireStaffPage('/admin/activity','audit_log.view');if(staff.role!=='super_admin')notFound();
- const db=requireDatabase(env as unknown as {DB?:D1Database});const params=await searchParams;const filters=Object.fromEntries(['action','actor','type','from','to','calendar'].map(k=>[k,typeof params[k]==='string'?params[k]:undefined]));
+ const db=requireDatabase(env as unknown as {DB?:D1Database});const params=await searchParams;const filters=Object.fromEntries(['action','actor','type','from','to','calendar','q','area','page','subject'].map(k=>[k,typeof params[k]==='string'?params[k]:undefined]));
+ const page=Number.isSafeInteger(Number(filters.page))&&Number(filters.page)>0&&Number(filters.page)<1e7?Number(filters.page):1;
+ function pageHref(value:number) {
+   const params=new URLSearchParams();
+   for(const [key,filter] of Object.entries(filters))if(filter)params.set(key,filter);
+   params.set('page',String(value));return '/admin/activity?'+params;
+ }
  const presentationPromise=loadQueryPresentationConfig(db,'staff.activity-filter');
  let events:BusinessActivity[]=[];let error='';try{events=await listBusinessActivity(db,staff,filters);}catch(e){error=e instanceof Error&&/date|Filters/.test(e.message)?e.message:'Business activity is unavailable. Refresh and try again.';}
  const work=await getAdminWorkSummary(db,staff.role,staff.permissions,staff.id);
@@ -45,9 +50,22 @@ export default async function BusinessActivityPage({searchParams}:{searchParams:
    <h2 className="font-heading text-[23px]">Latest changes</h2>
    <p className="text-sm text-muted-foreground">Up to 100 matching actions · Nepal time</p>
  </div>
- <details open={Boolean(error || Object.values(filters).some(Boolean))} className="border-t pb-2">
- <summary className="min-h-11 cursor-pointer content-center font-semibold">Filter all changes by date, person or action</summary>
+
+
  <form key={JSON.stringify(filters)} data-form-id="staff.activity-filter" className="mt-4 space-y-4" action="/admin/activity" method="get">
+  <div className="flex flex-wrap items-end gap-3">
+    <label htmlFor="search-activity" className="min-w-0 flex-1 basis-64">Search all changes
+      <Input id="search-activity" type="search" name="q" defaultValue={filters.q} className="mt-1 min-h-12" maxLength={160} placeholder="Name, order number or action"/>
+    </label>
+    <label className="grid gap-1">Show<select name="area" defaultValue={filters.area} className="min-h-12 rounded-xl border bg-white px-4">
+      <option value="">All changes</option>{Object.keys(activityAreas).map(area=><option key={area}>{area}</option>)}
+    </select></label>
+    <Button variant="workspace-primary" size="workspace" type="submit">Search</Button>
+    <Link href="/admin/activity" className="section-link inline-flex min-h-12 items-center underline">Clear filters</Link>
+  </div>
+  {filters.subject && <input type="hidden" name="subject" value={filters.subject}/>}
+  <details open={Boolean(filters.action||filters.actor||filters.from||filters.to||filters.type)} className="border-t pb-2">
+  <summary className="min-h-12 cursor-pointer content-center font-semibold">Filter by date, person or action</summary>
   <RecordedDateRangeFields from={filters.from??''} to={filters.to??''} initialCalendar={dateCalendar(filters.calendar)}
     fromField={queryFieldPresentation('staff.activity-filter',presentation.config,'from',{label:'From date'})}
     toField={queryFieldPresentation('staff.activity-filter',presentation.config,'to',{label:'Through date'})}
@@ -55,30 +73,33 @@ export default async function BusinessActivityPage({searchParams}:{searchParams:
     {(['action','actor','type'] as const).map(key=>{const field=queryFieldPresentation('staff.activity-filter',presentation.config,key,{label:({action:'Exact action',actor:'Staff account ID',type:'Exact record type'})[key]});return <Field className="min-w-0" key={key}><FieldLabel htmlFor={'activity-'+key}>{field.label}</FieldLabel><Input id={'activity-'+key} type="text" name={key} maxLength={160} defaultValue={filters[key]??''} placeholder={field.placeholder} aria-describedby={field.helpText?'activity-'+key+'-help':undefined}/>{field.helpText?<FieldDescription id={'activity-'+key+'-help'}>{field.helpText}</FieldDescription>:null}</Field>;})}
   </RecordedDateRangeFields>
   <div className="flex flex-wrap items-center gap-3"><Button variant="workspace-primary" size="workspace" type="submit">Filter recorded actions</Button><Link href="/admin/activity" className="section-link underline">Clear filters</Link></div>
- </form>{presentation.unavailable?<output className="mt-2 block text-sm text-muted-foreground">Custom filter labels could not load. You can still use the filters.</output>:null}
  </details>
+ </form>{presentation.unavailable?<output className="mt-2 block text-sm text-muted-foreground">Custom filter labels could not load. You can still use the filters.</output>:null}
  {error ? <p role="alert" className="mt-4">{error}</p> : events.length === 0 ? (
   <p className="mt-4 p-3">No recorded actions match these filters.</p>
  ) : <>
-  <ReportRecords label="Recorded actions" searchLabel={events.length === 1 ? 'Search this change' : `Search these ${events.length} changes`}
-    key={JSON.stringify(filters)} rows={events.map(event => ({
-      text: [event.actorName, event.actorId, event.action, words(event.action), event.subjectId, event.subjectType, taskTime(event.createdAt)].join(' '),
-    }))}>
-    {events.map(event => <li key={event.id}>
+  <ul className="divide-y" aria-label="Recorded actions">
+    {groupActivity(events).map(event => <li key={event.id}>
       <details className="group">
         <summary className="min-h-11 cursor-pointer py-4 wrap-anywhere">
-          <strong>{words(event.action)}</strong>
-          <span className="mt-1 block text-sm text-muted-foreground">{event.actorName ?? 'Name not recorded'} · {taskTime(event.createdAt)}</span>
+          <strong>{describeAction(event.action)}</strong> · {event.subjectName || event.subjectId || 'Not recorded'}
+          <span className="mt-1 block text-sm text-muted-foreground">{event.actorName ?? (!event.actorId && /^(system|cron|automation|job)[._]/.test(event.action)?'Done automatically':'Not recorded')} · {taskTime(event.createdAt)}</span>
         </summary>
         <dl className="grid gap-3 pb-4 text-sm wrap-anywhere sm:grid-cols-2">
           <div><dt className="font-semibold">Date and time</dt><dd><RecordedTime timestamp={event.createdAt} /></dd></div>
           <div><dt className="font-semibold">Record</dt><dd><ActivityRecord event={event} /></dd></div>
           <div><dt className="font-semibold">Staff account ID</dt><dd>{event.actorId ?? 'Not recorded'}</dd></div>
+          {event.related?.map(item=><div key={item.id}><dt className="font-semibold">Also recorded</dt><dd>{describeAction(item.action)} · {taskTime(item.createdAt)}</dd></div>)}
           <div><dt className="font-semibold">Exact action</dt><dd>{event.action}</dd></div>
         </dl>
       </details>
     </li>)}
-  </ReportRecords>
+  </ul>
+  <nav aria-label="Changes" className="flex items-center gap-5 py-3">
+    {page>1&&<Link className="inline-flex min-h-12 items-center underline" href={pageHref(page-1)}>Newer</Link>}
+    <span>Page {page}</span>
+    {events.length===100&&<Link className="inline-flex min-h-12 items-center underline" href={pageHref(page+1)}>Older</Link>}
+  </nav>
  </>}
  <details className="border-t text-sm">
    <summary className="min-h-11 cursor-pointer content-center font-semibold">What this history includes</summary>

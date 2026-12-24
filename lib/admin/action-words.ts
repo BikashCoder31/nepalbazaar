@@ -1,0 +1,35 @@
+export const actionWords:Readonly<Record<string,string>>={
+  'account.registered':'Created an account','account.email_verified':'Verified the email address','account.signed_in':'Signed in',
+  'order.first_cod_confirmed':'Confirmed the cash order by phone','order.cod_no_answer':'Called the customer but got no answer',
+  'order.placed':'Placed the order','order.native-action':'Saved the order change','order.preparation.command':'Updated packing',
+  'order.dispatch':'Handed the order to the courier','order.deliver':'Recorded delivery','order.cancelled':'Cancelled the order',
+  'order.parcel_cancelled':'Cancelled items from the order','order.seller.start_packing':'Started packing',
+  'order.seller.ready_for_pickup':'Finished packing','order.company.start_packing':'Started packing',
+  'order.company.ready_for_pickup':'Finished packing','cancellation.review_requested':'Asked to cancel the order',
+  'cancellation.review_rejected':'Declined the cancellation','exception.resolved':'Resolved the delivery issue',
+  'shipping.delivered':'Recorded delivery','shipping.resolve_claim':'Resolved the delivery claim',
+  'review.task.coverage.rerouted':'Passed a job to another staff member',
+  'review_task.coverage_rerouted':'Passed a job to another staff member','return.handling.inspect':'Checked the returned item',
+  'return.handling.receive':'Received the returned item','return.admin.reject':'Declined the return',
+  'return.operations.resolve_replacement':'Finished the replacement','return.operations.resolve_return_to_origin':'Received the parcel back',
+  'return.operations.complete_refund':'Recorded the refund','complaint.admin.resolve':'Resolved the complaint','complaint.admin.close':'Closed the complaint',
+  'parcel.assign':'Booked a courier','parcel.setup':'Created the parcel','parcel.dispatch':'Handed the parcel to the courier',
+  'parcel.deliver':'Delivered the parcel','parcel.collect':'Recorded cash paid by the customer','parcel.fail':'Recorded a failed delivery',
+  'parcel.retry':'Arranged another delivery','parcel.return_to_origin':'Sent the parcel back','parcel.receive_return':'Received the parcel back',
+  'parcel.propose_remittance':'Reported money from the courier','parcel.confirm_remittance':'Confirmed money from the courier',
+  'parcel.record_cost':'Recorded the courier cost','parcel.cancel':'Cancelled the parcel',
+  'payout.prepared':'Prepared a seller payment','payout.approve':'Approved a seller payment','payout.reject':'Declined a seller payment',
+  'payout.mark_paid':'Recorded the seller payment','payout.transfer.paid':'Sent the seller payment','payout.seller.requested':'Asked for payment',
+  'seller.application.submitted':'Sent a shop application','seller.application.review_started':'Started checking the shop',
+  'seller.application.changes_requested':'Asked the seller for changes','seller.application.approved':'Approved the shop application',
+  'seller.application.rejected':'Declined the shop application','seller.bank_details.viewed':'Viewed the bank details',
+  'seller.document.verified':'Checked a document','product.review.started':'Started checking the product',
+  'product.changes.requested':'Asked for product changes','product.approved':'Approved the product','product.rejected':'Declined the product',
+  'product.published':'Published the product','product.publication.approve_and_publish':'Approved and published the product',
+  'product.intake.saved':'Saved a product draft','product.workspace.saved':'Saved the product details',
+  'privacy.complete':'Completed a privacy request','privacy.reject':'Declined a privacy request',
+};
+export function describeAction(action:string) {
+  if(Object.hasOwn(actionWords,action))return actionWords[action];
+  return action.replace(/[._-]+/g,' ').replace(/^./,letter=>letter.toUpperCase());
+}

@@ -1,3 +1,5 @@
+import { logDatabaseFailure } from '@/lib/db/safe-error';
+import { orderStory, orderAnswerLinks } from '@/lib/admin/order-story';
 import { AdminPageTitle } from '@/components/admin/page-help';
 import { readRecordMessages, RecordMessages } from '@/components/admin/record-messages';
 import { StaffReviewAccessBoundary } from '@/components/admin/staff-review-access-boundary';
@@ -84,6 +86,8 @@ function phoneHref(phone: string) {
   return /^\+?\d+$/.test(number) ? 'tel:' + number : null;
 }
 
+export const metadata = { title: 'Order details' };
+
 export default async function AdminOrderPage({
   params,
   searchParams,
@@ -102,7 +106,9 @@ export default async function AdminOrderPage({
   const order = await getOperationsOrderDetail(db, id);
   if (!order) notFound();
   const address = order.address;
-  const [marketplaceFees, customerFees] = await Promise.all([
+  const [story, answerLinks, marketplaceFees, customerFees] = await Promise.all([
+    orderStory(db,id,order.history,staff.role==='super_admin').catch(error=>{logDatabaseFailure('order story',error);return null;}),
+    orderAnswerLinks(db,id).catch(()=>null),
     readOrderMarketplaceFeeViews(
       db,
       order.items.map((item) => item.id),
@@ -651,6 +657,7 @@ export default async function AdminOrderPage({
           panels={{
             overview: (
               <OrderOverview
+                story={story}
                 order={order}
                 sellers={sellerById}
                 courierNames={courierNames}
@@ -899,45 +906,17 @@ export default async function AdminOrderPage({
                     actorId={staff.id}
                   />
                 </div>
-                <StaffFormHistoryLinks
-                  returnTo={detailHref}
-                  entries={[
-                    {
-                      kind: 'order-fulfillment',
-                      subjectId: id,
-                      label: 'Fulfillment answers',
-                    },
-                    {
-                      kind: 'order-fulfillment-cancellation',
-                      label: 'Fulfillment cancellation answers',
-                    },
-                    {
-                      kind: 'order-fulfillment-cancellation-review',
-                      label: 'Fulfillment review answers',
-                    },
-                    {
-                      kind: 'cancellation-approved',
-                      label: 'Approved cancellation answers',
-                    },
-                    {
-                      kind: 'cancellation-rejected',
-                      label: 'Rejected cancellation answers',
-                    },
-                  ]}
-                />
+                {answerLinks === null ? <p role="alert">We couldn’t load the saved answers. Try again.</p>
+                  : answerLinks.length ? <StaffFormHistoryLinks returnTo={detailHref} entries={answerLinks}/> : null}
                 <OrderMarketplaceFees fees={marketplaceFees} />
-                {staff.role === 'super_admin' ? (
+                {staff.role === 'super_admin' && deliveryAnswers.answers.length > 0 ? (
                   <section className={panel + ' space-y-3'}>
                     <h3 className="font-semibold">
                       Saved delivery-assignment answers
                     </h3>
-                    {deliveryAnswers.answers.length ? (
-                      deliveryAnswers.answers.map((answer) => (
+                    {deliveryAnswers.answers.map((answer) => (
                         <AnswerDetails key={answer.id} answer={answer} />
-                      ))
-                    ) : (
-                      <p>No saved assignment answers.</p>
-                    )}
+                      ))}
                     {deliveryAnswers.nextCursor ? (
                       <Link
                         className="inline-flex min-h-11 items-center underline"

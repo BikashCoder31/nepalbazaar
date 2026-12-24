@@ -1,3 +1,4 @@
+import { RecordHistory } from '@/components/admin/record-history';
 import { ApplicationReview } from './application-review';
 import { readSellerApplicationSubmission } from '@/lib/admin/seller-application-review';
 import { AdminPageTitle } from '@/components/admin/page-help';
@@ -549,6 +550,7 @@ export default async function SellerApplicationPage({
               Review the full application and make a decision
             </Link> : decision)}
       {recoveryTarget ? <AccountRecoveryAssistance actorId={staff.id} targetId={recoveryTarget.id} displayName={recoveryTarget.displayName} email={recoveryTarget.email} targetRole={recoveryTarget.role} /> : null}
+      <RecordHistory db={database} staff={staff} type="seller" id={id}/>
       <StaffFormHistoryLinks returnTo={withAdminReturnTo('/admin/sellers/'+encodeURIComponent(id),backHref)} entries={[{kind:'seller-review-action',subjectId:id,label:'Seller review answers'},
         ...(staff.role === 'super_admin' ? [{kind:'seller-governance' as const,subjectId:id,label:'Seller governance answers'}] : [])]} />
       {onboarding ? <SellerOnboardingChecklist model={onboarding} /> : null}
