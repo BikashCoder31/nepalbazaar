@@ -1,5 +1,5 @@
 import { getFormAnswerById, type StoredFormAnswer } from '../db/repositories/form-answers';
-import { authorizeFormAnswerRead, currentStaffGrant, type FormAnswerViewer } from './access';
+import { authorizeFormAnswerRead, readAdminGrantCheck, type FormAnswerViewer } from './access';
 import type { Permission } from '../marketplace/permissions';
 import { coreFormContract } from './core-contracts';
 import { formAnswerSourceSql } from './answer-proof';
@@ -62,22 +62,26 @@ function ruleFor(kind: string): StaffHistoryKind | null {
   return STAFF_HISTORY_KINDS.find((rule) => rule.kind === kind) ?? null;
 }
 
-async function mayList(db: D1Database, viewer: FormAnswerViewer, rule: StaffHistoryKind): Promise<boolean> {
-  if (viewer.role !== 'admin' && viewer.role !== 'super_admin') return false;
-  const active = await db.prepare(`SELECT 1 AS valid FROM users u JOIN user_roles r ON r.user_id=u.id
-    WHERE u.id=? AND u.status='active' AND r.role=? LIMIT 1`)
-    .bind(viewer.id, viewer.role).first();
-  if (!active || ('superAdminOnly' in rule && rule.superAdminOnly && viewer.role !== 'super_admin')) return false;
-  return await currentStaffGrant(db, viewer, rule.permission as Permission) ||
-    ('otherReadPermissions' in rule && (await Promise.all(rule.otherReadPermissions.map(permission=>currentStaffGrant(db,viewer,permission as Permission)))).some(Boolean)) ||
-    ('anyPermission' in rule && await currentStaffGrant(db, viewer, rule.anyPermission as Permission));
+async function historyFilter(db: D1Database, viewer: FormAnswerViewer): Promise<(rule: StaffHistoryKind) => boolean> {
+  if (viewer.role === 'super_admin') {
+    const active = await db.prepare(`SELECT 1 AS valid FROM users u JOIN user_roles r ON r.user_id=u.id
+      WHERE u.id=? AND u.status='active' AND r.role=? LIMIT 1`)
+      .bind(viewer.id, viewer.role).first();
+    return () => Boolean(active);
+  }
+  if (viewer.role !== 'admin') return () => false;
+  const allowed = await readAdminGrantCheck(db, viewer.id);
+  return rule => {
+    if ('superAdminOnly' in rule && rule.superAdminOnly) return false;
+    return allowed(rule.permission as Permission) ||
+      ('otherReadPermissions' in rule && rule.otherReadPermissions.some(permission => allowed(permission as Permission))) ||
+      ('anyPermission' in rule && allowed(rule.anyPermission as Permission));
+  };
 }
 
 export async function availableStaffHistoryKinds(db: D1Database,
   viewer: FormAnswerViewer): Promise<StaffHistoryKind[]> {
-  const allowed: StaffHistoryKind[] = [];
-  for (const rule of STAFF_HISTORY_KINDS) if (await mayList(db, viewer, rule)) allowed.push(rule);
-  return allowed;
+  return STAFF_HISTORY_KINDS.filter(await historyFilter(db, viewer));
 }
 
 function decodeCursor(raw?: string | null): { createdAt: number; id: string } | null {
@@ -108,7 +112,7 @@ export async function listStaffFormHistory(db: D1Database, viewer: FormAnswerVie
   kind: string, options: { subjectId?: string; cursor?: string | null } = {}):
   Promise<{ items: StaffHistoryItem[]; nextCursor: string | null }> {
   const rule = ruleFor(kind);
-  if (!rule || !await mayList(db, viewer, rule)) return { items: [], nextCursor: null };
+  if (!rule || !(await historyFilter(db, viewer))(rule)) return { items: [], nextCursor: null };
   const subjectId = safeSubjectId(options.subjectId);
   const cursor = decodeCursor(options.cursor);
   const answerSource = coreFormContract(rule.formId) ? formAnswerSourceSql(db) : 'form_answer_sets';
@@ -169,7 +173,7 @@ export async function recentStaffFormHistory(db: D1Database, viewer: FormAnswerV
 export async function readStaffFormHistoryAnswer(db: D1Database, viewer: FormAnswerViewer,
   kind: string, subjectId: string, answerId: string): Promise<StoredFormAnswer | null> {
   const rule = ruleFor(kind);
-  if (!rule || !await mayList(db, viewer, rule)) return null;
+  if (!rule || !(await historyFilter(db, viewer))(rule)) return null;
   if (!safeSubjectId(subjectId) || !answerId || answerId.length > 191) return null;
   const answer = await getFormAnswerById(db, answerId);
   if (!answer || answer.formId !== rule.formId || answer.subjectType !== rule.subjectType ||

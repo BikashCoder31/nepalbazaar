@@ -157,21 +157,29 @@ const riderShippingSubjects = new Map([
   ['shipping.console-action-staff', 'shipping_job_event'],
 ]);
 
-export async function currentStaffGrant(db: D1Database, viewer: FormAnswerViewer,
-  permission: Permission | null): Promise<boolean> {
-  if (viewer.role !== 'admin' && viewer.role !== 'super_admin') return false;
-  if (viewer.role === 'super_admin') return true;
-  if (!permission || !configurableAdminPermissions.includes(permission) && permission!=='case.manage') return false;
+function configurableGrant(permission: Permission | null): permission is Permission {
+  return !!permission && (configurableAdminPermissions.includes(permission) || permission === 'case.manage');
+}
+
+/** For one menu calculation only. Individual answers still check access again. */
+export async function readAdminGrantCheck(db: D1Database, viewerId: string): Promise<(permission: Permission) => boolean> {
   const row=await db.prepare(`SELECT u.id, r.role, u.status, p.user_id AS profileId, p.permissions_json AS profile
     FROM users u JOIN user_roles r ON r.user_id=u.id
     LEFT JOIN staff_permission_profiles p ON p.user_id=u.id
-    WHERE u.id=? AND u.status='active' AND r.role='admin' LIMIT 1`).bind(viewer.id)
+    WHERE u.id=? AND u.status='active' AND r.role='admin' LIMIT 1`).bind(viewerId)
     .first<{id:string;role:string;status:string;profileId:string|null;profile:string|null}>();
-  if(!row||row.id!==viewer.id||row.role!=='admin'||row.status!=='active')return false;
-  try{
-    const permissions=row.profileId===null?undefined:validateAdminPermissions(JSON.parse(row.profile??'null'));
-    return can({role:'admin',permissions},permission);
-  }catch{return false;}
+  if (!row || row.id !== viewerId || row.role !== 'admin' || row.status !== 'active') return () => false;
+  try {
+    const permissions = row.profileId === null ? undefined : validateAdminPermissions(JSON.parse(row.profile ?? 'null'));
+    return permission => configurableGrant(permission) && can({ role: 'admin', permissions }, permission);
+  } catch { return () => false; }
+}
+
+export async function currentStaffGrant(db: D1Database, viewer: FormAnswerViewer,
+  permission: Permission | null): Promise<boolean> {
+  if (viewer.role === 'super_admin') return true;
+  if (viewer.role !== 'admin' || !configurableGrant(permission)) return false;
+  return (await readAdminGrantCheck(db, viewer.id))(permission);
 }
 
 type AnswerLink = Pick<StoredFormAnswer, 'id' | 'formId' | 'subjectType' | 'subjectId' | 'actorId' | 'requestId'>;
