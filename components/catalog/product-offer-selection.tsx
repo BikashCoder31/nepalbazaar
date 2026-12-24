@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import { notifyPublicCartStorage, usePublicCartStorage } from '@/hooks/use-public-cart-storage';
 import { readPendingOfferCartAction } from '@/lib/cart/public-cart-reference';
@@ -18,6 +18,8 @@ type Selection = BuyerSelection & ReturnType<typeof selectionSummary> & {
   set: PublicOfferSet | null;
   choose: (axisId: string, valueId: string) => void;
   clear: () => void;
+  nextControl: (node: HTMLButtonElement | HTMLSelectElement | null) => void;
+  focusNext: () => void;
   hydrated: boolean;
   busy: boolean;
   setBusy: (busy: boolean) => void;
@@ -32,6 +34,7 @@ function ProductOptionField({ set, axis, context, showStock }: {
   showStock: boolean;
 }) {
   const choice = context.choices[axis.id];
+  const guide = context.nextAxis?.id === axis.id ? context.nextControl : undefined;
   const options = optionChoices(set, axis, context.choices, showStock);
   const available = options.filter(value => value.fits && value.available);
   const unavailable = options.filter(value => value.fits && !value.available);
@@ -46,7 +49,7 @@ function ProductOptionField({ set, axis, context, showStock }: {
 
   if (swatches || sizes) {
     return (
-      <fieldset className="min-w-0 space-y-2">
+      <fieldset className={guide ? 'min-w-0 space-y-2 rounded-lg focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-primary' : 'min-w-0 space-y-2'}>
         <legend className="text-sm font-semibold">{axis.label}</legend>
         <div className="flex flex-wrap gap-2">
           {options.map(value => {
@@ -54,6 +57,7 @@ function ProductOptionField({ set, axis, context, showStock }: {
             return (
               <button
                 key={value.id}
+                ref={value.id === available[0]?.id ? guide : undefined}
                 type="button"
                 aria-pressed={pressed}
                 disabled={value.disabled || (sizes && !value.available)}
@@ -83,6 +87,7 @@ function ProductOptionField({ set, axis, context, showStock }: {
     <label className="block min-w-0 text-sm font-medium">
       {axis.label}
       <select
+        ref={guide}
         aria-label={axis.label}
         aria-describedby={showHint ? hintId : undefined}
         value={choice?.valueId ?? ''}
@@ -138,6 +143,16 @@ export function ProductOfferProvider(props: ProviderProps) {
 function ScopedProductOfferProvider({ productId, offerSet, children, preview = false, offer, colour, phonePreview = false }: ProviderProps & RequestedChoice) {
   const [edited, setEdited] = useState<BuyerSelection | null>(null);
   const [sending, setBusy] = useState(false);
+  const nextInput = useRef<HTMLButtonElement | HTMLSelectElement | null>(null);
+  function nextControl(node: HTMLButtonElement | HTMLSelectElement | null) {
+    nextInput.current = node;
+  }
+  function focusNext() {
+    const node = nextInput.current;
+    if (!node) return;
+    node.scrollIntoView({ block: 'center', inline: 'nearest' });
+    node.focus({ preventScroll: true });
+  }
   const [quantities, setQuantities] = useState(() => new Map<string, number>());
   const key = 'hb:product-choice:' + productId;
   const raw = usePublicCartStorage(preview ? null : key);
@@ -172,7 +187,7 @@ function ScopedProductOfferProvider({ productId, offerSet, children, preview = f
   }
 
   return (
-    <OfferContext.Provider value={{ set: offerSet ?? null, ...state, ...summary, choose, clear, hydrated, busy: sending || Boolean(pending), setBusy, quantity, setQuantity }}>
+    <OfferContext.Provider value={{ set: offerSet ?? null, ...state, ...summary, nextControl, focusNext, choose, clear, hydrated, busy: sending || Boolean(pending), setBusy, quantity, setQuantity }}>
       <div className={'mt-5 grid min-w-0 items-start gap-6 ' + (phonePreview ? '' : 'md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] md:gap-8 xl:gap-x-16')}>
         {children}
       </div>
