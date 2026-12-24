@@ -19,7 +19,7 @@ import {staffMutationGuard} from '../lib/db/repositories/staff-mutation-guard';
 declare global{var overviewBrowserDb:D1Database;var overviewBrowserActor:string;var overviewBrowserStaff:(permission:string)=>Promise<unknown>;var overviewBrowserElement:typeof React.createElement;}
 globalThis.overviewBrowserElement=React.createElement;
 registerHooks({resolve(specifier,context,next){const modules:Record<string,string>={
- 'cloudflare:workers':'export const env={get DB(){return globalThis.overviewBrowserDb},HASTABAZAAR_RUNTIME_ENV:"test",APP_ORIGIN:"https://overview.fixture.test"};',
+ 'next/headers':'export async function headers(){return new Headers()}', 'cloudflare:workers':'export const env={get DB(){return globalThis.overviewBrowserDb},HASTABAZAAR_RUNTIME_ENV:"test",APP_ORIGIN:"https://overview.fixture.test"};',
  'next/navigation':'export function redirect(path){throw Error("Unexpected redirect: "+path)};export function notFound(){throw Error("Native record unavailable")};export function usePathname(){return "/admin"};export function useSearchParams(){return new URLSearchParams()};export function useRouter(){return{refresh(){}}}',
  'next/link':'export default function Link({children,scroll,prefetch,...props}){return globalThis.overviewBrowserElement("a",props,children)}',
  'next/image':'export default function Image({fill,priority,unoptimized,...props}){return globalThis.overviewBrowserElement("img",props)}',

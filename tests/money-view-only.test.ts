@@ -27,7 +27,7 @@ declare global {
 const reactModule = import.meta.resolve('react');
 registerHooks({ resolve(specifier, context, next) {
   const mock = {
-    'cloudflare:workers': `export const env={get DB(){return globalThis.moneyViewFixture.db},APP_ORIGIN:${JSON.stringify(origin)},HASTABAZAAR_RUNTIME_ENV:'test'}`,
+    'next/headers':'export async function headers(){return new Headers()}', 'cloudflare:workers': `export const env={get DB(){return globalThis.moneyViewFixture.db},APP_ORIGIN:${JSON.stringify(origin)},HASTABAZAAR_RUNTIME_ENV:'test'}`,
     '@/app/auth': `export async function getAuthenticatedUser(){return {userId:globalThis.moneyViewFixture.subject}}; export const requireAuthenticatedUser=getAuthenticatedUser;`,
     'next/navigation': `export function redirect(path){throw Object.assign(new Error(path),{status:302,location:path})} export function notFound(){throw Object.assign(new Error('Not found'),{status:404})} export function useRouter(){return{refresh(){}}} export function usePathname(){return '/admin/payments'} export function useSearchParams(){return new URLSearchParams()}`,
     'next/image': `import React from ${JSON.stringify(reactModule)}; export default function Image({unoptimized,...props}){return React.createElement('img',props)}`,

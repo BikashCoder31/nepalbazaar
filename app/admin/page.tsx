@@ -6,6 +6,7 @@ import {todayDecisionHistory} from '@/components/admin/overview-today-data';
 import {OverviewHealth,OverviewHealthProvider} from '@/components/admin/overview-health';
 import {overviewHealthChecks} from '@/components/admin/overview-health-model';
 import {OverviewRecentDecisions} from '@/components/admin/overview-recent-decisions';
+import { headers } from 'next/headers';
 import {readAdminJobs} from '@/components/admin/admin-review-data';
 import {readRecentReviewDecisions} from '@/lib/admin/recent-review-decisions';
 import {reviewTaskLabels} from '@/lib/admin/review-queue-view';
@@ -65,7 +66,7 @@ export default async function AdminDashboardPage({ searchParams }: {
   staff={...staff,role:reader.role,permissions:reader.permissions};
   const bindings=env as unknown as Record<string,string|undefined>,scope={...formHealthRuntimeScope(bindings),now},email=readEmailHealthRuntimeConfig(bindings,now),rawExpected=bindings.SYSTEM_HEALTH_EXPECTED_SINCE,expected=rawExpected&&/^\d+$/.test(rawExpected)?Number(rawExpected):NaN;
   const financeAllowed=can(staff,'payout.prepare')||can(staff,'refund.approve.standard');
-  const {stats,reviewTasks,finance,workItems,today: jobs}=await readAdminJobs(database,staff,returnTo,bindings);
+  const {stats,reviewTasks,finance,workItems,today: jobs}=await readAdminJobs(database,staff,returnTo,bindings,await headers());
   const marketplace=staff.role === 'super_admin' ? await getSuperAdminMarketplaceSummary(database, staff.role, now, period).catch(()=>null) : null;
   const health=can(staff,'system.health.view')?await readSystemHealthWorkspace(database,staff.id,{...scope,expectedSince:email.expectedSince,systemExpectedSince:Number.isSafeInteger(expected)&&expected>0&&expected<=now?expected:null}).catch(()=>null):undefined;
   const reviewDecisions=reviewTasks===null?null:await readRecentReviewDecisions(database,staff.id,reviewTasks,returnTo).catch(()=>null);

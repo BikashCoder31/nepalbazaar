@@ -39,7 +39,7 @@ export default async function AdminLayout({ children }: Readonly<{ children: Rea
   const local = bindings.HASTABAZAAR_RUNTIME_ENV === 'local_staging';
   const localMfaNotice = local && localStaffMfaFlagEnabled(bindings, requestHeaders.get('host') ?? '');
   const counts: AdminNavigationCounts = bindings.DB ? await readAdminSidebarCounts(bindings.DB, staff,
-    requestHeaders.get(ADMIN_RETURN_TO_HEADER) ?? '/admin', bindings).catch(() => ({})) : {};
+    requestHeaders.get(ADMIN_RETURN_TO_HEADER) ?? '/admin', bindings, requestHeaders).catch(() => ({})) : {};
   const account = { name: staff.displayName, role: staff.role, signOut: signOutPath('/'), procedure, security: destinations.find(item => item.href === '/security')?.href };
   return (
     <div className="admin-shell">
