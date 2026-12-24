@@ -176,11 +176,15 @@ void test('registration restores partial answers and files after reopening and s
     async function openRegistration(path) {
       await page.goto('https://registration.test/' + path);
       await page.addStyleTag({ content:css });
+      // Exercise the first frame arriving before a deferred route render.
+      if (page.viewportSize().width === 390) await page.evaluate(() => {
+        window.requestAnimationFrame = callback => window.setTimeout(() => callback(performance.now()), 0);
+      });
       await page.addScriptTag({ content:bundle.outputFiles[0].text });
     }
     const structure = page.getByLabel('Organization structure', { exact:true });
     const next = page.getByRole('button', { name:'Continue', exact:true });
-    for (const width of [390, 1366]) {
+    for (const width of [390, 820, 1366, 1440]) {
       await page.setViewportSize({width, height:844});
       await openRegistration('registered');
       await page.getByRole('radio', {name:'Registered business seller'}).check();
@@ -189,6 +193,11 @@ void test('registration restores partial answers and files after reopening and s
       assert.deepEqual(await structure.locator('option').allTextContents(), [
         'Sole proprietor / individual business', 'Company / organisation', 'Partnership', 'Public Limited', 'Private Limited',
       ]);
+      const business = {
+        representativeName: 'Fictional Representative', registrationAuthority: 'Example Office',
+        registrationNumber: 'EXAMPLE-390', taxRegistrationNumber: '990040390',
+      };
+      for (const [name, value] of Object.entries(business)) await page.locator('[name="' + name + '"]').fill(value);
       for (const value of ['company','partnership','public_limited','private_limited']) {
         await structure.selectOption(value);
         await page.getByRole('button', {name:'Save progress', exact:true}).click();
@@ -197,6 +206,9 @@ void test('registration restores partial answers and files after reopening and s
         await openRegistration('registered');
         await structure.waitFor();
         assert.equal(await structure.inputValue(), value);
+        for (const [name, expected] of Object.entries(business)) {
+          assert.equal(await page.locator('[name="' + name + '"]').inputValue(), expected, name + ' after reopening');
+        }
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'Fits ' + width + 'px');
       }
       if (width === 390) {
