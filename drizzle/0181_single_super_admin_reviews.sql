@@ -86,6 +86,239 @@ CREATE TRIGGER seller_route_transition_applications_own_insert BEFORE INSERT ON 
 CREATE TRIGGER seller_route_transition_applications_own_update BEFORE UPDATE ON seller_route_transition_applications WHEN (NEW.reviewed_by IS NOT OLD.reviewed_by OR NEW.requested_by IS NOT OLD.requested_by) AND NEW.reviewed_by=NEW.requested_by AND NOT EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
       WHERE HEX(sa.id)=HEX(NEW.reviewed_by) AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin')) BEGIN SELECT RAISE(ABORT,'active_super_admin_required'); END;
 --> statement-breakpoint
+-- Current Super Admin, original case and financial proofs are all required.
+DROP TRIGGER recovery_retirement_original_proof;
+--> statement-breakpoint
+CREATE TRIGGER recovery_retirement_original_proof BEFORE INSERT ON seller_recovery_payout_retirements
+WHEN NOT EXISTS(SELECT 1 FROM seller_recovery_cases c JOIN seller_profiles seller ON seller.id=c.seller_id
+ JOIN users actor ON actor.id=NEW.actor_id JOIN user_roles role ON role.user_id=actor.id AND HEX(role.role)=HEX('super_admin') AND HEX(role.user_id)=HEX(actor.id)
+ WHERE c.id=NEW.case_id AND c.revision=NEW.case_revision AND c.seller_id=NEW.seller_id AND c.payout_model=NEW.payout_model AND HEX(actor.status)=HEX('active') AND HEX(actor.id)=HEX(NEW.actor_id)
+ AND (NEW.payout_model='registered' AND EXISTS(SELECT 1 FROM (SELECT p.id,p.status,p.amount_paisa AS amountPaisa,p.destination_reference AS destination,p.updated_at AS updatedAt
+  FROM payouts p  JOIN seller_recovery_cases c ON c.seller_id=p.seller_id AND c.payout_model='registered'
+  WHERE c.id=NEW.case_id AND EXISTS(SELECT 1 FROM payout_entries pe JOIN seller_ledger_entries e ON e.id=pe.ledger_entry_id
+  JOIN return_requests request ON request.order_item_id=e.order_item_id JOIN refunds refund ON refund.return_request_id=request.id
+  WHERE pe.payout_id=p.id AND e.seller_id=c.seller_id AND refund.id=c.refund_id) AND p.status IN('prepared','scheduled','approved','failed','rejected')
+  AND p.paid_at IS NULL AND p.provider_reference IS NULL
+  AND (p.processed_at IS NULL OR p.status='failed')
+  AND (p.status<>'failed' OR EXISTS(SELECT 1 FROM payout_transfer_packets t WHERE t.registered_payout_id=p.id AND t.state='failed'))
+  AND NOT EXISTS(SELECT 1 FROM payout_transfer_packets t WHERE t.registered_payout_id=p.id AND (
+  EXISTS(SELECT 1 FROM company_outgoing_bank_identities bank WHERE bank.packet_kind='payout' AND bank.packet_id=t.id)
+  OR NOT (t.state IN('prepared','approved','void') AND t.started_at IS NULL OR t.state='failed' AND
+   EXISTS(SELECT 1 FROM audit_logs event WHERE event.action='payout.transfer.event' AND event.subject_type='payout_transfer' AND event.subject_id=t.id
+    AND event.reason='outcome' AND json_extract(event.next_json,'$.input.outcome')='failed'
+    AND json_extract(event.next_json,'$.input.failureBasis')=t.failure_basis
+    AND (t.failure_basis IN('not_sent','no_debit') AND json_extract(event.next_json,'$.input.noDebitConfirmed')=1
+     OR t.failure_basis='debit_returned' AND json_extract(event.next_json,'$.input.returnedDebitConfirmed')=1 AND json_extract(event.next_json,'$.input.returnedAmountPaisa')=t.amount_paisa)))))
+  AND NOT EXISTS(SELECT 1 FROM seller_recovery_payout_retirements retired WHERE retired.payout_model='registered' AND retired.payout_id=p.id)) original
+ WHERE original.id=NEW.payout_id AND original.status=NEW.original_status AND original.amountPaisa=NEW.original_amount_paisa AND original.destination=NEW.original_destination AND original.updatedAt=NEW.original_updated_at) OR NEW.payout_model='managed' AND EXISTS(SELECT 1 FROM (SELECT p.id,p.status,p.amount_paisa AS amountPaisa,p.destination_reference AS destination,p.updated_at AS updatedAt
+  FROM managed_payouts p  JOIN seller_recovery_cases c ON c.seller_id=p.seller_id AND c.payout_model='managed'
+  WHERE c.id=NEW.case_id AND EXISTS(SELECT 1 FROM managed_entitlements e JOIN managed_commercial_snapshots snapshot ON snapshot.id=e.snapshot_id
+  JOIN return_requests request ON request.order_item_id=snapshot.order_item_id JOIN refunds refund ON refund.return_request_id=request.id
+  WHERE e.seller_id=c.seller_id AND refund.id=c.refund_id AND (EXISTS(SELECT 1 FROM managed_payout_allocations a WHERE a.payout_id=p.id AND a.entitlement_id=e.id)
+   OR EXISTS(SELECT 1 FROM managed_payout_entries pe JOIN managed_settlement_entries x ON x.id=pe.settlement_entry_id WHERE pe.payout_id=p.id AND x.entitlement_id=e.id))) AND p.status IN('prepared','scheduled','approved','failed','rejected')
+  AND p.paid_at IS NULL AND p.provider_reference IS NULL
+
+  AND (p.status<>'failed' OR EXISTS(SELECT 1 FROM payout_transfer_packets t WHERE t.managed_payout_id=p.id AND t.state='failed'))
+  AND NOT EXISTS(SELECT 1 FROM payout_transfer_packets t WHERE t.managed_payout_id=p.id AND (
+  EXISTS(SELECT 1 FROM company_outgoing_bank_identities bank WHERE bank.packet_kind='payout' AND bank.packet_id=t.id)
+  OR NOT (t.state IN('prepared','approved','void') AND t.started_at IS NULL OR t.state='failed' AND
+   EXISTS(SELECT 1 FROM audit_logs event WHERE event.action='payout.transfer.event' AND event.subject_type='payout_transfer' AND event.subject_id=t.id
+    AND event.reason='outcome' AND json_extract(event.next_json,'$.input.outcome')='failed'
+    AND json_extract(event.next_json,'$.input.failureBasis')=t.failure_basis
+    AND (t.failure_basis IN('not_sent','no_debit') AND json_extract(event.next_json,'$.input.noDebitConfirmed')=1
+     OR t.failure_basis='debit_returned' AND json_extract(event.next_json,'$.input.returnedDebitConfirmed')=1 AND json_extract(event.next_json,'$.input.returnedAmountPaisa')=t.amount_paisa)))))
+  AND NOT EXISTS(SELECT 1 FROM seller_recovery_payout_retirements retired WHERE retired.payout_model='managed' AND retired.payout_id=p.id)) original
+ WHERE original.id=NEW.payout_id AND original.status=NEW.original_status AND original.amountPaisa=NEW.original_amount_paisa AND original.destination=NEW.original_destination AND original.updatedAt=NEW.original_updated_at) OR NEW.payout_model='fixed' AND EXISTS(SELECT 1 FROM (SELECT p.id,p.status,p.amount_paisa AS amountPaisa,p.destination_reference AS destination,p.updated_at AS updatedAt
+  FROM managed_supplier_payments p JOIN managed_supplier_obligations obligation ON obligation.id=p.obligation_id JOIN seller_recovery_cases c ON c.seller_id=obligation.seller_id AND c.payout_model='fixed'
+  WHERE c.id=NEW.case_id AND EXISTS(SELECT 1 FROM managed_supplier_adjustments a WHERE a.id=c.supplier_adjustment_id AND a.obligation_id=p.obligation_id) AND p.status IN('prepared','scheduled','approved','failed','cancelled')
+  AND p.paid_at IS NULL
+
+  AND (p.status<>'failed' OR EXISTS(SELECT 1 FROM payout_transfer_packets t WHERE t.supplier_payment_id=p.id AND t.state='failed'))
+  AND NOT EXISTS(SELECT 1 FROM payout_transfer_packets t WHERE t.supplier_payment_id=p.id AND (
+  EXISTS(SELECT 1 FROM company_outgoing_bank_identities bank WHERE bank.packet_kind='payout' AND bank.packet_id=t.id)
+  OR NOT (t.state IN('prepared','approved','void') AND t.started_at IS NULL OR t.state='failed' AND
+   EXISTS(SELECT 1 FROM audit_logs event WHERE event.action='payout.transfer.event' AND event.subject_type='payout_transfer' AND event.subject_id=t.id
+    AND event.reason='outcome' AND json_extract(event.next_json,'$.input.outcome')='failed'
+    AND json_extract(event.next_json,'$.input.failureBasis')=t.failure_basis
+    AND (t.failure_basis IN('not_sent','no_debit') AND json_extract(event.next_json,'$.input.noDebitConfirmed')=1
+     OR t.failure_basis='debit_returned' AND json_extract(event.next_json,'$.input.returnedDebitConfirmed')=1 AND json_extract(event.next_json,'$.input.returnedAmountPaisa')=t.amount_paisa)))))
+  AND NOT EXISTS(SELECT 1 FROM seller_recovery_payout_retirements retired WHERE retired.payout_model='fixed' AND retired.payout_id=p.id)) original
+ WHERE original.id=NEW.payout_id AND original.status=NEW.original_status AND original.amountPaisa=NEW.original_amount_paisa AND original.destination=NEW.original_destination AND original.updatedAt=NEW.original_updated_at)))
+BEGIN SELECT RAISE(ABORT,'recovery_retirement_original_unsent_proof_required'); END;
+--> statement-breakpoint
+DROP TRIGGER recovery_partial_current;
+--> statement-breakpoint
+CREATE TRIGGER recovery_partial_current BEFORE INSERT ON seller_recovery_partial_sources
+WHEN NOT EXISTS(SELECT 1 FROM seller_recovery_cases c JOIN seller_profiles seller ON seller.id=c.seller_id
+ JOIN users actor ON actor.id=NEW.actor_id JOIN user_roles role ON role.user_id=actor.id AND HEX(role.role)=HEX('super_admin') AND HEX(role.user_id)=HEX(actor.id)
+ WHERE c.id=NEW.case_id AND c.revision=NEW.case_revision AND c.seller_id=NEW.seller_id AND c.refund_id=NEW.refund_id AND c.payout_model IN('registered','managed')
+ AND HEX(actor.status)=HEX('active') AND HEX(actor.id)=HEX(NEW.actor_id)
+ AND c.confirmed_paisa=0 AND c.approved_cap_paisa=0 AND c.historical_recovered_paisa=0 AND c.absorbed_paisa=0 AND c.restored_paisa=0
+ AND NOT EXISTS(SELECT 1 FROM seller_recovery_unpaid_sources x WHERE x.case_id=c.id)
+ AND NOT EXISTS(SELECT 1 FROM seller_recovery_allocations x WHERE x.case_id=c.id)
+ AND NOT EXISTS(SELECT 1 FROM seller_recovery_historical_attributions x WHERE x.case_id=c.id)
+ AND NOT EXISTS(SELECT 1 FROM seller_recovery_liability_corrections x WHERE x.case_id=c.id)
+ AND NOT EXISTS(SELECT 1 FROM seller_recovery_source_reviews x WHERE x.case_id=c.id))
+BEGIN SELECT RAISE(ABORT,'recovery_partial_current_source_required'); END;
+--> statement-breakpoint
+DROP TRIGGER recovery_company_deduction_source;
+--> statement-breakpoint
+CREATE TRIGGER recovery_company_deduction_source BEFORE INSERT ON seller_recovery_company_deductions
+WHEN NOT EXISTS(SELECT 1 FROM seller_recovery_cases c JOIN refunds r ON r.id=c.refund_id JOIN seller_profiles seller ON seller.id=c.seller_id JOIN users actor ON actor.id=NEW.actor_id JOIN user_roles role ON role.user_id=actor.id AND HEX(role.role)=HEX('super_admin') AND HEX(role.user_id)=HEX(actor.id)
+ WHERE c.id=NEW.case_id AND c.revision=NEW.case_revision AND c.seller_id=NEW.seller_id AND c.refund_id=NEW.refund_id AND c.confirmed_paisa=0 AND c.approved_cap_paisa=0 AND c.historical_recovered_paisa=0 AND c.absorbed_paisa=0 AND c.restored_paisa=0 AND r.status='paid'
+ AND HEX(actor.status)=HEX('active') AND HEX(actor.id)=HEX(NEW.actor_id)
+ AND EXISTS(SELECT 1 FROM refund_cost_allocations cost WHERE cost.refund_id=r.id) AND NOT EXISTS(SELECT 1 FROM refund_cost_allocations cost WHERE cost.refund_id=r.id AND cost.party='seller' AND cost.seller_id=c.seller_id AND cost.amount_paisa>0)
+ AND NOT EXISTS(SELECT 1 FROM seller_recovery_allocations a WHERE a.case_id=c.id) AND NOT EXISTS(SELECT 1 FROM seller_recovery_historical_attributions h WHERE h.case_id=c.id) AND NOT EXISTS(SELECT 1 FROM seller_recovery_source_reviews review WHERE review.case_id=c.id)
+ AND (c.payout_model='registered' AND NEW.kind='registered_refund_group' AND EXISTS(SELECT 1 FROM (SELECT * FROM (
+  SELECT 'registered_refund_group' AS kind,p.id AS payoutId,NEW.refund_id AS scopeId,
+   -SUM(x.amount_paisa)-COALESCE((SELECT SUM(credit.amount_paisa)
+    FROM payout_entries included JOIN seller_ledger_entries credit ON credit.id=included.ledger_entry_id
+    WHERE included.payout_id=p.id AND included.released_at IS NULL AND credit.seller_id=p.seller_id
+     AND (credit.type='recovery_source_compensation' AND credit.refund_id=NEW.refund_id OR EXISTS(SELECT 1 FROM seller_recovery_cases c WHERE c.refund_id=NEW.refund_id AND (
+      EXISTS(SELECT 1 FROM seller_recovery_allocations a WHERE a.case_id=c.id AND a.registered_credit_id=credit.id)
+      OR EXISTS(SELECT 1 FROM seller_recovery_reductions a WHERE a.case_id=c.id AND a.registered_credit_id=credit.id)
+      OR EXISTS(SELECT 1 FROM seller_recovery_liability_corrections a WHERE a.case_id=c.id AND a.registered_credit_id=credit.id))))),0) AS capacityPaisa,
+   ((SELECT COUNT(*) FROM payout_transfer_packets t
+  JOIN company_outgoing_bank_identities bank ON bank.packet_kind='payout' AND bank.packet_id=t.id
+   AND bank.identity_hash=t.transaction_identity_hash AND bank.amount_paisa=t.amount_paisa
+   AND bank.account_version_id=t.account_version_id
+  WHERE t.registered_payout_id=p.id AND t.payout_model='registered' AND t.seller_id=p.seller_id
+   AND t.state='paid' AND t.amount_paisa=p.amount_paisa)=1
+    AND (SELECT SUM(entry.amount_paisa) FROM payout_entries included JOIN seller_ledger_entries entry ON entry.id=included.ledger_entry_id
+      WHERE included.payout_id=p.id AND included.released_at IS NULL AND entry.type<>'payout')=p.amount_paisa
+    AND (SELECT COUNT(*) FROM payout_entries included JOIN seller_ledger_entries entry ON entry.id=included.ledger_entry_id
+      WHERE included.payout_id=p.id AND included.released_at IS NULL AND entry.type='payout')=1
+    AND EXISTS(SELECT 1 FROM payout_entries included JOIN seller_ledger_entries entry ON entry.id=included.ledger_entry_id
+      WHERE included.payout_id=p.id AND included.released_at IS NULL AND entry.type='payout' AND entry.payout_id=p.id AND entry.amount_paisa=-p.amount_paisa)
+    AND NOT EXISTS(SELECT 1 FROM payout_entries included JOIN seller_ledger_entries entry ON entry.id=included.ledger_entry_id
+      WHERE included.payout_id=p.id AND included.released_at IS NULL AND entry.seller_id<>p.seller_id)) AS nativeProof
+  FROM seller_ledger_entries x JOIN payout_entries pe ON pe.ledger_entry_id=x.id JOIN payouts p ON p.id=pe.payout_id
+  WHERE x.refund_id=NEW.refund_id AND x.seller_id=NEW.seller_id AND p.seller_id=NEW.seller_id
+   AND x.type IN('refund','commission_reversal') AND pe.released_at IS NULL AND p.status='paid'
+  GROUP BY p.id,p.seller_id,p.amount_paisa
+ ) historical_candidates WHERE capacityPaisa>0) native_source WHERE native_source.kind=NEW.kind AND native_source.payoutId=NEW.payout_id AND native_source.scopeId=NEW.scope_id AND native_source.capacityPaisa=NEW.native_deduction_paisa AND native_source.nativeProof=1) OR c.payout_model='managed' AND NEW.kind IN('managed_allocation','managed_legacy_group') AND EXISTS(SELECT 1 FROM (SELECT * FROM (
+  SELECT 'managed_allocation' AS kind,p.id AS payoutId,a.entitlement_id AS scopeId,-a.amount_paisa AS capacityPaisa,((SELECT COUNT(*) FROM payout_transfer_packets t
+  JOIN company_outgoing_bank_identities bank ON bank.packet_kind='payout' AND bank.packet_id=t.id
+   AND bank.identity_hash=t.transaction_identity_hash AND bank.amount_paisa=t.amount_paisa
+   AND bank.account_version_id=t.account_version_id
+  WHERE t.managed_payout_id=p.id AND t.payout_model='managed' AND t.seller_id=p.seller_id
+   AND t.state='paid' AND t.amount_paisa=p.amount_paisa)=1
+  AND COALESCE((SELECT SUM(a.amount_paisa) FROM managed_payout_allocations a WHERE a.payout_id=p.id AND a.disposition='paid'),0)
+   +COALESCE((SELECT SUM(entry.amount_paisa) FROM managed_payout_entries included JOIN managed_settlement_entries entry ON entry.id=included.settlement_entry_id
+    WHERE included.payout_id=p.id AND NOT EXISTS(SELECT 1 FROM managed_payout_allocations a WHERE a.payout_id=p.id AND a.entitlement_id=entry.entitlement_id AND a.disposition='paid')),0)=p.amount_paisa
+  AND NOT EXISTS(SELECT 1 FROM managed_payout_allocations a JOIN managed_entitlements e ON e.id=a.entitlement_id
+    WHERE a.payout_id=p.id AND a.disposition='paid' AND e.seller_id<>p.seller_id)
+  AND NOT EXISTS(SELECT 1 FROM managed_payout_entries included JOIN managed_settlement_entries entry ON entry.id=included.settlement_entry_id
+    JOIN managed_entitlements e ON e.id=entry.entitlement_id WHERE included.payout_id=p.id AND e.seller_id<>p.seller_id)) AS nativeProof
+  FROM managed_payout_allocations a JOIN managed_payouts p ON p.id=a.payout_id
+  WHERE a.amount_paisa<0 AND a.disposition='paid' AND p.status='paid' AND p.seller_id=NEW.seller_id
+   AND EXISTS(SELECT 1 FROM managed_settlement_entries x WHERE x.entitlement_id=a.entitlement_id AND x.refund_id=NEW.refund_id AND x.amount_paisa<0 AND x.created_at<=p.created_at)
+  UNION ALL
+  SELECT 'managed_legacy_group' AS kind,p.id AS payoutId,NEW.refund_id AS scopeId,-SUM(x.amount_paisa) AS capacityPaisa,((SELECT COUNT(*) FROM payout_transfer_packets t
+  JOIN company_outgoing_bank_identities bank ON bank.packet_kind='payout' AND bank.packet_id=t.id
+   AND bank.identity_hash=t.transaction_identity_hash AND bank.amount_paisa=t.amount_paisa
+   AND bank.account_version_id=t.account_version_id
+  WHERE t.managed_payout_id=p.id AND t.payout_model='managed' AND t.seller_id=p.seller_id
+   AND t.state='paid' AND t.amount_paisa=p.amount_paisa)=1
+  AND COALESCE((SELECT SUM(a.amount_paisa) FROM managed_payout_allocations a WHERE a.payout_id=p.id AND a.disposition='paid'),0)
+   +COALESCE((SELECT SUM(entry.amount_paisa) FROM managed_payout_entries included JOIN managed_settlement_entries entry ON entry.id=included.settlement_entry_id
+    WHERE included.payout_id=p.id AND NOT EXISTS(SELECT 1 FROM managed_payout_allocations a WHERE a.payout_id=p.id AND a.entitlement_id=entry.entitlement_id AND a.disposition='paid')),0)=p.amount_paisa
+  AND NOT EXISTS(SELECT 1 FROM managed_payout_allocations a JOIN managed_entitlements e ON e.id=a.entitlement_id
+    WHERE a.payout_id=p.id AND a.disposition='paid' AND e.seller_id<>p.seller_id)
+  AND NOT EXISTS(SELECT 1 FROM managed_payout_entries included JOIN managed_settlement_entries entry ON entry.id=included.settlement_entry_id
+    JOIN managed_entitlements e ON e.id=entry.entitlement_id WHERE included.payout_id=p.id AND e.seller_id<>p.seller_id)) AS nativeProof
+  FROM managed_payout_entries pe JOIN managed_settlement_entries x ON x.id=pe.settlement_entry_id JOIN managed_payouts p ON p.id=pe.payout_id
+  WHERE x.refund_id=NEW.refund_id AND p.seller_id=NEW.seller_id AND p.status='paid'
+   AND NOT EXISTS(SELECT 1 FROM managed_payout_allocations a WHERE a.payout_id=p.id AND a.entitlement_id=x.entitlement_id AND a.disposition='paid')
+  GROUP BY p.id,p.seller_id,p.amount_paisa
+ ) historical_candidates WHERE capacityPaisa>0) native_source WHERE native_source.kind=NEW.kind AND native_source.payoutId=NEW.payout_id AND native_source.scopeId=NEW.scope_id AND native_source.capacityPaisa=NEW.native_deduction_paisa AND native_source.nativeProof=1))
+ AND NEW.amount_paisa<=CASE WHEN c.payout_model='registered' THEN COALESCE((SELECT -SUM(x.amount_paisa) FROM seller_ledger_entries x WHERE x.seller_id=c.seller_id AND x.refund_id=c.refund_id AND x.type='refund'),0) ELSE COALESCE((SELECT -SUM(x.amount_paisa) FROM managed_settlement_entries x JOIN managed_entitlements e ON e.id=x.entitlement_id WHERE e.seller_id=c.seller_id AND x.refund_id=c.refund_id AND (x.type='refund_adjustment' OR x.type='dispute_adjustment' AND x.reason_code='refund_responsibility')),0) END-COALESCE((SELECT SUM(h.amount_paisa) FROM seller_recovery_company_deductions h WHERE h.case_id=c.id),0)
+ AND NEW.amount_paisa<=COALESCE(json_extract(NEW.source_json,'$.historicalCandidatePaisa'),0)-COALESCE((SELECT SUM(h.amount_paisa) FROM seller_recovery_company_deductions h WHERE h.case_id=c.id),0))
+BEGIN SELECT RAISE(ABORT,'recovery_company_original_deduction_required'); END;
+--> statement-breakpoint
+DROP TRIGGER recovery_unpaid_correction_source;
+--> statement-breakpoint
+CREATE TRIGGER recovery_unpaid_correction_source BEFORE INSERT ON seller_recovery_unpaid_corrections
+WHEN NOT EXISTS(SELECT 1 FROM seller_recovery_cases c JOIN seller_profiles s ON s.id=c.seller_id
+ JOIN users actor ON actor.id=NEW.actor_id JOIN user_roles role ON role.user_id=actor.id AND HEX(role.role)=HEX('super_admin') AND HEX(role.user_id)=HEX(actor.id)
+ WHERE c.id=NEW.case_id AND c.revision=NEW.case_revision AND c.blocker IS NULL AND c.confirmed_paisa=0 AND c.exposure_paisa=0
+ AND c.approved_cap_paisa=0 AND c.absorbed_paisa=0 AND c.historical_recovered_paisa=0 AND c.disputed_paisa=0 AND (c.restored_paisa=COALESCE((SELECT SUM(x.amount_paisa) FROM seller_recovery_carrier_unpaid_reviews x WHERE x.case_id=c.id),0) AND c.liability_reduced_paisa=0 OR (EXISTS(SELECT 1 FROM seller_recovery_partial_sources partial WHERE partial.case_id=c.id AND c.liability_reduced_paisa=partial.native_charge_paisa-partial.amount_paisa
+   AND c.restored_paisa=COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))) FROM seller_recovery_allocations a WHERE a.case_id=c.id),0)) OR (c.payout_model='fixed'
+  AND c.liability_reduced_paisa=(SELECT amount_paisa FROM managed_supplier_adjustments WHERE id=c.supplier_adjustment_id)-NEW.original_charge_paisa
+  AND c.restored_paisa=COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))) FROM seller_recovery_allocations a WHERE a.case_id=c.id),0))))
+ AND HEX(actor.status)=HEX('active') AND HEX(actor.id)=HEX(NEW.actor_id)
+ AND (NOT EXISTS(SELECT 1 FROM seller_recovery_allocations a WHERE a.case_id=c.id AND NOT EXISTS(SELECT 1 FROM seller_recovery_carrier_unpaid_reviews review WHERE review.allocation_id=a.id AND review.case_id=a.case_id AND review.amount_paisa=a.amount_paisa AND a.method='carrier')) OR (EXISTS(SELECT 1 FROM seller_recovery_partial_sources partial WHERE partial.case_id=c.id AND c.liability_reduced_paisa=partial.native_charge_paisa-partial.amount_paisa
+   AND c.restored_paisa=COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))) FROM seller_recovery_allocations a WHERE a.case_id=c.id),0)) OR (c.payout_model='fixed'
+  AND c.liability_reduced_paisa=(SELECT amount_paisa FROM managed_supplier_adjustments WHERE id=c.supplier_adjustment_id)-NEW.original_charge_paisa
+  AND c.restored_paisa=COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))) FROM seller_recovery_allocations a WHERE a.case_id=c.id),0))))
+ AND NOT EXISTS(SELECT 1 FROM seller_recovery_historical_attributions h WHERE h.case_id=c.id)
+ AND (NOT EXISTS(SELECT 1 FROM seller_recovery_liability_corrections x WHERE x.case_id=c.id) OR (EXISTS(SELECT 1 FROM seller_recovery_partial_sources partial WHERE partial.case_id=c.id AND c.liability_reduced_paisa=partial.native_charge_paisa-partial.amount_paisa
+   AND c.restored_paisa=COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))) FROM seller_recovery_allocations a WHERE a.case_id=c.id),0)) OR (c.payout_model='fixed'
+  AND c.liability_reduced_paisa=(SELECT amount_paisa FROM managed_supplier_adjustments WHERE id=c.supplier_adjustment_id)-NEW.original_charge_paisa
+  AND c.restored_paisa=COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))) FROM seller_recovery_allocations a WHERE a.case_id=c.id),0))))
+ AND NOT EXISTS(SELECT 1 FROM seller_recovery_allocations a JOIN company_money_receipts receipt ON receipt.id=a.receipt_id WHERE a.case_id=c.id
+    AND (NOT (receipt.status IN('verified','reversed') AND NOT EXISTS(SELECT 1 FROM company_receipt_reversals bank_reversal WHERE bank_reversal.receipt_id=receipt.id
+  AND NOT EXISTS(SELECT 1 FROM seller_recovery_receipt_reversal_reviews disposition WHERE disposition.reversal_id=bank_reversal.id AND disposition.receipt_id=bank_reversal.receipt_id AND disposition.amount_paisa=bank_reversal.amount_minor AND disposition.state='completed'))))) AND NEW.previous_restored_paisa=COALESCE((SELECT SUM(x.amount_paisa) FROM seller_recovery_unpaid_corrections x WHERE x.case_id=c.id),0))
+BEGIN SELECT RAISE(ABORT,'recovery_unpaid_correction_current_source_required'); END;
+--> statement-breakpoint
+DROP TRIGGER recovery_carrier_current_source;
+--> statement-breakpoint
+CREATE TRIGGER recovery_carrier_current_source BEFORE INSERT ON seller_recovery_carrier_reviews
+WHEN NOT EXISTS(SELECT 1 FROM seller_recovery_cases c JOIN seller_profiles seller ON seller.id=c.seller_id JOIN users actor ON actor.id=NEW.actor_id JOIN user_roles role ON role.user_id=actor.id AND HEX(role.role)=HEX('super_admin') AND HEX(role.user_id)=HEX(actor.id)
+ JOIN company_money_receipts receipt ON receipt.id=NEW.receipt_id JOIN company_receipt_controls control ON control.receipt_id=receipt.id
+ WHERE c.id=NEW.case_id AND c.revision=NEW.case_revision AND c.blocker IS NULL AND c.confirmed_paisa>0 AND c.exposure_paisa=c.confirmed_paisa
+ AND HEX(actor.status)=HEX('active') AND HEX(actor.id)=HEX(NEW.actor_id)
+ AND receipt.kind='bank_credit' AND receipt.status='verified' AND receipt.currency='NPR' AND control.revision=NEW.receipt_revision
+ AND receipt.payer_user_id IS NULL
+ AND NOT EXISTS(SELECT 1 FROM company_receipt_conflicts conflict WHERE conflict.receipt_id=receipt.id AND conflict.user_id=actor.id)
+ AND NOT EXISTS(SELECT 1 FROM company_receipt_reversals bank_reversal WHERE bank_reversal.receipt_id=receipt.id
+  AND NOT EXISTS(SELECT 1 FROM seller_recovery_receipt_reversal_reviews disposition WHERE disposition.reversal_id=bank_reversal.id AND disposition.receipt_id=bank_reversal.receipt_id AND disposition.amount_paisa=bank_reversal.amount_minor AND disposition.state='completed'))
+ AND NOT EXISTS(SELECT 1 FROM seller_recovery_allocations a JOIN company_money_receipts r ON r.id=a.receipt_id WHERE a.case_id=c.id AND (NOT (r.status IN('verified','reversed') AND NOT EXISTS(SELECT 1 FROM company_receipt_reversals bank_reversal WHERE bank_reversal.receipt_id=r.id
+  AND NOT EXISTS(SELECT 1 FROM seller_recovery_receipt_reversal_reviews disposition WHERE disposition.reversal_id=bank_reversal.id AND disposition.receipt_id=bank_reversal.receipt_id AND disposition.amount_paisa=bank_reversal.amount_minor AND disposition.state='completed')))))
+ AND NEW.amount_paisa<=c.confirmed_paisa-c.absorbed_paisa-COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))-COALESCE((SELECT SUM(restored.amount_paisa) FROM seller_recovery_all_restorations restored WHERE restored.allocation_id=a.id),0)) FROM seller_recovery_allocations a WHERE a.case_id=c.id AND a.method='carrier'),0)
+ AND NEW.restored_paisa=MAX(0,c.historical_recovered_paisa+COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))) FROM seller_recovery_allocations a WHERE a.case_id=c.id),0)-c.restored_paisa+NEW.amount_paisa-c.confirmed_paisa+c.absorbed_paisa)
+ AND NEW.resolved_disputed_paisa<=c.disputed_paisa
+ AND c.disputed_paisa-NEW.resolved_disputed_paisa<=c.confirmed_paisa-c.absorbed_paisa-(c.historical_recovered_paisa+COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))) FROM seller_recovery_allocations a WHERE a.case_id=c.id),0)-c.restored_paisa+NEW.amount_paisa-NEW.restored_paisa))
+BEGIN SELECT RAISE(ABORT,'recovery_carrier_current_source_required'); END;
+--> statement-breakpoint
+DROP TRIGGER recovery_payout_return_current;
+--> statement-breakpoint
+CREATE TRIGGER recovery_payout_return_current BEFORE INSERT ON seller_recovery_payout_return_reviews
+WHEN NOT EXISTS(SELECT 1 FROM seller_recovery_cases c JOIN seller_profiles seller ON seller.id=c.seller_id JOIN users actor ON actor.id=NEW.actor_id JOIN user_roles role ON role.user_id=actor.id AND HEX(role.role)=HEX('super_admin') AND HEX(role.user_id)=HEX(actor.id)
+ JOIN company_money_receipts receipt ON receipt.id=NEW.receipt_id JOIN company_receipt_controls control ON control.receipt_id=receipt.id
+ WHERE c.id=NEW.case_id AND c.revision=NEW.case_revision AND c.blocker IS NULL AND c.confirmed_paisa>=0 AND c.payout_model=NEW.payout_model AND c.exposure_paisa=c.confirmed_paisa
+ AND HEX(actor.status)=HEX('active') AND HEX(actor.id)=HEX(NEW.actor_id)
+ AND receipt.kind='bank_credit' AND receipt.status='verified' AND receipt.currency='NPR' AND control.revision=NEW.receipt_revision
+ AND (receipt.payer_user_id IS NULL OR receipt.payer_user_id=seller.user_id)
+ AND ((HEX(receipt.payer_user_id)=HEX(actor.id) AND HEX(seller.user_id)=HEX(actor.id)) OR NOT EXISTS(SELECT 1 FROM company_receipt_conflicts conflict WHERE conflict.receipt_id=receipt.id AND conflict.user_id=actor.id))
+ AND NOT EXISTS(SELECT 1 FROM company_receipt_reversals bank_reversal WHERE bank_reversal.receipt_id=receipt.id
+  AND NOT EXISTS(SELECT 1 FROM seller_recovery_receipt_reversal_reviews disposition WHERE disposition.reversal_id=bank_reversal.id AND disposition.receipt_id=bank_reversal.receipt_id AND disposition.amount_paisa=bank_reversal.amount_minor AND disposition.state='completed'))
+ AND NOT EXISTS(SELECT 1 FROM seller_recovery_allocations a JOIN company_money_receipts r ON r.id=a.receipt_id WHERE a.case_id=c.id AND (NOT (r.status IN('verified','reversed') AND NOT EXISTS(SELECT 1 FROM company_receipt_reversals bank_reversal WHERE bank_reversal.receipt_id=r.id
+  AND NOT EXISTS(SELECT 1 FROM seller_recovery_receipt_reversal_reviews disposition WHERE disposition.reversal_id=bank_reversal.id AND disposition.receipt_id=bank_reversal.receipt_id AND disposition.amount_paisa=bank_reversal.amount_minor AND disposition.state='completed')))))
+ AND c.historical_recovered_paisa+COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))) FROM seller_recovery_allocations a WHERE a.case_id=c.id),0)-c.restored_paisa>=COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))-COALESCE((SELECT SUM(restored.amount_paisa) FROM seller_recovery_all_restorations restored WHERE restored.allocation_id=a.id),0)) FROM seller_recovery_allocations a WHERE a.case_id=c.id AND a.method='carrier'),0) AND c.historical_recovered_paisa+COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))) FROM seller_recovery_allocations a WHERE a.case_id=c.id),0)-c.restored_paisa<=c.confirmed_paisa-c.absorbed_paisa
+ AND NEW.principal_excess_paisa=MAX(0,NEW.restored_paisa-(c.historical_recovered_paisa+COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))) FROM seller_recovery_allocations a WHERE a.case_id=c.id),0)-c.restored_paisa)+COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))-COALESCE((SELECT SUM(restored.amount_paisa) FROM seller_recovery_all_restorations restored WHERE restored.allocation_id=a.id),0)) FROM seller_recovery_allocations a WHERE a.case_id=c.id AND a.method='carrier'),0))
+ AND NEW.restored_paisa=MAX(0,c.historical_recovered_paisa+COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))) FROM seller_recovery_allocations a WHERE a.case_id=c.id),0)-c.restored_paisa+NEW.amount_paisa-c.confirmed_paisa+c.absorbed_paisa)
+ AND NEW.resolved_disputed_paisa<=c.disputed_paisa
+ AND c.disputed_paisa-NEW.resolved_disputed_paisa<=c.confirmed_paisa-c.absorbed_paisa-(c.historical_recovered_paisa+COALESCE((SELECT SUM((a.amount_paisa-COALESCE((SELECT reversed.amount_paisa FROM seller_recovery_reversed_allocations reversed WHERE reversed.allocation_id=a.id),0))) FROM seller_recovery_allocations a WHERE a.case_id=c.id),0)-c.restored_paisa+NEW.amount_paisa-NEW.restored_paisa))
+BEGIN SELECT RAISE(ABORT,'recovery_payout_return_current_source_required'); END;
+--> statement-breakpoint
+DROP TRIGGER recovery_carrier_unpaid_source;
+--> statement-breakpoint
+CREATE TRIGGER recovery_carrier_unpaid_source BEFORE INSERT ON seller_recovery_carrier_unpaid_reviews
+WHEN NOT EXISTS(SELECT 1 FROM seller_recovery_cases c JOIN seller_profiles seller ON seller.id=c.seller_id JOIN users actor ON actor.id=NEW.actor_id JOIN user_roles role ON role.user_id=actor.id AND HEX(role.role)=HEX('super_admin') AND HEX(role.user_id)=HEX(actor.id)
+ JOIN company_money_receipts receipt ON receipt.id=NEW.receipt_id JOIN company_receipt_controls control ON control.receipt_id=receipt.id
+ WHERE c.id=NEW.case_id AND c.revision=NEW.case_revision AND c.blocker IS NULL  AND c.exposure_paisa=c.confirmed_paisa
+ AND HEX(actor.status)=HEX('active') AND HEX(actor.id)=HEX(NEW.actor_id)
+ AND receipt.kind='bank_credit' AND receipt.status='verified' AND receipt.currency='NPR' AND control.revision=NEW.receipt_revision
+ AND receipt.payer_user_id IS NULL
+ AND NOT EXISTS(SELECT 1 FROM company_receipt_conflicts conflict WHERE conflict.receipt_id=receipt.id AND conflict.user_id=actor.id)
+ AND NOT EXISTS(SELECT 1 FROM company_receipt_reversals bank_reversal WHERE bank_reversal.receipt_id=receipt.id
+  AND NOT EXISTS(SELECT 1 FROM seller_recovery_receipt_reversal_reviews disposition WHERE disposition.reversal_id=bank_reversal.id AND disposition.receipt_id=bank_reversal.receipt_id AND disposition.amount_paisa=bank_reversal.amount_minor AND disposition.state='completed'))
+ AND NOT EXISTS(SELECT 1 FROM seller_recovery_allocations a JOIN company_money_receipts r ON r.id=a.receipt_id WHERE a.case_id=c.id AND (NOT (r.status IN('verified','reversed') AND NOT EXISTS(SELECT 1 FROM company_receipt_reversals bank_reversal WHERE bank_reversal.receipt_id=r.id
+  AND NOT EXISTS(SELECT 1 FROM seller_recovery_receipt_reversal_reviews disposition WHERE disposition.reversal_id=bank_reversal.id AND disposition.receipt_id=bank_reversal.receipt_id AND disposition.amount_paisa=bank_reversal.amount_minor AND disposition.state='completed')))))
+ )
+BEGIN SELECT RAISE(ABORT,'recovery_carrier_unpaid_current_source_required'); END;
+--> statement-breakpoint
 DROP TRIGGER recovery_calculation_current_reviewer;
 --> statement-breakpoint
 CREATE TRIGGER recovery_calculation_current_reviewer BEFORE INSERT ON seller_recovery_calculation_answers

@@ -1,3 +1,5 @@
+import {closePaidTestReturn} from './helpers/close-paid-test-return';
+import {checkPersonalRecovery} from './helpers/personal-recovery';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {unpaidCorrectionFixture} from './helpers/unpaid-correction-fixture';
@@ -36,6 +38,7 @@ for(const model of ['registered','managed','fixed'] as const)void test(`${model}
   const accountVersionId='sources'in f?f.sources.accountVersionId:'payoutSources'in f?f.payoutSources.accountVersionId:f.accountVersionId;
   const funding=await getRefundFundingAvailability(f.db,accountVersionId);
   await recordRefundFundingStatement(f.db,f.ctx('unpaid-correction-payout-funds',String(funding.revision)),{accountVersionId,statementIdentity:'FICTIONAL-UNPAID-CORRECTION-CAPITAL',asOf:Date.now(),cashPaisa:250000,restrictedPaisa:50000,evidenceReference:'FICTIONAL-UNPAID-CORRECTION-FUNDS',restrictionsReference:'FICTIONAL-UNPAID-CORRECTION-RESERVES',availableFundsConfirmed:true,reason:'Independently verify fictional company funds before paying the restored original balance.'});
+ if(!('recordId'in f)&&!('context'in f))await closePaidTestReturn(f,'unpaid-correction');
   const payoutId='recordId'in f?await prepareFixedSupplierPayment(f.db,{recordId:f.recordId,actorId:'reviewer',destinationReference:f.sources.beneficiaryReference,requestId:'unpaid-correction-payout',now:Date.now(),environment:f.environment!}):'context'in f?await prepareManagedPayout(f.db,{...f.context,requestId:'unpaid-correction-payout'}):(await prepareSellerPayout(f.db,{sellerId:current.source.sellerId,actorId:'reviewer',actorRole:'super_admin',note:'Prepare the remaining original and restored unpaid earnings.',requestId:'unpaid-correction-payout',now:Date.now()})).id;
   const env=f.environment?{environment:f.environment}:{};
   const packet=await transfers.preparePayoutTransfer(f.db,f.ctx('unpaid-correction-packet'),{model,payoutId,accountVersionId,...env,reason:'Prepare the original payable entitlement including its independently corrected unpaid charge.'});
@@ -51,8 +54,7 @@ for(const model of ['registered','managed','fixed'] as const)void test(`${model}
 void test('unpaid correction and its saved outcome require current independent Super Admin authority',async()=>{
  const f=await unpaidCorrectionFixture('registered');try{
   const body={sourceFormId:'system.recovery-finance',action:'correct_unpaid',requestId:'unpaid-correction-protected',expectedRevision:String(f.review.case.revision),input:{caseId:f.caseId,newUnpaidResponsibilityPaisa:0,reviewDigest:f.review.reviewDigest,evidenceReference:'FICTIONAL-PRIVATE-UNPAID-AUTHORITY',reason:'Independently review original evidence before restoring the charge already taken from unpaid earnings.',publicMessage:'The original unpaid charge is restored to your payable balance.'}};
-  f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(f.review.source.ownerId);
-  await assert.rejects(runRecoveryCommand(f.db,f.review.source.ownerId,body,'staff'),/personal|independent/i);
+  await checkPersonalRecovery(f.sqlite,f.review.source.ownerId,body);
   const result=await runRecoveryCommand(f.db,'reviewer',body,'staff');
   assert.deepEqual(await recoverRecoveryCommand(f.db,'reviewer',body.requestId,'staff'),result);
   f.sqlite.prepare("DELETE FROM user_roles WHERE user_id='reviewer' AND role='super_admin'").run();

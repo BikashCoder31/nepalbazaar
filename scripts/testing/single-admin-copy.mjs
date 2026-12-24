@@ -9,6 +9,13 @@ const base=`
 CREATE TABLE users (id VARCHAR(191) PRIMARY KEY,status VARCHAR(20));
 CREATE TABLE user_roles (user_id VARCHAR(191),role VARCHAR(20));
 CREATE TABLE products (id VARCHAR(191) PRIMARY KEY,seller_id VARCHAR(40),status VARCHAR(40));
+CREATE TABLE seller_recovery_payout_retirements(actor_id TEXT,case_id TEXT,case_revision TEXT,original_amount_paisa TEXT,original_destination TEXT,original_status TEXT,original_updated_at TEXT,payout_id TEXT,payout_model TEXT,seller_id TEXT);
+CREATE TABLE seller_recovery_partial_sources(actor_id TEXT,case_id TEXT,case_revision TEXT,refund_id TEXT,seller_id TEXT);
+CREATE TABLE seller_recovery_company_deductions(actor_id TEXT,amount_paisa TEXT,case_id TEXT,case_revision TEXT,kind TEXT,native_deduction_paisa TEXT,payout_id TEXT,refund_id TEXT,scope_id TEXT,seller_id TEXT,source_json TEXT);
+CREATE TABLE seller_recovery_unpaid_corrections(actor_id TEXT,case_id TEXT,case_revision TEXT,original_charge_paisa TEXT,previous_restored_paisa TEXT);
+CREATE TABLE seller_recovery_carrier_reviews(actor_id TEXT,amount_paisa TEXT,case_id TEXT,case_revision TEXT,receipt_id TEXT,receipt_revision TEXT,resolved_disputed_paisa TEXT,restored_paisa TEXT);
+CREATE TABLE seller_recovery_payout_return_reviews(actor_id TEXT,amount_paisa TEXT,case_id TEXT,case_revision TEXT,payout_model TEXT,principal_excess_paisa TEXT,receipt_id TEXT,receipt_revision TEXT,resolved_disputed_paisa TEXT,restored_paisa TEXT);
+CREATE TABLE seller_recovery_carrier_unpaid_reviews(actor_id TEXT,case_id TEXT,case_revision TEXT,receipt_id TEXT,receipt_revision TEXT);
 CREATE TABLE seller_recovery_cases(id VARCHAR(40),seller_id VARCHAR(40),revision INT);
 CREATE TABLE seller_recovery_calculation_reviews(id VARCHAR(40),case_id VARCHAR(40));
 CREATE TABLE seller_recovery_calculation_answers(review_id VARCHAR(40),case_id VARCHAR(40),case_revision INT,actor_id VARCHAR(40));
@@ -57,7 +64,7 @@ VALUES ('proposal','s','p',3,120,'proposed','not_received','not_inspected','not_
 INSERT INTO seller_route_transition_applications
 (id,seller_id,from_route,to_route,status,legal_name,registration_authority,registration_number,tax_mode,tax_registration_number,evidence_references_json,agreement_version,agreement_language,agreement_accepted_at,requested_by,request_id,version,created_at,updated_at)
 VALUES ('change-one','s','managed_maker','registered_seller','submitted','Test Shop','Test office','1','PAN','111111111','[]','a','en',1,'one','r2',1,1,1);`;
-const tables=['seller_recovery_cases','seller_recovery_calculation_reviews','seller_recovery_calculation_answers','product_publication_links','product_intake_drafts','product_publication_heads','product_availability_states','product_availability_events','payouts','managed_payouts','payout_entries','seller_ledger_entries','managed_supplier_payments','managed_supplier_obligations','orders','return_requests','refunds','staff_permission_profiles','order_items','refund_obligations','outgoing_payment_packets','managed_supply_records','seller_route_transition_applications','seller_profiles','products','users','user_roles','payout_transfer_packets','managed_payout_allocations'];
+const tables=['seller_recovery_payout_retirements','seller_recovery_partial_sources','seller_recovery_company_deductions','seller_recovery_unpaid_corrections','seller_recovery_carrier_reviews','seller_recovery_payout_return_reviews','seller_recovery_carrier_unpaid_reviews','seller_recovery_cases','seller_recovery_calculation_reviews','seller_recovery_calculation_answers','product_publication_links','product_intake_drafts','product_publication_heads','product_availability_states','product_availability_events','payouts','managed_payouts','payout_entries','seller_ledger_entries','managed_supplier_payments','managed_supplier_obligations','orders','return_requests','refunds','staff_permission_profiles','order_items','refund_obligations','outgoing_payment_packets','managed_supply_records','seller_route_transition_applications','seller_profiles','products','users','user_roles','payout_transfer_packets','managed_payout_allocations'];
 const decide="UPDATE managed_supply_records SET decided_by=created_by WHERE id='proposal';";
 const review="UPDATE seller_route_transition_applications SET reviewed_by=requested_by WHERE id='change-one';";
 const sha=rows=>createHash('sha256').update(JSON.stringify(rows)).digest('hex');

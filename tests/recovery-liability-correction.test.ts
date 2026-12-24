@@ -1,3 +1,4 @@
+import {closePaidTestReturn} from './helpers/close-paid-test-return';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {recoveryLiabilityCorrection} from '../lib/payments/recovery-liability-correction';
@@ -82,6 +83,7 @@ void test('an original responsibility correction restores overcollection without
  assert.equal((await f.db.prepare('SELECT ('+m.registeredRecoveryEarningsSql()+') AS amount').bind('registered',Date.now()).first<{amount:number}>())!.amount,0);
  assert.equal((await (await import('../lib/payments/recovery-disputes')).pendingRecoveryDisputes(f.db,f.recoveryId))[0].remainingPaisa,10000);
  assert.ok(await f.db.prepare('SELECT 1 WHERE '+recoveryPayoutReadySql("s.id",'registered').replaceAll('s.id',"'registered'")).first(),'A dispute about already-collected money cannot withhold an independently approved restoration.');
+ await closePaidTestReturn(f,'liability-refund');
  const payout=await prepareSellerPayout(f.db,{sellerId:'registered',actorId:'reviewer',actorRole:'super_admin',requestId:'approved-restoration-payout',note:'Prepare only the native restored entitlement while the other already-collected portion stays under review.',now:Date.now()});
  assert.equal(f.sqlite.prepare('SELECT amount_paisa FROM payouts WHERE id=?').get(payout.id)!.amount_paisa,10000);
  }finally{f.dispose();}
@@ -154,6 +156,7 @@ void test('correcting already netted earnings restores the native payout once wi
  assert.equal(after.case.restoredPaisa,50000);assert.equal(after.position.recoveredPaisa,0);
  assert.equal(f.sqlite.prepare("SELECT SUM(amount_paisa) n FROM seller_ledger_entries WHERE seller_id='registered'").get()!.n,50000);
  assert.equal((await f.db.prepare('SELECT ('+m.registeredRecoveryEarningsSql()+') amount').bind('registered',Date.now()+1000).first<{amount:number}>())!.amount,0);
+ await closePaidTestReturn(f,'liability-refund');
  const payout=await prepareSellerPayout(f.db,{sellerId:'registered',actorId:'reviewer',actorRole:'super_admin',requestId:'restored-earned-payout',note:'Prepare the single restored native entitlement after responsibility was overturned.',now:Date.now()});
  assert.equal(f.sqlite.prepare('SELECT amount_paisa FROM payouts WHERE id=?').get(payout.id)!.amount_paisa,50000);
  }finally{f.dispose();}
