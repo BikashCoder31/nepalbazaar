@@ -310,7 +310,7 @@ void test('mounted financial staff forms retain opaque attempt IDs after uncerta
       const confirm = form.getByRole('button',{name:'Mark parcel as delivered',exact:true});
       assert.equal(await confirm.count(),1);
       await form.getByLabel('Staff context').fill('Fictional courier check.');
-      const prior=bodies[2].length;
+      const prior:number=bodies[2].length;
       await confirm.click();
       assert.equal(bodies[2].length,prior,'Cannot mark delivered without a note');
       await form.getByLabel('Delivery note').fill('The test courier confirmed that the customer received this parcel.');
