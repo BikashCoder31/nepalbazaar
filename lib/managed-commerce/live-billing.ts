@@ -154,7 +154,8 @@ export async function prepareLiveManagedInvoiceStatements(db:D1Database,input:{o
   const cleared=scope?JSON.parse(scope.issuerSnapshotJson) as ManagedLiveIssuer:null;
   const identity=scope&&cleared?{financialScopeId:scope.id,issuerModel:scope.issuerModel,issuerScopeDigest:scope.issuerScopeDigest,
     issuer:{...cleared,reference:scope.companyEntityReference,kind:'company',pan:cleared.taxRegistrationNumber}}
-   :{issuerModel:'registered_shop_v1',issuer:group.snapshot.issuer};
+   :{issuerModel:'registered_shop_v1',issuer:group.snapshot.issuer,
+      sellerAgreementNote:['PAN','VAT','BOTH'].includes(group.snapshot.issuer.taxMode)?'v1':undefined};
   const snapshot=JSON.stringify({...group.snapshot,commercialValuePaisa,...identity,taxDocument:false,recordKind:'live',orderId:input.orderId});
 
   for(const line of lines){

@@ -79,6 +79,8 @@ void test('two-shop checkout numbers both shops once, freezes PAN, address and p
     assert.equal(document.group.deliveryPaisa,[17000,21000][index]);
     total+=document.group.totalPaisa;
     const html=renderToStaticMarkup(createElement(LiveManagedInvoiceDocumentView,{document}));
+    assert.equal(document.group.sellerAgreementNote,'v1');
+    assert.equal(html.split('* The seller is responsible for any tax on the goods.').length,2);
     assert.ok(html.includes('Invoice '+(index+1)+' of 2 for this order'));
     assert.ok(html.includes('PAN No. '+['123456789','987654321'][index]));
     assert.ok(html.includes('data-invoice-barcode="'+String(row.invoice_number)+'"'));
