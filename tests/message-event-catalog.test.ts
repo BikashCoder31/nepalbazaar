@@ -101,3 +101,12 @@ void test('a released referral reward queues both copies for its owner and captu
     f.dispose();
   }
 });
+
+void test('handling a returned parcel never announces a decision before a decision exists',async()=>{
+ const {caseMessageSubject,caseSubjects}=await import('../lib/operations/message-event-catalog');
+ assert.equal(caseMessageSubject('return_request','handling_receive'),'We received your returned item');
+ assert.equal(caseMessageSubject('return_request','handling_inspect'),'We are checking your returned item');
+ assert.equal(caseMessageSubject('return_request','future_action'),'Update on your return');
+ assert.equal(caseMessageSubject('complaint','future_action'),'Update on your complaint');
+ for(const action of ['created','customer_response','seller_response','owned_followup','high_value_decision'])assert.ok(Object.hasOwn(caseSubjects,action),action);
+});

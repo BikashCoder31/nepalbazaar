@@ -317,18 +317,21 @@ async function complaintEvents(
   database: D1Database,
   complaintId: string,
   privateAccess=true,
+  sellerId?: string,
 ): Promise<readonly ComplaintEventRow[]> {
   const result = await database
     .prepare(
       `SELECT id, from_status AS fromStatus, to_status AS toStatus, action,
         actor_type AS actorType, public_message_en AS publicMessageEn,
-        public_message_ne AS publicMessageNe, internal_note AS internalNote,
+        public_message_ne AS publicMessageNe, CASE WHEN ? = 1 OR (action='seller_responded' AND actor_type='seller'
+          AND actor_id=(SELECT user_id FROM seller_profiles WHERE id=?))
+          THEN internal_note END AS internalNote,
         created_at AS createdAt FROM complaint_events
        WHERE complaint_id = ? ORDER BY created_at ASC`,
     )
-    .bind(complaintId)
+    .bind(privateAccess ? 1 : 0, sellerId ?? null, complaintId)
     .all<ComplaintEventRow>();
-  return privateAccess?result.results:result.results.map(event=>({...event,internalNote:null}));
+  return result.results;
 }
 
 export async function listComplaintsForCustomerReceipt(
@@ -486,7 +489,7 @@ export async function getSellerComplaintDetail(
     .bind(complaintId, sellerId)
     .first<ComplaintRow>();
   return row
-    ? { ...row, followup:await publicAftercareFollowup(database,'complaint',row.id),escalationReason:null,assignedTo:null,assignedName:null, events: await complaintEvents(database, row.id,false) }
+    ? { ...row, followup:await publicAftercareFollowup(database,'complaint',row.id),escalationReason:null,assignedTo:null,assignedName:null, events: await complaintEvents(database, row.id,false,sellerId) }
     : null;
 }
 
@@ -538,17 +541,18 @@ export async function respondToComplaintAsSeller(
     current.status === 'closed'
   ) {
     throw new ComplaintConflictError(
-      'This complaint is not open for a seller response.',
+      'This complaint is closed. You can still read your replies.',
     );
   }
   const toStatus = current.status === 'open' ? 'investigating' : current.status;
+  const guardId = crypto.randomUUID();
   const results = await database.batch([
     database
       .prepare(
         `UPDATE complaints SET seller_response = ?, seller_responded_by = ?,
           seller_responded_at = ?, status = CASE WHEN status = 'open' THEN 'investigating' ELSE status END,
           operation_request_id = ?, updated_at = ? WHERE id = ? AND seller_id = ?
-          AND seller_response IS NULL AND status NOT IN ('resolved', 'closed')
+          AND status = ? AND status NOT IN ('resolved', 'closed')
           AND EXISTS(SELECT 1 FROM seller_profiles s JOIN users u ON u.id=s.user_id
             WHERE s.id=complaints.seller_id AND s.user_id=? AND s.status='approved'
               AND u.status='active')`,
@@ -561,6 +565,7 @@ export async function respondToComplaintAsSeller(
         options.now,
         options.complaintId,
         options.sellerId,
+        current.status,
         options.actorId,
       ),
     complaintUpdateEvent(database, {
@@ -570,10 +575,9 @@ export async function respondToComplaintAsSeller(
       publicMessageNe: 'जाँचका लागि विक्रेताको जवाफ प्राप्त भयो।',
       internalNote: options.response, requestId: options.requestId, now: options.now,
     }),
-    database.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM complaints
-      WHERE id=? AND operation_request_id=? AND seller_responded_by=?)
-      THEN 1 ELSE json_extract('invalid-seller-response','$') END`)
-      .bind(options.complaintId, options.requestId, options.actorId),
+    database.prepare(`INSERT INTO operation_transaction_guards(id,valid)
+      SELECT ?, CASE WHEN changes()=1 THEN 1 ELSE 0 END`).bind(guardId),
+    database.prepare('DELETE FROM operation_transaction_guards WHERE id=?').bind(guardId),
     ...(options.form ? [buildFormAnswerInsert(database, {
       formId: 'seller.case-complaint-response', requestId: options.requestId,
       versionId: options.form.versionId, subjectType: 'complaint',
@@ -606,10 +610,14 @@ export async function respondToComplaintAsSeller(
       action: 'seller_response',
       now: options.now,
     })),
-  ]);
+  ]).catch((error: unknown) => {
+    if (error instanceof Error && /operation_transaction_guards|valid\s*=\s*1/i.test(error.message))
+      throw new ComplaintConflictError('The complaint changed. Refresh it and check your replies.');
+    throw error;
+  });
   if ((results[0].meta.changes ?? 0) < 1)
     throw new ComplaintConflictError(
-      'This complaint already has a seller response or is closed.',
+      'The complaint changed. Refresh it and check your replies.',
     );
 }
 

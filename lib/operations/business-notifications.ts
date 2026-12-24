@@ -1371,7 +1371,7 @@ export async function caseBusinessNotificationStatements(
   const template = 'business.' + e.sourceType + '.update';
   const subject = caseMessageSubject(e.sourceType, e.action);
   const body =
-    'An update was recorded for your case. Open the authorized record to review its status and any requested next action.';
+    isReturn ? 'Open the return to see what happens next.' : 'Open the complaint to read the latest reply.';
   const result: D1PreparedStatement[] = [];
   const participants = await db.prepare(`SELECT o.customer_id customerId,s.user_id sellerId FROM ${table} c ${join} LEFT JOIN seller_profiles s ON s.id=${seller} AND ${sellerCanSeeCase} WHERE c.id=?`)
     .bind(e.sourceId).first<{customerId:string|null;sellerId:string|null}>();
@@ -1427,7 +1427,9 @@ export async function caseBusinessNotificationStatements(
       );
   }
   // Customer replies already receive immediate UI acknowledgement; notify the people who must act.
-  if (e.action !== 'customer_response') {
+  const internal = ['assign_to_me', 'escalate', 'owned_followup', 'handling_sufficient_evidence'].includes(e.action);
+  const refundNotice = isReturn && ['start_refund', 'complete_refund', 'fail_refund', 'close_paid_refund'].includes(e.action);
+  if (!internal && !refundNotice && e.action !== 'customer_response') {
     if (participants?.customerId) notifiedOwners.add(participants.customerId);
     await add(
       `SELECT o.customer_id FROM ${table} c ${join} WHERE c.id=?`,
@@ -1460,7 +1462,7 @@ export async function caseBusinessNotificationStatements(
         ),
     );
   }
-  if (e.action !== 'seller_response' && e.action !== 'customer_response' && (!participants?.sellerId || !notifiedOwners.has(participants.sellerId))) {
+  if (!internal && e.action !== 'seller_response' && e.action !== 'customer_response' && (!participants?.sellerId || !notifiedOwners.has(participants.sellerId))) {
     if (participants?.sellerId) notifiedOwners.add(participants.sellerId);
     await add(
       `SELECT s.user_id FROM ${table} c ${join} JOIN seller_profiles s ON s.id=${seller} AND ${sellerCanSeeCase} WHERE c.id=?`,
@@ -1470,6 +1472,9 @@ export async function caseBusinessNotificationStatements(
       'seller',
     );
   }
+  const needsStaff = ['created', 'customer_response', 'seller_response', 'escalate', 'reopen',
+    'handling_lost_replacement', 'fail_refund', 'handling_receive', 'handling_inspect', 'mark_received'].includes(e.action);
+  if (!needsStaff && !(isReturn && e.action === 'approve')) return result;
   const rows = await db
     .prepare(
       "SELECT DISTINCT u.id,r.role,p.permissions_json AS json FROM users u JOIN user_roles r ON r.user_id=u.id LEFT JOIN staff_permission_profiles p ON p.user_id=u.id WHERE u.status='active' AND r.role IN ('admin','super_admin') ORDER BY CASE r.role WHEN 'super_admin' THEN 0 ELSE 1 END",
@@ -1490,6 +1495,7 @@ export async function caseBusinessNotificationStatements(
         [e.sourceId],
       );
 
+    if (!needsStaff || row.id === e.actorId) continue;
     let selected: readonly Permission[] = defaultAdminPermissions;
     if (row.json !== null) {
       try {
@@ -1507,9 +1513,10 @@ export async function caseBusinessNotificationStatements(
           ? 'EXISTS(SELECT 1 FROM staff_permission_profiles WHERE user_id=u.id AND permissions_json=?)'
           : 'NOT EXISTS(SELECT 1 FROM staff_permission_profiles WHERE user_id=u.id)';
     // Assigned cases go to that person; unassigned open cases enter the permitted support queue.
-    const actionable = row.role === 'super_admin'
-      ? (isReturn ? "NOT EXISTS(SELECT 1 FROM refunds WHERE return_request_id=? AND status='pending_high_value_approval')" : 'EXISTS(SELECT 1 FROM complaints WHERE id=?)')
-      : `EXISTS(SELECT 1 FROM ${table} c WHERE c.id=? AND c.status NOT IN ('resolved','closed','rejected','pending_high_value_approval') AND (${assignee}=u.id OR ${assignee} IS NULL))`;
+    const actionable = `EXISTS(SELECT 1 FROM ${table} c WHERE c.id=?
+      AND c.status NOT IN ('resolved','closed','rejected','pending_high_value_approval')
+      AND (${assignee}=u.id OR ${assignee} IS NULL)
+      ${isReturn ? "AND NOT EXISTS(SELECT 1 FROM refunds WHERE return_request_id=c.id AND status='pending_high_value_approval')" : ''})`;
     await add(
       'SELECT ?',
       [row.id],

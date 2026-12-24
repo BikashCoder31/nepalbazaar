@@ -65,14 +65,33 @@ export const reviewMessages = {
   staffPayoutRequest: 'Review a seller payout request',
 } as const;
 
-export const caseSubjects: Readonly<Record<string, string>> = {
+type CaseAction = import('../db/repositories/returns').AdminReturnReviewAction
+  | import('../db/repositories/returns').ReturnOperationsAction
+  | import('../db/repositories/complaints').ComplaintAdminAction
+  | `handling_${import('../returns/handling').HandlingAction}`
+  | 'created' | 'customer_response' | 'seller_response' | 'high_value_decision' | 'owned_followup';
+
+export const caseSubjects: Readonly<Record<CaseAction, string>> = {
+  owned_followup: 'next step updated',
+  handling_instructions: 'How to send your item back',
+  handling_arrange: 'We arranged your return',
+  handling_handoff: 'Your return is on its way',
+  handling_receive: 'We received your returned item',
+  handling_inspect: 'We are checking your returned item',
+  handling_waive_return: 'You can keep the item',
+  handling_sufficient_evidence: 'We have enough information to review your return',
+  handling_prepare_replacement: 'We are getting your replacement ready',
+  handling_dispatch_replacement: 'Your replacement is on its way',
+  handling_deliver_replacement: 'Your replacement was delivered',
+  handling_cancel_replacement: 'Your replacement was cancelled',
+  handling_lost_replacement: 'Your replacement was lost on the way',
   created: 'received',
   customer_response: 'customer replied',
   seller_response: 'seller replied',
   request_changes: 'more details needed',
   request_customer: 'more details needed',
   reject: 'declined',
-  approve: 'review decision ready',
+  approve: 'approved',
   high_value_decision: 'refund decision ready',
   mark_in_transit: 'on the way back',
   mark_received: 'parcel received',
@@ -91,7 +110,11 @@ export const caseSubjects: Readonly<Record<string, string>> = {
 };
 
 export function caseMessageSubject(source: 'return_request' | 'complaint', action: string) {
-  return (source === 'return_request' ? 'Return request' : 'Complaint') + ' · ' + (caseSubjects[action] ?? 'review decision ready');
+  if (!Object.hasOwn(caseSubjects, action))
+    return source === 'return_request' ? 'Update on your return' : 'Update on your complaint';
+  const subject = caseSubjects[action as CaseAction];
+  if (action.startsWith('handling_')) return subject;
+  return (source === 'return_request' ? 'Return request' : 'Complaint') + ' · ' + subject;
 }
 
 export const messageEventCatalog: readonly MessageEvent[] = [

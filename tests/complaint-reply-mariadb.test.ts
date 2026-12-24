@@ -132,7 +132,12 @@ void test('cancelled order replies keep MariaDB triggers, access checks and exac
       complaintId: sellerCase.id, actorId: 'user-a', sellerId: 'seller-a',
       response: 'This parcel was never sent.', requestId: 'seller-response', now: Date.now(),
     });
-    assert.equal(inserts.length, 5);
+    const second = {complaintId:sellerCase.id,actorId:'user-a',sellerId:'seller-a',
+      response:'The courier also confirmed the parcel is here.',requestId:'seller-response-again',now:Date.now()};
+    await respondToComplaintAsSeller(database,second);
+    await respondToComplaintAsSeller(database,second);
+    assert.deepEqual(sqlite.prepare("SELECT internal_note FROM complaint_events WHERE complaint_id=? AND action='seller_responded' ORDER BY created_at,request_id").all(sellerCase.id).map(row=>row.internal_note),['This parcel was never sent.',second.response]);
+    assert.equal(inserts.length, 6);
     for (const { previous, insert } of inserts) {
       assert.match(previous, /^UPDATE complaints SET/i);
       assert.doesNotMatch(insert, /\b(?:FROM|JOIN)\s+complaints\b/i);
