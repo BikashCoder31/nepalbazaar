@@ -1,3 +1,4 @@
+import {exchangeOfferIssues,withPublicPromises} from './product-promises';
 import {evaluateCategoryReadiness,productDetailKeys,type CategoryDetailModel,type ProductDetailAnswers} from './category-fields';
 import {OfferError,offerMoney,validateOfferMatrix} from './offer-contracts';
 import type {IntakeSnapshot} from './intake-workspace';
@@ -11,6 +12,8 @@ export function compileProductPublication(input:{snapshot:IntakeSnapshot;categor
  if(!snapshot.categoryId||snapshot.categoryId!==category.categoryId)throw new OfferError('Review the category belonging to this exact candidate.');
  const checked=validateOfferMatrix(snapshot.offers);
  if(!checked.publishable)throw new OfferError(checked.issues.join(' '));
+ const [exchangeIssue]=exchangeOfferIssues(snapshot.answers,checked.matrix);
+ if(exchangeIssue)throw new OfferError(exchangeIssue.reason);
  const included=checked.matrix.offers.filter(row=>row.included);
  const attached=snapshot.mediaIds.map(id=>media.find(row=>row.id===id&&row.state==='ready'));
  const photos=attached.filter(row=>row&&['image/jpeg','image/png','image/webp'].includes(row.mimeType));
@@ -23,7 +26,7 @@ export function compileProductPublication(input:{snapshot:IntakeSnapshot;categor
  // stock, duplicate price inputs, arbitrary custom questions or private evidence.
  const omitted=new Set(['inventoryQuantity','price','compareAtPrice','coverImage','occasionIds','packageSize']);
  const details:ProductDetailAnswers={};
- for(const [key,value] of Object.entries(snapshot.answers))if(productDetailKeys.has(key)&&!omitted.has(key))details[key as keyof ProductDetailAnswers]=structuredClone(value);
+ for(const [key,value] of Object.entries(withPublicPromises(snapshot.answers)))if(productDetailKeys.has(key)&&!omitted.has(key))details[key as keyof ProductDetailAnswers]=structuredClone(value);
  const occasionIds=productGiftOccasionIds(snapshot.answers.occasionIds);
  const offers=included.map(({stockIntent:_,...offer})=>({...offer,pricePaisa:offerMoney(offer.price)!,compareAtPricePaisa:offer.compareAt===''?null:offerMoney(offer.compareAt)!}));
  return {categoryId:snapshot.categoryId,categoryVersionId:category.versionId!,details,axes:structuredClone(checked.matrix.axes),offers,mediaIds:[...snapshot.mediaIds],coverMediaId:cover.id,occasionIds,pricePaisa:offers[0].pricePaisa,compareAtPricePaisa:offers[0].compareAtPricePaisa,orderingFactsReady:readiness.orderingFactsReady,orderingIssues:readiness.ordering};

@@ -1,3 +1,4 @@
+import { promiseFields, warrantyFields, guaranteeFields } from './product-promises';
 import { detailText, type CategoryDetailModel, type ProductDetailAnswers, type ReadinessIssue } from './category-fields';
 import { offerCount } from './guided-offers';
 import { maximumStockCount, offerChoiceName, offerMoney, type OfferMatrix } from './offer-contracts';
@@ -18,7 +19,7 @@ export function usesGuidedProductEditor(workspace: { legacy: unknown; publicatio
   return !workspace?.legacy && !workspace?.publication?.currentVersionId;
 }
 
-const aboutFields = new Set(['nameEn', 'nameNe', 'descriptionEn', 'descriptionNe', 'category', 'categoryId', 'returnEligible', 'occasionIds']);
+const aboutFields = new Set([...promiseFields, 'nameEn', 'nameNe', 'descriptionEn', 'descriptionNe', 'category', 'categoryId', 'returnEligible', 'occasionIds']);
 const offerFields = new Set(['price', 'compareAtPrice', 'inventoryQuantity', 'sellerSku', 'offers', 'packQuantity']);
 
 export function stepForProductField(field: string) {
@@ -112,7 +113,8 @@ export function requiredGuidedProductFields(category: CategoryDetailModel, answe
     else if (!detailText(answers, rule.when.field)) required.add(rule.when.field);
   }
   if (detailText(answers, 'warrantyOffered') === 'yes') {
-    for (const field of ['warrantyProvider', 'warrantyDuration', 'warrantyTerms']) required.add(field);
+    for (const field of warrantyFields) required.add(field);
   }
+  if (answers.guaranteeOffered === 'yes') for (const field of guaranteeFields) required.add(field);
   return required;
 }

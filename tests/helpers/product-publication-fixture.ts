@@ -13,12 +13,13 @@ export function setProductAdmin(sqlite: Awaited<ReturnType<typeof productPublica
 
 const category:CategoryDetailModel={categoryId:'cups',name:'Cups',parentId:null,status:'available',versionId:'cups-v1',revision:0,groups:[],contract:{recommendedGroups:[],publicationRules:[],orderingRules:[{field:'preparationDays',reason:'State the actual preparation promise before accepting orders.'}],eligibilityRequirements:[],labels:{}}};
 function snapshot():IntakeSnapshot{return {categoryId:'cups',answers:{nameEn:'Fictional new cup',descriptionEn:'One unused ceramic cup.',condition:'new',unitContents:'One cup',packQuantity:'1',inventoryQuantity:'9',price:'999',occasionIds:[]},offers:{axes:[],offers:[{id:'cup',selection:{},price:'800',compareAt:'',sku:'CUP',mediaId:'photo',stockFamilyKey:'cup',baseUnit:'piece',unitsPerOffer:'1',included:true,browseOnly:true,stockIntent:'9'}]},mediaIds:['photo'],privateReview:{note:'Private review note',licenceReference:'Private licence reference'},formContext:{version:1,publishedAt:0,fields:[],answers:[],issues:[]}} as IntakeSnapshot;}
-export async function productPublicationDraftFixture(compareAt='',now?:number,orderable=false,matrix?:OfferMatrix,extraMediaIds:string[]=[]){
+export async function productPublicationDraftFixture(compareAt='',now?:number,orderable=false,matrix?:OfferMatrix,extraMediaIds:string[]=[],facts?:IntakeSnapshot['answers']){
  const f=await completeVersionFixture(now);
  try{
   f.sqlite.exec("DELETE FROM seller_restrictions WHERE seller_id='registered'; INSERT INTO categories(id,slug,name_en,is_active,sort_order,created_at,updated_at) VALUES('cups','fictional-cups','Fictional Cups',1,0,1,1)");
   await publishCategoryContract(f.db,{actorId:'reviewer',requestId:'cups-policy',expectedRevision:null,now:f.now},{categoryId:'cups',contract:category.contract,reason:'Reviewed the fictional cup category and its applicable facts.'});
   const ctx={actorId:'registered-owner',requestId:'cup-draft',expectedRevision:null,now:f.now+1},input={...snapshot(),formContext:null,draftId:null,sellerId:'registered',mediaIds:[]};
+  if(facts)Object.assign(input.answers,facts);
   if(matrix)input.offers=structuredClone(matrix);
   input.offers.offers[0].compareAt=compareAt;
   if(orderable){input.answers.preparationDays='2';input.offers.offers[0].browseOnly=false;}
@@ -29,8 +30,8 @@ export async function productPublicationDraftFixture(compareAt='',now?:number,or
   return {...f,ctx,input:{...input,draftId:draft.id,mediaIds:['photo',...extraMediaIds]},attached};
  }catch(error){f.dispose();throw error;}
 }
-export async function productPublicationFixture(compareAt='',now?:number,orderable=false,matrix?:OfferMatrix,extraMediaIds:string[]=[]){
- const f=await productPublicationDraftFixture(compareAt,now,orderable,matrix,extraMediaIds);
+export async function productPublicationFixture(compareAt='',now?:number,orderable=false,matrix?:OfferMatrix,extraMediaIds:string[]=[],facts?:IntakeSnapshot['answers']){
+ const f=await productPublicationDraftFixture(compareAt,now,orderable,matrix,extraMediaIds,facts);
  try{
   const {ctx,attached}=f;
   const sent=await submitProductIntake(f.db,{...ctx,requestId:'cup-submit',expectedRevision:String(attached.revision),now:f.now+3},{draftId:attached.id,versionId:attached.versionId,intent:'review',note:''});
