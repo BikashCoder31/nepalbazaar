@@ -11,13 +11,17 @@ import {createRequire} from 'node:module';
 import {saveCompanyAccountDraft,submitCompanyAccountForReview,verifyCompanyAccount} from '../lib/payments/company-accounts';
 import {recordRefundFundingStatement} from '../lib/payments/refund-funding';
 const production=resolveRuntimeEnvironment({runtimeEnvironment:'production',nodeEnvironment:'production',appOrigin:'https://hastabazaar.com'});
-void test('actual managed candidates and packets remain available in production while current and retained parties see no private row',async()=>{
+void test('actual managed payments let Super Admin review but hide current and retained personal orders from Pay sellers Admins',async()=>{
  const f=await deliveredLiveFinancialFixture();try{
   const preview=await getLiveManagedPayoutPreview(f.db,f.sellerId,Date.now());
   const payout=await prepareLiveManagedPayout(f.db,f.ctx('workspace-live'),{sellerId:f.sellerId,scheduledFor:Date.now(),expectedAmountPaisa:preview.amountPaisa,expectedSnapshot:preview.snapshotDigest,reason:'Review the actual original earning in the production workspace fixture.'});
   const work=await getPayoutFinanceWorkspace(f.db,'reviewer',production),candidate=work.candidates.find(r=>r.id===payout.id)!;
   assert.ok(candidate);assert.equal(candidate.blocker,null);assert.equal(candidate.recordKind,'live');
-  f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(f.buyerId);
+  const payJob=(user:string)=>{
+    f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'admin',1)").run(user);
+    f.sqlite.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES(?,?,1,'reviewer',1)").run(user,JSON.stringify(['job.payouts']));
+  };
+  payJob(f.buyerId);
   assert.equal((await getPayoutFinanceWorkspace(f.db,f.buyerId,production)).candidates.some(r=>r.id===payout.id),false);
   const packet=await preparePayoutTransfer(f.db,f.ctx('workspace-live-packet'),{model:'managed',payoutId:payout.id,accountVersionId:f.sources.accountVersionId,reason:'Bind the actual original earning to independently verified source funding.'});
   const packets=(await getPayoutFinanceWorkspace(f.db,'reviewer',production)).packets;assert.equal(packets.find(r=>r.id===packet.id)?.recordKind,'live');
@@ -27,10 +31,13 @@ void test('actual managed candidates and packets remain available in production 
   assert.match(loadedFixtureModule.exports.html,new RegExp('id="packet-'+packet.id+'"'));assert.match(loadedFixtureModule.exports.html,/Actual payout/);assert.match(loadedFixtureModule.exports.html,/Approve exact payout and source/);assert.doesNotMatch(loadedFixtureModule.exports.html,/SIMULATION ONLY/);
   assert.equal((await getPayoutFinanceWorkspace(f.db,f.buyerId,production)).packets.some(r=>r.id===packet.id),false);
   f.sqlite.prepare("UPDATE orders SET customer_id='reviewer' WHERE id=?").run(f.orderId);
+  assert.equal((await getPayoutFinanceWorkspace(f.db,'reviewer',production)).packets.some(r=>r.id===packet.id),true);
+  f.sqlite.exec("DELETE FROM user_roles WHERE user_id='reviewer' AND role='super_admin'");
+  payJob('reviewer');
   assert.equal((await getPayoutFinanceWorkspace(f.db,'reviewer',production)).packets.some(r=>r.id===packet.id),false);
   assert.equal((await getPayoutFinanceWorkspace(f.db,f.buyerId,production)).packets.some(r=>r.id===packet.id),false,'Original buyer remains excluded when current order customer changes.');
   f.sqlite.prepare('UPDATE orders SET customer_id=? WHERE id=?').run(f.buyerId,f.orderId);
-  f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(f.ownerId);
+  payJob(f.ownerId);
   f.sqlite.prepare("UPDATE seller_profiles SET user_id='reviewer' WHERE id=?").run(f.sellerId);
   assert.equal((await getPayoutFinanceWorkspace(f.db,f.ownerId,production)).packets.some(r=>r.id===packet.id),false,'Original retained maker stays excluded after ownership changes.');
   f.sqlite.prepare('UPDATE seller_profiles SET user_id=? WHERE id=?').run(f.ownerId,f.sellerId);

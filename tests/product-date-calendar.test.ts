@@ -197,7 +197,7 @@ void test('public product dates display the Nepal calendar day on a UTC host', a
       'exports.getDeliveryRates=async()=>[];',
     '@/lib/auth/customer': 'exports.getCustomerReadContext=async()=>({customer:null,authenticated:false});',
     '@/lib/db/repositories/customers':
-      'exports.listPublishedReviews=async()=>[];exports.isWishlisted=async()=>false;exports.getReviewableOrderItem=async()=>null;',
+      'exports.publishedReviewPage=async()=>({reviews:[],rating:{count:0,average:null}});exports.isWishlisted=async()=>false;exports.getReviewableOrderItem=async()=>null;',
     '@/lib/db/repositories/review-extras':
       'exports.getReviewExtras=async()=>({photos:[],replies:[]});',
     '@/lib/seo/discovery':

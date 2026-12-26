@@ -29,6 +29,8 @@ void test('twelve separate Admin jobs validate on the server and cannot grant an
     assert.equal(can(access,other),false,job+' must not grant '+other);
     await assert.rejects(staffMutationGuard(f.db,id,other,Error),/permission/);
    }
+   assert.equal(can(access,'case.manage'),job==='job.returns');
+   assert.equal(can(access,'support.manage'),job==='job.support');
    const gift=()=>issueGiftCard(f.db,{actorId:id,amountPaisa:1000,requestId:'gift-job-'+index,now:f.now});
    if(job==='job.offers')await gift();else await assert.rejects(gift());
    if(job==='job.reports')await listBusinessActivity(f.db,access,{});
@@ -45,6 +47,9 @@ void test('twelve separate Admin jobs validate on the server and cannot grant an
    await assert.rejects(f.db.batch(access.statements));
   }
   for(const job of jobGrants)assert.equal(can('admin',job),false);
+  assert.equal(can('admin','case.manage'),true);
+  assert.equal(can({role:'admin',permissions:['support.manage']},'case.manage'),true);
+  assert.equal(can({role:'admin',permissions:[]},'case.manage'),false);
   for(const job of ['job.cash','job.payouts','job.refunds'] as const)assert.equal(can({role:'admin',permissions:['payment.receipt.verify','payout.prepare','refund.approve.standard']},job),false);
  }finally{f.dispose();}
 });

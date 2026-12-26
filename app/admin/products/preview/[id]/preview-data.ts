@@ -9,6 +9,7 @@ import { variantPricingMode } from '@/lib/products/variant-pricing';
 import { offerMoney, offerPackedWeightGrams } from '@/lib/products/offer-contracts';
 import type { ProductPreviewSource } from '@/lib/products/preview-path';
 import { summarizePublicOffers, type PublicOffer } from '@/lib/products/public-offers';
+import { publicPromises, warrantyFields } from '@/lib/products/product-promises';
 import { publicProductDetails } from '@/lib/products/truthful-presentation';
 import { publicProfileFieldSql } from '@/lib/sellers/public-profile-sql';
 
@@ -162,15 +163,17 @@ export async function readProductPreview(
     variations: text('variations') || null, specifications: text('specifications') || null,
     careInstructions: text('careInstructions') || null, safetyInformation: text('safetyInformation') || null,
     returnConditions: text('returnConditions') || null, returnEligible: text('returnEligible') === 'no' ? 0 : 1,
-    warranty: text('warrantyOffered') === 'yes' ? (['warrantyProvider', 'warrantyDuration', 'warrantyTerms'] as const).map(text).filter(Boolean).join('\n') : null,
+    warranty: text('warrantyOffered') === 'yes' ? warrantyFields.map(text).filter(Boolean).join('\n') : null,
     madeToOrder: text('madeToOrder') === 'yes' ? 1 : 0, preparationDays: preparationRecorded ? Number(preparation) : 0,
     manufacturedAt: dateOf(text('manufacturedAt')), expiresAt: dateOf(text('expiresAt')),
     offerSet: offers.length || axes.length ? {
       productId: row.draftId, versionId: row.versionId, publicVersionId: null, orderable: false,
       axes: axes.map(axis => ({ ...axis, values: axis.values.filter(value => value.label.trim()) })),
       offers, display,
-      details: Object.fromEntries((['brand', 'model', 'unitContents', 'packQuantity', 'sizeGuide',
-        'warrantyProvider', 'warrantyDuration', 'warrantyTerms'] as const).map(key => [key, text(key)])),
+      details: {
+        ...Object.fromEntries((['brand', 'model', 'unitContents', 'packQuantity', 'sizeGuide'] as const).map(key => [key, text(key)])),
+        ...publicPromises(snapshot.answers),
+      },
     } : null,
   });
   return { product, versionId: row.versionId, preparationRecorded };

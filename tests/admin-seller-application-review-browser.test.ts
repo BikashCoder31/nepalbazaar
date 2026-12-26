@@ -16,12 +16,13 @@ import { optionalRegistrationInput } from '../lib/sellers/registration-intake';
 
 declare global {
   var sellerReviewFixtureDb: D1Database;
+  var sellerReviewRecipients: string[];
   var sellerReviewElement: typeof React.createElement;
 }
 globalThis.sellerReviewElement = React.createElement;
 registerHooks({resolve(specifier,context,next) {
   const stubs: Record<string,string> = {
-    'cloudflare:workers':'export const env={get DB(){return globalThis.sellerReviewFixtureDb},HASTABAZAAR_RUNTIME_ENV:"test"}',
+    'cloudflare:workers':'export const env={get DB(){return globalThis.sellerReviewFixtureDb},HASTABAZAAR_RUNTIME_ENV:"test",EMAIL:{configured:true,async send(message){globalThis.sellerReviewRecipients.push(message.to)}}}',
     'next/link':'export default function Link({children,prefetch,scroll,...props}){return globalThis.sellerReviewElement("a",props,children)}',
     'next/image':'export default function Image(props){return globalThis.sellerReviewElement("img",props)}',
     'next/navigation':'export function useRouter(){return {refresh(){}}} export function notFound(){throw Error("Missing application")} export function usePathname(){return "/admin/sellers"} export function useSearchParams(){return new URLSearchParams()} export function redirect(){throw Error("Unexpected redirect")}',
@@ -93,17 +94,26 @@ void test('seller review opens with the submitted evidence and saves decisions f
       import React from 'react';
       import { createRoot } from 'react-dom/client';
       import { SellerReviewActions } from './components/admin/seller-review-actions';
+      import { SellerReviewLabel, SellerReviewProgress } from './components/admin/seller-review-progress';
       import { SellerRequestedChanges } from './app/admin/sellers/[id]/seller-requested-changes';
       const box=document.querySelector('#seller-corrections');
       const editor=document.createElement('div');box.replaceWith(editor);
       createRoot(editor).render(<SellerRequestedChanges {...window.editProps}/>);
       const form=document.querySelector('#seller-decision form');
       const root=document.createElement('div');form.replaceWith(root);
-      createRoot(root).render(<SellerReviewActions {...window.reviewProps}/>);
+      const reviewRoot=createRoot(root);
+      window.showReview=props=>{
+        const status=props.status==='under_review'?'Under review':'Submitted';
+        reviewRoot.render(<SellerReviewProgress sellerId={props.sellerId} status={status}>
+          <span data-review-status><SellerReviewLabel status={status}/></span>
+          <SellerReviewActions {...props}/>
+        </SellerReviewProgress>);
+      };
+      window.showReview(window.reviewProps);
     `,loader:'tsx',resolveDir:process.cwd()},write:false,bundle:true,platform:'browser',
       define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'navigation',setup(builder){
         builder.onResolve({filter:/^next\/navigation$/},()=>({path:'router',namespace:'test'}));
-        builder.onLoad({filter:/^router$/,namespace:'test'},()=>({contents:'export function useRouter(){return {refresh(){}}}'}));
+        builder.onLoad({filter:/^router$/,namespace:'test'},()=>({contents:'export function useRouter(){return {refresh(){window.reviewReads=(window.reviewReads??0)+1}}}'}));
       }}]});
     const {chromium} = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright') as {chromium: BrowserType};
     const browser = await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
@@ -191,7 +201,45 @@ void test('seller review opens with the submitted evidence and saves decisions f
         };
         await draw();
         await decide('Start review');
+        assert.equal(await page.locator('[data-review-status]').innerText(),'Under review');
+        // Delay the server response so the reviewer can start typing.
+        await page.getByLabel('Review note',{exact:true}).fill('Start with this note.');
+        assert.equal(await page.getByRole('button',{name:'Start review'}).count(),0);
+        assert.equal(await page.getByRole('button',{name:'Hold, ask to fix first'}).count(),0);
+        await page.getByRole('button',{name:'Check again',exact:true}).waitFor();
+        // If the first read stalls, retry the read once without resending the decision.
+        await page.waitForFunction(() => (window as Window & {reviewReads?:number}).reviewReads === 2);
+        assert.equal(await page.getByLabel('Review note',{exact:true}).inputValue(),'Start with this note.');
+        assert.equal(await page.getByRole('button',{name:'Hold, ask to fix first'}).count(),0);
+        const checkAgain=page.getByRole('button',{name:'Check again',exact:true});
+        const reload=page.getByRole('dialog',{name:'Reload review?'});
+        const savedCount=received.length;
+        await checkAgain.click();
+        await reload.getByText(/Unsaved notes and changes/).waitFor();
+        await reload.getByRole('button',{name:'Go back'}).click();
+        assert.equal(await page.getByLabel('Review note',{exact:true}).inputValue(),'Start with this note.');
+        assert.equal(received.length,savedCount);
+        if (id==='new-maker') {
+          const started = await record({params:Promise.resolve({id})});
+          const current = componentProps(started,'SellerRecord')?.applicationReview as ReactNode;
+          await page.evaluate(props => {
+            (window as Window & {showReview?: (p:unknown)=>void}).showReview?.(props);
+          }, componentProps(current,'SellerReviewActions'));
+          await page.getByText('Under review',{exact:true}).and(page.locator('[data-review-status]')).waitFor();
+          assert.equal(await page.getByLabel('Review note',{exact:true}).inputValue(),'Start with this note.');
+        } else {
+          await page.getByLabel('Review note',{exact:true}).fill('');
+          await checkAgain.click();
+          const navigation=page.waitForRequest(request=>request.isNavigationRequest());
+          await reload.getByRole('button',{name:'Reload review',exact:true}).click();
+          const read=await navigation;
+          assert.equal(read.method(),'GET');
+          assert.equal(new URL(read.url()).pathname,'/admin/sellers/'+id);
+          await page.waitForLoadState('domcontentloaded');
+        }
         await draw();
+        assert.equal(received.length,savedCount);
+        assert.equal(await page.locator('[data-review-status]').innerText(),'Under review');
         const history=page.locator('#seller-history');
         await history.locator('summary').click();
         await history.getByText('Review started.',{exact:true}).waitFor();
@@ -207,11 +255,14 @@ void test('seller review opens with the submitted evidence and saves decisions f
         await editor.getByRole('checkbox').check();
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
         if(process.env.HB_SELLER_REVIEW_SCREENSHOTS) await editor.screenshot({path:resolve(process.env.HB_SELLER_REVIEW_SCREENSHOTS,'edit-'+width+'.png')});
+        globalThis.sellerReviewRecipients=[];
         const editResult=page.waitForResponse(response=>response.url().endsWith('/public-profile'));
         await editor.getByRole('button',{name:'Save seller changes'}).click();
         const result=await editResult;
         assert.equal(result.status(),200,await result.text());
         await page.getByText(/Saved. The seller/).waitFor();
+        assert.ok(globalThis.sellerReviewRecipients.includes(id+'-owner@local.hastabazaar.test'));
+        assert.ok(globalThis.sellerReviewRecipients.includes('support@local.hastabazaar.test'));
         if(id==='new-maker') {
           await decide('Approve for activation',409);
           await checkApplications(3);
@@ -234,6 +285,11 @@ void test('seller review opens with the submitted evidence and saves decisions f
           assert.ok(await editor.getByText(/Seller asked us to change the pickup/).isVisible());
           await page.getByLabel('Review note',{exact:true}).fill(note);
           await decide('Hold, ask to fix first');
+          // Until the refreshed record arrives the saved correction must not be offered twice.
+          await page.getByText(/Waiting for the seller to update/).waitFor();
+          assert.equal(await page.locator('[data-review-status]').innerText(),'Needs changes');
+          assert.equal(await page.getByRole('button',{name:'Hold, ask to fix first',exact:true}).count(),0);
+          assert.equal(await page.getByLabel('Review note',{exact:true}).count(),0);
           await checkApplications(2);
           const updated = await record({params:Promise.resolve({id})});
           const review=componentProps(updated,'SellerRecord')?.applicationReview as ReactNode;

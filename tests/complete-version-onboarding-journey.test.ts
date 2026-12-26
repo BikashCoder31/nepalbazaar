@@ -125,6 +125,10 @@ void test('optional applicant draft→seller approval→product review→verific
     await submitSellerBankDetails(f.db, {sellerId, actorId: ownerId, revision: bank.revision, commandId: 'journey-bank-submitted', now,
       details: {payoutBeneficiary: 'Fictional Journey Company', bankName: 'Fictional Bank', bankBranch: 'Fictional Branch', bankAccountNumber: 'TEST-JOURNEY-SELLER'}, document: onboardingDocument('bank_verification')});
     const pendingBank = await sellerBankState(f.db, sellerId);
+    await assert.rejects(reviewSellerBankDetails(f.db, {sellerId, actorId: 'reviewer', revision: pendingBank.revision,
+      commandId: 'journey-wrong-owner', now, reference: 'WRONG-OWNER', reason: 'Check the company registration against the account.',
+      ownershipBasis: 'same_person', identityEvidenceConfirmed: true, releaseBankHold: true}), /registered to a business.*bank paper/);
+    assert.equal((await sellerBankState(f.db, sellerId)).revision, pendingBank.revision);
     await reviewSellerBankDetails(f.db, {sellerId, actorId: 'reviewer', revision: pendingBank.revision, commandId: 'journey-bank-reviewed', now,
       reference: 'FICTIONAL-JOURNEY-OWNERSHIP', reason: 'Independently inspect the exact company beneficiary and bank evidence.', ownershipBasis: 'same_legal_entity', identityEvidenceConfirmed: true, releaseBankHold: true});
     assert.equal((await sellerBankState(f.db, sellerId)).status, 'verified');

@@ -452,10 +452,10 @@ void test('admin keyboard submission retains exact uncertain intent, requires ex
     await form.getByRole('button', { name: 'Save draft', exact: true }).click();
     await form.getByText(/differs from the prior attempt/i).waitFor();
     assert.equal(h.requests.length, 2);
-    h.page.once('dialog', (dialog) => dialog.accept());
     await form
       .getByRole('button', { name: 'Start a new attempt', exact: true })
       .click();
+    await h.page.getByRole('dialog').getByRole('button',{name:'Start new attempt',exact:true}).click();
     h.respond(409, { error: 'Campaign changed', code: 'stale' });
     await form.getByRole('button', { name: 'Save draft', exact: true }).click();
     await form.getByText(/Campaign changed/).waitFor();
@@ -602,7 +602,6 @@ void test('changed quote requires explicit confirmation and keyboard rejection c
     await h.page
       .getByRole('button', { name: 'Apply promo', exact: true })
       .press('Space');
-    h.page.once('dialog', (dialog) => dialog.dismiss());
     await h.page.waitForFunction(
       () => !!document.querySelector('[data-promo-loading]'),
     );
@@ -611,6 +610,7 @@ void test('changed quote requires explicit confirmation and keyboard rejection c
       contentType: 'application/json',
       body: JSON.stringify(quote('SAVE10', 2, 2000)),
     });
+    await h.page.getByRole('dialog').getByRole('button',{name:'Go back',exact:true}).click();
     await h.page.getByText(/Changed promo terms were not accepted/).waitFor();
     assert.equal(
       await h.page
@@ -640,24 +640,24 @@ void test('finite required limits block empty submission and publish/pause requi
     assert.equal(h.requests.length, 0);
     await form.getByLabel('Total use limit').fill('10');
     await form.getByLabel('Operation').selectOption('publish');
-    h.page.once('dialog', (dialog) => dialog.dismiss());
     await form
       .getByRole('button', { name: 'Publish draft', exact: true })
       .press('Enter');
+    await h.page.getByRole('dialog').getByRole('button',{name:'Go back',exact:true}).click();
     assert.equal(h.requests.length, 0);
-    h.page.once('dialog', (dialog) => dialog.accept());
     await form
       .getByRole('button', { name: 'Publish draft', exact: true })
       .press('Space');
+    await h.page.getByRole('dialog').getByRole('button',{name:'Continue',exact:true}).click();
     await form.getByText('Uncertain fixture result').waitFor();
     assert.equal(h.requests.length, 1);
     assert.equal(h.requests[0].body.action, 'publish');
     assert.equal(h.requests[0].body.terms, undefined);
     await form.getByLabel('Operation').selectOption('pause');
-    h.page.once('dialog', (dialog) => dialog.accept());
     await form
       .getByRole('button', { name: 'Pause campaign', exact: true })
       .click();
+    await h.page.getByRole('dialog').getByRole('button',{name:'Continue',exact:true}).click();
     await form.getByText('Uncertain fixture result').waitFor();
     assert.equal(h.requests.length, 2);
     assert.equal(h.requests[1].body.action, 'pause');
@@ -676,7 +676,6 @@ void test('explicitly accepted changed quote submits the new revision and caps c
     await h.page
       .getByRole('button', { name: 'Apply promo', exact: true })
       .press('Enter');
-    h.page.once('dialog', (dialog) => dialog.accept());
     await h.page.waitForFunction(
       () => !!document.querySelector('[data-promo-loading]'),
     );
@@ -685,6 +684,7 @@ void test('explicitly accepted changed quote submits the new revision and caps c
       contentType: 'application/json',
       body: JSON.stringify(quote('SAVE10', 2, 9000)),
     });
+    await h.page.getByRole('dialog').getByRole('button',{name:'Continue',exact:true}).click();
     await h.page.getByText(/Applied SAVE10/).waitFor();
     await h.page.getByRole('switch', { name: 'Use shopping credit', exact: true }).press('Space');
     assert.equal(
@@ -800,15 +800,15 @@ void test('lost promo checkout response survives reload and unavailable campaign
       h.requests.filter((r) => r.path === '/api/checkout').length,
       2,
     );
-    h.page.once('dialog', (dialog) => dialog.dismiss());
     await h.page
       .getByRole('button', { name: 'Start a different order', exact: true })
       .click();
+    await h.page.getByRole('dialog').getByRole('button',{name:'Go back',exact:true}).click();
     assert.equal(await retry.count(), 1);
-    h.page.once('dialog', (dialog) => dialog.accept());
     await h.page
       .getByRole('button', { name: 'Start a different order', exact: true })
       .click();
+    await h.page.getByRole('dialog').getByRole('button',{name:'Continue',exact:true}).click();
     await retry.waitFor({ state: 'detached' });
     await h.page
       .getByRole('button', { name: 'Place order', exact: true })

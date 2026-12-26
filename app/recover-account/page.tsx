@@ -2,7 +2,7 @@ import { AssistedRecoveryForm } from '@/components/auth/assisted-recovery-form';
 
 export const dynamic = 'force-dynamic';
 export const metadata = {
-  title: 'Private account recovery | Hastabazaar',
+  title: 'Private account recovery',
   robots: { index: false, follow: false },
   referrer: 'no-referrer' as const,
 };

@@ -64,3 +64,5 @@ export default async function SellerDeskPage({searchParams}: {searchParams: Prom
     </SellerDesk>
   </div>;
 }
+
+export const metadata = { title: 'Seller help desk · Admin' };

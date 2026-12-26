@@ -68,3 +68,5 @@ export default async function StaffRiderFormHistoryPage({ searchParams }: {
     }>Next older records</Link> : null}
   </main>;
 }
+
+export const metadata = { title: 'Delivery form history · Admin' };

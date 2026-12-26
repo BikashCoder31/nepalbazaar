@@ -1,4 +1,4 @@
-import {staffMutationGuard} from '../db/repositories/staff-mutation-guard';
+import {sellerJobGuard} from '../staff/seller-job';
 import {digestFormRequest} from '../forms/submission';
 import {publicProfileTaskInsert,routeNewReviewTask} from '../workflows/review-tasks';
 import {operationalBusinessNotificationStatements} from '../operations/business-notifications';
@@ -42,7 +42,7 @@ export async function requestPublicProfileCorrection(db:D1Database,input:Profile
  return id;
 }
 export async function requestStaffPublicProfileCorrection(db:D1Database,input:ProfileCommand&{baseVersion:number;fields:readonly string[];reason:string;nextUpdateAt:number}):Promise<string>{
- const authority=await staffMutationGuard(db,input.actorId,'seller.application.review',PublicProfileAuthorityError,'super_admin');
+ const authority=await sellerJobGuard(db,input.actorId,input.sellerId,['job.seller_details'],PublicProfileAuthorityError);
  if(input.reason.trim().length<10||input.reason.length>1000||!Number.isSafeInteger(input.nextUpdateAt)||input.nextUpdateAt<=input.now)
   throw new PublicProfileError('Specify the factual correction and the next update time you own.',400);
  const scope=[...input.fields].sort();scoped(empty,scope,Object.fromEntries(scope.map(field=>[field,empty[field as keyof PublicProfileValues]])));
@@ -79,7 +79,7 @@ export async function reviewPublicProfileCorrection(db:D1Database,input:{correct
  const apply=['apply','hide'].includes(input.action);
  if(apply&&input.scopeConfirmed!==true)throw new PublicProfileError('Inspect the exact requested changes and confirm that the exception is justified.',400);
  if(input.action==='clarify'&&(!Number.isSafeInteger(input.nextUpdateAt)||input.nextUpdateAt!<=input.now))throw new PublicProfileError('Record the next update time for the clarification you own.',400);
- const authority=await staffMutationGuard(db,input.actorId,'seller.application.review',PublicProfileAuthorityError,'super_admin'),intent=await workflow.command(db,input,'correction_reviewed',input.correctionId,String(input.expectedVersion),
+ const authority=await sellerJobGuard(db,input.actorId,input.correctionId,['job.seller_details'],PublicProfileAuthorityError,'correction'),intent=await workflow.command(db,input,'correction_reviewed',input.correctionId,String(input.expectedVersion),
  {action:input.action,scopeConfirmed:input.scopeConfirmed,reason:input.reason.trim(),nextUpdateAt:input.nextUpdateAt??null});if(intent.receipt.replayed)return;
  const record=await db.prepare(`SELECT seller_id AS sellerId,owner_id AS ownerId,fields_json AS fields,desired_json AS desired,base_version AS baseVersion,requested_by AS requestedBy,requested_at AS requestedAt
   FROM seller_public_profile_corrections WHERE id=?`).bind(input.correctionId).first<{sellerId:string;ownerId:string;fields:string;desired:string|null;baseVersion:number;requestedBy:string;requestedAt:number}>();

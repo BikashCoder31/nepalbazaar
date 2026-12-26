@@ -1,4 +1,5 @@
 'use client';
+import {askBeforeChange} from '@/components/ui/ask-before-change';
 import {taskTime} from '@/lib/admin/task-time';
 import {ProductScopeBoundary,useDenyProductScope} from '@/components/products/product-scope-boundary';
 import Link from 'next/link';
@@ -18,7 +19,7 @@ const historyLabel:Record<ProductAvailabilityAction,string>={
 };
 const button='min-h-11 rounded-lg border px-4 py-2 disabled:opacity-50',field='min-h-11 w-full min-w-0 rounded-lg border bg-background p-3';
 export function ProductAvailabilityPanel(props:Parameters<typeof ProductAvailabilityPanelBody>[0]){return <ProductScopeBoundary workspace={props.scope==='admin'?'staff':'seller'} key={JSON.stringify([props.initial?.actorId??props.actorId??'current',props.scope,props.productId])} actorId={props.initial?.actorId??props.actorId??null}><ProductAvailabilityPanelBody {...props}/></ProductScopeBoundary>;}
-function ProductAvailabilityPanelBody({productId,scope,initial,onRecorded,actorId}:{productId:string;scope:'seller'|'admin';initial?:View;onRecorded?:()=>Promise<void>;actorId?:string}){
+function ProductAvailabilityPanelBody({productId,scope,initial,onRecorded,actorId,standalone=false}:{standalone?:boolean;productId:string;scope:'seller'|'admin';initial?:View;onRecorded?:()=>Promise<void>;actorId?:string}){
  const denyProduct=useDenyProductScope();
  const [view,setView]=useState<View|null>(initial??null),[error,setError]=useState('');
  const expectedActor=actorId??initial?.actorId??view?.actorId,{capture:readCapture}=useProductScope(JSON.stringify([actorId??initial?.actorId,scope,productId]));
@@ -27,9 +28,9 @@ function ProductAvailabilityPanelBody({productId,scope,initial,onRecorded,actorI
  const refresh=useCallback(()=>load().then(accept),[load,accept]);
  useEffect(()=>{if(initial||view||error)return;let active=true;void load().then(result=>{if(active)return accept(result);}).catch(error=>{if(active)setError(error instanceof Error?error.message:'Availability is unavailable.');});return()=>{active=false;};},[initial,view,error,load,accept]);
  if(!view)return <section className="rounded-xl border p-4"><h3 className="font-semibold">Stock and availability</h3><output className="block mt-2 text-sm">{error||'Checking stock and orders…'}</output>{error&&<button type="button" className={button+' mt-3'} onClick={()=>void refresh().catch(error=>setError(String(error)))}>Refresh availability</button>}</section>;
- return <AvailabilityControls key={JSON.stringify([view.actorId,view.productId,scope])} view={view} scope={scope} refresh={refresh}/>;
+ return <AvailabilityControls standalone={standalone} key={JSON.stringify([view.actorId,view.productId,scope])} view={view} scope={scope} refresh={refresh}/>;
 }
-function AvailabilityControls({view,scope,refresh}:{view:View;scope:'seller'|'admin';refresh:()=>Promise<void>}){
+function AvailabilityControls({view,scope,refresh,standalone}:{standalone:boolean;view:View;scope:'seller'|'admin';refresh:()=>Promise<void>}){
  const [reason,setReason]=useState(''),[confirmation,setConfirmation]=useState<string|null>(null),[selected,setSelected]=useState(''),[counting,setCounting]=useState<string|null>(null);
  const byOffer=new Map(view.offers.map(row=>[row.offerId,row]));
  const reviewing=new Map(view.reviewLabels?.map(row=>[row.offerId,row.label]));
@@ -185,15 +186,17 @@ function AvailabilityControls({view,scope,refresh}:{view:View;scope:'seller'|'ad
    <ProductOrderChecks owner={view.owner} checks={view.orderBlockers}/>
   </div>
   {view.owner&&offer&&(view.startingCounts&&view.publicVersionId&&!individual?
-   <StartingCounts key={JSON.stringify([view.publicVersionId,view.startingCounts])} rows={view.startingCounts}
+   <StartingCounts standalone={standalone} key={JSON.stringify([view.publicVersionId,view.startingCounts])} rows={view.startingCounts}
     blocked={command.blocked} onSingle={()=>setIndividual(true)}
     onSave={counts=>void command.run({
      action:'confirm_starting_stock',productId:view.productId,requestId:crypto.randomUUID(),expectedRevision:null,
      publicVersionId:view.publicVersionId,reason:'First stock count',counts,independentStockConfirmed:true,
     },'Saved all '+counts.length+' counts. Check the order status above.')}/>:
    <fieldset disabled={command.blocked} className="min-w-0 space-y-4 rounded-lg border p-4"><legend className="px-2 font-medium">Stock for each option</legend>
-   {individual&&view.startingCounts&&<button type="button" className="min-h-11 underline" onClick={()=>{
-    if(countDraft&&!window.confirm('Leave this count without saving it?'))return;
+   {individual&&view.startingCounts&&<button type="button" className="min-h-11 underline" onClick={async()=>{
+    if(countDraft&&!(standalone
+     ? await askBeforeChange('Switching to all options will discard this unsaved count. Saved stock will stay the same.')
+     : window.confirm('Leave this count without saving it?')))return;
     clearCount();setIndividual(false);
    }}>Check all options together</button>}
    {pending.length>0&&<output className="block rounded-lg bg-[#FFF6E4] p-3 text-sm" aria-live="polite">
@@ -259,7 +262,8 @@ function AvailabilityControls({view,scope,refresh}:{view:View;scope:'seller'|'ad
  </section>;
 }
 
-function StartingCounts({rows,blocked,onSingle,onSave}:{
+function StartingCounts({rows,blocked,onSingle,onSave,standalone}:{
+ standalone:boolean;
  rows:NonNullable<View['startingCounts']>;
  blocked:boolean;
  onSingle:()=>void;
@@ -300,8 +304,10 @@ function StartingCounts({rows,blocked,onSingle,onSave}:{
     aria-describedby={hintId} onClick={()=>{if(allowed&&!blocked)onSave(rows.map(({offerId},i)=>({offerId,available:Number(values[i])})));}}>
     Confirm {rows.length} counts
    </button>
-   <button type="button" className="min-h-11 text-sm underline" onClick={()=>{
-    if(!dirty||window.confirm('Leave these changes without saving them?'))onSingle();
+   <button type="button" className="min-h-11 text-sm underline" onClick={async()=>{
+    if(!dirty||(standalone
+     ? await askBeforeChange('Switching to one option will discard all unsaved counts. Saved stock will stay the same.')
+     : window.confirm('Leave these changes without saving them?')))onSingle();
    }}>Check one option at a time</button>
   </div>
  </fieldset>;

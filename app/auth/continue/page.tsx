@@ -24,3 +24,5 @@ export default async function ContinueSignInPage({
     ),
   );
 }
+
+export const metadata = { title: 'Continue sign-in' };

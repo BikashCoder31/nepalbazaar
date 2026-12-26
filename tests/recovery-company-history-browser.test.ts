@@ -54,7 +54,8 @@ void test('Finance identifies company history, recovers a lost acknowledgement a
  await form.getByLabel('Private historical attribution reason').fill('FICTIONAL-PRIVATE-BROWSER-HISTORY-REASON: attribute only the actual original deduction with the native bank proof.');
  await form.getByLabel('Historical review explained to the seller').fill('The original company-owned deduction is identified. Its correction remains under Finance review.');
  await form.getByRole('button',{name:'Identify original company-cost deduction',exact:true}).click();
- await page.getByRole('button',{name:'Check saved outcome',exact:true}).waitFor();
+ // The button appears disabled before the first request finishes. Wait for the lost reply.
+ await page.getByRole('button',{name:'Check saved outcome',exact:true,disabled:false}).waitFor();
  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM seller_recovery_company_deductions').get()!.n,1);
  await page.getByRole('button',{name:'Check saved outcome',exact:true}).click();await form.waitFor({state:'detached'});
  assert.equal(posts,1);assert.equal(f.sqlite.prepare('SELECT approved_cap_paisa FROM seller_recovery_cases WHERE id=?').get(recoveryId)!.approved_cap_paisa,0);

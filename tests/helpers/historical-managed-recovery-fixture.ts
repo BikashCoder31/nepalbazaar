@@ -3,7 +3,7 @@ import {managedRecoveryFixture,completeManagedRecoveryRefund} from './managed-re
 import {appendHistoricalManagedSale} from './company-store-financial-fixture';
 import {prepareManagedPayout} from '../../lib/db/repositories/managed-settlements';
 import * as transfers from '../../lib/payments/payout-transfers';
-import {recoveryPayoutReadySql} from '../../lib/payments/recovery-payout-policy';
+import {recoveryPayoutReadySql,recoveryPayoutChecks} from '../../lib/payments/recovery-payout-policy';
 import {getReturnHandling,recordReturnHandling} from '../../lib/returns/handling';
 import {advanceReturnAsAdmin} from '../../lib/db/repositories/returns';
 
@@ -27,12 +27,13 @@ export async function historicalManagedRecoveryFixture(options:{twoRefunds?:bool
  await appendHistoricalManagedSale(f,'legacy-netting-b',Date.now()-15*86400000,Date.now());
  const context={...f.context,now:Date.now(),scheduledFor:Date.now(),requestId:'current-writer-must-hold-unreviewed-source'};
  await assert.rejects(prepareManagedPayout(f.db,context));
- const gate=recoveryPayoutReadySql('source_seller.id','managed'),parameterGate=recoveryPayoutReadySql('?','managed');let historicalGateCalls=0;
+ const gate=recoveryPayoutReadySql('source_seller.id','managed'),parameterGates=recoveryPayoutChecks('?','managed');let historicalGateCalls=0;
  const guardPrefix='INSERT INTO operation_transaction_guards(id,valid) SELECT ?,CASE WHEN ',guardSuffix=' THEN 1 ELSE 0 END';
  const legacy={prepare(sql:string){
   // The current D1-depth-safe writer isolates this same recovery predicate.
   // Model only its pre-recovery absence; keep every other native guard and bind.
-  if(sql===guardPrefix+parameterGate+guardSuffix){
+  const parameterGate=parameterGates.find(check=>sql===guardPrefix+check+guardSuffix);
+  if(parameterGate){
    historicalGateCalls++;const count=(parameterGate.match(/\?/g)??[]).length;
    const statement=f.db.prepare(guardPrefix+Array.from({length:count},()=>'? IS NOT NULL').join(' AND ')+guardSuffix);
    return{bind(...values:unknown[]){assert.equal(values.length,count+1);assert.ok(typeof values[0]==='string'&&values[0].length>0);for(const value of values.slice(1))assert.equal(value,f.sellerId,'Only this exact fictional historical seller may use the old writer.');return statement.bind(...values);}};

@@ -48,3 +48,5 @@ export default async function FeeWaiversPage({searchParams}:{searchParams?:Promi
     </div>
   );
 }
+
+export const metadata = { title: 'Fee discounts · Admin' };

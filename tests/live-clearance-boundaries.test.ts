@@ -27,6 +27,10 @@ void test('maker ownership follows the canonical customer role including mixed r
   assert.equal(missing.enabled,false);assert.ok(missing.blockers.length);assert.equal(missing.proof,null);
   await f.db.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES (?,'super_admin',?)").bind(f.ownerId,Date.now()).run();
   await f.db.prepare("UPDATE seller_profiles SET user_id='reviewer' WHERE id=?").bind(f.sellerId).run();
+  const authority=await managedLiveAuthority(f.db,f.ownerId,f.sellerId);
+  await f.db.batch(authority);
+  await f.db.prepare("DELETE FROM user_roles WHERE user_id=? AND role='super_admin'").bind(f.ownerId).run();
+  await assert.rejects(f.db.batch(authority));
   await assert.rejects(managedLiveAuthority(f.db,f.ownerId,f.sellerId),{status:403});
  }finally{f.dispose();}
 });

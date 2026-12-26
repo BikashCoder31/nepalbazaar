@@ -45,8 +45,10 @@ function candidates(db: D1Database) {
  AND (HEX(r.payer_reference)=HEX(f.reference_label) OR HEX(r.payer_reference)=HEX(f.trace_id))
  AND r.status='verified' AND (r.payer_user_id IS NULL OR r.payer_user_id=o.customer_id)
  AND r.bank_at>=o.created_at-60000 AND ${bankReceiptMayAllocateSql(db)}
- AND o.customer_id<>finance_staff.id
- AND NOT EXISTS(SELECT 1 FROM order_items i JOIN seller_profiles s ON s.id=i.seller_id WHERE i.order_id=o.id AND s.user_id=finance_staff.id)
+ AND (finance_staff.is_super_admin=1 OR (
+   o.customer_id<>finance_staff.id
+   AND NOT EXISTS(SELECT 1 FROM order_items i JOIN seller_profiles s ON s.id=i.seller_id WHERE i.order_id=o.id AND s.user_id=finance_staff.id)
+ ))
  AND NOT EXISTS(SELECT 1 FROM manual_receipt_uses u WHERE u.receipt_id=r.id AND u.state<>'released')
  AND NOT EXISTS(SELECT 1 FROM seller_recovery_allocations a WHERE a.receipt_id=r.id)
  AND NOT EXISTS(SELECT 1 FROM manual_receipt_uses u WHERE u.kind='order' AND u.target_id=o.id)
@@ -166,14 +168,23 @@ export async function matchFonepayReceipt(
       ...paymentGuard(db, 'changes()=1'),
       db
         .prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,reason,next_json,created_at)
- VALUES(?,?,'payment.fonepay_matched','order',?,?,?,${clock})`)
+ SELECT ?,?,'payment.fonepay_matched','order',o.id,?,
+   json_object('receiptId',?,'traceId',?,
+     'ownOrder',CASE WHEN o.customer_id=? THEN 1 ELSE 0 END,
+     'ownShop',CASE WHEN EXISTS(SELECT 1 FROM order_items i JOIN seller_profiles s ON s.id=i.seller_id
+       WHERE i.order_id=o.id AND s.user_id=?) THEN 1 ELSE 0 END),${clock}
+ FROM orders o WHERE o.id=?`)
         .bind(
           id,
           context.actorId,
-          orderId,
           reason,
-          JSON.stringify({ receiptId, traceId }),
+          receiptId,
+          traceId,
+          context.actorId,
+          context.actorId,
+          orderId,
         ),
+      ...paymentGuard(db, 'changes()=1'),
       db
         .prepare(`UPDATE manual_payment_exceptions SET state='resolved',revision=revision+1,last_event_id=?,updated_at=${clock}
  WHERE source_key=? AND receipt_id=? AND state<>'resolved'`)

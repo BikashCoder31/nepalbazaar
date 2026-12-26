@@ -7,8 +7,8 @@ import {saveCompanyAccountDraft,submitCompanyAccountForReview,verifyCompanyAccou
 import {getPublicOfferSet} from '../../lib/products/public-offers';
 import {addOfferCartLine} from '../../lib/cart/offer-cart';
 
-export async function manualOrderFixture(options:{walletPaisa?:number;method?:'cod'|'manual_bank';secondOffer?:boolean;freeDelivery?:boolean;serviceFee?:boolean;immediateSettlement?:boolean;companyAccountConflicts?:string[]}={}){
- const f=await publishedOfferFixture();try{
+export async function manualOrderFixture(options:{exchange?:boolean;walletPaisa?:number;method?:'cod'|'manual_bank';secondOffer?:boolean;freeDelivery?:boolean;serviceFee?:boolean;immediateSettlement?:boolean;companyAccountConflicts?:string[]}={}){
+ const f=await publishedOfferFixture({exchange:options.exchange});try{
   assert.ok(f.sqlite.prepare('PRAGMA database_list').all().every(row=>row.file===''));
   if(options.immediateSettlement){const at=Date.now()-1;f.sqlite.prepare(`INSERT INTO business_setting_versions(id,setting_key,version,value_json,status,revision,change_control,effective_from,reason,created_by,created_at,last_request_id)
    SELECT 'recovery-original-zero-hold','seller_delivery_hold_days',COALESCE(MAX(version),0)+1,'0','published',1,'controlled',?,'Explicit prospective zero-day settlement in an isolated fixture','reviewer',?,'recovery-fixture-hold' FROM business_setting_versions WHERE setting_key='seller_delivery_hold_days'`).run(at,at);}

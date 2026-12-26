@@ -369,7 +369,7 @@ function CurrentContactVerificationPanel({
   const local = status.captureAvailable || captureAvailable;
   if (registrationReturn) return <div className="mt-5 space-y-4">
     <p className="break-words">{pending.email ? 'We sent a six-digit code to ' : 'Your email is '}<strong>{status.email}</strong>.</p>
-    {pending.email && <form className="space-y-4" onSubmit={e=>{e.preventDefault();if(codes.email.length===6)void act('email','verify');}}>
+    {pending.email && <form data-form-id="account.contact-code" className="space-y-4" onSubmit={e=>{e.preventDefault();if(codes.email.length===6)void act('email','verify');}}>
       <label className="block font-medium" htmlFor="signup-code">Email code</label>
       <Input id="signup-code" type="text" autoComplete="one-time-code" inputMode="numeric" required pattern="[0-9]{6}" maxLength={6}
         aria-describedby="signup-help" value={codes.email} className="min-h-12 text-lg tracking-widest" onChange={e=>setCodes({...codes,email:e.target.value.replace(/\D/g,'').slice(0,6)})}/>
@@ -381,7 +381,7 @@ function CurrentContactVerificationPanel({
       {busy && !pending.email ? 'Sending…' : pending.email?'Send a new code':'Send code'}
     </Button>
     {local && captures.map(c=><p key={c.channel} className="text-sm">Local test code <strong>{c.code}</strong></p>)}
-    <form method="post" action="/api/auth/logout?return_to=/login">
+    <form data-form-id="identity.logout" method="post" action="/api/auth/logout?return_to=/login">
       <button className="min-h-12 font-semibold underline">Sign out and use another email</button>
     </form>
   </div>;

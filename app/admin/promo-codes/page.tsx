@@ -80,7 +80,12 @@ export default async function PromoCodesPage({
         </p>
       ) : null}
       <PromoActivityReport report={report} />
-      <IncentiveHistoryReport report={report} path="/admin/promo-codes" />
+      <details className="rounded-2xl border bg-card p-4" open={report.window.historyPage > 1}>
+        <summary className="min-h-12 cursor-pointer py-3 font-semibold">Changes to discount codes ({report.historyCount})</summary>
+        <IncentiveHistoryReport report={report} path="/admin/promo-codes" />
+      </details>
     </div>
   );
 }
+
+export const metadata = { title: 'Promo codes · Admin' };

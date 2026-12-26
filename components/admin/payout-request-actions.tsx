@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
@@ -88,7 +89,7 @@ function PayoutRequestActionScope({ id, actorId, role = 'admin', approvalAmount,
             defaultValue={typeof retained?.action==='string'?retained.action:'prepare'}
             className="mt-2 min-h-11 w-full rounded-lg border bg-background p-2"
           >
-            <option value="prepare">{role==='super_admin'?'Create approved payout':'Prepare for Super Admin approval'}</option>
+            <option value="prepare">{role==='super_admin'?'Create approved payout':'Prepare for approval'}</option>
             <option value="reject">Reject request</option>
           </select>
         </div>}
@@ -107,7 +108,7 @@ function PayoutRequestActionScope({ id, actorId, role = 'admin', approvalAmount,
         {catalog.config?<div className="md:col-span-3"><ConfiguredFields config={catalog.config} baseKeys={BASE_KEYS}/></div>:null}
         {!catalog.canSubmit?<output aria-live="polite" className="md:col-span-3 text-sm">{catalog.message||'Form configuration is loading.'}</output>:null}
         <Button type="submit" variant={approvalAmount ? 'default' : 'outline'} className="min-h-11" disabled={pending}>
-          {pending ? 'Saving…' : approvalAmount ? 'Approve payout' : 'Save decision'}
+          {pending ? 'Saving…' : approvalAmount ? (role === 'super_admin' ? 'Approve payout' : 'Prepare payout') : 'Save decision'}
         </Button>
       </fieldset>
       {error ? (
@@ -116,16 +117,19 @@ function PayoutRequestActionScope({ id, actorId, role = 'admin', approvalAmount,
         </p>
       ) : null}
       {fieldError?<p role="alert" className="mt-2 text-sm text-destructive">{fieldError}</p>:null}
-      {retryPending?<div className="mt-3 space-y-2 text-sm"><p>A previous decision may have succeeded. Check the payout request before another attempt.</p><Button type="button" variant="outline" disabled={pending} onClick={()=>void checkOriginal()}>Check original saved outcome</Button>{retained?<Button type="button" variant="outline" disabled={pending} onClick={()=>retained?void save(retained):undefined}>Retry unchanged decision</Button>:null}<Button type="button" variant="outline" disabled={pending} onClick={()=>{if(!window.confirm('Starting a new attempt may duplicate a prior successful action. Check the payout request first. Continue?'))return;clearSessionAttempt(attemptKey);setRetryPending(false);setError('');if(catalog.status==='stale')catalog.refresh();}}>Start a new attempt</Button></div>:null}
+      {retryPending?<div className="mt-3 space-y-2 text-sm"><p>A previous decision may have succeeded. Check the payout request before another attempt.</p><Button type="button" variant="outline" disabled={pending} onClick={()=>void checkOriginal()}>Check original saved outcome</Button>{retained?<Button type="button" variant="outline" disabled={pending} onClick={()=>retained?void save(retained):undefined}>Retry unchanged decision</Button>:null}<Button type="button" variant="outline" disabled={pending} onClick={async ()=>{if(!(await askBeforeChange('Starting a new attempt may duplicate a prior successful action. Check the payout request first. Continue?')))return;clearSessionAttempt(attemptKey);setRetryPending(false);setError('');if(catalog.status==='stale')catalog.refresh();}}>Start a new attempt</Button></div>:null}
     </form>
   );
   if (!approvalAmount) return form;
+  const direct = role === 'super_admin';
   return (
     <Dialog open={open} onOpenChange={next => { if (!pending) setOpen(next); }}>
-      <DialogTrigger type="button" data-desk-action={desk?"approve":undefined} className="admin-decision max-w-full">{desk?"Approve payout":"Approve available balance"}</DialogTrigger>
+      <DialogTrigger type="button" data-desk-action={desk?"approve":undefined} className="admin-decision max-w-full">{direct ? (desk ? "Approve payout" : "Approve available balance") : "Prepare payout"}</DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto border border-[#E3D8C7] bg-white p-5 text-[#14213D] sm:max-w-md" showCloseButton={false}>
-        <DialogTitle className="text-xl">Approve seller payout</DialogTitle>
-        <DialogDescription>The current eligible balance is {approvalAmount}. The final amount is checked when you approve. Record why you are approving the payout.</DialogDescription>
+        <DialogTitle className="text-xl">{direct ? 'Approve seller payout' : 'Prepare seller payout'}</DialogTitle>
+        <DialogDescription>The available balance is {approvalAmount}. {direct
+          ? 'We check the amount again when you approve. Give a reason for approval.'
+          : 'We check the amount again when you save. Then open the prepared payout to approve it. This step sends no money.'}</DialogDescription>
         {form}
         <DialogClose type="button" className="min-h-11 rounded-lg border border-[#CDBFA9] px-3 font-semibold hover:bg-[#F0EBE1] disabled:opacity-50" disabled={pending}>Cancel</DialogClose>
       </DialogContent>

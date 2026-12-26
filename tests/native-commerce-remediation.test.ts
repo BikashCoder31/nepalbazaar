@@ -176,7 +176,7 @@ void test('native F02 independent competing approvals reserve one current delive
   await saveOriginalDelivery(f);
   await db.prepare('UPDATE orders SET current_delivery_paisa=40000,current_subtotal_paisa=200000,current_total_paisa=240000,current_wallet_paisa=0,current_discount_paisa=0 WHERE id=?').bind(f.order).run();
   const [a,b]=[await createReturn(f),await createReturn(f,1)];
-  await assert.rejects(reviewReturnAsAdmin(db,review(f,a.id,f.prefix+'-oversized',60000)),/exact attributable original delivery/);
+  await assert.rejects(reviewReturnAsAdmin(db,review(f,a.id,f.prefix+'-oversized',60000)),/delivery charge/);
   const concurrent=simultaneousBatches(db,'delivery approval');
   const results=await Promise.allSettled([reviewReturnAsAdmin(concurrent,review(f,a.id,f.prefix+'-approve-a',30000)),reviewReturnAsAdmin(concurrent,review(f,b.id,f.prefix+'-approve-b',30000))]);
   assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
@@ -311,18 +311,21 @@ void test('native F06 first parcel refund waits for collected whole-order facts 
 });
 
 
-void test('native F04 personal approval requires the original customer and owner changes roll back',{skip:!enabled},async()=>{
+void test('native F04 assigned Admin cannot decide a personal refund, owner changes roll back and Super Admin approval is recorded',{skip:!enabled},async()=>{
   const f=await fixture('f04'),checker=f.prefix+'-checker';
   await saveOriginalDelivery(f);
   await db.prepare("INSERT INTO users(id,auth_subject,email,display_name,locale,status,created_at,updated_at) VALUES (?,?,?,'SIMULATED high-value checker','en-NP','active',?,?)")
     .bind(checker,checker,checker+'@example.test',now,now).run();
-  for(const role of ['super_admin','customer'])await db.prepare('INSERT INTO user_roles(user_id,role,assigned_at) VALUES (?,?,?)').bind(checker,role,now).run();
+  for(const role of ['admin','customer'])await db.prepare('INSERT INTO user_roles(user_id,role,assigned_at) VALUES (?,?,?)').bind(checker,role,now).run();
   await db.prepare('UPDATE orders SET customer_id=?,return_policy_snapshot_json=? WHERE id=?').bind(checker,JSON.stringify({...policy,highValueRefundThresholdPaisa:50000}),f.order).run();
+  await db.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES (?,?,1,?,?)")
+    .bind(checker,JSON.stringify(['job.refunds']),financeActor,now).run();
   const created=await createReturn(f,0,checker);
   await reviewReturnAsAdmin(db,{...review(f,created.id,f.prefix+'-admin-review',30000),itemRefundPaisa:100000});
   const decision=(approve:boolean,requestId:string)=>({returnRequestId:created.id,actorId:checker,approve,
     note:'SIMULATED high-value owner review.',publicMessageEn:'Reviewed.',publicMessageNe:'Reviewed.',requestId,now});
-  // Personal approval is allowed only within the original customer's scope.
+  // An assigned Admin cannot approve or reject their own order.
+  await assert.rejects(decideHighValueRefund(db,decision(true,f.prefix+'-self-approve')),/cannot review/);
   await assert.rejects(decideHighValueRefund(db,decision(false,f.prefix+'-self-reject')),/cannot review/);
   await db.prepare('UPDATE orders SET customer_id=? WHERE id=?').bind(f.buyer,f.order).run();
   for(const approve of [true,false])await assert.rejects(decideHighValueRefund(db,decision(approve,f.prefix+'-other-'+approve)),/cannot review/);
@@ -344,6 +347,8 @@ void test('native F04 personal approval requires the original customer and owner
   const independent=decision(true,f.prefix+'-independent');await decideHighValueRefund(db,independent);await decideHighValueRefund(db,independent);
   assert.equal((await db.prepare('SELECT status FROM refunds WHERE return_request_id=?').bind(created.id).first<{status:string}>())?.status,'approved');
 
+  // The same reviewer can decide a personal refund only as a Super Admin.
+  await db.prepare("UPDATE user_roles SET role='super_admin' WHERE user_id=? AND role='admin'").bind(checker).run();
   const own=await fixture('f04-own');
   await saveOriginalDelivery(own);
   await db.prepare('UPDATE orders SET customer_id=?,return_policy_snapshot_json=? WHERE id=?').bind(checker,JSON.stringify({...policy,highValueRefundThresholdPaisa:50000}),own.order).run();
@@ -354,6 +359,10 @@ void test('native F04 personal approval requires the original customer and owner
   await decideHighValueRefund(db,approval);
   const proof=await db.prepare("SELECT high_value_approved_by AS actor FROM refunds WHERE return_request_id=? AND status='approved'").bind(personal.id).first<{actor:string}>();
   assert.equal(proof?.actor,checker);
+  const audit=await db.prepare("SELECT next_json AS details FROM audit_logs WHERE request_id=? AND action='refund.high_value.approved'")
+    .bind(approval.requestId).first<{details:string}>();
+  assert.equal(JSON.parse(audit!.details).ownOrder,true);
+  assert.equal(JSON.parse(audit!.details).ownRequest,true);
   assert.equal(Number((await db.prepare('SELECT COUNT(*) n FROM return_request_events WHERE request_id=?').bind(approval.requestId).first<{n:number}>())?.n),1);
 });
 
@@ -367,7 +376,7 @@ void test('native F02 failed refund restart and new approval retain distinct ori
   await recordRefundPacketOutcome(db,{actorId:financeActor,requestId:f.prefix+'-confirmed-no-debit',expectedRevision:'2',now:Date.now()},
     {packetId:original.packetId,outcome:'failed',failureBasis:'no_debit',evidenceReference:'FICTIONAL-ORIGINAL-NO-DEBIT',reason:'Independent fictional bank evidence confirms the original instruction made no debit.'});
   assert.equal((await db.prepare('SELECT status FROM refunds WHERE return_request_id=?').bind(a.id).first<{status:string}>())?.status,'failed');
-  await assert.rejects(reviewReturnAsAdmin(db,review(f,b.id,f.prefix+'-would-steal-original',60000)),/exact attributable original delivery/);
+  await assert.rejects(reviewReturnAsAdmin(db,review(f,b.id,f.prefix+'-would-steal-original',60000)),/delivery charge/);
   const concurrent=simultaneousBatches(db,'delivery approval and retry packet');
   const retryDb=withBatch(db,statements=>{
     const preparesPacket=statements.some(statement=>(statement as D1PreparedStatement&{sql?:string}).sql?.startsWith('INSERT INTO outgoing_payment_packets'));

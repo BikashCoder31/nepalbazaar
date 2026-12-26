@@ -25,3 +25,5 @@ export default async function BackupTransferPage({ searchParams }: {
     } />
   </div>;
 }
+
+export const metadata = { title: 'Backups and transfers · Admin' };

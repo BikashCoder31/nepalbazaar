@@ -102,3 +102,5 @@ export default async function SupportedCaseIntakePage({
     </div>
   );
 }
+
+export const metadata = { title: 'Record a customer request · Admin' };

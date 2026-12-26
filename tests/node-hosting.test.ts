@@ -346,7 +346,9 @@ for (const operation of ['count', 'list'] as const) {
     let emittedSql = '';
     let emittedBindings: unknown[] = [];
     const database = {
+      dialect:'mariadb',
       prepare(sql: string) {
+        if(sql.includes('FROM information_schema.COLUMNS'))return {all:async()=>({results:[]})};
         if (/^PRAGMA table_info\((products|seller_parcel_weights)\)$/.test(sql))
           return { all: async () => ({ results: [] }) };
         // This query-shape test has no database. Supply the now-required explicit
@@ -372,12 +374,11 @@ for (const operation of ['count', 'list'] as const) {
     else await listPublishedProducts(database, { ...filters, sort: 'price-low', limit: 12, page: 2 });
 
     assert.doesNotMatch(emittedSql, /\bESCAPE\b/i);
-    assert.equal(emittedSql.match(/LIKE \?/g)?.length, 7);
+    assert.match(emittedSql,/JSON_TABLE\(\?,/);
+    assert.match(emittedSql,/INSTR\([^\n]+,term\.word\)>0/);
+    assert.ok(!emittedSql.includes(filters.query));
     assert.deepEqual(emittedBindings, [
-      String.raw`%50\%\_\\craft%`, String.raw`%50\%\_\\craft%`,
-      String.raw`%50\%\_\\craft%`, String.raw`%50\%\_\\craft%`,
-      String.raw`%50\%\_\\craft%`, String.raw`%50\%\_\\craft%`,
-      String.raw`%50\%\_\\craft%`, 'qa-samples-fictional',
+      JSON.stringify([{position:0,word:filters.query,direct:1}]), 'qa-samples-fictional',
       ...(operation === 'list' ? [12, 12] : []),
     ]);
   });

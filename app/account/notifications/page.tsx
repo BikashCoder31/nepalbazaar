@@ -25,3 +25,5 @@ export default async function CustomerNotificationsPage() {
     </CustomerSettings>
   );
 }
+
+export const metadata = { title: 'Notifications' };

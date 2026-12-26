@@ -3,7 +3,7 @@ import test from 'node:test';
 import {build} from 'esbuild';
 import {createRequire} from 'node:module';
 import {runInNewContext} from 'node:vm';
-import {renderToStaticMarkup} from 'react-dom/server';
+import {renderToReadableStream} from 'react-dom/server';
 import {categoryMediaDb} from './helpers/category-media-db';
 import {createProductSubmission,getProductForReview} from '../lib/db/repositories/products';
 import {parseProductSubmission} from '../lib/products/submission';
@@ -46,7 +46,10 @@ void test('protected product review renders actual stored origin, evidence statu
     ] as const){
       f.sqlite.prepare("UPDATE products SET country_of_origin=?,origin_evidence_status=?,origin_evidence_reference=? WHERE id='product'").run(country,status,reference);
       bridge.product=await getProductForReview(f.db,'product');
-      const html=renderToStaticMarkup(await renderedModule.exports.default({params:Promise.resolve({id:'product'})}));
+      const stream=await renderToReadableStream(await renderedModule.exports.default({params:Promise.resolve({id:'product'})}));
+      await stream.allReady;
+      const html=await new Response(stream).text();
+      assert.doesNotMatch(html,/Who changed what/);
       const details=html.match(/<dt\b[^>]*>[\s\S]*?<\/dt>\s*<dd\b[^>]*>[\s\S]*?<\/dd>/g)??[];
       const origin=details.find(detail=>/>Origin<\/dt>/.test(detail));assert.ok(origin);assert.match(origin,new RegExp('>'+wantOrigin+'<'));
       assert.match(html,new RegExp(wantStatus));

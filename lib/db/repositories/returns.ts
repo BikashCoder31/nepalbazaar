@@ -1,3 +1,5 @@
+import { checkExchange, exchangeChanged, exchangeDeadline, exchangeReceiptSql, exchangeTextFunction, savedExchange, type ExchangeSelection } from '../../returns/exchanges';
+import { offerGuard, productReadGuardConflict } from '../../products/offer-support';
 import { guestReceiptMatchSql } from '../../orders/receipt-access';
 import { companyOwnedItemSql, independentOrderItemSql } from '../../payments/company-owned';
 import { routeNewReviewTask } from '../../workflows/review-tasks';
@@ -8,7 +10,7 @@ import { prepareRefundDeliveryUnitClaims, usesSellerShipmentDelivery } from '../
 import { originalVoluntaryDeliveryTerms } from '../../returns/priced-return-policy';
 import { prepareOriginalBuyerMerchandiseRefundGuard, quoteOriginalBuyerMerchandiseRefund } from '../../incentives/original-benefit-refunds';
 import {aftercareFollowup,publicAftercareFollowup,type PublicAftercareFollowup} from '../../returns/followup';
-import {returnHandlingWorkspace,publicReturnHandling,type ReturnHandlingWorkspace,type PublicReturnHandling} from '../../returns/handling';
+import {prepareExchangeHold,ReturnHandlingError,returnHandlingWorkspace,publicReturnHandling,type ReturnHandlingWorkspace,type PublicReturnHandling} from '../../returns/handling';
 import {checkoutCommitClock} from '../../checkout/commit-policy-guards';
 import {itemDeliverySql} from '../../returns/item-delivery';
 import {withOrderOfferSnapshots,getOrderItemOfferSnapshot} from '../../products/offer-order-contract';
@@ -125,6 +127,7 @@ export async function createCustomerReturnRequest(
     quantity: number;
     reason: ReturnReason;
     requestedResolution: RequestedResolution;
+    exchange?: ExchangeSelection;
     originalSealIntact?: boolean;
     detail: string;
     locale: SupportedLocale;
@@ -148,6 +151,9 @@ export async function createCustomerReturnRequest(
     if(!Number.isSafeInteger(intake.receivedAt)||intake.receivedAt<=0||intake.receivedAt>clock!.now||!['email','support'].includes(intake.channel)||intake.sourceReference.trim().length<8||intake.sourceReference.length>500)throw new ReturnConflictError('Record the actual first received time and the retained support source evidence.');
   }
   async function assertIntakeReplay(id:string){
+    const saved = await savedExchange(database,id);
+    if (saved?.id !== options.exchange?.id || saved?.version !== options.exchange?.version)
+      throw new ReturnConflictError('This request already has a different exchange choice.');
     const row=await database.prepare('SELECT requested_at AS receivedAt,intake_channel AS channel,intake_recorded_by AS actorId,received_evidence_reference AS reference FROM return_requests WHERE id=?').bind(id).first<{receivedAt:number;channel:string;actorId:string|null;reference:string|null}>();
     if(!row||row.channel!==(intake?.channel??'web')||row.actorId!==(intake?.actorId??null)||row.reference!==(intake?.sourceReference.trim()??null)||intake&&row.receivedAt!==intake.receivedAt)throw new ReturnConflictError('This request reference belongs to different original intake evidence.');
   }
@@ -247,14 +253,21 @@ export async function createCustomerReturnRequest(
   }
 
   const policy = parseReturnPolicySnapshot(item.policySnapshotJson);
+  if (options.exchange && (intake || options.reason !== 'change_of_mind' || options.requestedResolution !== 'replacement' ||
+      !item.deliveredAt || item.deliveredAt > firstReceivedAt || firstReceivedAt > exchangeDeadline(item.deliveredAt,policy.generalRequestWindowDays)))
+    throw new ReturnConflictError('Check the exchange choice and the deadline on your order.');
+  const checked = options.exchange ? await checkExchange(database,options.orderItemId,options.exchange,options.quantity,options.now) : null;
+  if (options.exchange && !checked) throw new ReturnConflictError(exchangeChanged);
+  const exchange = checked && item.deliveredAt ? {...checked.selection,deadline:exchangeDeadline(item.deliveredAt,checked.days)} : null;
   const eligibility = evaluateReturnEligibility({
     reason: options.reason,
     deliveredAt: item.deliveredAt??0,
     now: firstReceivedAt,
-    productReturnEligible: Boolean(item.returnEligible),
+    productReturnEligible: Boolean(item.returnEligible) || Boolean(exchange),
     originalSealIntact: Boolean(options.originalSealIntact),
     policy,
   });
+  if (exchange && eligibility.decision !== 'eligible') throw new ReturnConflictError(exchangeChanged);
   const id = crypto.randomUUID();
   const submittedEvidenceManifest = evidenceManifest(options.evidence);
   const referenceNumber = caseReference('RET', options.now);
@@ -367,9 +380,10 @@ export async function createCustomerReturnRequest(
       .prepare(
         `INSERT INTO audit_logs (
           id, actor_id, action, subject_type, subject_id, reason,
-          previous_json, next_json, request_id, ip_hash, created_at
+          previous_json, next_json, request_id, ip_hash, created_at,
+          command_key, command_digest, command_result_json
         ) SELECT ?, ?, ?, 'return_request', id, ?,
-          NULL, ?, ?, NULL, ? FROM return_requests
+          NULL, ?, ?, NULL, ?, ?, ?, ? FROM return_requests
           WHERE id = ? AND created_request_id = ?`,
       )
       .bind(
@@ -388,10 +402,14 @@ export async function createCustomerReturnRequest(
         }),
         options.idempotencyKey,
         options.now,
+        exchange ? await digestFormRequest(['exchange',id]) : null,
+        exchange ? await digestFormRequest([options.orderItemId,options.quantity,exchange]) : null,
+        exchange ? JSON.stringify({exchange}) : null,
         id,
         options.idempotencyKey,
       ),
   );
+  if (checked) statements.push(...checked.guards);
 
   if (options.form) statements.push(buildFormAnswerInsert(database, {
     formId: 'commerce.return-request', requestId: options.idempotencyKey,
@@ -445,6 +463,7 @@ export async function createCustomerReturnRequest(
         'Another return is open or the remaining item quantity is insufficient.',
       );
     }
+    if (checked && productReadGuardConflict(error)) throw new ReturnConflictError(exchangeChanged);
     throw error;
   }
   await routeNewReviewTask(database,{sourceType:'return_request',sourceId:id},options.now);
@@ -472,6 +491,7 @@ export interface ReturnCaseRow {
   detail: string;
   locale: SupportedLocale;
   requestedResolution: string;
+  exchangeLabel?: string | null;
   originalSealIntact: number;
   status: string;
   responsibility: string;
@@ -536,6 +556,7 @@ export interface ReturnCaseDetail extends ReturnCaseRow {
   customerEmail?: string;
   customerPhone?: string;
   sellerId?: string;
+  isOwnCase?: number;
   itemQuantity?: number;
   lineTotalPaisa?: number;
   taxPaisa?: number;
@@ -548,13 +569,14 @@ export interface ReturnCaseDetail extends ReturnCaseRow {
   evidence: readonly EvidenceRow[];
 }
 
-const returnSelect = `SELECT return_requests.id,
+const returnSelect = (database:D1Database) => `SELECT return_requests.id,
   return_requests.reference_number AS referenceNumber,
   orders.order_number AS orderNumber, order_items.id AS orderItemId,
   order_items.product_name_snapshot AS productName,
   order_items.seller_name_snapshot AS sellerName, return_requests.quantity,
   return_requests.reason, return_requests.detail, return_requests.locale,
   return_requests.requested_resolution AS requestedResolution,
+  ${exchangeTextFunction(database)}(${exchangeReceiptSql()},'$.exchange.label') AS exchangeLabel,
   return_requests.original_seal_intact AS originalSealIntact,
   return_requests.status, return_requests.responsibility,
   (SELECT e.public_message_en FROM return_request_events e WHERE e.return_request_id=return_requests.id AND e.request_id=return_requests.operation_request_id LIMIT 1) AS currentPublicMessage,
@@ -614,7 +636,7 @@ export async function listReturnsForCustomerReceipt(
 ): Promise<readonly ReturnCaseRow[]> {
   const result = await database
     .prepare(
-      `${returnSelect}
+      `${returnSelect(database)}
        WHERE orders.order_number = ?
          AND (${guestReceiptMatchSql()} OR orders.customer_id = ?)
        ORDER BY return_requests.requested_at DESC`,
@@ -634,7 +656,7 @@ export async function getCustomerReturnDetail(
 ): Promise<ReturnCaseDetail | null> {
   const row = await database
     .prepare(
-      `${returnSelect}
+      `${returnSelect(database)}
        WHERE return_requests.id = ? AND orders.order_number = ?
          AND (${guestReceiptMatchSql()} OR orders.customer_id = ?) LIMIT 1`,
     )
@@ -799,7 +821,7 @@ export async function listReturnsForSeller(
 ): Promise<readonly ReturnCaseRow[]> {
   const result = await database
     .prepare(
-      `${returnSelect}
+      `${returnSelect(database)}
        WHERE order_items.seller_id = ? AND NOT ${companyOwnedItemSql('order_items')}
        ORDER BY return_requests.updated_at DESC LIMIT ?`,
     )
@@ -816,7 +838,7 @@ export async function getSellerReturnDetail(
 ): Promise<ReturnCaseDetail | null> {
   const row = await database
     .prepare(
-      `${returnSelect}
+      `${returnSelect(database)}
        WHERE return_requests.id = ? AND order_items.seller_id = ? AND NOT ${companyOwnedItemSql('order_items')} LIMIT 1`,
     )
     .bind(returnRequestId, sellerId)
@@ -979,7 +1001,7 @@ export async function listReturnsForOperations(
   limit = 150,
 ): Promise<readonly ReturnCaseRow[]> {
   const result = await database
-    .prepare(`${returnSelect} ORDER BY return_requests.updated_at DESC LIMIT ?`)
+    .prepare(`${returnSelect(database)} ORDER BY return_requests.updated_at DESC LIMIT ?`)
     .bind(limit)
     .all<ReturnCaseRow>();
   return withOrderOfferSnapshots(database,result.results,row=>row.orderItemId);
@@ -988,10 +1010,14 @@ export async function listReturnsForOperations(
 export async function getOperationsReturnDetail(
   database: D1Database,
   returnRequestId: string,
+  staffId?: string,
 ): Promise<ReturnCaseDetail | null> {
   const row = await database
     .prepare(
       `SELECT base.*, orders.customer_email AS customerEmail,
+        CASE WHEN orders.customer_id=? OR return_requests.requested_by=? OR EXISTS(
+          SELECT 1 FROM seller_profiles sp WHERE sp.id=order_items.seller_id AND sp.user_id=?
+        ) THEN 1 ELSE 0 END AS isOwnCase,
         orders.customer_phone AS customerPhone, order_items.seller_id AS sellerId,
         ${companyOwnedItemSql('order_items')} AS companyOwned,
         order_items.quantity AS itemQuantity,
@@ -1002,14 +1028,14 @@ export async function getOperationsReturnDetail(
         refunds.approved_by AS approvedBy,
         refunds.high_value_approved_by AS highValueApprovedBy,
         refunds.is_high_value AS isHighValue
-       FROM (${returnSelect}) AS base
+       FROM (${returnSelect(database)}) AS base
        INNER JOIN return_requests ON return_requests.id = base.id
        INNER JOIN order_items ON order_items.id = return_requests.order_item_id
        INNER JOIN orders ON orders.id = order_items.order_id
        LEFT JOIN refunds ON refunds.return_request_id = return_requests.id
        WHERE base.id = ? LIMIT 1`,
     )
-    .bind(returnRequestId)
+    .bind(staffId??null,staffId??null,staffId??null,returnRequestId)
     .first<
       ReturnCaseRow &
         Omit<ReturnCaseDetail, keyof ReturnCaseRow | 'events' | 'evidence'> & {pricingOrderId:string}
@@ -1102,6 +1128,7 @@ export async function reviewReturnAsAdmin(
     throw new ReturnConflictError('Return form context is invalid.');
   const authority = await staffMutationGuard(database, options.actorId,
     'refund.approve.standard', ReturnConflictError, options.actorRole);
+  const canApproveLarge = authority.role==='super_admin' || authority.permissions?.includes('job.refunds');
   const decisionEvidenceReference=options.decisionEvidenceReference?.trim();
   const catalogDigest = await digestFormRequest({ caseId: options.returnRequestId,
     actorId: options.actorId, actorRole: options.actorRole, action: options.action, note: options.note,
@@ -1118,8 +1145,10 @@ export async function reviewReturnAsAdmin(
   const current = await database
     .prepare(
       `SELECT return_requests.status, return_requests.reason AS caseReason,return_requests.requested_by AS requestedBy,
+        return_requests.operation_request_id AS operationId,
         return_requests.quantity, return_requests.policy_snapshot_json AS policySnapshotJson,
         orders.id AS orderId, orders.customer_id AS customerId,
+        (SELECT sp.user_id FROM seller_profiles sp WHERE sp.id=order_items.seller_id) AS sellerOwner,
         COALESCE(orders.current_delivery_paisa,orders.delivery_charge_paisa)
           + CASE WHEN orders.promo_discount_paisa>0 AND orders.current_delivery_paisa IS NOT NULL
             THEN COALESCE((SELECT SUM(r.delivery_amount_paisa) FROM refunds r WHERE r.order_id=orders.id AND r.status='paid'),0)
@@ -1142,6 +1171,8 @@ export async function reviewReturnAsAdmin(
       status: string;
       requestedBy: string | null;
       caseReason:string;
+      operationId:string|null;
+      sellerOwner:string|null;
       customerId: string | null;
       quantity: number;
       policySnapshotJson: string;
@@ -1166,6 +1197,10 @@ export async function reviewReturnAsAdmin(
       'This return request is no longer awaiting an investigation decision.',
     );
   }
+  const ownShop=current.sellerOwner===options.actorId;
+  if(ownShop && authority.role!=='super_admin')throw new ReturnConflictError('Ask a Super Admin to check a return for your own shop.');
+  const ownership={...(ownShop?{ownShop:true}:{}),...(current.customerId===options.actorId?{ownOrder:true}:{}),
+    ...(current.requestedBy===options.actorId?{ownRequest:true}:{})};
   const approvesOwnRefund = authority.role === 'super_admin' &&
     (current.customerId === options.actorId || current.requestedBy === options.actorId);
   if (!approvesOwnRefund && (current.requestedBy === options.actorId || current.customerId === options.actorId)) {
@@ -1238,7 +1273,7 @@ export async function reviewReturnAsAdmin(
       deliveryRefundPaisa=options.deliveryRefundPaisa??approvedDelivery;
       if(deliveryRefundPaisa!==approvedDelivery)throw new ReturnConflictError(voluntaryPolicyVersion
         ? 'Use the delivery amount in the accepted voluntary return terms.'
-        : 'Refund the exact attributable original delivery allocation, including eligible no-fault returns.');
+        : approvedDelivery===0?'Leave the delivery charge at NPR 0 for this return.':`Also refund the NPR ${(approvedDelivery/100).toLocaleString('en-NP',{maximumFractionDigits:2})} delivery charge.`);
       if (pricedRefund && itemRefundPaisa!==pricedRefund.itemPaisa)
         throw new ReturnConflictError('Use the exact saved buyer merchandise amount for the approved units.');
       if (!Number.isSafeInteger(itemRefundPaisa) || itemRefundPaisa<0 ||
@@ -1317,7 +1352,7 @@ export async function reviewReturnAsAdmin(
       }
       const policy = parseReturnPolicySnapshot(current.policySnapshotJson);
       isHighValue = amountPaisa >= policy.highValueRefundThresholdPaisa;
-      toStatus = isHighValue && authority.role!=='super_admin' ? 'pending_high_value_approval' : 'approved';
+      toStatus = isHighValue && !canApproveLarge ? 'pending_high_value_approval' : 'approved';
       refundStatus = toStatus;
       refundId = crypto.randomUUID();
       refundCredit = pricedRefund ?? await splitCreditRefund(
@@ -1336,7 +1371,7 @@ export async function reviewReturnAsAdmin(
           resolution_outcome = COALESCE(?, resolution_outcome),
           investigation_summary = ?, reviewed_by = ?, operation_request_id = ?,
           updated_at = ?, resolved_at = CASE WHEN ? = 'rejected' THEN ? ELSE resolved_at END
-         WHERE id = ? AND status = ?`,
+         WHERE id = ? AND status = ? AND COALESCE(operation_request_id,'') = ?`,
       )
       .bind(
         toStatus,
@@ -1350,6 +1385,7 @@ export async function reviewReturnAsAdmin(
         options.now,
         options.returnRequestId,
         current.status,
+        current.operationId ?? '',
       ),
   ];
 
@@ -1404,7 +1440,7 @@ export async function reviewReturnAsAdmin(
           deliveryRefundPaisa,
           options.note,
           options.actorId,
-          isHighValue && authority.role==='super_admin'?options.actorId:null,
+          isHighValue && canApproveLarge?options.actorId:null,
           options.responsibility,
           isHighValue ? 1 : 0,
           options.requestId,
@@ -1477,7 +1513,8 @@ export async function reviewReturnAsAdmin(
         JSON.stringify({ status: current.status }),
         JSON.stringify({
           status: toStatus,
-          highValueApprovedBy:isHighValue && authority.role==='super_admin'?options.actorId:null,
+          ...ownership,
+          highValueApprovedBy:isHighValue && canApproveLarge?options.actorId:null,
           outcome: options.outcome,
           responsibility: options.responsibility,
           ...(pricedRefund?.usesVariantPricing?{pricingPolicyVersion:'saved_variant_return_v1',decisionEvidenceReference,
@@ -1510,14 +1547,36 @@ export async function reviewReturnAsAdmin(
   statements.push(database.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM return_requests c
     JOIN order_items i ON i.id=c.order_item_id JOIN orders o ON o.id=i.order_id
     WHERE c.id=? AND c.operation_request_id=? AND c.status=? AND c.reviewed_by=? AND o.id=?
+      AND COALESCE(HEX((SELECT sp.user_id FROM seller_profiles sp WHERE sp.id=i.seller_id)),'')=COALESCE(HEX(?),'')
       AND COALESCE(HEX(c.requested_by),'')=COALESCE(HEX(?),'')
       AND COALESCE(HEX(o.customer_id),'')=COALESCE(HEX(?),'')
       AND (?=1 OR ((c.requested_by IS NULL OR c.requested_by<>c.reviewed_by)
         AND (o.customer_id IS NULL OR o.customer_id<>c.reviewed_by)))) THEN 1
     ELSE json_extract('stale-initial-return-review','$') END`)
     .bind(options.returnRequestId,options.requestId,toStatus,options.actorId,current.orderId,
-      current.requestedBy,current.customerId,Number(approvesOwnRefund)));
-  const results = await database.batch(statements);
+      current.sellerOwner,current.requestedBy,current.customerId,Number(approvesOwnRefund)));
+  const exchange = current.caseReason==='change_of_mind' ? await savedExchange(database,options.returnRequestId) : null;
+  if (exchange && options.action === 'approve' && options.outcome === 'replacement') {
+    try {
+      statements.push(...await prepareExchangeHold(database,options,options.returnRequestId,current.orderItemId,
+        exchange,current.quantity,options.now));
+    } catch (error) {
+      if (error instanceof ReturnHandlingError) throw new ReturnConflictError(exchangeChanged);
+      throw error;
+    }
+  }
+  if (exchange && options.action==='reject') {
+    const canDecline = `EXISTS(SELECT 1 FROM return_handling WHERE case_id=? AND handed_at IS NULL AND received_quantity=0)
+      AND NOT EXISTS(SELECT 1 FROM return_replacement_shipments WHERE case_id=? AND state='lost')`;
+    const args = [options.returnRequestId,options.returnRequestId];
+    if (!await database.prepare('SELECT 1 WHERE '+canDecline).bind(...args).first())
+      throw new ReturnConflictError('The original item was handed over or the replacement was lost. Review the exchange or a refund.');
+    statements.push(...offerGuard(database,canDecline,args));
+  }
+  const results = await database.batch(statements).catch(error=>{
+    if (exchange && productReadGuardConflict(error)) throw new ReturnConflictError('The exchange or stock changed. Reload this case before deciding.');
+    throw error;
+  });
   if ((results[0].meta.changes ?? 0) !== 1)
     throw new ReturnConflictError(
       'The return request changed. Refresh and try again.',
@@ -1556,6 +1615,7 @@ export async function decideHighValueRefund(
     .prepare(
       `SELECT return_requests.status, return_requests.requested_by AS requestedBy, orders.id AS orderId,
         orders.customer_id AS customerId, orders.delivery_rate_snapshot_json AS deliverySnapshot, refunds.id AS refundId,
+        (SELECT sp.user_id FROM seller_profiles sp WHERE sp.id=order_items.seller_id) AS sellerOwner,
         refunds.approved_by AS approvedBy FROM return_requests
        INNER JOIN order_items ON order_items.id=return_requests.order_item_id
        INNER JOIN orders ON orders.id=order_items.order_id
@@ -1564,11 +1624,15 @@ export async function decideHighValueRefund(
        LIMIT 1`,
     )
     .bind(options.returnRequestId)
-    .first<{ status: string; refundId: string; approvedBy: string | null; requestedBy:string|null; customerId:string|null; orderId:string; deliverySnapshot:string|null }>();
+    .first<{ status: string; refundId: string; sellerOwner:string|null; approvedBy: string | null; requestedBy:string|null; customerId:string|null; orderId:string; deliverySnapshot:string|null }>();
   if (!current || current.status !== 'pending_high_value_approval')
     throw new ReturnConflictError(
-      'This refund is not awaiting Super Admin approval.',
+      'This refund is no longer waiting for approval.',
     );
+  const ownShop=current.sellerOwner===options.actorId;
+  if(ownShop && authority.role!=='super_admin')throw new ReturnConflictError('Ask a Super Admin to check a return for your own shop.');
+  const ownership={...(ownShop?{ownShop:true}:{}),...(current.customerId===options.actorId?{ownOrder:true}:{}),
+    ...(current.requestedBy===options.actorId?{ownRequest:true}:{})};
   const approvesOwnRefund = authority.role === 'super_admin' &&
     (current.customerId === options.actorId || current.requestedBy === options.actorId);
   if(!approvesOwnRefund && (current.requestedBy===options.actorId || current.customerId===options.actorId))
@@ -1617,7 +1681,7 @@ export async function decideHighValueRefund(
           id, return_request_id, from_status, to_status, action, actor_id,
           actor_type, public_message_en, public_message_ne, internal_note,
           request_id, created_at
-        ) SELECT ?, id, 'pending_high_value_approval', ?, ?, ?, 'super_admin',
+        ) SELECT ?, id, 'pending_high_value_approval', ?, ?, ?, ?,
           ?, ?, ?, ?, ? FROM return_requests WHERE id = ? AND operation_request_id = ?`,
       )
       .bind(
@@ -1625,6 +1689,7 @@ export async function decideHighValueRefund(
         toStatus,
         options.approve ? 'high_value_approved' : 'high_value_rejected',
         options.actorId,
+        authority.role,
         options.publicMessageEn,
         options.publicMessageNe,
         options.note,
@@ -1650,7 +1715,7 @@ export async function decideHighValueRefund(
         current.refundId,
         options.note,
         JSON.stringify({ status: 'pending_high_value_approval' }),
-        JSON.stringify({ status: refundStatus, ...(catalogDigest ? { catalogDigest } : {}) }),
+        JSON.stringify({ status: refundStatus, ...ownership, ...(catalogDigest ? { catalogDigest } : {}) }),
         options.requestId,
         options.now,
         current.refundId,
@@ -1671,12 +1736,13 @@ export async function decideHighValueRefund(
     database.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM return_requests c
       JOIN order_items i ON i.id=c.order_item_id JOIN orders o ON o.id=i.order_id
       WHERE c.id=? AND o.id=?
-        AND COALESCE(HEX(c.requested_by),'')=COALESCE(HEX(?),'')
+        AND COALESCE(HEX((SELECT sp.user_id FROM seller_profiles sp WHERE sp.id=i.seller_id)),'')=COALESCE(HEX(?),'')
+      AND COALESCE(HEX(c.requested_by),'')=COALESCE(HEX(?),'')
         AND COALESCE(HEX(o.customer_id),'')=COALESCE(HEX(?),'')
         AND (?=1 OR ((c.requested_by IS NULL OR c.requested_by<>?)
           AND (o.customer_id IS NULL OR o.customer_id<>?))))
       THEN 1 ELSE json_extract('stale-high-value-return-owner','$') END`)
-      .bind(options.returnRequestId,current.orderId,current.requestedBy,current.customerId,
+      .bind(options.returnRequestId,current.orderId,current.sellerOwner,current.requestedBy,current.customerId,
         Number(approvesOwnRefund),options.actorId,options.actorId),
     ...returnFormStatements(database, options, toStatus, refundStatus),
     ...(authority?.statements ?? []),
@@ -1729,7 +1795,7 @@ export async function prepareReturnOperationStatements(
     throw new ReturnConflictError('Return form context is invalid.');
   const financial=['start_refund','complete_refund','fail_refund'].includes(options.action);
   const authority = await staffMutationGuard(database, options.actorId,
-    financial?'refund.approve.standard':'order.manage', ReturnConflictError, financial?'super_admin':options.actorRole);
+    financial?'job.refunds':'order.manage', ReturnConflictError, options.actorRole);
   if(financial&&!execution)throw new ReturnConflictError('Use the verified refund funding packet and its actual bank outcome.');
   const catalogDigest = await digestFormRequest({ caseId: options.returnRequestId,
     actorId: options.actorId, actorRole: options.actorRole, action: options.action,

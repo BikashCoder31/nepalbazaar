@@ -115,15 +115,13 @@ void test('reply and managed attempts survive lost success, reject changed repla
       assert.equal(String(requests[1].requestId ?? requests[1].idempotencyKey), original);
       assert.equal(await page.evaluate((key: string) => sessionStorage.getItem(key), storageKey), original);
       const reset = page.getByRole('button', { name: `Start a new ${kind === 'reply' ? 'review reply' : kind === 'supply' ? 'managed supply' : 'managed transition'} attempt` });
-      page.once('dialog', async (dialog: { message(): string; dismiss(): Promise<void> }) => {
-        assert.match(dialog.message(), /duplicate/i); await dialog.dismiss();
-      });
       await reset.click();
+      assert.match(await page.getByRole('dialog').textContent() ?? '', /duplicate/i);
+      await page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click();
       assert.equal(await page.evaluate((key: string) => sessionStorage.getItem(key), storageKey), original);
-      page.once('dialog', async (dialog: { message(): string; accept(): Promise<void> }) => {
-        assert.match(dialog.message(), /duplicate/i); await dialog.accept();
-      });
       await reset.click();
+      assert.match(await page.getByRole('dialog').textContent() ?? '', /duplicate/i);
+      await page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
       assert.equal(await page.evaluate((key: string) => sessionStorage.getItem(key), storageKey), null);
       await submit();
       await confirmation.waitFor({ state: 'visible' });

@@ -35,7 +35,7 @@ const reactModule = import.meta.resolve('react');
 registerHooks({
   resolve(specifier, context, nextResolve) {
     const stubs: Record<string, string> = {
-      'cloudflare:workers': 'export const env={};',
+      'next/headers':'export async function headers(){return new Headers()}', 'cloudflare:workers': 'export const env={};',
       'next/navigation':
         'export function redirect(path){throw new Error("Redirect: "+path)};export function usePathname(){return "/admin"};export function useSearchParams(){return new URLSearchParams()};export function useRouter(){return{refresh(){},push(){},replace(){}}}',
       'next/image': `import React from ${JSON.stringify(reactModule)}; export default function Image({unoptimized,...props}){return React.createElement('img',props)}`,
@@ -44,14 +44,14 @@ registerHooks({
       '@/lib/auth/staff':
         'export async function requireStaffPage(){const f=globalThis.marketplaceDashboardFixture;return {id:"fixture",displayName:"Local Super Admin",role:f.role,permissions:f.permissions}}',
       '@/lib/db/d1':
-        'export function requireDatabase(){globalThis.marketplaceDashboardFixture.databaseReads++;return {batch:async()=>[]}}',
+        'export function requireDatabase(){globalThis.marketplaceDashboardFixture.databaseReads++;return {batch:async()=>[],prepare(sql){if(!sql.includes("FROM promotions"))throw new Error("Unexpected summary read");return {all:async()=>({results:[]})}}}}',
       // This file isolates page rendering. Actual database/scope races run in admin-overview-authority.test.ts.
       '@/lib/db/repositories/staff-mutation-guard':
         'export async function staffMutationGuard(){const f=globalThis.marketplaceDashboardFixture;return {role:f.role,permissions:f.permissions,statements:[]}}',
       '@/lib/db/repositories/admin-workspace':
         'export async function getAdminWorkSummary(){return {sellers:0,products:0,readyOrders:0,returns:0,complaints:0,payoutRequests:0,approvals:null}}',
       '@/lib/payments/bank-transfer-queue':
-        'export async function readBankTransferWorkCount(){const f=globalThis.marketplaceDashboardFixture;f.bankTransferReads++;return f.bankTransferCount}',
+        'export async function readTransferJobs(){const f=globalThis.marketplaceDashboardFixture;f.bankTransferReads++;return Array.from({length:f.bankTransferCount},(_,i)=>({id:"order-"+i,lane:"check",startedAt:Date.now(),deadlineAt:null,orderNumber:"TEST-"+i}))}',
       '@/lib/db/repositories/admin-marketplace-summary':
         'export async function getSuperAdminMarketplaceSummary(db,role,now,period){const f=globalThis.marketplaceDashboardFixture;f.privateReads++;f.periods.push(period);if(role!=="super_admin")throw Error("Private summary queried by Admin");return {users:{total:12},sellers:{total:7,approved:3,pendingReview:2},topSellers:f.topSellers}}',
     };
@@ -104,7 +104,7 @@ void test('Today puts the three task counts first, shows shop activity alongside
  assert.match(html,new RegExp('<h1[^>]*>'+nepalGreeting(Date.now())+', Local</h1>'));
  assert.equal((html.match(/class="today-stat"/g)??[]).length,3);
  assert.ok(html.indexOf('aria-label="Task views"')<html.indexOf('id="seller-review-queue"'));
- for(const label of ['Orders today','Cash with couriers','Returns &amp; complaints','System checks','Overdue','Unassigned','All open tasks','Ready for pickup','Products to review','Refresh checks'])assert.ok(html.includes(label),label);
+ for(const label of ['Orders today','Cash with couriers','Returns &amp; complaints','System checks','Late','Nobody has it yet','All jobs','Ready for pickup','Products to review','Refresh checks'])assert.ok(html.includes(label),label);
  assert.ok(html.indexOf('aria-label="Work totals"')>html.indexOf('id="seller-review-queue"'));
  assert.match(html,/href="\/admin\/orders\?view=today"/);assert.match(html,/href="\/admin\/orders\?status=ready_for_pickup"/);
  assert.ok(html.indexOf('id="seller-review-queue"')<html.indexOf('data-operational-summary'));
@@ -115,7 +115,7 @@ void test('Today puts the three task counts first, shows shop activity alongside
  assert.match(html,/2 transfers need attention/);assert.match(html,/href="\/admin\/payments\?view=incoming"/);
 });
 
-void test('Today opens overdue work first and preserves the all-open choice and scheduled Nepal maintenance', async () => {
+void test('Today puts late work first and preserves a late-only choice and scheduled Nepal maintenance', async () => {
   const { TodayOverview } = await import('../components/admin/overview-today');
   const now = Date.parse('2026-12-11T18:15:00Z');
   const overdue = {
@@ -129,18 +129,18 @@ void test('Today opens overdue work first and preserves the all-open choice and 
       { ...overdue, id: 'done', title: 'Completed order', state: 'done' }],
     partialSources: [], maintenance: { startsAt: now + 60_000, endsAt: now + 3_600_000 },
   }));
-  const html = render('/admin');
+  const html = render('/admin?todayView=overdue');
   assert.match(html, /data-view="overdue" aria-pressed="true"/);
   assert.match(html, /Confirm collection/);
-  assert.match(html, /11 Dec 2026, 11:00\s?pm<\/time> · 1 hour overdue/i);
+  assert.match(html, /11 Dec 2026, 11:00\s?pm<\/time>/i);assert.match(html,/1 hour late/);
   assert.doesNotMatch(html, /Waiting for seller|Completed order/);
   assert.match(html, /The shop will pause at 12 Dec 2026, 12:01\s?am/i);
   assert.match(html, /reopen at 12 Dec 2026, 1:00\s?am Nepal time/i);
-  const allOpen = render('/admin?todayView=open');
+  const allOpen = render('/admin');
   assert.match(allOpen, /data-view="open" aria-pressed="true"/);
   assert.match(allOpen, /Waiting for seller/);
   assert.doesNotMatch(allOpen, /Completed order/);
-  assert.equal((allOpen.match(/1 hour overdue/g) ?? []).length, 1);
+  assert.equal((allOpen.match(/1 hour late/g) ?? []).length, 1);
 });
 
 void test('Admin with report access receives no private summary markup or reads', async () => {

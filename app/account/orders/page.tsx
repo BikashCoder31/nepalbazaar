@@ -85,3 +85,5 @@ export default async function CustomerOrdersPage({
     </div>
   );
 }
+
+export const metadata = { title: 'Orders' };

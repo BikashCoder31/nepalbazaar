@@ -32,10 +32,13 @@ function DraftSections({ sections, prefix }: { sections: LegalSection[]; prefix:
     <nav aria-label="Procedure sections" className="grid gap-2 rounded-2xl border bg-card p-5 text-sm sm:grid-cols-2">
       {LEGAL_SECTIONS.map(([id, title], index) => <a key={id} href={`#${prefix}-${id}`} className="section-link underline">{index + 1}. {title}</a>)}
     </nav>
-    {sections.map((section, index) => <section key={section.id} id={`${prefix}-${section.id}`} className="scroll-mt-32 rounded-2xl border bg-card p-5 sm:p-6">
-      <h3 className="font-heading text-xl sm:text-2xl">{index + 1}. {LEGAL_SECTIONS[index][1]}</h3>
-      <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-7 text-muted-foreground">{section.body}</p>
-    </section>)}
+    {sections.map((section, index) => <details key={section.id} open={prefix !== 'procedure' || index === 0 || undefined}
+      className="rounded-2xl border bg-card px-5 print:block">
+      <summary className="min-h-12 cursor-pointer py-3">
+        <h3 className="inline font-heading text-xl sm:text-2xl">{index + 1}. {LEGAL_SECTIONS[index][1]}</h3>
+      </summary>
+      <p id={`${prefix}-${section.id}`} className="scroll-mt-52 whitespace-pre-wrap break-words pb-5 text-sm leading-7 text-muted-foreground">{section.body}</p>
+    </details>)}
   </div>;
 }
 

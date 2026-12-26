@@ -3,7 +3,7 @@ import { SecurityWorkspace } from '@/components/security/security-workspace';
 
 export const dynamic = 'force-dynamic';
 export const metadata = {
-  title: 'Account security · Hastabazaar',
+  title: 'Account security',
   robots: { index: false, follow: false },
 };
 

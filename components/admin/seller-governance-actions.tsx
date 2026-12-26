@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
@@ -232,7 +233,7 @@ export function SellerGovernanceActions({
         A prior restriction attempt may have succeeded. Retry only the same decision and answers, or check its outcome before starting a new attempt.
       </p> : null}
       {attemptPresent ? <Button type="button" variant="outline" disabled={pending}
-        onClick={() => { if (window.confirm('A prior restriction may have succeeded. Check its outcome first. Start a new request reference?')) {
+        onClick={async () => { if ((await askBeforeChange('A prior restriction may have succeeded. Check its outcome first. Start a new request reference?'))) {
           clearSessionAttempt(attemptKey); fingerprint.current = null; setAttemptRevision((revision) => revision + 1); setMessage('');
           if (catalog.status === 'stale') catalog.refresh();
         } }}>Start a new attempt</Button> : null}

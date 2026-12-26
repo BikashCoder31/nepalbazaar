@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import Link from 'next/link';
 import { useEffect, useState, type SubmitEvent } from 'react';
@@ -96,7 +97,7 @@ export function RiderAdminAction({
       <output className="block" aria-live="polite">
         {message}
       </output>
-      {retryPending?<div className="space-y-2 text-sm"><p>A previous update may have succeeded. Check the rider record before another attempt.</p><button type="button" disabled={busy} className="rounded border px-3 py-2" onClick={()=>{if(!window.confirm('Starting a new attempt may duplicate a prior successful action. Check the rider record first. Continue?'))return;clearSessionAttempt(attemptKey);setRetryPending(false);setMessage('');if(catalog.status==='stale')catalog.refresh();}}>Start a new attempt</button></div>:null}
+      {retryPending?<div className="space-y-2 text-sm"><p>A previous update may have succeeded. Check the rider record before another attempt.</p><button type="button" disabled={busy} className="rounded border px-3 py-2" onClick={async ()=>{if(!(await askBeforeChange('Starting a new attempt may duplicate a prior successful action. Check the rider record first. Continue?')))return;clearSessionAttempt(attemptKey);setRetryPending(false);setMessage('');if(catalog.status==='stale')catalog.refresh();}}>Start a new attempt</button></div>:null}
     </form>
   );
 }
@@ -173,7 +174,7 @@ export function RiderPolicyForm({ policy }: { policy: RiderPolicy }) {
       <output className="block" aria-live="polite">
         {message}
       </output>
-      {retryPending?<div className="space-y-2 text-sm"><p>A previous save may have succeeded. Check settings before another attempt.</p><button type="button" disabled={busy} className="rounded border px-3 py-2" onClick={()=>{if(!window.confirm('Starting a new attempt may duplicate a prior successful action. Check rider settings first. Continue?'))return;clearSessionAttempt(attemptKey);setRetryPending(false);setMessage('');if(catalog.status==='stale')catalog.refresh();}}>Start a new attempt</button></div>:null}
+      {retryPending?<div className="space-y-2 text-sm"><p>A previous save may have succeeded. Check settings before another attempt.</p><button type="button" disabled={busy} className="rounded border px-3 py-2" onClick={async ()=>{if(!(await askBeforeChange('Starting a new attempt may duplicate a prior successful action. Check rider settings first. Continue?')))return;clearSessionAttempt(attemptKey);setRetryPending(false);setMessage('');if(catalog.status==='stale')catalog.refresh();}}>Start a new attempt</button></div>:null}
     </form>
   );
 }

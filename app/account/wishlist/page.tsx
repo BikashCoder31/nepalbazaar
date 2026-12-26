@@ -38,3 +38,5 @@ export default async function WishlistPage() {
     </div>
   );
 }
+
+export const metadata = { title: 'Wishlist' };

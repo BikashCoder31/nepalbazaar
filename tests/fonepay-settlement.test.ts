@@ -4,7 +4,10 @@ import { registerHooks } from 'node:module';
 import { commerceOrderFixture } from './helpers/commerce-order-fixture';
 import { recordBankReceipt } from '../lib/payments/manual-receipts';
 import { recordReceiptReversal } from '../lib/payments/receipt-corrections';
-import { fonepaySettlement } from '../lib/payments/fonepay-settlement';
+import {
+  fonepaySettlement,
+  matchFonepayReceipt,
+} from '../lib/payments/fonepay-settlement';
 import { ledgerFonepayReadySql } from '../lib/payments/fonepay-settlement-sql';
 import {
   requestFonepayQr,
@@ -34,7 +37,14 @@ registerHooks({
     return next(specifier, context);
   },
 });
-void test('finance matches the exact QR credit through the protected payment route, recovers the result and blocks a reversed credit', async () => {
+void test('finance matches the exact QR credit through the protected payment route, recovers the result and blocks a reversed credit', () =>
+  exerciseSettlement());
+for (const party of ['buyer', 'shop'] as const) {
+  void test(`only an active Super Admin can match their own Fonepay credit as ${party}`, () =>
+    exerciseSettlement(party));
+}
+
+async function exerciseSettlement(party?: 'buyer' | 'shop') {
   const t = {
     publicCheckout: true,
     buyerId: 'checkout-buyer',
@@ -91,6 +101,69 @@ void test('finance matches the exact QR credit through the protected payment rou
     const check = () => fonepaySettlement(db, 'owner', orderId);
     assert.equal((await check()).credits.length, 0);
     const receipt = await record(qr.qrString, grandTotalPaisa, 'exact');
+    if (party) {
+      const actorId = party === 'buyer' ? 'checkout-buyer' : 'user-b';
+      f.sqlite
+        .prepare(
+          "INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'admin',1)",
+        )
+        .run(actorId);
+      f.sqlite
+        .prepare(
+          "INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES(?,?,1,'owner',1)",
+        )
+        .run(actorId, JSON.stringify(['job.cash']));
+      const see = () => fonepaySettlement(db, actorId, orderId);
+      const match = (requestId: string, confirmed = true) =>
+        matchFonepayReceipt(
+          db,
+          { ...ctx(requestId, '0'), actorId },
+          {
+            orderId,
+            receiptId: receipt.id,
+            traceId: '5544332',
+            confirmed,
+          },
+        );
+      assert.deepEqual((await see()).credits, []);
+      await assert.rejects(match('own-admin-attempt'), /check the bank amount/);
+      f.sqlite
+        .prepare(
+          "UPDATE user_roles SET role='super_admin' WHERE user_id=? AND role='admin'",
+        )
+        .run(actorId);
+      assert.deepEqual(
+        (await see()).credits.map((c) => c.id),
+        [receipt.id],
+      );
+      await assert.rejects(
+        match('own-no-confirm', false),
+        /Check the bank credit/,
+      );
+      f.sqlite
+        .prepare("UPDATE users SET status='suspended' WHERE id=?")
+        .run(actorId);
+      await assert.rejects(match('own-suspended'), /staff permission/);
+      f.sqlite
+        .prepare("UPDATE users SET status='active' WHERE id=?")
+        .run(actorId);
+      const result = await match('own-super-match');
+      assert.equal((await see()).settled, true);
+      assert.deepEqual(await match('own-super-match'), result);
+      const audit = f.sqlite
+        .prepare(
+          "SELECT next_json FROM audit_logs WHERE action='payment.fonepay_matched' AND subject_id=? AND actor_id=?",
+        )
+        .all(orderId, actorId);
+      assert.equal(audit.length, 1);
+      assert.deepEqual(JSON.parse(String(audit[0].next_json)), {
+        receiptId: receipt.id,
+        traceId: '5544332',
+        ownOrder: Number(party === 'buyer'),
+        ownShop: Number(party === 'shop'),
+      });
+      return;
+    }
     assert.deepEqual(
       (await check()).credits.map((c) => c.id),
       [receipt.id],
@@ -293,4 +366,4 @@ void test('finance matches the exact QR credit through the protected payment rou
   } finally {
     await f.dispose();
   }
-});
+}

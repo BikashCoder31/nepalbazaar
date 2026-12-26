@@ -3,7 +3,7 @@ import { registerHooks } from 'node:module';
 import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { productSearchHref } from '../lib/catalog/product-search';
+import { productSearch, productSearchHref } from '../lib/catalog/product-search';
 import { readSearchSuggestions } from '../lib/catalog/search-suggestions';
 import { countPublishedProducts, listPublishedProducts, readPublishedPage } from '../lib/db/repositories/products';
 import { PublicCatalogueRequest } from '../lib/products/public-catalogue-query';
@@ -146,6 +146,10 @@ void test('English search joins words in any order, handles plurals, and puts di
       inventory_quantity,producer,materials,status,created_at,updated_at,published_at)
       VALUES(?,'registered','cups',?,?,?,'Fictional accessory',20000,1,'Maker','Cotton','published',1,1,1)`).run(id,id,id,title);
     }
+    for (const [query, direct] of [['bags', true], ['tote', false], ['bowll', false], ['bowl tea', true]] as const) {
+      const results = await readPublishedPage(f.db, {query, sort:'relevance', limit:1});
+      assert.equal(Boolean(results.products[0]?.hasDirectMatch), direct, query);
+    }
     for(const [query,id] of [['bowls','tea'],['bowl tea','tea'],['bowll','tea'],['tray serving','tray'],['trays','tray'],
       ['purse','purse'],['bags','bag'],['tote','bag'],['woolen','bag'],['woollen bags','bag']]){
       const rows=await listPublishedProducts(f.db,{query,sort:'relevance'});
@@ -153,4 +157,16 @@ void test('English search joins words in any order, handles plurals, and puts di
       assert.equal((await readSearchSuggestions(f.db,query)).find(row=>row.kind==='product')?.href,'/products/'+id,query);
     }
   } finally { f.dispose(); }
+});
+
+void test('single-word search stops on the first matching term and binds new values on both databases', () => {
+  for (const db of [{dialect:'mariadb'},{}] as unknown as D1Database[]) {
+    const first=productSearch(db,'cup'), second=productSearch(db,'basket');
+    for(const part of ['cte','join','predicate','titleRank','exact'] as const) {
+      assert.equal(first[part],second[part]);
+      assert.doesNotMatch(first[part],/COUNT\(DISTINCT|\bcup\b/i);
+    }
+    assert.notDeepEqual(first.cteBindings,second.cteBindings);
+    assert.match(productSearch(db,'bowl tea').predicate,/COUNT\(DISTINCT/);
+  }
 });

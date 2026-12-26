@@ -30,7 +30,7 @@ const publicRouteDependencies: Record<string, string> = {
     export const listPublishedProducts = async () => [];
   `,
   '@/lib/db/repositories/customers': `
-    export const listPublishedReviews = async () => [];
+    export const publishedReviewPage = async () => ({ reviews: [], rating: { count: 0, average: null } });
     export const isWishlisted = async (_, id) => id === 'existing';
     export const getReviewableOrderItem = async (_, id) =>
       id === 'existing' ? { orderItemId: 'delivered-item', orderNumber: 'order' } : null;

@@ -69,3 +69,5 @@ export default async function RestrictedFormSubmissionsPage({ searchParams }: {
     </nav>
   </div>;
 }
+
+export const metadata = { title: 'Form submissions · Admin' };

@@ -38,3 +38,5 @@ export default async function PayoutRunPage() {
       canDownloadSelection={staff.role === 'super_admin' && canApprove && can(staff, 'payout.prepare')} />
   </AdminPageHelpProvider>;
 }
+
+export const metadata = { title: 'Send seller payments · Admin' };

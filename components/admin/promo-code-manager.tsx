@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import {useCommercialScope,CommercialRecovery} from '@/components/admin/commercial-recovery';
 import {FinanceAccessNotice} from '@/components/admin/finance-access-notice';
@@ -347,11 +348,11 @@ function AuthorizedPromoCodeManager({
       intents.current.set(attemptKey, intent);
       if (
         action !== 'draft' &&
-        !window.confirm(
+        !(await askBeforeChange(
           action === 'publish'
             ? 'Publish the selected immutable draft for new orders?'
             : 'Pause this campaign for new orders?',
-        )
+        ))
       )
         return;
       pendingRef.current = true;
@@ -960,11 +961,11 @@ function AuthorizedPromoCodeManager({
             type="button"
             variant="workspace-outline"
             disabled={pending}
-            onClick={() => {
+            onClick={async () => {
               if (
-                !window.confirm(
+                !(await askBeforeChange(
                   'The prior operation may already have completed. Review its result before starting a new attempt to avoid duplicates.',
-                )
+                ))
               )
                 return;
               clearVersionedSessionAttempt(attemptKey);

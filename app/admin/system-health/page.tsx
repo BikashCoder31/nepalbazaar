@@ -34,3 +34,5 @@ export default async function SystemHealthPage({ searchParams }: {
     />
   </AdminPageHelpProvider>;
 }
+
+export const metadata = { title: 'System health · Admin' };

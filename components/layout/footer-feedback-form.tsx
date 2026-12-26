@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -35,8 +36,8 @@ export function FooterFeedbackForm() {
     const fieldId = Object.keys(fieldErrors)[0];
     if (!busy && fieldId && formRef.current) focusConfiguredField(formRef.current, fieldId);
   }, [busy, fieldErrors]);
-  function startNewMessage(form: HTMLFormElement) {
-    if (!window.confirm('Have you contacted support to check your earlier message? Starting a new message may create a duplicate.')) return;
+  async function startNewMessage(form: HTMLFormElement) {
+    if (!(await askBeforeChange('Have you contacted support to check your earlier message? Starting a new message may create a duplicate.'))) return;
     clearFeedbackAttemptId('public.footer-feedback');
     setState({ kind: 'idle', message: '' });
     setReference('');
@@ -248,7 +249,7 @@ export function FooterFeedbackForm() {
               className="min-h-11 rounded-full border border-white/40 px-4 text-sm font-semibold"
               onClick={(event) => {
                 const form = event.currentTarget.closest('form');
-                if (form) startNewMessage(form);
+                if (form) void startNewMessage(form);
               }}>Start a new message after contacting support</button>
             <output
               aria-live="polite"

@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { useState } from 'react';
 import Link from 'next/link';
 import { SubmissionSummary } from './product-submission-summary';
@@ -77,7 +78,7 @@ export function SellerDeskProduct({ view, caseId, disabled, reason, setReason, r
       <div className="flex flex-wrap items-center gap-2">
         {!marked.length&&<button type="button" data-desk-action="change" className={secondary} disabled={!readyNote} onClick={()=>void decide('request_changes')}>Ask for changes</button>}
         {marked.length>0&&<button type="button" data-desk-action="change" className={primary} disabled={!readyNote} onClick={()=>void decide('request_changes')}>Send back with {marked.length} {marked.length===1?'fix':'fixes'}</button>}
-        <button type="button" className="min-h-11 px-2 text-sm font-semibold text-[#A8232E]" disabled={!readyNote} onClick={()=>{if(window.confirm('Reject this product? The seller will receive your reason.'))void decide('reject');}}>Reject…</button>
+        <button type="button" className="min-h-11 px-2 text-sm font-semibold text-[#A8232E]" disabled={!readyNote} onClick={async ()=>{if((await askBeforeChange('Reject this product? The seller will receive your reason.')))void decide('reject');}}>Reject…</button>
       </div>
     </fieldset>
     <PublicationHistory view={view}/>

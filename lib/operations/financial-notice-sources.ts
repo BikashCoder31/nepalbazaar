@@ -3,6 +3,7 @@ import type {Permission} from '../marketplace/permissions';
 import {livePayoutPartySql,liveSnapshotPartySql} from '../managed-commerce/live-financial-party-sql';
 import {responseScopeContains} from '../orders/response-sql';
 import {operationalNotificationRequestId} from './event-catalog';
+import { managedNoticeReadiness } from './managed-notice-readiness';
 import {fundingStatementBankReversalFreshSql} from '../payments/funding-bank-reversal-freshness';
 import {liveInvoicePartySql} from '../managed-commerce/live-financial-party-sql';
 import {currentRefundBankSubmissionSql,currentRefundDelaySql} from '../payments/refund-current-progress';
@@ -25,14 +26,15 @@ export async function financialNoticeIdentity(actorId:string,requestId:string,ac
  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([actorId,requestId,action,kind,sourceId])));
  return Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('');
 }
-const labels:Record<string,string>={fonepay_refunded:'Fonepay refund recorded',opened:'Refund obligation recorded',destination_submitted:'Refund instructions received for verification',destination_verified:'Refund destination verified',packet_prepared:'Payment packet prepared',packet_approved:'Payment packet approved; transfer not yet recorded',packet_started:'Manual payment processing',packet_uncertain:'Payment outcome uncertain; reconciliation required',packet_paid:'Completed payment recorded',packet_failed:'Unsuccessful payment outcome confirmed',packet_voided:'Unsent payment packet retired',funding_blocked:'Approved payment awaits verified funding',native_prepared:'Actual maker payout prepared',native_cancelled:'Unsent actual maker payout retired',native_eligible:'Original actual maker earnings released',recorded:'Live financial evidence reviewed',revoked:'Live clearance revoked'};
+const labels:Record<string,string>={fonepay_refunded:'Fonepay refund recorded',opened:'Refund approved',destination_submitted:'Refund instructions received for verification',destination_verified:'Refund destination verified',packet_prepared:'Payment ready to check',packet_approved:'Payment packet approved; transfer not yet recorded',packet_started:'Checking the bank payment',packet_uncertain:'Payment outcome uncertain; reconciliation required',packet_paid:'Money sent',packet_failed:'Unsuccessful payment outcome confirmed',packet_voided:'Unsent payment packet retired',funding_blocked:'Approved payment awaits verified funding',native_prepared:'We are checking your payment',native_cancelled:'Unsent actual maker payout retired',native_eligible:'Original actual maker earnings released',recorded:'Live financial evidence reviewed',revoked:'Live clearance revoked'};
 export function financialNoticeSubject(status:string){return ({customer_refund_reversed:'Original refund returned by the bank',customer_reversal_retained:'Original refund remains due',customer_reversal_corrected:'Original refund responsibility corrected',packet_submitted:'The bank accepted the refund instruction',customer_delay:'Update on your refund'} as Record<string,string>)[status]??labels[status]??'Financial record updated';}
 export function financialNoticeDetail(status:string){
  if(status==='customer_refund_reversed')return 'The bank returned funds from the original refund. Finance is reviewing the continuing customer remedy; customer receipt is not claimed from the original debit.';
  if(status==='customer_reversal_retained')return 'The original customer refund remains due. Its returned bank credit is reserved for a separately verified payment; another transfer is not automatic.';
  if(status==='customer_reversal_corrected')return 'Finance recorded the reviewed correction. Open the original case for the current refund status; this correction does not record a new bank transfer.';
  if(status==='fonepay_refunded')return 'Finance recorded a completed Fonepay refund to the original payment account. See your refund details for the amount.';
- if(status==='packet_paid')return 'The completed original payment is recorded. Open the original statement for its current amount and status.';
+ if(status==='opened')return 'Your refund was approved. Open your refund to see if we need your bank details.';
+ if(status==='packet_paid')return 'Your money was sent. Open the payment details to see the amount.';
  if(status==='packet_uncertain')return 'The original bank instruction has an uncertain outcome. Finance must reconcile it before another instruction; no completed payment is claimed.';
  if(status==='packet_approved')return 'The original packet is approved. Approval alone is not a completed bank payment.';
  if(status==='packet_started')return 'The original manual bank instruction is processing. Its completed outcome has not been recorded.';
@@ -119,7 +121,7 @@ export async function isCurrentFinancialNotice(db:D1Database,notice:CurrentOpera
  const state=await db.prepare('SELECT current_event_id eventId,current_status status FROM operational_notice_states WHERE family=? AND source_id=?').bind(kind,notice.relatedId).first<{eventId:string;status:string}>();if(!state)return false;
  if(kind==='seller.live_clearance'){
   const source=await db.prepare('SELECT seller_id sellerId FROM managed_live_clearances WHERE id=?').bind(notice.relatedId).first<{sellerId:string}>();if(!source)return false;
-  const current=await(await import('../managed-commerce/live-readiness')).readManagedLiveEligibility(db,source.sellerId,now);
+  const current=await(await managedNoticeReadiness()).readManagedLiveEligibility(db,source.sellerId,now);
   if(state.status==='recorded'&&(current.clearance?.id!==notice.relatedId||!current.readyForActivation))return false;
   if(state.status==='revoked'&&current.clearance&&current.clearance.id!==notice.relatedId&&current.readyForActivation)return false;
  }

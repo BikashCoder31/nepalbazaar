@@ -112,3 +112,5 @@ export default async function GiftCardsPage({ searchParams }: {
     </div>
   );
 }
+
+export const metadata = { title: 'Gift cards · Admin' };

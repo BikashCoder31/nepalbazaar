@@ -75,6 +75,9 @@ function databasePool(): Pool {
 // Translate the new feature expressions as complete tokens. Consuming quoted
 // strings and comments prevents text inside them from becoming executable SQL.
 function translateFeatureExpressions(sql: string): string {
+  // Public catalogue statements contain many quoted fields. Only tokenize
+  // them for a dialect change when one of its source expressions can occur.
+  if (!/private\/seller-documents\/|catalogDigest|agreement_snapshot_json|draft_revision|scheduled_revision|scheduled_for|origin_evidence_reference/i.test(sql)) return sql;
   return sql.replace(
     /('private\/seller-documents\/'\s*\|\|\s*((?:\w+\.)?seller_id)\s*\|\|\s*'\/')|(json_type\(audit\.next_json,'\$\.catalogDigest'\)='text')|(json_extract\(d\.agreement_snapshot_json,'(\$\.(?:version|settingVersionIds\.(?:account|retention)))'\))|'(?:''|\\.|[^'\\])*'|"(?:""|\\.|[^"\\])*"|`(?:``|[^`])*`|--[^\n]*|\/\*[\s\S]*?\*\/|\b((?:\w+\.)?(?:draft_revision|scheduled_revision|scheduled_for|origin_evidence_reference))\s+IS\s+(NOT\s+)?\?/gi,
     (token, prefix: string | undefined, prefixColumn: string | undefined, digest: string | undefined, extract: string | undefined, path: string | undefined, column: string | undefined, negate: string | undefined) => {
@@ -91,6 +94,7 @@ function translateFeatureExpressions(sql: string): string {
 }
 
 function translateBillingExpressions(sql:string):string {
+  if (!/stock_answer|snapshot_json|seller_profiles\.locality/i.test(sql)) return sql;
   return sql.replace(/json_type\(stock_answer\.answers_json,'\$\.productIdentity\.sellerSku'\)='text'|json_extract\((stock_answer\.answers_json),'(\$\.productIdentity\.sellerSku)'\)|json_extract\(((?:d|order_documents|approved)\.snapshot_json),'(\$\.billing\.(?:version|receiptGroups\[\d+\]\.key))'\)|\(seller_profiles\.locality \|\| ', ' \|\| seller_profiles\.municipality \|\| ', ' \|\| seller_profiles\.district \|\| ', ' \|\| seller_profiles\.province \|\| ', Nepal'\)|'(?:''|\\.|[^'\\])*'|"(?:""|\\.|[^"\\])*"|`(?:``|[^`])*`|--[^\n]*|\/\*[\s\S]*?\*\//gi,
     (token,skuColumn:string|undefined,skuPath:string|undefined,documentColumn:string|undefined,documentPath:string|undefined)=>{
       if(token.startsWith('json_type('))return "JSON_TYPE(JSON_EXTRACT(stock_answer.answers_json,'$.productIdentity.sellerSku'))='STRING'";
@@ -101,6 +105,7 @@ function translateBillingExpressions(sql:string):string {
 }
 
 function translateRecoveryExpressions(sql:string):string {
+  if (!/original_source_json|details_json/i.test(sql)) return sql;
   return sql.replace(/json_extract\(((?:\w+\.)?(?:original_source_json|details_json)),'(\$\.(?:ownerId|customerId|publicMessage))'\)|'(?:''|\\.|[^'\\])*'|"(?:""|\\.|[^"\\])*"|`(?:``|[^`])*`|--[^\n]*|\/\*[\s\S]*?\*\//gi,
     (token,column:string|undefined,path:string|undefined)=>{
       if(!column||!path)return token;
@@ -110,6 +115,7 @@ function translateRecoveryExpressions(sql:string):string {
 }
 
 function translateClearanceExpressions(sql: string): string {
+  if (!sql.includes('private/managed-clearance-evidence/')) return sql;
   // The private object key is byte-sensitive, even under the database's default
   // case-insensitive collation. CONCAT preserves SQLite's NULL propagation.
   return sql.replace(/('private\/managed-clearance-evidence\/'\s*\|\|\s*i\.id\b)|'(?:''|\\.|[^'\\])*'|"(?:""|\\.|[^"\\])*"|`(?:``|[^`])*`|--[^\n]*|\/\*[\s\S]*?\*\//g,
@@ -117,6 +123,7 @@ function translateClearanceExpressions(sql: string): string {
 }
 
 function translateLiveInvoiceExpressions(sql: string): string {
+  if (!sql.includes('||')) return sql;
   return sql.replace(/(\?|f\.series_prefix)\s*\|\|\s*'-'\s*\|\|\s*CAST\((next_number|n\.next_number)-1 AS TEXT\)|('hastabazaar:commercial-invoice:'\s*\|\|\s*\?)|'(?:''|\\.|[^'\\])*'|"(?:""|\\.|[^"\\])*"|`(?:``|[^`])*`|--[^\n]*|\/\*[\s\S]*?\*\//g,
     (token, prefix: string | undefined, sequence: string | undefined, qr: string | undefined) => {
       if(prefix)return `CONCAT(${prefix}, '-', CAST(${sequence}-1 AS CHAR))`;

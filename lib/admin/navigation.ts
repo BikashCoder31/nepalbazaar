@@ -120,7 +120,7 @@ const destinations: readonly {
     href: '/admin/activity',
     label: 'Action audit',
     icon: 'analytics',
-    permission: 'admin.invite',
+    permission: 'job.reports',
   },
   {
     href: '/admin/delivery-rates',
@@ -146,13 +146,12 @@ const destinations: readonly {
     icon: 'payouts',
     permission: 'commercial_policy.manage',
   },
-  { href: '/admin/offers', label: 'All offers', icon: 'catalog', permission: 'commercial_policy.manage', role: 'super_admin' },
+  { href: '/admin/offers', label: 'All offers', icon: 'catalog', permission: 'job.offers' },
   {
     href: '/admin/promo-codes',
     label: 'Promo codes',
     icon: 'commission',
-    permission: 'commercial_policy.manage',
-    role: 'super_admin',
+    permission: 'job.offers',
   },
   {
     href: '/admin/fee-waivers',
@@ -210,7 +209,7 @@ const destinations: readonly {
     href: '/admin/cases',
     label: 'Returns & complaints',
     icon: 'cases',
-    permission: 'support.manage',
+    permission: 'case.manage',
   },
   { href: '/admin/customers', label: 'Customers', icon: 'cases', permission: 'audit_log.view' },
   {
@@ -231,7 +230,7 @@ const destinations: readonly {
     href: '/admin/homepage',
     label: 'Homepage products',
     icon: 'homepage',
-    permission: 'admin.invite',
+    permission: 'job.catalog',
   },
   {
     href: '/admin/catalog',
@@ -285,7 +284,7 @@ const destinations: readonly {
     href: '/admin/gift-cards',
     label: 'Gift cards',
     icon: 'payouts',
-    permission: 'admin.invite',
+    permission: 'job.offers',
   },
   {
     href: '/admin/runtime-controls',

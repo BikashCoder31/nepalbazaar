@@ -14,7 +14,7 @@ export async function POST(request:Request,context:{params:Promise<{id:string}>}
  try{
   const staff=await requireStaffApi('seller.application.review');
   if(hasActorIntentMismatch(request,staff.id))throw new StaffAuthorizationError('The signed-in staff account changed. Reopen this review for your current account.',403);
-  if(staff.role!=='super_admin'&&!staff.permissions?.includes('job.seller_details'))return reply({error:'An eligible Super Admin must make the final profile decision.'},403);
+  if(staff.role!=='super_admin'&&!staff.permissions?.includes('job.seller_details'))return reply({error:'Ask a Super Admin or someone with the Seller details job to check this shop.'},403);
   const body=await readBoundedJsonObject(request),db=requireDatabase(env as unknown as {DB?:D1Database});
   const result=await staffPublicProfileCommand(db,(await context.params).id,staff.id,body,Date.now(),
     addresses=>notifyShopContactChange(env as unknown as AccountSecurityEmailBindings,addresses));

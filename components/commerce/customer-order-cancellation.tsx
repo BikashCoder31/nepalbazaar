@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import {useOwnedFormScope} from '@/components/forms/use-owned-form-scope';
 import {ACTOR_INTENT_HEADER} from '@/lib/http/actor-intent';
 import { FormGuide } from '@/components/forms/form-guide';
@@ -249,8 +250,8 @@ function ScopedCustomerOrderCancellation({orderNumber,actorId,viewerScope,guestF
           {catalog.message ? <p role="alert" className="text-sm text-destructive">{catalog.message}</p> : null}
           {attemptPresent ? <div className="space-y-2 text-sm">
             <p>A prior cancellation may have succeeded. Check the order before starting a new attempt.</p>
-            <button type="button" disabled={busy} className={bordered} onClick={() => {
-              if (!window.confirm('A cancellation or review request may already have succeeded. Check the order first. Start a new request reference?')) return;
+            <button type="button" disabled={busy} className={bordered} onClick={async () => {
+              if (!(await askBeforeChange('A cancellation or review request may already have succeeded. Check the order first. Start a new request reference?'))) return;
               clearSessionAttempt(attemptKey); setAttemptPresent(false); setPreview(null); setMessage('');
               if (catalog.status === 'stale') catalog.refresh();
             }}>Start a new cancellation attempt</button>

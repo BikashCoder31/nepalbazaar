@@ -39,3 +39,5 @@ export default async function SellerShippingPage() {
     </div>
   );
 }
+
+export const metadata = { title: 'Shipping · Seller Studio' };

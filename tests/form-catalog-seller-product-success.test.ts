@@ -119,12 +119,12 @@ for(const mode of ['seller-review','governance','product-review','homepage'] as 
       const staleId=String(requests.at(-1)?.requestId);
       const operationButton=form.getByRole('button',{name:mode==='governance'?'Record seller decision':'Start review',exact:true}).first();
       assert.equal(await operationButton.isEnabled(),false,'True stale response freezes submission');
-      page.once('dialog',(dialog:{dismiss():Promise<void>})=>void dialog.dismiss());
       await form.getByRole('button',{name:'Start a new attempt',exact:true}).click();
+      await page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click();
       assert.equal(await page.evaluate((id:string)=>Object.values(sessionStorage).includes(id),staleId),true);
       assert.equal(await operationButton.isEnabled(),false,'Canceled reset preserves stale state');
-      page.once('dialog',(dialog:{accept():Promise<void>})=>void dialog.accept());
       await form.getByRole('button',{name:'Start a new attempt',exact:true}).click();
+      await page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
       assert.equal(await operationButton.isEnabled(),true,'Confirmed reset refreshes stale config');
       assert.equal(await form.getByLabel('Staff context').inputValue(),'Fictional private evidence');
       status=200;responseBody=mode==='governance'?{restriction:{mode:'active',obligationMode:'admin_review',version:1}}:{status:'under_review'};

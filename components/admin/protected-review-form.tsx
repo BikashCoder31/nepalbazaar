@@ -63,7 +63,12 @@ function OwnedForm({actorId,action,sourceId,revision,canDecide=true,title,submit
   {canDecide||attempt?<form ref={formRef} data-form-id={action==='bank-details'?'staff.seller-bank-review':action==='permission'?'staff.protected-change-permission':action==='verify-identity'?'staff.protected-identity-review':'staff.protected-change-disposition'} onSubmit={submit} className="space-y-3"><fieldset disabled={busy||!!requestId||confirmed||changed} className="space-y-3">{children}</fieldset>
    {description}<Button type="submit" className="min-h-11" data-desk-action={desk&&(action==='verify-identity'||action==='bank-details')?'approve':undefined} disabled={busy||blocked||!!requestId||changed||confirmed||!canDecide}>{busy?'Saving…':submitLabel}</Button>
   </form>:null}
-  {changed&&!requestId?<div className="space-y-2"><p>The evidence or review history changed. Inspect its current version and confirm the evidence again; your notes are retained.</p><Button type="button" variant="outline" disabled={busy} onClick={reviewCurrent}>Use reviewed current evidence</Button></div>:null}
+  {changed&&!requestId?<div className="space-y-2">
+   <p>{action==='bank-details'
+    ? 'Check the latest ID and bank paper again. Then use the button below to edit your choice. We kept your notes.'
+    : 'The evidence or review history changed. Inspect its current version and confirm the evidence again; your notes are retained.'}</p>
+   <Button type="button" variant="outline" disabled={busy} onClick={reviewCurrent}>Use reviewed current evidence</Button>
+  </div>:null}
   <div className="flex flex-wrap gap-2">{attempt?<Button type="button" variant="outline" disabled={busy||blocked} onClick={()=>void send(attempt)}>Retry exact original decision</Button>:null}
    {requestId?<Button type="button" variant="outline" disabled={busy||blocked} onClick={()=>void recover()}>Check original saved outcome</Button>:null}
    <Button type="button" variant="outline" disabled={busy} onClick={()=>router.refresh()}>Refresh current evidence and keep my note</Button></div>

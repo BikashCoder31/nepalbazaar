@@ -1,3 +1,5 @@
+import {closePaidTestReturn} from './helpers/close-paid-test-return';
+import {checkPersonalRecovery} from './helpers/personal-recovery';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {managedRecoveryFixture,unpaidManagedRefundFixture} from './helpers/managed-recovery-fixture';
@@ -48,8 +50,7 @@ void test('a company-cost offset on unpaid earnings preserves the untouched unit
  const current=await recovery.getSellerRecoveryReview(f.db,'reviewer',opened.id);
  assert.equal(current.source.compensationPaisa,half);assert.deepEqual(current.source.originalPayoutIds,[]);
  const body={sourceFormId:'system.recovery-finance',action:'compensate_source',requestId:'unpaid-company-source-reviewed',expectedRevision:'0',input:{caseId:opened.id,reviewDigest:current.reviewDigest,evidenceReference:'FICTIONAL-PRIVATE-UNPAID-COMPANY-COST',reason:'Correct the original company-owned cost while retaining the untouched original unit and no invented collection.',publicMessage:'The original company-owned cost is removed from your unpaid earnings. No recovery balance is due.'}};
- f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(current.source.ownerId);
- await assert.rejects(runRecoveryCommand(f.db,current.source.ownerId,body,'staff',f.context.environment),/personal|independent/i);
+  await checkPersonalRecovery(f.sqlite,current.source.ownerId,body,f.context.environment);
  const result=await runRecoveryCommand(f.db,'reviewer',body,'staff',f.context.environment);
  const source=await recovery.readSellerRecoverySource(f.db,{kind:'refund',id:f.refundId});
  const earnings=await readModelRecoveryEarnings(f.db,source,Date.now());
@@ -80,6 +81,7 @@ void test('registered company compensation preserves the original fee reversal i
  const after=await recovery.getSellerRecoveryReview(f.db,'reviewer',opened.id);
  assert.equal(after.source.compensationPaisa,0);assert.equal(after.source.companyCompensatedPaisa,gross);assert.equal(after.source.blocker,null);assert.equal(after.case.state,'closed_no_balance');
  assert.equal(f.sqlite.prepare("SELECT SUM(amount_paisa) n FROM seller_ledger_entries WHERE seller_id='registered'").get()!.n,commission);
+ await closePaidTestReturn(f,'source-review');
  const payout=await prepareSellerPayout(f.db,{sellerId:'registered',actorId:'reviewer',actorRole:'super_admin',note:'Prepare only the original retained fee credit after the company-cost correction.',requestId:'registered-company-preserved-fee',now:Date.now()});
  assert.equal(f.sqlite.prepare('SELECT amount_paisa FROM payouts WHERE id=?').get(payout.id)!.amount_paisa,commission);
  const funding=await getRefundFundingAvailability(f.db,f.accountVersionId);

@@ -69,3 +69,5 @@ export default async function ProfilePage({ searchParams }: {
     </CustomerSettings>
   );
 }
+
+export const metadata = { title: 'My profile' };

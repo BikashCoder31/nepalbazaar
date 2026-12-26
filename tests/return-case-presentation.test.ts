@@ -105,7 +105,11 @@ void test('return decisions show the next required field and cannot close before
   const delivered = render({handling:{ ...parcel, inspected:1, delivered:true, deliveredReference:'TRACK-FIXTURE-1' }});
   assert.match(delivered, /<input[^>]+readonly=""[^>]+value="TRACK-FIXTURE-1"/i);
   const noApproval = render({status:'pending_high_value_approval',canApproveStandard:false,canManageParcels:false});
-  assert.match(noApproval, /A Super Admin must review this refund/);
+  assert.match(noApproval, /staff member with the Refunds job/);
+  assert.match(render({status:'pending_high_value_approval',canApproveLarge:true}), /<form/);
+  const own=render({status:'pending_high_value_approval',ownCase:true,canApproveLarge:true,canApproveStandard:false});
+  assert.match(own,/Ask a Super Admin/);
+  assert.doesNotMatch(own,/<form/);
   assert.doesNotMatch(noApproval, /<form|href="#return-handling"/);
   assert.doesNotMatch(render({status:'resolved'}), /<form/);
 });

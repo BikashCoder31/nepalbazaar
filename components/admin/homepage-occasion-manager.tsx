@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { HomepageVersionTimes } from './homepage-version-times';
 import { parseNepalDateTime } from '@/lib/incentives/presentation';
 import { FormGuide } from '@/components/forms/form-guide';
@@ -570,7 +571,7 @@ function SlideEditor({
               type="button"
               size="workspace"
               variant="workspace-destructive"
-              onClick={() => { if (window.confirm('Remove this slide from the working draft?')) onRemove(); }}
+              onClick={async () => { if ((await askBeforeChange('Remove this slide from the working draft?'))) onRemove(); }}
               aria-label={`Remove slide ${index + 1}`}
             >
               <Trash2 />

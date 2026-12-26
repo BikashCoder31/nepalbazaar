@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { companyStoreMakerFixture } from './helpers/company-store-maker-fixture';
-import { bankReviewSummary, privateBankWorkspace, sellerBankState, submitSellerBankDetails, reviewSellerBankDetails } from '../lib/sellers/bank-details';
+import { bankReviewOptions, bankReviewSummary, privateBankWorkspace, sellerBankState, submitSellerBankDetails, reviewSellerBankDetails } from '../lib/sellers/bank-details';
 import { prepareSellerPayout } from '../lib/db/repositories/payouts';
 import { getManagedClearanceScope } from '../lib/managed-commerce/live-clearance';
-import { readProtectedAdminOutcome } from '../lib/sellers/protected-admin-recovery';
+import { ProtectedAdminBeforeWriteError, readProtectedAdminOutcome } from '../lib/sellers/protected-admin-recovery';
 import { verifySellerDocument } from '../lib/sellers/document-review';
 import {requestProtectedChange,reviewProtectedChangePermission,protectedBankFields} from '../lib/sellers/protected-change-requests';
 
@@ -30,6 +30,11 @@ void test('bank details stay pending until independently reviewed and stale/fore
     const previous=views().length;
     const summary=await bankReviewSummary(f.db,'maker','reviewer',f.now);
     assert.equal(summary.proposed?.documentId,input.document.id);
+    assert.equal(bankReviewOptions(summary,[],[]).canDecide,true);
+    assert.equal(bankReviewOptions({...summary,change:null},[],[]).canDecide,false);
+    assert.equal(bankReviewOptions(summary,[],[{documentId:input.document.id}]).canDecide,false);
+    assert.equal(bankReviewOptions(summary,[{kind:'bank_verification',waitingFor:'seller'}],[]).canDecide,false);
+    assert.equal(bankReviewOptions(summary,[{kind:'bank_verification',waitingFor:'staff'}],[]).canDecide,true);
     assert.equal(JSON.stringify(summary).includes(input.details.bankAccountNumber),false);
     assert.equal(views().length,previous);
     await assert.rejects(privateBankWorkspace(f.db,'maker','foreign','staff',f.now));
@@ -41,6 +46,12 @@ void test('bank details stay pending until independently reviewed and stale/fore
     await assert.rejects(prepareSellerPayout(f.db, payout), /verified payout destination/);
     await assert.rejects(submitSellerBankDetails(f.db, input), /changed/);
     await assert.rejects(reviewSellerBankDetails(f.db, { sellerId: 'maker', actorId: seller.userId, revision: pending.revision, reference: 'REVIEW-1', reason: 'Independently checked fictional evidence', now: f.now }));
+    await assert.rejects(reviewSellerBankDetails(f.db, { sellerId: 'maker', actorId: 'reviewer', revision: pending.revision,
+      reference: 'WRONG-OWNER', reason: 'Check whether the owner matches the test registration',
+      ownershipBasis: 'same_legal_entity', identityEvidenceConfirmed: true, releaseBankHold: true, now: f.now }),
+      (error: unknown) => error instanceof ProtectedAdminBeforeWriteError && /individual.*bank paper/i.test(error.message));
+    assert.equal((await sellerBankState(f.db, 'maker')).revision, pending.revision);
+    assert.equal(f.sqlite.prepare("SELECT id FROM seller_beneficiary_versions WHERE seller_id='maker'").get(), undefined);
     await reviewSellerBankDetails(f.db, { sellerId: 'maker', actorId: 'reviewer', revision: pending.revision, reference: 'REVIEW-1', reason: 'Independently checked fictional evidence',
       ownershipBasis:'same_person',identityEvidenceConfirmed:true,releaseBankHold:true,now: f.now });
     assert.equal((await sellerBankState(f.db, 'maker')).status, 'verified');

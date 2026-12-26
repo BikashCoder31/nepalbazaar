@@ -30,13 +30,13 @@ async function authority(db: D1Database, actorId: string, productId: string) {
 
 async function current(db: D1Database, productId: string) {
   if (!productId || productId.length > 191 || !await packedWeightSchemaAvailable(db)) return null;
-  const row = await db.prepare(`SELECT p.id,p.name_en AS title,p.packed_weight_grams AS grams,p.updated_at AS updatedAt,
+  const row = await db.prepare(`SELECT p.id,shop.user_id AS ownerId,p.name_en AS title,p.packed_weight_grams AS grams,p.updated_at AS updatedAt,
       h.pending_version_id AS pendingVersionId,v.id AS versionId,v.matrix_json AS matrix
-    FROM products p LEFT JOIN product_publication_heads h ON h.product_id=p.id
+    FROM products p JOIN seller_profiles shop ON shop.id=p.seller_id LEFT JOIN product_publication_heads h ON h.product_id=p.id
     LEFT JOIN product_offer_heads offers ON offers.product_id=p.id
     LEFT JOIN product_offer_versions v ON v.product_id=p.id AND v.id=offers.current_version_id
     WHERE p.id=? AND p.status='published'`).bind(productId)
-    .first<PackedWeight & {id: string; pendingVersionId: string | null; versionId: string | null; matrix: string | null}>();
+    .first<PackedWeight & {id: string; ownerId:string; pendingVersionId: string | null; versionId: string | null; matrix: string | null}>();
   if (!row || row.id !== productId) return null;
   const weight: PackedWeight = {grams: row.grams, updatedAt: row.updatedAt, title: row.title};
   if (!Number.isSafeInteger(weight.updatedAt) || (weight.grams !== null && !isPackedWeightGrams(weight.grams)))
@@ -56,23 +56,23 @@ async function current(db: D1Database, productId: string) {
         usesShared:draft.packedWeightGrams == null};
     });
   }
-  return {weight, sources, pending: row.pendingVersionId !== null};
+  return {weight,ownerId:row.ownerId, sources, pending: row.pendingVersionId !== null};
 }
 
-function sourceGuard(db: D1Database, productId: string, weight: PackedWeight) {
+function sourceGuard(db: D1Database, productId: string, weight: PackedWeight,ownerId:string) {
   const version = weight.choices?.[0]?.versionId;
-  return offerGuard(db, `EXISTS(SELECT 1 FROM products p WHERE p.id=? AND p.status='published'
+  return offerGuard(db, `EXISTS(SELECT 1 FROM products p JOIN seller_profiles shop ON shop.id=p.seller_id WHERE p.id=? AND HEX(shop.user_id)=HEX(?) AND p.status='published'
     AND p.updated_at=? AND COALESCE(p.packed_weight_grams,-1)=?
     ${version?'AND EXISTS(SELECT 1 FROM product_offer_heads o WHERE o.product_id=p.id AND o.current_version_id=?)':''}
     AND NOT EXISTS(SELECT 1 FROM product_publication_heads h WHERE h.product_id=p.id AND h.pending_version_id IS NOT NULL))`,
-    [productId, weight.updatedAt, weight.grams ?? -1, ...(version?[version]:[])]);
+    [productId,ownerId, weight.updatedAt, weight.grams ?? -1, ...(version?[version]:[])]);
 }
 
 export async function readAdminPackedWeight(db: D1Database, actorId: string, productId: string): Promise<PackedWeight | null> {
   const guards = await authority(db,actorId,productId);
   const row = await current(db,productId);
   if (!row || row.pending) return null;
-  await confirmProductRead(db, [...guards,...sourceGuard(db,productId,row.weight)], async () => {
+  await confirmProductRead(db, [...guards,...sourceGuard(db,productId,row.weight,row.ownerId)], async () => {
     await authority(db,actorId,productId);
   });
   return row.weight;
@@ -165,10 +165,10 @@ export async function correctAdminPackedWeight(
     await db.batch([
       db.prepare('UPDATE products SET updated_at=updated_at WHERE id=?').bind(productId),
       ...guards,
-      ...sourceGuard(db,productId,before),
+      ...sourceGuard(db,productId,before,row.ownerId),
       ...changes,
       db.prepare('UPDATE products SET packed_weight_grams=?, updated_at=? WHERE id=?').bind(result.grams,updatedAt,productId),
-      ...sourceGuard(db,productId,result),
+      ...sourceGuard(db,productId,result,row.ownerId),
       db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,reason,previous_json,next_json,
         request_id,created_at,command_key,command_digest,command_result_json)
         VALUES(?,?,?,'product',?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),actorId,action,productId,reason,

@@ -1,3 +1,5 @@
+import {closePaidTestReturn} from './helpers/close-paid-test-return';
+import {checkPersonalRecovery} from './helpers/personal-recovery';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {reservedManagedRefundFixture} from './helpers/reserved-recovery-fixture';
@@ -41,6 +43,7 @@ for(const outcome of ['prepared','no_debit','debit_returned'] as const)void test
  const current=await recovery.getSellerRecoveryReview(f.db,'reviewer',opened.id);assert.ok(current.source.unpaidSource);
  await recovery.reviewUnpaidSellerRecoverySource(f.db,f.ctx('registered-released-unpaid','1'),{caseId:opened.id,reviewDigest:current.reviewDigest,evidenceReference:'FICTIONAL-REGISTERED-RELEASED-EARNINGS',reason:'Recognize the completed original partial refund against wholly unpaid original earnings after audited release.',publicMessage:'Your original refund used unpaid earnings. The remaining original earnings are payable.'});
  assert.equal((await getSellerRecoveryStatement(f.db,'registered-owner',opened.id)).reconciliation,false);
+ await closePaidTestReturn(f,'retirement-refund');
  const fresh=await prepareSellerPayout(f.db,{sellerId:'registered',actorId:'reviewer',actorRole:'super_admin',note:'Prepare the remaining original net earnings in a fresh payout.',requestId:'registered-retirement-fresh',now:Date.now()});
  assert.equal((await getSellerRecoveryStatement(f.db,'registered-owner',opened.id)).reconciliation,false,'Preparing remaining original earnings must not reopen a settled original deduction.');
  assert.notEqual(fresh.id,f.payoutId);assert.equal(f.sqlite.prepare('SELECT amount_paisa FROM payouts WHERE id=?').get(fresh.id)!.amount_paisa,36400);
@@ -81,8 +84,7 @@ void test('protected retirement requires current independent authority and keeps
  const opened=await recovery.openSellerRecovery(f.db,f.ctx('private-retirement-open'),{kind:'refund',id:f.refundId,reason:'Review the original unsent reservation through the protected Finance command.'});
  const review=await recovery.getSellerRecoveryReview(f.db,'reviewer',opened.id);
  const body={sourceFormId:'system.recovery-finance',action:'retire_payout',requestId:'private-retirement-command',expectedRevision:'0',input:{caseId:opened.id,payoutId:f.payoutId,reviewDigest:review.reviewDigest,noFundsRemainSentConfirmed:true,evidenceReference:'FICTIONAL-PRIVATE-RETIREMENT-EVIDENCE',reason:'FICTIONAL-PRIVATE-RETIREMENT-REASON: verify no payout was sent before releasing the original reservation.',publicMessage:'The old reservation is retired for a fresh review of the remaining original earnings.'}};
- f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(review.source.ownerId);
- await assert.rejects(runRecoveryCommand(f.db,review.source.ownerId,body,'staff',f.context.environment),/personal|independent/i);
+  await checkPersonalRecovery(f.sqlite,review.source.ownerId,body,f.context.environment);
  const result=await runRecoveryCommand(f.db,'reviewer',body,'staff',f.context.environment);assert.deepEqual(await recoverRecoveryCommand(f.db,'reviewer',body.requestId,'staff'),result);
  const statement=await getSellerRecoveryStatement(f.db,review.source.ownerId,opened.id);assert.equal(JSON.stringify(statement).includes('FICTIONAL-PRIVATE-RETIREMENT'),false);assert.equal(statement.events.at(-1)?.message,body.input.publicMessage);
  assert.equal(statement.original.payouts.find(p=>p.id===f.payoutId)?.status,'rejected');

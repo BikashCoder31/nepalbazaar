@@ -21,3 +21,5 @@ export default async function StaffProgressPage({searchParams}:{searchParams:Pro
    <RecordedProgressSection db={requireDatabase(env as unknown as {DB?:D1Database})} staff={staff} filters={filters} form />
  </div>;
 }
+
+export const metadata = { title: 'Work progress · Admin' };

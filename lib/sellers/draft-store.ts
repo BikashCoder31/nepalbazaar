@@ -62,6 +62,11 @@ export async function saveSellerDraft(db: D1Database, bucket: R2Bucket, userId: 
       db.prepare(`INSERT INTO seller_application_drafts(user_id,revision,attempt_id,form_version,answers_json,files_json,updated_at,expires_at) VALUES (?,?,?,?,?,?,?,?)`)
         .bind(userId, row.revision, row.attemptId, row.formVersion, JSON.stringify(row.answers), JSON.stringify(files), now, expiresAt));
   }
+  // Record the action only. A saved draft can contain private answers and identity files.
+  statements.push(db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,previous_json,next_json,request_id,created_at)
+    SELECT ?,?,'seller.registration.draft_saved','user',?,?,?,?,? WHERE changes()=1`)
+    .bind(crypto.randomUUID(),userId,userId,JSON.stringify({saved:!!previous}),
+      JSON.stringify({saved:true,formVersion:row.formVersion}),crypto.randomUUID(),now));
   statements.push(...guard(db, 'EXISTS(SELECT 1 FROM seller_application_drafts WHERE user_id=? AND revision=?)', [userId, row.revision]));
   for (const file of Object.values(files)) {
     // The write takes the upload lock before checking it, preventing cleanup
@@ -85,7 +90,12 @@ export async function saveSellerDraft(db: D1Database, bucket: R2Bucket, userId: 
 }
 
 export async function deleteSellerDraft(db: D1Database, userId: string, revision: string) {
-  const result = await db.prepare(`DELETE FROM seller_application_drafts WHERE user_id=? AND revision=? AND ${draftOwner}`).bind(userId, revision, userId).run();
+  const [result] = await db.batch([
+    db.prepare(`DELETE FROM seller_application_drafts WHERE user_id=? AND revision=? AND ${draftOwner}`).bind(userId, revision, userId),
+    db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,previous_json,next_json,request_id,created_at)
+      SELECT ?,?,'seller.registration.draft_discarded','user',?,?,?,?,? WHERE changes()=1`)
+      .bind(crypto.randomUUID(),userId,userId,JSON.stringify({saved:true}),JSON.stringify({saved:false}),crypto.randomUUID(),Date.now()),
+  ]);
   if (Number(result.meta.changes) !== 1) throw conflict();
   // Ledger entries are retained for expiry cleanup even if deletion is interrupted.
 }

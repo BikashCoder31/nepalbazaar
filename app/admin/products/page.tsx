@@ -410,3 +410,5 @@ export default async function ProductReviewQueuePage({
     </div>
   );
 }
+
+export const metadata = { title: 'Products · Admin' };

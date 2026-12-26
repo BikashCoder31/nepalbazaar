@@ -35,7 +35,10 @@ void test('native Product outcome recovery rechecks revoked role and source part
   const db=Object.create(f.db)as D1Database,queries=new WeakMap<D1PreparedStatement,string>();db.prepare=(sql:string)=>{const statement=f.db.prepare(sql);queries.set(statement,sql);return statement;};
   db.batch=(async(statements:D1PreparedStatement[])=>{if(!raced&&statements.some(statement=>queries.get(statement)?.includes('EXISTS(SELECT 1 FROM audit_logs WHERE id='))){raced=true;change();}return f.db.batch(statements);})as D1Database['batch'];
   await assert.rejects(loadedContract.readProductCommandOutcome(db,'reviewer','admin',input),/authority|access|changed|permission/i);assert.equal(raced,true,'The race must occur at the outcome receipt fence, after private-reader checks');
-  f.sqlite.prepare("UPDATE users SET status='active' WHERE id='reviewer'").run();raced=false;change=()=>{f.sqlite.prepare("UPDATE seller_profiles SET user_id='reviewer' WHERE id='registered'").run();};
+  f.sqlite.exec("UPDATE users SET status='active' WHERE id='reviewer'; UPDATE user_roles SET role='admin' WHERE user_id='reviewer' AND role='super_admin'");
+  raced=false;change=()=>{f.sqlite.prepare("UPDATE seller_profiles SET user_id='reviewer' WHERE id='registered'").run();};
   await assert.rejects(loadedContract.readProductCommandOutcome(db,'reviewer','admin',input),/authority|access|changed|permission/i);assert.equal(raced,true);
+  f.sqlite.exec("UPDATE user_roles SET role='super_admin' WHERE user_id='reviewer' AND role='admin'");
+  assert.deepEqual(await loadedContract.readProductCommandOutcome(f.db,'reviewer','admin',input),{requestId:f.requestId,status:'recorded'});
  }finally{f.dispose();}
 });

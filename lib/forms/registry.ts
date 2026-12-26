@@ -70,6 +70,8 @@ export const IMPLEMENTED_FORM_ADAPTERS: Readonly<Record<string, ImplementedFormA
   'staff.business-settings-manager': { formId: 'staff.business-settings-manager', route: '/api/admin/business-settings', mode: 'operation' },
   'staff.homepage-visibility': { formId: 'staff.homepage-visibility', route: '/api/admin/products/:id/homepage', mode: 'operation' },
   'staff.order-fulfillment': { formId: 'staff.order-fulfillment', route: '/api/admin/orders/:id/fulfillment', mode: 'operation' },
+  'account.contact-code': { formId: 'account.contact-code', route: '/api/account/contact-verification', mode: 'identity' },
+  'staff.role-change': { formId: 'staff.role-change', route: '/api/admin/staff-role', mode: 'identity' },
   'staff.first-cod-confirmation': { formId: 'staff.first-cod-confirmation', route: '/api/admin/orders/:id/first-cod-confirmation', mode: 'operation' },
   'staff.review-moderation': { formId: 'staff.review-moderation', route: '/api/admin/reviews/:id', mode: 'operation' },
   'staff.seller-governance': { formId: 'staff.seller-governance', route: '/api/admin/sellers/:id/governance', mode: 'operation' },
@@ -693,6 +695,17 @@ function sellerCaseDefinition(id: 'seller.case-return-response' |
   } satisfies FormDefinition);
 }
 
+// Authentication and changes of staff authority have native records only.
+// Never store a password, verification code or token in generic form answers.
+function fixedIdentity(id:'account.contact-code'|'staff.role-change', audience:FormAudience, fields:string[]): FormDefinition {
+  const explanation='The server checks who is signed in. Passwords and codes stay out of form history.';
+  return Object.freeze({
+    id, audience, mode:'identity', route:IMPLEMENTED_FORM_ADAPTERS[id].route, adapterId:id,
+    baseFields:Object.freeze(fields.map(key=>({key,label:key,type:'existing',capability:'protected' as const,explanation}))),
+    capabilities:Object.freeze({explanation,customFieldTypes:Object.freeze([]),answerBehavior:'none'}),
+  } satisfies FormDefinition);
+}
+
 // This fixed decision uses the native COD evidence and audit, not configurable answers.
 const FIRST_COD_CONFIRMATION_DEFINITION = Object.freeze({
   id: 'staff.first-cod-confirmation', audience: 'staff', mode: 'operation',
@@ -709,7 +722,10 @@ const FIRST_COD_CONFIRMATION_DEFINITION = Object.freeze({
 
 export const FORM_REGISTRY: Readonly<Record<FormId, FormDefinition>> = Object.freeze(
   Object.assign(Object.fromEntries(CUSTOMER_EXPERIENCE_FORM_CONTRACTS.map(definition => [definition.id, definition])), NATIVE_SOURCE_FORM_CONTRACTS, GOVERNANCE_FORM_CONTRACTS, RECOVERY_FORM_CONTRACTS, {[MANAGED_LIVE_FORM.id]:MANAGED_LIVE_FORM,[MANAGED_LIVE_EVIDENCE_FORM.id]:MANAGED_LIVE_EVIDENCE_FORM,[LIVE_MANAGED_FINANCE_FORM.id]:LIVE_MANAGED_FINANCE_FORM,[LIVE_INVOICE_ADJUSTMENT_FORM.id]:LIVE_INVOICE_ADJUSTMENT_FORM},
-  { [MANUAL_PAYMENT_REPLACEMENT_FORM.id]: MANUAL_PAYMENT_REPLACEMENT_FORM },
+  { [MANUAL_PAYMENT_REPLACEMENT_FORM.id]: MANUAL_PAYMENT_REPLACEMENT_FORM,
+    'account.contact-code':fixedIdentity('account.contact-code','customer',['action','channel','code','token','actorId']),
+    'staff.role-change':fixedIdentity('staff.role-change','super_admin',['userId','from','to','password','version','reason','actorId','requestId']),
+  },
   Object.assign({ [PAYOUT_FINANCE_FORM.id]:PAYOUT_FINANCE_FORM, ...REFUND_FORM_CONTRACTS, ...FEE_FORM_CONTRACTS, [CATEGORY_POLICY_FORM.id]:CATEGORY_POLICY_FORM, [COMPANY_BANK_ACCOUNT_FORM.id]:COMPANY_BANK_ACCOUNT_FORM, ...SELLER_DASHBOARD_FORM_CONTRACTS, [FEE_WAIVER_FORM.id]: FEE_WAIVER_FORM, ...SECURITY_FORM_CONTRACTS, ...NCM_FORM_CONTRACTS, [SUPPORT_ASSISTANT_FORM.id]: SUPPORT_ASSISTANT_FORM, [SERVICE_FEE_REFUND_FORM.id]:SERVICE_FEE_REFUND_FORM, [ACCOUNTING_FILTER_FORM.id]: ACCOUNTING_FILTER_FORM, ...INCENTIVE_WORKSPACE_FORM_CONTRACTS, 'staff.first-cod-confirmation': FIRST_COD_CONFIRMATION_DEFINITION, 'account.points-redemption': Object.freeze({ ...INCENTIVE_FORM_CONTRACTS['account.points-redemption'], adapterId: 'account.points-redemption' }), 'staff.loyalty-settings': Object.freeze({ ...INCENTIVE_FORM_CONTRACTS['staff.loyalty-settings'], adapterId: 'staff.loyalty-settings' }), 'account.daily-reward': Object.freeze({ ...INCENTIVE_FORM_CONTRACTS['account.daily-reward'], adapterId: 'account.daily-reward' }), 'commerce.promo-quote': Object.freeze({ ...INCENTIVE_FORM_CONTRACTS['commerce.promo-quote'], adapterId: 'commerce.promo-quote' }), 'staff.promo-code': Object.freeze({ ...INCENTIVE_FORM_CONTRACTS['staff.promo-code'], adapterId: 'staff.promo-code' }) }, Object.fromEntries([SOURCE_ROWS, CONDITIONAL_SOURCE_ROWS, PROGRAMMATIC_ROWS].flatMap((rows) => rows.split('\n')).map((row) => {
     const item = Object.hasOwn(PROGRAMMATIC_KEYS, row.split('|')[0])
       ? programmaticDefinition(row.split('|')[0] as ProgrammaticFormId)

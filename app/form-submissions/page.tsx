@@ -41,3 +41,5 @@ export default async function FormSubmissionsPage({ searchParams }: {
     }>Next 50 answers</Link> : null}
   </main>;
 }
+
+export const metadata = { title: 'My submitted forms' };

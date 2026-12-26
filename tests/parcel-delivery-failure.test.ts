@@ -212,3 +212,34 @@ void test('the old schema still records manual failures and does not treat submi
     f.dispose();
   }
 });
+
+void test('a failed delivery needs a new attempt and proof, and cannot settle cash by itself', async () => {
+  const f = await fixture(true);
+  try {
+    const { orderId, jobId } = addParcel(f, 'second-attempt');
+    const failure = fail(jobId, f.now, 'not_reached');
+    await operateParcel(f.db, failure);
+    const receipt = {
+      ...fail(jobId, f.now + 2), action: 'deliver', requestId: jobId + '-received',
+      version: 2, note: 'Fictional carrier confirmed receipt on the second visit.',
+    } satisfies ParcelOperation;
+    await assert.rejects(operateParcel(f.db, { ...receipt, requestId: jobId + '-early', version: 1 }), /unavailable/);
+    const retry = { ...fail(jobId, f.now + 1), action: 'retry', requestId: jobId + '-retry', version: 1 } satisfies ParcelOperation;
+    await operateParcel(f.db, retry);
+    await operateParcel(f.db, retry);
+    const read = () => f.sqlite.prepare(`SELECT j.status, p.delivered_at, p.collected_paisa, p.remitted_paisa, p.version
+      FROM shipping_jobs j JOIN shipping_parcels p ON p.shipping_job_id=j.id WHERE j.id=?`).get(jobId)!;
+    assert.equal(read().status, 'dispatched');
+    assert.equal(read().delivered_at, null);
+    await operateParcel(f.db, receipt);
+    await operateParcel(f.db, receipt);
+    assert.deepEqual({ ...read() }, {
+      status: 'delivered', delivered_at: receipt.now, collected_paisa: 0, remitted_paisa: 0, version: 3,
+    });
+    assert.equal(f.sqlite.prepare('SELECT status FROM orders WHERE id=?').get(orderId)?.status, 'delivered');
+    const event = f.sqlite.prepare('SELECT payload_json FROM parcel_operation_events WHERE id=?').get(failure.requestId);
+    assert.equal(JSON.parse(String(event?.payload_json)).failureReason, 'not_reached');
+  } finally {
+    f.dispose();
+  }
+});

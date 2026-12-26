@@ -60,3 +60,5 @@ export default async function PrivacyPage() {
     </CustomerSettings>
   );
 }
+
+export const metadata = { title: 'Privacy' };

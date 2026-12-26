@@ -3,6 +3,7 @@ import { ChevronRight, Mail, Phone } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 
+import { SellerReviewLabel, SellerReviewProgress } from '@/components/admin/seller-review-progress';
 import { AdminPageTitle } from '@/components/admin/page-help';
 import { sellerInitials } from '@/components/admin/seller-application-queue';
 import { sellerDocumentLabel } from '@/components/admin/seller-document-label';
@@ -170,26 +171,28 @@ export function SellerRecord(props: RecordProps) {
 
   return (
     <article className="min-w-0 space-y-5 break-words text-[#14213D]" data-seller-record>
-      <header className="flex flex-col items-start gap-4 md:flex-row md:items-center md:justify-between">
-        <div className="flex min-w-0 items-center gap-4">
-          <span className="relative grid size-16 shrink-0 place-items-center overflow-hidden rounded-[14px] border border-[#E4D7C3] bg-[#EEE5D5] text-lg font-bold">
-            {avatar ? <Image data-media-mode="cover" src={avatar} alt="" width={64} height={64} className="size-full object-cover" unoptimized /> : <span aria-hidden="true">{sellerInitials(name)}</span>}
-          </span>
-          <div className="min-w-0">
-            <AdminPageTitle><h1 className="break-words font-heading text-[1.65rem] leading-tight tracking-tight xl:text-[2rem]">{name}</h1></AdminPageTitle>
-            <p className="mt-1 text-sm leading-6 text-[#46536F]">
-              {meta.length > 0 ? <>{meta.join(' · ')}{' '}</> : null}
-              <span className={`inline-block rounded-full px-2.5 text-xs font-semibold ${status.good ? 'bg-[#DDEBE1] text-[#236548]' : 'bg-[#EDE4D2] text-[#664A1A]'}`}>{status.label}</span>
-            </p>
+      <SellerReviewProgress key={sellerId} sellerId={sellerId} status={status.label}>
+        <header className="flex flex-col items-start gap-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex min-w-0 items-center gap-4">
+            <span className="relative grid size-16 shrink-0 place-items-center overflow-hidden rounded-[14px] border border-[#E4D7C3] bg-[#EEE5D5] text-lg font-bold">
+              {avatar ? <Image data-media-mode="cover" src={avatar} alt="" width={64} height={64} className="size-full object-cover" unoptimized /> : <span aria-hidden="true">{sellerInitials(name)}</span>}
+            </span>
+            <div className="min-w-0">
+              <AdminPageTitle><h1 className="break-words font-heading text-[1.65rem] leading-tight tracking-tight xl:text-[2rem]">{name}</h1></AdminPageTitle>
+              <p className="mt-1 text-sm leading-6 text-[#46536F]">
+                {meta.length > 0 ? <>{meta.join(' · ')}{' '}</> : null}
+                <span className={`inline-block rounded-full px-2.5 text-xs font-semibold ${status.good ? 'bg-[#DDEBE1] text-[#236548]' : 'bg-[#EDE4D2] text-[#664A1A]'}`}><SellerReviewLabel status={status.label} /></span>
+              </p>
+            </div>
           </div>
-        </div>
-        <div className="flex shrink-0 flex-wrap gap-2 md:max-w-[52%] md:justify-end">
-          {validPhone ? <a href={'tel:' + phoneTarget} className={actionClass}><Phone aria-hidden="true" className="size-4" />Call seller</a> : null}
-          {validEmail ? <a href={'mailto:' + email} className={actionClass}><Mail aria-hidden="true" className="size-4" />Message</a> : null}
-          {!props.applicationReview && orderControls ? <div className="basis-full min-[420px]:basis-auto">{orderControls}</div> : null}
-        </div>
-      </header>
-      {props.applicationReview}
+          <div className="flex shrink-0 flex-wrap gap-2 md:max-w-[52%] md:justify-end">
+            {validPhone ? <a href={'tel:' + phoneTarget} className={actionClass}><Phone aria-hidden="true" className="size-4" />Call seller</a> : null}
+            {validEmail ? <a href={'mailto:' + email} className={actionClass}><Mail aria-hidden="true" className="size-4" />Message</a> : null}
+            {!props.applicationReview && orderControls ? <div className="basis-full min-[420px]:basis-auto">{orderControls}</div> : null}
+          </div>
+        </header>
+        {props.applicationReview}
+      </SellerReviewProgress>
       {props.applicationReview ? <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-5">
         <h2 className="font-heading text-2xl">Shop management</h2>
         {orderControls}

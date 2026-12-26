@@ -195,7 +195,7 @@ void test('homepage visibility atomically links exact staff context and rejects 
     await assert.rejects(() => setHomepageProductVisibility(database, { ...options,
       form: form('staff.homepage-visibility', 'Changed answer') }), /different|reused/i);
     await assert.rejects(() => setHomepageProductVisibility(database, { ...options,
-      actorId: 'admin-one', requestId: 'homepage-admin-denied' }), /Super Admin/i);
+      actorId: 'admin-one', requestId: 'homepage-admin-denied' }), /Current staff permission/i);
     assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM form_answer_sets').get()?.n, 1);
   } finally { sqlite.close(); }
 });

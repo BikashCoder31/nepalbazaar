@@ -137,3 +137,5 @@ export default async function AdminPrivacyPage({ searchParams }: {
     </div>
   );
 }
+
+export const metadata = { title: 'Privacy requests · Admin' };
