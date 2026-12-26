@@ -5,6 +5,7 @@ import { invoiceAwareReadView } from '../staging/local-invoice-database';
 export function notificationReads(db:D1Database) {
   type Pending = {statement:D1PreparedStatement; resolve:(value:D1Result)=>void; reject:(error:unknown)=>void};
   let waiting:Pending[] = [];
+  let scheduled=false;
   const raw = new WeakMap<D1PreparedStatement,D1PreparedStatement>();
 
   async function flush() {
@@ -17,12 +18,20 @@ export function notificationReads(db:D1Database) {
       requests.forEach((request,index) => request.resolve(results[index]));
     } catch (error) {
       requests.forEach(request => request.reject(error));
+    } finally {
+      // A second source check can arrive while the first batch owns the
+      // connection. Keep it grouped, but never open a nested transaction.
+      if (waiting.length) queueMicrotask(flush);
+      else scheduled=false;
     }
   }
   function read(statement:D1PreparedStatement) {
     return new Promise<D1Result>((resolve,reject) => {
       waiting.push({statement,resolve,reject});
-      if (waiting.length === 1) queueMicrotask(flush);
+      if (!scheduled) {
+        scheduled=true;
+        queueMicrotask(flush);
+      }
     });
   }
   function wrap(statement:D1PreparedStatement):D1PreparedStatement {

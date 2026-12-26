@@ -6,6 +6,43 @@ import { listNotifications } from '../lib/db/repositories/operations';
 import { catalogNotificationRequestId } from '../lib/operations/event-catalog';
 import { getNotificationPanel } from '../lib/operations/notification-panel';
 
+void test('a later group waits for the current transaction and still runs after a read fails',async()=>{
+  const f=await completeVersionFixture();
+  try {
+    let release!:()=>void;
+    const gate=new Promise<void>(resolve=>{release=resolve;});
+    let started!:()=>void;
+    const firstStarted=new Promise<void>(resolve=>{started=resolve;});
+    let running=0,peak=0;
+    const calls:number[]=[];
+    const db=new Proxy(f.db,{get(target,key) {
+      if(key!=='batch')return Reflect.get(target,key,target);
+      return async (queries:D1PreparedStatement[])=>{
+        calls.push(queries.length);
+        peak=Math.max(peak,++running);
+        try {
+          if(calls.length===1) {
+            started();
+            await gate;
+            throw new Error('Interrupted read');
+          }
+          return await target.batch(queries);
+        } finally {running--;}
+      };
+    }});
+    const reads=notificationReads(db);
+    const failed=assert.rejects(reads.prepare('SELECT 1').all(),/Interrupted read/);
+    await firstStarted;
+    const second=Promise.all([reads.prepare('SELECT 2 AS n').first(),reads.prepare('SELECT 3 AS n').first()]);
+    await Promise.resolve();
+    release();
+    await failed;
+    assert.deepEqual(await second,[{n:2},{n:3}]);
+    assert.deepEqual(calls,[1,2]);
+    assert.equal(peak,1);
+  } finally {f.dispose();}
+});
+
 void test('one window checks independent sources together, preserves order, and never reuses a previous result',async()=>{
   const f=await completeVersionFixture();
   try {
