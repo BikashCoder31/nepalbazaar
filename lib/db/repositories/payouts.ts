@@ -14,7 +14,7 @@ import { digestFormRequest, formRequestReplay, FormRequestConflictError } from '
 import { orderActualCashSql } from '../../payments/refund-obligations';
 import { VARIANT_PRICING_RULE_VERSION } from '../../products/variant-pricing';
 import { protectedPayoutGuards,protectedGuard } from '../../sellers/protected-change-policy';
-import { payoutSellerActorSql } from '../../payments/payout-actor-scope';
+import { payoutSellerActorSql, registeredPayoutBuyerSql } from '../../payments/payout-actor-scope';
 import {payoutRegistrationBlocker,payoutRegistrationGuards} from '../../payments/payout-registration-readiness';
 import {sellerPayoutFixOpenSql} from '../../sellers/payout-fixes';
 import {protectedPayoutReplacementStatements} from '../../sellers/protected-payout-disposition';
@@ -909,6 +909,9 @@ export async function prepareSellerPayout(
     );
   }
   statements.push(
+    ...protectedGuard(database,`EXISTS(SELECT 1 FROM seller_profiles WHERE id=? AND ${payoutSellerActorSql('user_id','?')})`,
+      [options.sellerId,options.actorId,options.actorId]),
+    ...protectedGuard(database,registeredPayoutBuyerSql,[options.actorId,payoutId,options.actorId]),
     database
       .prepare(
         `INSERT INTO payout_events (id, payout_id, from_status, to_status, action, actor_id, actor_type, note, request_id, created_at)
@@ -1031,7 +1034,7 @@ export async function preparePayoutOperationStatements(
   if(['start_processing','mark_paid','mark_failed'].includes(options.action)&&!execution)throw new PayoutConflictError('Use the original verified payout execution packet and actual bank outcome.');
   if(options.form && options.form.requestId!==options.requestId)
     throw new PayoutConflictError('Form request does not match the payout action.');
-  const authority=await staffMutationGuard(database,options.actorId,options.action==='approve'||options.action==='reject'?'payout.approve':'payout.mark_paid',PayoutConflictError,'super_admin');
+  const authority=await staffMutationGuard(database,options.actorId,options.action==='approve'||options.action==='reject'?'payout.approve':'payout.mark_paid',PayoutConflictError,options.actorRole);
   const note=options.note.trim();
   const replayReference=options.providerReference?.trim()??null;
   const formDigest=await digestFormRequest({payoutId:options.payoutId,
@@ -1081,6 +1084,9 @@ export async function preparePayoutOperationStatements(
       destination: string;
     }>();
   if (!current) throw new PayoutConflictError('Payout not found.');
+  const buyerBindings=[options.actorId,options.payoutId,options.actorId];
+  if(!await database.prepare('SELECT 1 WHERE '+registeredPayoutBuyerSql).bind(...buyerBindings).first())
+    throw new PayoutConflictError('Ask a Super Admin to check a payment that includes your own order.');
   const advancesUnsentPacket=options.action==='approve'||options.action==='start_processing';
   if(advancesUnsentPacket){
     const held=await database.prepare(`SELECT ${unpaidDebtSql} AS debit, ${reservedReturnSql} AS returnOpen`)
@@ -1100,10 +1106,8 @@ export async function preparePayoutOperationStatements(
       throw new PayoutConflictError(
         'Only a prepared payout can be approved or rejected.',
       );
-    if (options.actorRole !== 'super_admin')
-      throw new PayoutConflictError(
-        'A Super Admin must make the payout decision.',
-      );
+    if (authority.role!=='super_admin'&&!authority.permissions?.includes('job.payouts'))
+      throw new PayoutConflictError('Ask someone with the Pay sellers job to check this payment.');
     toStatus = options.action === 'approve' ? 'approved' : 'rejected';
   } else if (options.action === 'start_processing') {
     if (current.status !== 'approved')
@@ -1266,6 +1270,7 @@ export async function preparePayoutOperationStatements(
     ]:[]),
     ...(options.action==='reject'?protectedGuard(database,"NOT EXISTS(SELECT 1 FROM seller_payout_review_blocks WHERE payout_model='registered' AND payout_id=?)",[options.payoutId]):[]),
     ...protectedGuard(database,`EXISTS(SELECT 1 FROM seller_profiles WHERE id=? AND ${payoutSellerActorSql('user_id','?')})`,[current.sellerId,options.actorId,options.actorId]),
+    ...protectedGuard(database,registeredPayoutBuyerSql,buyerBindings),
     ...(execution?protectedGuard(database,"EXISTS(SELECT 1 FROM payout_transfer_packets p WHERE p.id=? AND p.registered_payout_id=? AND p.amount_paisa=? AND p.state=?)",[execution.packetId,options.payoutId,current.amountPaisa,toStatus==='rejected'?'void':toStatus]):[]),
   ];
   return statements;

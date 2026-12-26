@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Banknote, Check, MessageCircle, RotateCcw, Star, Store, Truck } from 'lucide-react';
 import { PhoneProductSummary, ProductOfferPrice, ProductOfferProvider } from '@/components/catalog/product-offer-selection';
+import { ProductPromiseSummary } from './product-promises';
 import { ProductGallery } from '@/components/catalog/product-gallery';
 import { ProductDelivery } from '@/components/commerce/product-delivery';
 import type { DeliveryRates } from '@/lib/checkout/delivery-rates';
@@ -71,6 +72,9 @@ export function StorefrontProductDetail({ product, deliveryRates, courierRates, 
         {sizeGuide && !preview && <a href="#product-size-guide" className={`${detailLink} underline underline-offset-4`}>See size guide</a>}
         {handmadeVariation && <p className="mt-2 text-sm text-[#46536f]">{handmadeColourNote}</p>}
         {showsDelivery ? <p className="mt-4 flex items-start gap-2 text-sm text-[#1f664b]"><Check className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{preparationLabel(product)}</p> : null}
+        <ProductPromiseSummary terms={product.offerSet?.details} legacyWarranty={product.warranty}
+          returnable={preview?.seller?.returnKnown === false ? undefined : Boolean(product.returnEligible)}
+          days={marketplace.returns.generalRequestWindowDays} enabled={marketplace.returns.changeOfMindEnabled}/>
         {(!preview || draftPreview) ? purchaseActions : null}
         <section className="mt-4" aria-label="Product description">
           <p className="whitespace-pre-line wrap-break-word text-base leading-7 text-[#46536f]">{product.descriptionEn}</p>
@@ -168,7 +172,7 @@ function ProductDetails({ product, showsDelivery, preview, occasionNames }: { pr
   const rows: Array<[string, ReactNode]> = [
     ['Materials', product.materials], ['Dimensions', product.dimensions], ['Size', product.size], ['Colour', colourWithoutHandmadeNote(product.colour ?? '')],
     ['Variations', product.variations], ['Specifications', product.specifications], ['Country of origin', product.originDisclosure],
-    ['Care', product.careInstructions], ['Safe use', product.safetyInformation], ['Warranty or guarantee', product.warranty],
+    ['Care', product.careInstructions], ['Safe use', product.safetyInformation],
     ['Manufactured', product.manufacturedAt == null ? null : formatNepalDateOnly(product.manufacturedAt)],
     ['Expiry', product.expiresAt == null ? null : formatNepalDateOnly(product.expiresAt)],
     ['Preparation', showsDelivery ? preparationLabel(product) : preview ? 'Preparation time not provided.' : 'Ordering is not available yet.'],
@@ -176,7 +180,7 @@ function ProductDetails({ product, showsDelivery, preview, occasionNames }: { pr
   ];
   for (const [key, label] of [
     ['brand', 'Brand'], ['model', 'Model'], ['unitContents', 'In the box'], ['packQuantity', 'Pieces in one sales unit'],
-    ['sizeGuide', 'Size guide'], ['compatibility','Compatibility'], ['power','Power, plug or battery'], ['warrantyProvider', 'Warranty provider'], ['warrantyDuration', 'Warranty duration'], ['warrantyTerms', 'Warranty terms'],
+    ['sizeGuide', 'Size guide'], ['compatibility','Compatibility'], ['power','Power, plug or battery'],
   ] as const) {
     if (key === 'packQuantity' && product.offerSet?.offers.length) continue;
     const value = product.offerSet?.details?.[key];

@@ -20,3 +20,18 @@ void test('gift recovery final current-authority fence denies a permission revoc
   await assert.rejects(()=>readGiftCardCommandOutcome(raced,'reviewer','issue','gift-final-recovery-role'),(e:unknown)=>e instanceof Error&&'status'in e&&e.status===403);assert.equal(changed,true);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM gift_cards').get()?.n,1);
  }finally{f.dispose();}
 });
+
+void test('an assigned gift issuer can confirm only their own issue while the job remains active',async()=>{
+ const f=await giftCardWorkspaceFixture();
+ try {
+  f.sqlite.prepare("INSERT INTO users(id,auth_subject,email,display_name,status,created_at,updated_at) VALUES('issuer','issuer','gift@local.hastabazaar.test','Gift tester','active',1,1)").run();
+  f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES('issuer','admin',1)").run();
+  f.sqlite.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES('issuer',?,1,'reviewer',1)").run(JSON.stringify(['job.offers']));
+  const requestId='gift-card-assigned-staff', issued=await f.issue(requestId,1200,'issuer');
+  const check=()=>readGiftCardCommandOutcome(f.db,'issuer','issue',requestId);
+  assert.deepEqual(await check(),{requestId,status:'recorded',record:{id:issued.id,amountPaisa:1200}});
+  assert.equal((await readGiftCardCommandOutcome(f.db,'reviewer','issue',requestId)).status,'unconfirmed');
+  f.sqlite.prepare("UPDATE staff_permission_profiles SET permissions_json='[]',version=2 WHERE user_id='issuer'").run();
+  await assert.rejects(check(),{status:403});
+ } finally { f.dispose(); }
+});

@@ -1,7 +1,7 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
 /** Disposable, in-memory authentication schema. Never opens a retained file. */
-export function securityDatabase() {
+export function securityDatabase(options: { accountHistory?: boolean } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(`PRAGMA foreign_keys=ON;
     CREATE TABLE users(id TEXT PRIMARY KEY,auth_subject TEXT UNIQUE,email TEXT NOT NULL,display_name TEXT NOT NULL,status TEXT NOT NULL,updated_at INTEGER NOT NULL);
@@ -12,6 +12,9 @@ export function securityDatabase() {
     CREATE TABLE marketplace_settings(\`key\` TEXT PRIMARY KEY,value TEXT NOT NULL,updated_by TEXT REFERENCES users(id),updated_at INTEGER NOT NULL);
     CREATE TABLE operation_transaction_guards(id TEXT PRIMARY KEY,valid INTEGER NOT NULL CHECK(valid=1));
     CREATE TABLE request_rate_limits(key TEXT PRIMARY KEY,request_count INTEGER,window_started_at INTEGER,expires_at INTEGER);`);
+  if (options.accountHistory) {
+    sqlite.exec('CREATE TABLE audit_logs(id TEXT PRIMARY KEY,actor_id TEXT,action TEXT NOT NULL,subject_type TEXT,subject_id TEXT,created_at INTEGER NOT NULL)');
+  }
   const queries: string[] = [];
   let queue = Promise.resolve();
   const db = {

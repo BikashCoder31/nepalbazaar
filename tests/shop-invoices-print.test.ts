@@ -38,11 +38,17 @@ void test('shop invoices fit phones and A4, and each QR shows only that shop’s
       const expected=['Hastabazaar','Invoice: '+number,'Order: '+snap.orderNumber,
         'Date: '+documentDate(snap.issuedAt),'Shop: '+group.shop!.name,
         'Items: '+group.items.reduce((units,item)=>units+item.quantity,0),'Total: NPR '+documentMoney(group.totalPaisa)].join('\n');
+      const earlier=renderToStaticMarkup(createElement(ApprovedBillingDocument,{snapshot:snap,kind:'commercial_invoice',documentNumber:number,group,paymentLabel:'Partly refunded'}));
+      assert.doesNotMatch(earlier,/The seller is responsible for any tax/);
+      group.sellerAgreementNote='v1';
       const html=renderToStaticMarkup(createElement(ApprovedBillingDocument,{snapshot:snap,kind:'commercial_invoice',documentNumber:number,group,paymentLabel:'Partly refunded'}));
       await page.setContent('<!doctype html><style>body{margin:0}*{box-sizing:border-box}</style>'+html.replaceAll('/brand/hastabazaar-mark-192.png','data:image/png;base64,'+Buffer.from(logo).toString('base64')));
-      for(const width of [320,390,1280]){
+      for(const width of [320,390,820,1280,1440]){
         await page.setViewportSize({width,height:975});
         assert.equal(await page.locator('.invoice-facts dd').last().innerText(),'Partly refunded');
+        const note=page.locator('footer + .invoice-seller-note');
+        assert.equal(await note.count(),group.issuer.kind==='registered'?1:0);
+        if(group.issuer.kind==='registered') assert.equal(await note.textContent(),'* The seller is responsible for any tax on the goods. Hastabazaar records its fees separately, as per the marketplace agreement.');
         const content=await page.locator('body').innerText();
         assert.doesNotMatch(content,/at issue|tax invoice|later payments or changes|1 piece per offer|HB-AAAA1111/i);
         if(group.items.some(item=>item.sku===sku)){

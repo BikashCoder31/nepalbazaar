@@ -47,6 +47,8 @@ export interface BillingLineIdentity {
   billingWalletPaisa?: number;
 }
 export interface ReceiptGroup {
+  /** Saved at issue. Absence keeps earlier documents unchanged on reprint. */
+  sellerAgreementNote?: 'v1';
   key: string;
   shop?: {id:string;name:string;address:string;position:number;count:number};
   issuer: BillingIssuer;

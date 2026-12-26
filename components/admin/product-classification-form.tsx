@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -152,8 +153,8 @@ export function ProductClassificationForm({
       ) : null}
       {retryPending ? <div className="space-y-2 text-sm">
         <p>A previous save may have succeeded. Check the classification before starting a new attempt.</p>
-        <Button type="button" variant="outline" disabled={pending} onClick={() => {
-          if (!window.confirm('Starting a new attempt may duplicate a prior successful action. Check the saved classification first. Continue?')) return;
+        <Button type="button" variant="outline" disabled={pending} onClick={async () => {
+          if (!(await askBeforeChange('Starting a new attempt may duplicate a prior successful action. Check the saved classification first. Continue?'))) return;
           clearSessionAttempt(attemptKey);
           setRetryPending(false);
           setError('');

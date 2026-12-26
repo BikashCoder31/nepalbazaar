@@ -1,3 +1,4 @@
+import { logDatabaseFailure } from '@/lib/db/safe-error';
 import { env } from 'cloudflare:workers';
 import { getAuthenticatedUser } from '@/app/auth';
 import { requireExistingCustomerApi, CustomerAuthorizationError } from '@/lib/auth/customer';
@@ -52,6 +53,7 @@ export async function GET(request: Request) {
     return reply(await getNotificationPanel(db, { userId: viewer.userId, audience: 'customer', unreadOnly: params.get('filter') === 'unread' }));
   } catch (error) {
     if (error instanceof CustomerAuthorizationError || error instanceof StaffAuthorizationError) return reply({ error: error.message }, error.status);
+    logDatabaseFailure('notifications.list', error);
     return reply({ error: 'Notifications could not be loaded. Retry shortly.' }, 503);
   }
 }

@@ -92,3 +92,5 @@ export default async function ReferralTerms() {
     </>
   );
 }
+
+export const metadata = { title: 'Referral terms' };

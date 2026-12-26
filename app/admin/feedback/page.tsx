@@ -114,3 +114,5 @@ export default async function AdminFeedbackPage({ searchParams }: {
     </nav>
   </div>;
 }
+
+export const metadata = { title: 'Feedback · Admin' };

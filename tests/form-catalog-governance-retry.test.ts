@@ -107,11 +107,11 @@ void test('all five mounted governance forms retain opaque attempts through unce
       if (action === 'rule.create') {
         const reset = page.getByRole('button', { name: 'Start a new attempt' }).first();
         await reset.waitFor();
-        await page.evaluate(() => { window.confirm = () => false; });
-        await reset.click();
+    await reset.click();
+    await page.getByRole('dialog').getByRole('button',{name:'Go back',exact:true}).click();
         assert.equal(await page.evaluate((id: string) => Object.values(sessionStorage).includes(id), String(first.requestId)), true);
-        await page.evaluate(() => { window.confirm = () => true; });
-        await reset.click();
+    await reset.click();
+    await page.getByRole('dialog').getByRole('button',{name:'Start new attempt',exact:true}).click();
         assert.equal(await page.evaluate((id: string) => Object.values(sessionStorage).includes(id), String(first.requestId)), false);
       }
       await fillAndSubmit(formId, true);

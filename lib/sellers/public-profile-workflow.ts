@@ -1,4 +1,5 @@
 import { catalogueClock } from '../products/catalogue-clock';
+import {sellerJobGuard} from '../staff/seller-job';
 import {staffMutationGuard} from '../db/repositories/staff-mutation-guard';
 import {commandReceipt} from '../workflows/contracts';
 import {nativeCommandProvenance,withNativeFormLoad} from '../operations/native-form-health';
@@ -121,7 +122,7 @@ export function publicProfileEligibility(sellerExpression:string,now:number){if(
  AND NOT EXISTS(SELECT 1 FROM seller_restrictions r WHERE r.seller_id=public_seller.id AND (r.mode='disabled' OR r.mode='suspended' AND r.suspended_until>${catalogueClock(now)})))`;}
 export async function reviewPublicProfileRevision(db:D1Database,input:{candidateId:string;actorId:string;expectedVersion:number;action:'approve_only'|'approve_publish'|'publish'|'request_changes'|'reject';reason:string;requestId:string;now:number}):Promise<void>{
  if(!['approve_only','approve_publish','publish','request_changes','reject'].includes(input.action)||input.reason.trim().length<10||input.reason.length>1000)throw new PublicProfileError('Record the exact review action and a meaningful reason.',400);
- const authority=await staffMutationGuard(db,input.actorId,'seller.application.review',PublicProfileAuthorityError,'super_admin'),intent=await command(db,input,'reviewed',input.candidateId,String(input.expectedVersion),{action:input.action,reason:input.reason.trim()});
+ const authority=await sellerJobGuard(db,input.actorId,input.candidateId,['job.seller_details'],PublicProfileAuthorityError,'profile'),intent=await command(db,input,'reviewed',input.candidateId,String(input.expectedVersion),{action:input.action,reason:input.reason.trim()});
  if(intent.receipt.replayed)return;
  const candidate=await db.prepare('SELECT seller_id AS sellerId,base_version AS baseVersion,values_json AS json,status,owner_id AS ownerId FROM seller_public_profile_revisions WHERE id=?').bind(input.candidateId).first<{sellerId:string;baseVersion:number;json:string;status:string;ownerId:string}>();
  if(!candidate)throw new PublicProfileError('Profile revision not found.',404);
@@ -150,7 +151,7 @@ export async function withdrawPublicProfileRevision(db:D1Database,input:ProfileC
 }
 export async function reconcilePublicProfileLegacyClock(db:D1Database,input:ProfileCommand&{expectedVersion:number;reliableSavedAt:number|null;evidenceReference:string;reason:string}){
  if(!Number.isSafeInteger(input.expectedVersion)||input.expectedVersion<0||input.reliableSavedAt!==null&&(!Number.isSafeInteger(input.reliableSavedAt)||input.reliableSavedAt<0||input.reliableSavedAt>input.now)||input.evidenceReference.trim().length<5||input.evidenceReference.length>500||input.reason.trim().length<10||input.reason.length>1000)throw new PublicProfileError('Supply a reviewed source reference, meaningful reason and reliable past timestamp, or explicitly record that no reliable timestamp exists.',400);
- const authority=await staffMutationGuard(db,input.actorId,'seller.application.review',PublicProfileAuthorityError,'super_admin'),intent=await command(db,input,'legacy_history_reconciled',input.sellerId,String(input.expectedVersion),{reliableSavedAt:input.reliableSavedAt,evidenceReference:input.evidenceReference.trim(),reason:input.reason.trim()});if(intent.receipt.replayed)return;
+ const authority=await sellerJobGuard(db,input.actorId,input.sellerId,['job.seller_details'],PublicProfileAuthorityError),intent=await command(db,input,'legacy_history_reconciled',input.sellerId,String(input.expectedVersion),{reliableSavedAt:input.reliableSavedAt,evidenceReference:input.evidenceReference.trim(),reason:input.reason.trim()});if(intent.receipt.replayed)return;
  const current=await state(db,input.sellerId,input.now);if(!current.historyNeedsReview||current.lastNormalPublicationAt!==null)throw new PublicProfileError('There is no unresolved legacy clock to reconcile.');
  await intent.commit([...authority.statements,...guard(db,"EXISTS(SELECT 1 FROM seller_public_profile_states p JOIN seller_profiles s ON s.id=p.seller_id WHERE p.seller_id=? AND p.version=? AND p.last_normal_publication_at IS NULL)",[input.sellerId,input.expectedVersion]),
   db.prepare('UPDATE seller_public_profile_states SET version=version+1,legacy_clock_reviewed_at=?,legacy_clock_value=?,legacy_clock_evidence=?,updated_at=? WHERE seller_id=?').bind(input.now,input.reliableSavedAt,input.evidenceReference.trim(),input.now,input.sellerId),

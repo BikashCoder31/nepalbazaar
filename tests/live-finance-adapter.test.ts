@@ -24,11 +24,13 @@ void test('actual admin finance exposes earned original live money and prepares,
   assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM managed_payouts WHERE record_kind='live'").get()!.n,1);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM payout_transfer_packets').get()!.n,0);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM company_outgoing_bank_identities').get()!.n,0);
  }finally{f.dispose();}
 });
-void test('actual finance API denies current role/party conflicts, forged fields and direct mark-paid without admitting simulation records',async()=>{
+void test('actual finance API permits the Super Admin buyer, rejects lost access, forged fields and direct mark-paid without admitting simulation records',async()=>{
  const f=await deliveredLiveFinancialFixture();try{
   const api=await import('../lib/managed-commerce/live-finance-api');
   await assert.rejects(api.readLiveManagedFinance(f.db,f.ownerId,f.sellerId,Date.now()),{status:403});
   f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES (?,'super_admin',?)").run(f.buyerId,Date.now());
+  assert.equal((await api.readLiveManagedFinance(f.db,f.buyerId,f.sellerId,Date.now())).preview.amountPaisa,69000);
+  f.sqlite.prepare("DELETE FROM user_roles WHERE user_id=? AND role='super_admin'").run(f.buyerId);
   await assert.rejects(api.readLiveManagedFinance(f.db,f.buyerId,f.sellerId,Date.now()),{status:403});
   const preview=await api.readLiveManagedFinance(f.db,'reviewer',f.sellerId,Date.now()),body={sourceFormId:'system.managed-live-finance',action:'prepare',requestId:'forgery-live-api',expectedRevision:null,input:{scheduledFor:Date.now(),expectedAmountPaisa:preview.preview.amountPaisa,expectedSnapshot:preview.preview.snapshotDigest,reason:'Review the exact original actual source and current beneficiary without a client override.'}};
   await assert.rejects(api.runLiveManagedFinanceAction(f.db,'reviewer',f.sellerId,{...body,input:{...body.input,destinationReference:'CLIENT-OVERRIDE'}}),{status:400});

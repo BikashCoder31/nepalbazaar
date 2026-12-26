@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {approvedSellerRecoveryFixture} from './helpers/seller-recovery-fixture';
@@ -8,6 +9,7 @@ import {openRefundObligation} from '../lib/payments/refund-obligations';
 async function setup(payerUserId:string|null='customer'){
  const f=await approvedSellerRecoveryFixture();
  assert.ok(f.sqlite.prepare('PRAGMA database_list').all().every(row=>row.file===''));
+ if(payerUserId==='unrelated-payer')f.sqlite.exec("INSERT INTO users(id,auth_subject,email,display_name,status,created_at,updated_at) VALUES('unrelated-payer','unrelated-payer','outside@local.hastabazaar.test','Fictional payer','active',1,1)");
  const credit=await recordBankReceipt(f.db,f.ctx('attribution-actual-credit'),{accountVersionId:f.accountVersionId,transactionIdentity:'FICTIONAL-ATTRIBUTION-ACTUAL-CREDIT',bankAt:Date.now()-1,amountMinor:f.originalPaidPaisa+1000,currency:'NPR',payerReference:'Fictional actual third-party payer',payerUserId,evidenceReference:'FICTIONAL-INDEPENDENT-PAYER-EVIDENCE',completedCreditConfirmed:true,conflictUserIds:[],reason:'Retain the actual payer without presenting their credit as the seller bank account.'});
  return {...f,credit};
 }
@@ -28,6 +30,36 @@ void test('one eligible Super Admin attributes actual third-party money without 
  }finally{f.dispose();}
 });
 
+for(const actorId of ['customer','registered-owner'])void test('repayment evidence for an own order or shop can be checked by one Super Admin as '+actorId,async()=>{
+ const f=await setup();
+ try {
+  const {approveRecoveryRepaymentAttribution}=await import('../lib/payments/recovery-repayment-attribution');
+  const input=await approval(f);
+  const ctx={...f.ctx('own-attribution','1'),actorId};
+  const {sqlite}=f;
+  sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'admin',1)").run(actorId);
+  sqlite.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES(?,?,1,'reviewer',1)").run(actorId,JSON.stringify(['job.cash','job.payouts']));
+  await assert.rejects(approveRecoveryRepaymentAttribution(f.db,ctx,input));
+  sqlite.prepare("UPDATE user_roles SET role='super_admin' WHERE user_id=? AND role='admin'").run(actorId);
+  const upgrade=readFileSync('drizzle/0181_single_super_admin_reviews.sql','utf8');
+  const start=upgrade.indexOf('DROP TRIGGER recovery_repayment_attribution_source;');
+  const end=upgrade.indexOf('DROP TRIGGER recovery_retirement_original_proof;');
+  assert.ok(start>=0 && end>start);
+  sqlite.exec(upgrade.slice(start,end));
+  const {getRecoveryRepaymentAttributionView}=await import('../lib/payments/recovery-repayment-attribution');
+  assert.ok((await getRecoveryRepaymentAttributionView(f.db,actorId,f.recoveryId)).receipts.some(r=>r.id===f.credit.id));
+  const saved=await approveRecoveryRepaymentAttribution(f.db,ctx,input);
+  assert.deepEqual(await approveRecoveryRepaymentAttribution(f.db,ctx,input),saved);
+  const row=sqlite.prepare('SELECT payer_user_id,owner_user_id,actor_id FROM seller_recovery_repayment_attributions WHERE receipt_id=?').get(f.credit.id);
+  assert.deepEqual({...row},{payer_user_id:'customer',owner_user_id:'registered-owner',actor_id:actorId});
+  const log=sqlite.prepare("SELECT details_json FROM seller_recovery_events WHERE action='repayment_attributed' AND case_id=?").get(f.recoveryId);
+  const details=JSON.parse(String(log!.details_json));
+  assert.equal(!!details.ownShop,actorId==='registered-owner');
+  assert.equal(!!details.ownOrder,actorId==='customer');
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM seller_recovery_allocations WHERE receipt_id=?').get(f.credit.id)?.n,0);
+ } finally {f.dispose();}
+});
+
 void test('unidentified money remains an owned exception and cannot become attributed repayment',async()=>{
  const f=await setup(null);try{
  const path='../lib/payments/recovery-repayment-attribution',m=await import(path);
@@ -38,11 +70,11 @@ void test('unidentified money remains an owned exception and cannot become attri
  }finally{f.dispose();}
 });
 
-void test('attribution rejects changed receipt or personal payer authority and keeps retained evidence immutable',async()=>{
- const f=await setup();try{
+void test('attribution rejects a changed receipt or a payer outside the shop and order and keeps retained evidence immutable',async()=>{
+ const f=await setup('unrelated-payer');try{
  const path='../lib/payments/recovery-repayment-attribution',m=await import(path),input=await approval(f);
- f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES('customer','super_admin',1)").run();
- await assert.rejects(m.approveRecoveryRepaymentAttribution(f.db,{...f.ctx('payer-cannot-attribute','1'),actorId:'customer'},input));
+ f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES('unrelated-payer','super_admin',1)").run();
+ await assert.rejects(m.approveRecoveryRepaymentAttribution(f.db,{...f.ctx('payer-cannot-attribute','1'),actorId:'unrelated-payer'},input));
  await assert.rejects(m.approveRecoveryRepaymentAttribution(f.db,f.ctx('stale-receipt-attribution','1'),{...input,receiptRevision:4}));
  await m.approveRecoveryRepaymentAttribution(f.db,f.ctx('retained-attribution','1'),input);
  assert.throws(()=>f.sqlite.prepare('UPDATE seller_recovery_repayment_attributions SET amount_paisa=1').run(),/retained/);

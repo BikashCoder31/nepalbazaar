@@ -68,3 +68,5 @@ export default async function SellerOrdersPage({ searchParams }: {
     </div>
   </div>;
 }
+
+export const metadata = { title: 'Orders · Seller Studio' };

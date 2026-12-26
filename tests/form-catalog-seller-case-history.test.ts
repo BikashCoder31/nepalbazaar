@@ -158,7 +158,7 @@ void test(`${item.kind}: terminal page shows archived seller answers without cus
       assert.match(html, /Original seller context/);
       assert.match(html, /Seller historical value 0/);
       assert.match(html, /Historical/);
-      assert.match(html, /No further response is requested/);
+      assert.match(html, item.kind==='complaints'?/This complaint is closed. You can still read your replies/:/No further response is requested/);
       assert.doesNotMatch(html, /CUSTOMER PRIVATE|STAFF PRIVATE|OTHER CASE CONTEXT/);
       assert.deepEqual(h.historyReads, [1]);
     } finally { h.sqlite.close(); }

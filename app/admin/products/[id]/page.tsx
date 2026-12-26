@@ -1,3 +1,4 @@
+import { RecordHistory } from '@/components/admin/record-history';
 import { AdminPageTitle } from '@/components/admin/page-help';
 import {ProductAvailabilityPanel} from '@/components/products/product-availability-panel';
 import { StaffFormHistoryLinks } from '@/components/admin/staff-form-history-links';
@@ -377,9 +378,12 @@ export default async function ProductReviewPage({
           </Card>
         </div>
       </div>
+      <RecordHistory db={database} staff={staff} type="product" id={id}/>
       <StaffFormHistoryLinks returnTo={currentHref} entries={[{kind:'product-review',subjectId:id,label:'Product decision answers'},
         ...(staff.role === 'super_admin' ? [{kind:'homepage-visibility' as const,subjectId:id,label:'Homepage visibility answers'}] : [])]} />
     </div>
   );
 }
 
+
+export const metadata = { title: 'Product details · Admin' };

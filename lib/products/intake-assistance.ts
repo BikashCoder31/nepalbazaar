@@ -40,12 +40,12 @@ async function source(db:D1Database,id:string):Promise<CaseSource>{
  if(!row)throw new CategoryContractError('The exact product assistance case is unavailable.',404);return row;
 }
 async function staffAuthority(db:D1Database,actorId:string,row:CaseSource){
- if(row.ownerId===actorId)throw new AssistanceAuthorityError('An independent permitted staff member must handle this case.');
  let productReview=true,authority;
  try{authority=await staffMutationGuard(db,actorId,'product.review',AssistanceAuthorityError);}
  catch(error){if(!(error instanceof AssistanceAuthorityError))throw error;productReview=false;authority=await staffMutationGuard(db,actorId,'support.manage',AssistanceAuthorityError);}
+ if(row.ownerId===actorId&&authority.role!=='super_admin')throw new AssistanceAuthorityError('Ask a Super Admin to review a product from your own shop.');
  return {productReview,statements:[...authority.statements,...offerGuard(db,
- 'EXISTS(SELECT 1 FROM product_intake_drafts d JOIN seller_profiles s ON s.id=d.seller_id WHERE d.id=? AND d.owner_id=? AND s.user_id=d.owner_id AND d.owner_id<>?)',[row.draftId,row.ownerId,actorId])]};
+ 'EXISTS(SELECT 1 FROM product_intake_drafts d JOIN seller_profiles s ON s.id=d.seller_id WHERE d.id=? AND d.owner_id=? AND s.user_id=d.owner_id AND (?=1 OR d.owner_id<>?))',[row.draftId,row.ownerId,Number(authority.role==='super_admin'),actorId])]};
 }
 function currentCase(db:D1Database,row:CaseSource,ctx:CommandContext,versionId:string){
  if(ctx.expectedRevision!==String(row.revision)||row.versionId!==versionId||row.state==='resolved')throw new CategoryContractError('Compare the current case and exact submitted version before acting.');

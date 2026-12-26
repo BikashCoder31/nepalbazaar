@@ -1,3 +1,5 @@
+import {closePaidTestReturn} from './helpers/close-paid-test-return';
+import {checkPersonalRecovery} from './helpers/personal-recovery';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {unpaidManagedRefundFixture,completeManagedRecoveryRefund} from './helpers/managed-recovery-fixture';
@@ -64,6 +66,7 @@ void test('registered partial unpaid refund remains an original deduction after 
  const review=await recovery.getSellerRecoveryReview(f.db,'reviewer',opened.id);assert.equal(review.source.nativeDebitPaisa,36400);
  await recovery.reviewUnpaidSellerRecoverySource(f.db,f.ctx('unpaid-partial-review','0'),{caseId:opened.id,reviewDigest:review.reviewDigest,evidenceReference:'FICTIONAL-PARTIAL-UNPAID-PROOF',reason:'Recognize the existing partial refund against the original wholly unpaid earnings without a new debit.',publicMessage:'The partial refund used your unpaid original earnings. The remaining original earnings are payable.'});
  assert.equal(Object.values(f.sqlite.prepare(recovery.registeredRecoveryEarningsSql()).get('registered',Date.now())!)[0],36400);
+ await closePaidTestReturn(f,'unpaid-source');
  const payout=await prepareSellerPayout(f.db,{sellerId:'registered',actorId:'reviewer',actorRole:'super_admin',note:'Pay the net original earnings after the reviewed partial unpaid deduction.',requestId:'unpaid-partial-payout',now:Date.now()});
  assert.equal(f.sqlite.prepare('SELECT amount_paisa FROM payouts WHERE id=?').get(payout.id)!.amount_paisa,36400);
  const funding=await getRefundFundingAvailability(f.db,f.accountVersionId);
@@ -84,8 +87,7 @@ void test('registered original unpaid deduction consumes original fees once and 
  const opened=await recovery.openSellerRecovery(f.db,f.ctx('registered-unpaid-open'),{kind:'refund',id:f.refundId,reason:'Review the actual refund against the wholly unpaid original registered earnings and original fee reversal.'});
  const before=await recovery.getSellerRecoveryReview(f.db,'reviewer',opened.id);assert.equal(before.source.nativeDebitPaisa,72800);
  const body={sourceFormId:'system.recovery-finance',action:'unpaid_source',requestId:'registered-unpaid-decision',expectedRevision:'0',input:{caseId:opened.id,reviewDigest:before.reviewDigest,evidenceReference:'FICTIONAL-PRIVATE-REGISTERED-UNPAID-PROOF',reason:'Recognize the existing original refund adjustment against original unpaid earnings, preserving the saved nine percent terms.',publicMessage:'Your original refund is covered by your unpaid original earnings. You owe no cash repayment.'}};
- f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES('registered-owner','super_admin',1)").run();
- await assert.rejects(runRecoveryCommand(f.db,'registered-owner',body,'staff'),/personal|independent/i);
+  await checkPersonalRecovery(f.sqlite,'registered-owner',body);
  const ledger=f.sqlite.prepare('SELECT COUNT(*) n FROM seller_ledger_entries').get()!.n;
  const result=await runRecoveryCommand(f.db,'reviewer',body,'staff');assert.deepEqual(await recoverRecoveryCommand(f.db,'reviewer',body.requestId,'staff'),result);
  const after=await recovery.getSellerRecoveryReview(f.db,'reviewer',opened.id);assert.equal(after.case.state,'closed_no_balance');assert.equal(after.source.originalUnpaidOffsetPaisa,72800);assert.equal(after.source.blocker,null);

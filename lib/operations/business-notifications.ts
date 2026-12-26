@@ -38,6 +38,7 @@ export interface BusinessEvent {
   reviewRequestId?: string;
   actorId?: string;
   registrationIntake?: boolean;
+  productChanges?:readonly string[];
   registeredApproval?: boolean;
   payoutFixes?: ReadonlyArray<Pick<ApplicationDocumentProblem, 'kind' | 'note'>>;
   now: number;
@@ -75,6 +76,7 @@ export async function businessNotificationStatements(
   const registeredApproval = event.registeredApproval && event.kind === 'result'
     && event.sourceType === 'seller_application' && event.status === 'approved';
   const fixes = event.payoutFixes ?? [];
+  const changes=event.sourceType==='product' && event.kind==='submitted' ? event.productChanges : undefined;
   const sourcePredicate = participationOutcome
     ? 'EXISTS(SELECT 1 FROM seller_profiles source_seller INNER JOIN seller_participation_profiles source_participation ON source_participation.seller_id=source_seller.id WHERE source_seller.id=? AND source_participation.application_stage=?' +
       (event.reviewRequestId ? ' AND source_seller.review_request_id=?' : '') + ')'
@@ -164,9 +166,9 @@ export async function businessNotificationStatements(
     event.sourceType === 'product' ? 'seller' : 'customer',
     'owner',
     null,
-    event.sourceType === 'seller_application' && event.kind === 'submitted'
+    changes ? reviewMessages.productChanges : event.sourceType === 'seller_application' && event.kind === 'submitted'
       ? reviewMessages.applicantReceived : label + ' ' + outcome,
-    registrationApproval
+    changes ? 'We will check your product and let you know what happens next.' : registrationApproval
       ? (participationOutcome ? 'Your Managed Maker application was approved for activation.' : 'Your seller application was approved.') +
         ' You can submit products for review. Each listing requires separate approval before publication. From Application progress, open Registration & documents to check and complete any outstanding details. Use Finance to check bank and payout requirements.'
       : event.sourceType === 'seller_application' && event.status === 'needs_changes' && fixes.length
@@ -225,9 +227,10 @@ export async function businessNotificationStatements(
         'staff',
         candidate.id,
         event.kind === 'result' ? 'admin.invite' : permission,
-        event.kind === 'submitted'
+        changes ? 'Check the updated product' : event.kind === 'submitted'
           ? event.sourceType === 'seller_application' ? reviewMessages.staffApplication : label + ' review needed'
           : label + ' ' + outcome,
+        changes ? (changes.length?'The seller changed the following product details. '+changes.join(', ')+'.':'The seller sent the product for another review.') :
         event.kind === 'submitted' ? 'A ' +
           label.toLowerCase() +
           ' has been submitted. Review the authorized record and record your decision.' :
@@ -509,10 +512,10 @@ export async function deliverBusinessEmails(
               ' c ' +
               (ret
                 ? 'JOIN order_items i ON i.id=c.order_item_id JOIN orders o ON o.id=i.order_id LEFT JOIN seller_profiles s ON s.id=i.seller_id'
-                : 'JOIN orders o ON o.id=c.order_id LEFT JOIN seller_profiles s ON s.id=c.seller_id') +
+                : `JOIN orders o ON o.id=c.order_id LEFT JOIN seller_profiles s ON s.user_id=? AND ${complaintSellerSql('c','s')}`) +
               ' AND ' + sellerCanSeeCase + ' WHERE c.id=?',
           )
-          .bind(row.relatedId)
+          .bind(...(ret?[]:[row.userId]),row.relatedId)
           .first<{
             orderId: string;
             customerId: string | null;
@@ -905,6 +908,7 @@ export interface OperationalBusinessEvent {
   now: number;
   status?: string;
   detail?:string;
+  replacementName?:string;
   correctionDocument?: { en:string;ne:string;bank:boolean;note:string };
   assignment?:import('./review-task-assignment-notices').ReviewTaskAssignmentEvidence;
   /** Native fee producer only; never accepted from a browser payload. */
@@ -948,6 +952,10 @@ export async function operationalBusinessNotificationStatements(
     const source=(await import('./financial-notice-sources')).financialOperationalSource(db,e);
     if(!source)throw new Error('Financial notification source is unavailable.');
     ({guard,guardValues,ownerSql,ownerValues,audience,staffPermission,relatedType,subject,staffGuard='1=1',staffGuardValues=[]}=source);
+    // Keep the staff history and alerts for failures or returned money. Intermediate checks are private.
+    const internal=['packet_prepared','packet_approved','packet_started','packet_submitted','funding_blocked','packet_voided'];
+    if((e.kind==='finance.refund' && [...internal,'destination_submitted','destination_verified'].includes(e.status??'')) ||
+       (e.kind==='finance.payout' && internal.includes(e.status??''))) ownerSql=null;
   }else if(e.kind==='programme.updated'){
     const source=(await import('./programme-notice-sources')).programmeOperationalSource(db,e);
     if(!source)throw new Error('Programme notification source is unavailable.');
@@ -1220,7 +1228,11 @@ export async function operationalBusinessNotificationStatements(
       }
     }
     if (sellerLate) notificationSubject = reviewMessages.oldSellerOrder;
-    const notificationBody = sellerLate
+    const notificationBody = e.status==='replacement_submitted' && notificationSubject===reviewMessages.staffDocumentReplacement
+      ? 'Check the new '+(e.replacementName??'document')+' the seller sent.'
+      : notificationSubject===reviewMessages.sellerDocumentReplacement
+      ? 'We will check your new '+(e.replacementName??'document')+' and tell you what happens next.'
+      : sellerLate
       ? 'Your order still needs a preparation response. Open the order to confirm progress or tell Hastabazaar about a delay.'
       : role === 'staff' && e.kind === 'account.status'
         ? 'An account status change was recorded. Open the authorized account workspace for the current state.' : body;
@@ -1341,7 +1353,10 @@ export async function operationalBusinessNotificationStatements(
   return result;
 }
 
+import {complaintSellerSql} from '../returns/complaint-sellers';
+
 export interface CaseBusinessEvent {
+  wholeOrderId?:string;
   sourceType: 'return_request' | 'complaint';
   sourceId: string;
   eventId: string;
@@ -1462,7 +1477,25 @@ export async function caseBusinessNotificationStatements(
         ),
     );
   }
-  if (!internal && e.action !== 'seller_response' && e.action !== 'customer_response' && (!participants?.sellerId || !notifiedOwners.has(participants.sellerId))) {
+  if (!isReturn && !internal && e.action!=='seller_response') {
+    // At creation the complaint is in this batch, so use its order to find candidates.
+    // The INSERT checks the committed complaint scope again for every recipient.
+    const recipients=await db.prepare(e.wholeOrderId ?
+      `SELECT DISTINCT s.user_id AS id FROM orders o JOIN order_items line ON line.order_id=o.id
+        JOIN seller_profiles s ON s.id=line.seller_id AND ${sellerCanSeeCase} WHERE o.id=?` :
+      `SELECT DISTINCT s.user_id AS id FROM complaints c JOIN orders o ON o.id=c.order_id
+        JOIN seller_profiles s ON ${complaintSellerSql('c','s')} AND ${sellerCanSeeCase}
+        WHERE c.id=? AND c.order_item_id IS NULL`).bind(e.wholeOrderId??e.sourceId).all<{id:string}>();
+    for(const recipient of recipients.results){
+      if(notifiedOwners.has(recipient.id)||recipient.id===e.actorId)continue;
+      notifiedOwners.add(recipient.id);
+      await add(`SELECT s.user_id FROM complaints c JOIN orders o ON o.id=c.order_id
+        JOIN seller_profiles s ON ${complaintSellerSql('c','s')} AND ${sellerCanSeeCase}
+        WHERE c.id=? AND c.order_item_id IS NULL AND s.user_id=?`,[e.sourceId,recipient.id],
+        'seller',null,'seller:'+recipient.id);
+    }
+  }
+  if (!e.wholeOrderId && !internal && e.action !== 'seller_response' && e.action !== 'customer_response' && (!participants?.sellerId || !notifiedOwners.has(participants.sellerId))) {
     if (participants?.sellerId) notifiedOwners.add(participants.sellerId);
     await add(
       `SELECT s.user_id FROM ${table} c ${join} JOIN seller_profiles s ON s.id=${seller} AND ${sellerCanSeeCase} WHERE c.id=?`,

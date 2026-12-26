@@ -435,3 +435,5 @@ export default async function ReferralAdmin({
     </div>
   );
 }
+
+export const metadata = { title: 'Referrals · Admin' };

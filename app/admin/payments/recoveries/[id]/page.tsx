@@ -16,3 +16,5 @@ export default async function RecoveryCasePage({params,searchParams}:{params:Pro
   canReviewRefunds={can(actor,'refund.approve.standard')||can(actor,'refund.view')} canOpenOrder={can(actor,'order.manage')}
   canVerifyIncoming={can(actor,'payment.receipt.verify')}/>;
 }
+
+export const metadata = { title: 'Money owed · Admin' };

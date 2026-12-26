@@ -194,7 +194,7 @@ void test('personal-PAN managed intake at published 12% retains private evidence
   } finally { f.dispose(); }
 });
 
-void test('new sole proprietor approval requires Super Admin and valid evidence but permits deferred payouts', async () => {
+void test('new sole proprietor approval requires the shop job and valid evidence but permits deferred payouts', async () => {
   const f=await companyStoreMakerFixture();
   try {
     f.sqlite.exec(`INSERT INTO users(id,auth_subject,email,phone,display_name,status,created_at,updated_at)
@@ -214,7 +214,7 @@ void test('new sole proprietor approval requires Super Admin and valid evidence 
     await reviewSellerApplication(f.db,{sellerId:'business-seller',actorId:'reviewer',action:'start_review',reason:'Review fictional business evidence',requestId:'business-start',now:f.now+1});
     const approval={sellerId:'business-seller',actorId:'reviewer',action:'approve' as const,reason:'Review all fictional required evidence independently',
       settlementTermsReference:'WRITTEN-BUSINESS-TERMS',requestId:'business-approve',now:f.now+2};
-    await assert.rejects(()=>reviewSellerApplication(f.db,{...approval,actorId:'ordinary'}),/Super Admin/);
+    await assert.rejects(()=>reviewSellerApplication(f.db,{...approval,actorId:'ordinary'}),/Shop approval is required/);
     await assert.rejects(()=>reviewSellerApplication(f.db,{...approval,payoutAccountReference:pendingPayoutReference(parseSellerOnboardingForm(data))}),/pending/i);
     for(const document of documents) {
       f.setBeforeBatch(()=>{f.sqlite.prepare("UPDATE seller_documents SET status='rejected' WHERE id=?").run(document.id);});

@@ -58,7 +58,8 @@ void test('Finance reconciles an actual carrier credit, restores overlap and rec
  await form.getByLabel('Evidence-based decision and reason').fill('FICTIONAL-PRIVATE-BROWSER-CARRIER-REASON: independent evidence links this actual carrier credit to the original cost and overlapping seller repayment.');
  await form.getByLabel('Carrier decision explained to the seller').fill('The carrier covered this original cost. Your earlier repayment is restored to your payable balance.');
  await form.getByRole('button',{name:'Review actual carrier reimbursement',exact:true}).click();
- await page.getByRole('button',{name:'Check saved outcome',exact:true}).waitFor();
+ // The button appears disabled before the first request finishes. Wait for the lost reply.
+ await page.getByRole('button',{name:'Check saved outcome',exact:true,disabled:false}).waitFor();
  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM seller_recovery_carrier_reviews').get()!.n,1);
  await page.getByRole('button',{name:'Check saved outcome',exact:true}).click();await form.waitFor({state:'detached'});
  assert.equal(posts,1);

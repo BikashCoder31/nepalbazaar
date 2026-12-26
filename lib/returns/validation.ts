@@ -30,6 +30,7 @@ export interface ReturnRequestInput {
   quantity: number;
   reason: ReturnReason;
   requestedResolution: RequestedResolution;
+  exchange?: {id:string;version:string};
   detail: string;
   locale: SupportedLocale;
   idempotencyKey: string;
@@ -59,6 +60,12 @@ export function parseReturnRequest(formData: FormData): {
   const quantity = Number(text('quantity'));
   const reason = text('reason');
   const requestedResolution = text('requestedResolution');
+  const exchangeId = text('exchangeOfferId'), exchangeVersion = text('exchangeVersion');
+  const exchange = exchangeId || exchangeVersion ? {id:exchangeId,version:exchangeVersion} : undefined;
+  if (exchange && (requestedResolution !== 'replacement' || reason !== 'change_of_mind' ||
+      !exchange.id || !exchange.version || exchange.id.length > 191 || exchange.version.length > 191 ||
+      formData.getAll('exchangeOfferId').length !== 1 || formData.getAll('exchangeVersion').length !== 1))
+    errors.push('Choose an available colour or size for your exchange.');
   const detail = text('detail');
   const locale = text('locale');
   const idempotencyKey = text('idempotencyKey');
@@ -81,6 +88,7 @@ export function parseReturnRequest(formData: FormData): {
           quantity,
           reason: reason as ReturnReason,
           requestedResolution: requestedResolution as RequestedResolution,
+          ...(exchange ? {exchange} : {}),
           detail,
           locale: locale as SupportedLocale,
           idempotencyKey,

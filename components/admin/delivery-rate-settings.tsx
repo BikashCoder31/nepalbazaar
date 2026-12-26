@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import { useEffect, useState, type SyntheticEvent } from 'react';
 import { useRouter } from 'next/navigation';
@@ -100,8 +101,8 @@ export function DeliveryRateSettings({ rates }: { rates: DeliveryRates }) {
       <button disabled={!catalog.canSubmit || pending} className="rounded bg-primary p-3 text-primary-foreground">Save rates for future orders</button>
     </fieldset>
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-    {retry ? <div className="space-y-2 text-xs text-muted-foreground"><p>A rate change may already have succeeded. Check current rates before retrying. Changed values keep the same request reference and may conflict.</p><button type="button" className="rounded border p-2 max-md:min-h-11" disabled={pending} onClick={() => {
-      if (!window.confirm('A prior rate change may already have succeeded. Check the rates first. Starting a new attempt may duplicate it. Continue?')) return;
+    {retry ? <div className="space-y-2 text-xs text-muted-foreground"><p>A rate change may already have succeeded. Check current rates before retrying. Changed values keep the same request reference and may conflict.</p><button type="button" className="rounded border p-2 max-md:min-h-11" disabled={pending} onClick={async () => {
+      if (!(await askBeforeChange('A prior rate change may already have succeeded. Check the rates first. Starting a new attempt may duplicate it. Continue?'))) return;
       clearSessionAttempt(attemptKey); setRetry(false); setError('');
       if (catalog.status === 'stale') catalog.refresh();
     }}>Start a new attempt</button></div> : null}

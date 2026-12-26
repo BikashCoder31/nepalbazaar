@@ -39,7 +39,7 @@ const ownerPassword = 'fixture-owner-password-2026';
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 async function withFixture(work: (f: Fixture) => Promise<void>) {
-  const f = securityDatabase();
+  const f = securityDatabase({ accountHistory: true });
   context.db = f.db; context.key = Buffer.from(randomBytes(32)).toString('base64url');
   context.initialized = false; context.headers = new Headers(); context.domain = { accounting: 0, answers: 0, media: 0 };
   try { await work(f); } finally { context.db = null; context.key = ''; context.headers = new Headers(); f.dispose(); }

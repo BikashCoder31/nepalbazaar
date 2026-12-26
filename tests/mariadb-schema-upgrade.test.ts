@@ -95,6 +95,19 @@ void test('selection preserves 137 as a checkpoint, excludes 139, and keeps the 
   assert.throws(() => migrationSteps(manifest, 'owner'), /order/i);
 });
 
+void test('the staff review rule is owner applied only after 0180 and requires paused writers', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../deployment/babal/release-manifest.json', import.meta.url), 'utf8'));
+  const steps = migrationSteps(manifest, 'owner');
+  assert.deepEqual(steps.slice(-2).map((step: MigrationStep) => step.id), ['0180','0181']);
+  for (const index of [15,16]) {
+    for (const patch of [{requiresWriterPause:false},{path:'unexpected.sql'},{d1:{path:'unexpected.sql'}}]){
+      const entries = [...manifest.ownerAppliedMigrations];
+      entries[index] = {...entries[index], ...patch};
+      assert.throws(() => migrationSteps({...manifest,ownerAppliedMigrations:entries}, 'owner'), /0180|0181/);
+    }
+  }
+});
+
 void test('the replacement key upgrade follows the original permit and requires paused writers', () => {
   const manifest = JSON.parse(readFileSync(new URL('../deployment/babal/release-manifest.json', import.meta.url), 'utf8'));
   const ownerAppliedMigrations = manifest.ownerAppliedMigrations.slice(0, 16);

@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
@@ -142,7 +143,7 @@ export function InventoryEditor({
       ) : null}
       {attemptPresent ? <p className="text-sm text-muted-foreground">A prior stock update may already have succeeded. Retry identical details, or check the stock before starting a new attempt.</p> : null}
       {attemptPresent ? <Button type="button" variant="outline" disabled={busy || disabled}
-        onClick={() => { if (window.confirm('A stock update may already have succeeded. Check the stock first to avoid a duplicate update. Start a new request reference?')) {
+        onClick={async () => { if ((await askBeforeChange('A stock update may already have succeeded. Check the stock first to avoid a duplicate update. Start a new request reference?'))) {
           clearSessionAttempt(attemptKey); setAttemptRevision((revision) => revision + 1); setError(''); setMessage('');
           if (catalog.status === 'stale') catalog.refresh();
         } }}>Start a new attempt</Button> : null}

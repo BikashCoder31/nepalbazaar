@@ -66,7 +66,7 @@ const staff = [
 
 /** Explicit disposable fixture schema, not a migration or an application import tool. */
 function newFixtureDatabase() {
-  const fixture = securityDatabase(); // This helper opens ':memory:' only.
+  const fixture = securityDatabase({ accountHistory: true }); // This helper opens ':memory:' only.
   fixture.sqlite.exec(`CREATE TABLE saved_commission_terms(
     id TEXT PRIMARY KEY,company_bps INTEGER NOT NULL,maker_bps INTEGER NOT NULL,
     gross TEXT NOT NULL,company_amount TEXT NOT NULL,maker_amount TEXT NOT NULL,

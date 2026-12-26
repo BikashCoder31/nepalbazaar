@@ -70,7 +70,7 @@ void test('initial weekly setup names missing fields and keeps unsaved saved and
     await h.send();await h.page.getByRole('region',{name:'Saved loyalty draft'}).waitFor();assert.equal(h.requests.length,1);assert.deepEqual(h.requests[0].terms,weekly);
     await h.page.getByText('Earning paused',{exact:true}).waitFor();
     await h.form().getByLabel('Day 1 points',{exact:true}).fill('6');await h.page.getByText(/Unsaved changes: use Save draft/).waitFor();
-    await h.fillPrivate();h.respond(200,{...initial,version:3,scheduledRevision:1,scheduledFor:weekly.startsAt,scheduledTerms:weekly,scheduledUnpause:true});h.page.once('dialog',dialog=>dialog.accept());
+    await h.fillPrivate();h.respond(200,{...initial,version:3,scheduledRevision:1,scheduledFor:weekly.startsAt,scheduledTerms:weekly,scheduledUnpause:true});
     await h.send('Publish draft');await h.page.getByRole('region',{name:'Scheduled loyalty change'}).waitFor();
     assert.equal(h.requests.length,2);assert.equal(h.requests[1].terms,undefined);await h.page.getByText(/Day 1–7: 5, 7, 9, 10, 11, 13, 15 points/).waitFor();
     assert.deepEqual(h.errors,[]);
@@ -82,17 +82,17 @@ void test('scheduled publication retains exact pending metadata through reload a
   const future={...terms,dailyPoints:5,weeklyPoints:[5,7,9,10,11,13,15],graceEnabled:false,startsAt};
   const queued:LoyaltyState={...state,version:4,revision:1,draftRevision:null,scheduledRevision:2,scheduledFor:startsAt,scheduledTerms:future,scheduledUnpause:true,terms,publishedTerms:terms};
   try {
-    await h.reload({...state,terms:future});await h.form().getByLabel('Private context').waitFor();await h.fillPrivate();h.loseResponse();h.page.once('dialog',dialog=>dialog.accept());await h.send('Publish draft');await h.page.getByRole('alert').waitFor();
+    await h.reload({...state,terms:future});await h.form().getByLabel('Private context').waitFor();await h.fillPrivate();h.loseResponse();await h.send('Publish draft');await h.page.getByRole('alert').waitFor();
     const original=h.requests[0];
     await h.reload(queued);await h.form().getByLabel('Private context').waitFor();await h.fillPrivate();
-    h.respond(200,{...queued,scheduledFor:startsAt+60000});h.page.once('dialog',dialog=>dialog.accept());await h.send('Publish draft');await h.page.getByText(/result could not be verified/).waitFor();
+    h.respond(200,{...queued,scheduledFor:startsAt+60000});await h.send('Publish draft');await h.page.getByText(/result could not be verified/).waitFor();
     assert.deepEqual(h.requests[1],original);
-    h.respond(200,queued);h.page.once('dialog',dialog=>dialog.accept());await h.send('Publish draft');await h.page.getByText(/New earning rules are scheduled/).waitFor();
+    h.respond(200,queued);await h.send('Publish draft');await h.page.getByText(/New earning rules are scheduled/).waitFor();
     assert.deepEqual(h.requests[2],original);
     assert.equal(await h.form().getByRole('button',{name:'Publish draft',exact:true}).isEnabled(),false);
     await h.page.getByRole('region',{name:'Scheduled loyalty change'}).waitFor();
-    await h.fillPrivate();h.respond(200,{...queued,version:5,scheduledUnpause:false,paused:true});h.page.once('dialog',dialog=>dialog.accept());await h.send('Pause earning');await h.page.getByText('Earning paused. Existing points remain redeemable.',{exact:true}).waitFor();
-    await h.fillPrivate();h.respond(200,{...queued,version:6,paused:true,scheduledRevision:null,scheduledFor:null,scheduledTerms:null,scheduledUnpause:false});h.page.once('dialog',dialog=>dialog.accept());await h.send('Cancel scheduled change');await h.page.getByText(/Scheduled change cancelled/).waitFor();
+    await h.fillPrivate();h.respond(200,{...queued,version:5,scheduledUnpause:false,paused:true});await h.send('Pause earning');await h.page.getByText('Earning paused. Existing points remain redeemable.',{exact:true}).waitFor();
+    await h.fillPrivate();h.respond(200,{...queued,version:6,paused:true,scheduledRevision:null,scheduledFor:null,scheduledTerms:null,scheduledUnpause:false});await h.send('Cancel scheduled change');await h.page.getByText(/Scheduled change cancelled/).waitFor();
     assert.equal(h.requests[4].action,'cancel_schedule');assert.deepEqual(h.errors,[]);
   }finally{await h.browser.close();}
 });
@@ -250,8 +250,9 @@ async function mounted(role = 'super_admin') {
     await form().getByLabel('Reason').fill(reason);
     await form().getByLabel('Private context').fill(context);
   }
-  async function send(name = 'Save draft') {
+  async function send(name = 'Save draft', cancel=false) {
     await form().getByRole('button', { name, exact: true }).press('Enter');
+    if(name !== 'Save draft') await page.getByRole('dialog').getByRole('button',{name:cancel?'Go back':name,exact:true}).click();
     await page.waitForFunction(
       () =>
         !document
@@ -481,7 +482,7 @@ void test('weekly verified success rejects substituted schedule or grace and ret
         await h.form().getByLabel('Private context').waitFor();
         await h.fillPrivate();
         h.respond(200, { ...state, version: 4, paused: true, terms: changed });
-        h.page.once('dialog', (dialog) => dialog.accept());
+
         await h.send('Pause earning');
         await h.page.getByText(/result could not be verified/).waitFor();
         assert.equal(h.requests.length, 1);
@@ -602,8 +603,8 @@ void test('mounted admin lifecycle exposes private accounting, finite terms, loc
       { fieldId: 'context_note', value: 'Private evidence' },
     ]);
     await h.fillPrivate();
-    h.page.once('dialog', (dialog) => dialog.dismiss());
-    await h.send('Publish draft');
+
+    await h.send('Publish draft',true);
     assert.equal(h.requests.length, 1);
     assert.equal(
       await h.page.evaluate(
@@ -613,7 +614,7 @@ void test('mounted admin lifecycle exposes private accounting, finite terms, loc
       ),
       1,
     );
-    h.page.once('dialog', (dialog) => dialog.accept());
+
     h.respond(200, {
       ...state,
       version: 5,
@@ -638,7 +639,7 @@ void test('mounted admin lifecycle exposes private accounting, finite terms, loc
       2,
     );
     await h.fillPrivate();
-    h.page.once('dialog', (dialog) => dialog.accept());
+
     h.respond(200, {
       ...state,
       version: 6,
@@ -778,11 +779,12 @@ void test('uncertain draft retries restore exact owner-scoped terms and versions
     await h.send();
     await h.page.getByText(/result could not be verified/).waitFor();
     assert.equal(h.requests[3].requestId, original.requestId);
-    h.page.once('dialog', (dialog) => dialog.dismiss());
+
     await h
       .form()
       .getByRole('button', { name: 'Start a new attempt', exact: true })
       .click();
+    await h.page.getByRole('dialog').getByRole('button',{name:'Go back'}).click();
     h.respond(409, { error: 'Settings changed', code: 'stale' });
     await h.send();
     assert.deepEqual(h.requests[4], original);
@@ -817,11 +819,12 @@ void test('uncertain draft retries restore exact owner-scoped terms and versions
       .getByText('Uncertain fixture result', { exact: true })
       .waitFor();
     assert.notEqual(h.requests[6].requestId, original.requestId);
-    h.page.once('dialog', (dialog) => dialog.accept());
+
     await h
       .form()
       .getByRole('button', { name: 'Start a new attempt', exact: true })
       .click();
+    await h.page.getByRole('dialog').getByRole('button',{name:'Start new attempt'}).click();
     await h.page.waitForFunction(
       () =>
         !document
@@ -964,7 +967,7 @@ void test('retained publish remains retryable after draft disappears and malform
   try {
     await h.form().getByLabel('Private context').waitFor();
     await h.fillPrivate();
-    h.page.once('dialog', (dialog) => dialog.accept());
+
     h.loseResponse();
     await h.send('Publish draft');
     await h.page.getByRole('alert').waitFor();
@@ -986,7 +989,7 @@ void test('retained publish remains retryable after draft disappears and malform
       true,
     );
     await h.fillPrivate();
-    h.page.once('dialog', (dialog) => dialog.accept());
+
     h.respond(200, {
       ...state,
       version: 4,
@@ -998,7 +1001,7 @@ void test('retained publish remains retryable after draft disappears and malform
     await h.send('Publish draft');
     await h.page.getByText(/result could not be verified/).waitFor();
     assert.deepEqual(h.requests[1], original);
-    h.page.once('dialog', (dialog) => dialog.accept());
+
     h.respond(200, {
       ...state,
       version: 4,
@@ -1036,7 +1039,7 @@ void test('valid-looking pause response with changed financial terms does not cl
       paused: true,
       terms: { ...terms, dailyPoints: 25 },
     });
-    h.page.once('dialog', (dialog) => dialog.accept());
+
     await h.send('Pause earning');
     await h.page.getByText(/result could not be verified/).waitFor();
     assert.equal(h.requests.length, 1);

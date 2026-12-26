@@ -10,7 +10,7 @@ import type { PublishedFormConfig } from '@/lib/forms/types';
 import type { OrderOfferSnapshot } from '@/lib/products/offer-order-contract';
 import type { CustomerAftercareContext } from '@/lib/returns/customer-aftercare-context';
 import { maximumEvidenceFiles, maximumEvidenceFileBytes, type ReturnReason } from '@/lib/returns/validation';
-import { aftercareBox, aftercareLink, aftercarePrimary, aftercareSecondary, shortAftercareDate } from './customer-request-presentation';
+import { aftercareBox, aftercareLink, aftercarePrimary, aftercareSecondary, shortAftercareDate, longAftercareDate, aftercareMoney } from './customer-request-presentation';
 
 export interface AftercareReceiptItem {
   offerSnapshot?: OrderOfferSnapshot | null;
@@ -24,7 +24,7 @@ export interface AftercareReceiptItem {
 }
 
 export const returnBaseKeys = ['orderItemId', 'quantity', 'requestedResolution', 'reason',
-  'detail', 'originalSealIntact', 'locale', 'evidence', 'idempotencyKey'];
+  'exchangeOfferId', 'exchangeVersion', 'detail', 'originalSealIntact', 'locale', 'evidence', 'idempotencyKey'];
 export const complaintBaseKeys = ['orderItemId', 'category', 'subject', 'detail',
   'locale', 'idempotencyKey'];
 
@@ -111,6 +111,8 @@ export function CustomerHelpFlow({ orderNumber, orderStatus, items, initialItemI
   const [itemId, setItemId] = useState(items.find(item => item.id === initialItemId)?.id ?? (mode === 'item' ? items.find(isDelivered)?.id ?? wholeOrder : wholeOrder));
   const [reason, setReason] = useState<ReturnReason>('damaged');
   const [resolution, setResolution] = useState<'refund' | 'replacement'>('refund');
+  const [exchange, setExchange] = useState(false);
+  const [choiceId, setChoiceId] = useState('');
   const [category, setCategory] = useState(mode === 'urgent' ? 'safety' : mode === 'complaint' ? 'product' : 'delivery');
   const [quantity, setQuantity] = useState(1);
   const [sealed, setSealed] = useState(false);
@@ -122,6 +124,15 @@ export function CustomerHelpFlow({ orderNumber, orderStatus, items, initialItemI
   const complaint = mode !== 'item' || !selectedItem || !isDelivered(selectedItem);
   const activeForm = complaint ? complaintForm : returnForm;
   const facts = context?.items.find(item => item.id === itemId);
+  const quote = facts?.exchange;
+  const exchanging = exchange && !complaint && Boolean(quote);
+  const target = exchanging ? quote?.choices.find(choice => choice.id === choiceId) : undefined;
+  const enough = Boolean(target && quantity > 0 && target.available >= quantity);
+  const exchangeSummary = quote && <div className="space-y-1 text-sm leading-relaxed text-[#46536F]">
+    <p>Pickup and delivery · {aftercareMoney(quote.deliveryPaisa)}. The item price stays the same.</p>
+    <p>Request by {longAftercareDate(quote.deadline)} Nepal time.</p>
+    <p>We set aside your choice when staff approve the exchange.</p>
+  </div>;
   const changeOfMindUnavailable = !selectedItem?.returnEligible || context?.policy?.changeOfMindEnabled === false;
   const reasonLabel = reason === 'defective' ? 'Defective' : reasons.find(item => item.key === reason)?.title;
   const helpFormId = complaint ? 'commerce.complaint' : 'commerce.return-request';
@@ -137,10 +148,14 @@ export function CustomerHelpFlow({ orderNumber, orderStatus, items, initialItemI
     setQuantity(1);
     setSealed(false);
     setReason('damaged');
+    setExchange(false);
+    setChoiceId('');
+    setResolution('refund');
   }
 
   return <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
     <form data-form-id={helpFormId} className={`${aftercareBox} min-w-0 space-y-5`} onSubmit={event => {
+      if (step >= 3 && exchanging && !enough) { event.preventDefault(); return; }
       if (step < 4) { event.preventDefault(); go(step + 1); return; }
       activeForm.submit(event);
     }}>
@@ -150,12 +165,13 @@ export function CustomerHelpFlow({ orderNumber, orderStatus, items, initialItemI
         </div>
       </div>
       <h3 ref={stepHeading} tabIndex={-1} className="font-heading text-2xl font-semibold text-[#14213D] outline-none">
-        {complaint && step === 3 ? 'What help do you need?' : steps[step - 1]}
+        {exchanging && step === 4 ? 'Check your exchange' : exchanging && step === 3 ? 'Which colour or size would you like?' : complaint && step === 3 ? 'What help do you need?' : steps[step - 1]}
       </h3>
       <input type="hidden" name="orderItemId" value={selectedItem?.id ?? ''}/>
       {complaint ? <input type="hidden" name="category" value={category}/> : <>
         <input type="hidden" name="quantity" value={quantity}/><input type="hidden" name="reason" value={reason}/>
-        <input type="hidden" name="requestedResolution" value={resolution}/><input type="hidden" name="locale" value="en-NP"/>
+        {target && <><input type="hidden" name="exchangeOfferId" value={target.id}/><input type="hidden" name="exchangeVersion" value={target.version}/></>}
+        <input type="hidden" name="requestedResolution" value={exchanging ? 'replacement' : resolution}/><input type="hidden" name="locale" value="en-NP"/>
         {sealed ? <input type="hidden" name="originalSealIntact" value="yes"/> : null}
       </>}
 
@@ -179,9 +195,14 @@ export function CustomerHelpFlow({ orderNumber, orderStatus, items, initialItemI
         </fieldset> : <>
           <fieldset className="grid min-w-0 gap-2.5 md:grid-cols-2">
             <legend className="sr-only">What happened?</legend>
+            {quote && <Choice name={`${ids}-reason`} value="exchange" title="Exchange colour or size" selected={exchanging}
+              change={() => { setExchange(true); setReason('change_of_mind'); }}
+              unavailable={!quote.choices.some(choice => choice.available > 0)}
+              description={quote.choices.some(choice => choice.available > 0) ? 'Same item and price. See choices and delivery cost next.' :
+                'No exchange available. Request deadline · ' + longAftercareDate(quote.deadline) + ' Nepal time. You can still report a problem.'}/>}
             {reasons.map(({key,title,help,icon: Icon}) => <Choice key={key} name={`${ids}-reason`} value={key}
-              selected={reason === key || (key === 'damaged' && reason === 'defective')}
-              change={() => setReason(key)} title={title} description={key === 'change_of_mind' && changeOfMindUnavailable ? 'Unavailable for this item. You can still report a problem.' : help}
+              selected={!exchanging && (reason === key || (key === 'damaged' && reason === 'defective'))}
+              change={() => { setExchange(false); setReason(key); }} title={title} description={key === 'change_of_mind' && changeOfMindUnavailable ? 'Unavailable for this item. You can still report a problem.' : help}
               unavailable={key === 'change_of_mind' && changeOfMindUnavailable} icon={<Icon className="size-4 shrink-0 text-[#46536F]" aria-hidden="true"/>}/>) }
           </fieldset>
           {reason === 'damaged' || reason === 'defective' ? <label className="block text-sm font-medium text-[#14213D]">Which best describes the issue?
@@ -196,15 +217,27 @@ export function CustomerHelpFlow({ orderNumber, orderStatus, items, initialItemI
       {step === 3 ? <div className="space-y-4">
         {complaint ? <p className="text-sm text-[#46536F]">Tell us what you need in the details on the next step. Hastabazaar will review your complaint and explain what happens next.</p> : <>
           <p className="text-sm text-[#46536F]">You ask, the seller replies, and Hastabazaar makes the final decision.</p>
-          <fieldset className="grid min-w-0 gap-2.5 md:grid-cols-2"><legend className="sr-only">Preferred resolution</legend>
+          {exchanging && quote ? <div className="min-w-0 space-y-3">
+            <label className="block text-sm font-semibold">Available choices
+              <select className={`${inputStyle} mt-2 w-full min-w-0`} value={choiceId} required onChange={event => setChoiceId(event.target.value)}>
+                <option value="">Choose a colour or size</option>
+                {quote.choices.map(choice => <option key={choice.id} value={choice.id} disabled={choice.available < quantity}>
+                  {choice.label} · {choice.available} in stock
+                </option>)}
+              </select>
+            </label>
+            {target && <output className="block wrap-anywhere text-sm">{target.label} · {target.available} in stock</output>}
+            {exchangeSummary}
+          </div> : <fieldset className="grid min-w-0 gap-2.5 md:grid-cols-2"><legend className="sr-only">Preferred resolution</legend>
             <Choice name={`${ids}-resolution`} value="refund" selected={resolution === 'refund'} change={() => setResolution('refund')} title="A refund" description="We’ll confirm the amount after review."/>
             <Choice name={`${ids}-resolution`} value="replacement" selected={resolution === 'replacement'} change={() => setResolution('replacement')} title="A replacement" description="The same item, if the seller has one."/>
-          </fieldset>
+          </fieldset>}
           {(selectedItem?.quantity ?? 1) > 1 ? <label className="block text-sm font-semibold text-[#14213D]">Quantity
             <input value={quantity || ''} onChange={event => setQuantity(Number(event.target.value))} type="number" min={1}
               max={selectedItem?.quantity ?? 1} step={1} required className={`${inputStyle} mt-2 max-w-28`}/>
           </label> : null}
-          {resolution === 'refund' ? <section className="space-y-2 rounded-xl border border-[#E7DCCB] bg-white px-4 py-3">
+          {exchanging && !enough && <output className="block text-sm text-[#A8232E]">{target ? 'Choose fewer items or another option.' : 'Choose an available option to continue.'}</output>}
+          {!exchanging && resolution === 'refund' ? <section className="space-y-2 rounded-xl border border-[#E7DCCB] bg-white px-4 py-3">
             <h4 className="flex items-center gap-2 font-semibold text-[#14213D]"><LockKeyhole className="size-4" aria-hidden="true"/>Where should the refund go?</h4>
             <p className="text-sm leading-relaxed text-[#46536F]">{context?.paymentMode === 'cod' ? 'For an approved cash refund, we’ll ask for a verified bank account in Returns & help.' : 'If we need payment details after approval, you can provide them privately in Returns & help.'}</p>
           </section> : null}
@@ -216,7 +249,7 @@ export function CustomerHelpFlow({ orderNumber, orderStatus, items, initialItemI
         {complaint ? <label className="block space-y-2 text-sm font-semibold text-[#14213D]">Subject
           <input className={inputStyle} name="subject" minLength={5} maxLength={120} required/>
         </label> : <>
-          <p className="text-sm text-[#46536F]">Photos help the seller and Hastabazaar understand what happened.</p>
+          <p className="text-sm text-[#46536F]">{exchanging ? 'A photo of the item and its label can help us check your request.' : 'Photos help the seller and Hastabazaar understand what happened.'}</p>
           <label className="flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border border-dashed border-[#CDBA9D] bg-white p-4 focus-within:outline-2 focus-within:outline-[#14213D]">
             <Upload className="size-5 shrink-0 text-[#14213D]" aria-hidden="true" />
             <span className="min-w-0"><strong className="block text-sm">Add photos or evidence</strong><span className="text-xs text-[#46536F]">Optional · JPG, PNG, WebP or PDF · {maximumEvidenceFiles} files, {maximumEvidenceFileBytes / (1024 * 1024)} MB each</span></span>
@@ -230,7 +263,7 @@ export function CustomerHelpFlow({ orderNumber, orderStatus, items, initialItemI
           </label>
         </>}
         <label className="block space-y-2 text-sm font-semibold text-[#14213D]">{complaint ? 'Details' : 'Tell us more'}
-          <textarea name="detail" required minLength={20} maxLength={complaint ? 3000 : 2000} rows={4} className={`${inputStyle} resize-y`} placeholder="Explain what happened and what help you need."/>
+          <textarea name="detail" required minLength={20} maxLength={complaint ? 3000 : 2000} rows={4} className={`${inputStyle} resize-y`} placeholder={exchanging ? 'Tell us why you want to swap the item. Use at least 20 characters.' : 'Explain what happened and what help you need.'}/>
         </label>
         <FormGuide formId={helpFormId}/>
         {activeForm.config ? <div className="[&_input:not([type=checkbox])]:min-h-11 [&_select]:min-h-11">
@@ -239,14 +272,15 @@ export function CustomerHelpFlow({ orderNumber, orderStatus, items, initialItemI
         {!activeForm.canSubmit ? <output className="block text-sm text-[#46536F]">{activeForm.message || 'Loading the current request form…'}</output> : null}
         <section className="space-y-1 rounded-xl border border-[#E7DCCB] p-4 text-sm text-[#46536F]" aria-label="Check before sending">
           <h4 className="font-semibold text-[#14213D]">Check before sending</h4>
-          <p>{selectedItem?.productName ?? 'The whole order or the delivery'} · {complaint ? complaintCategories.find(([key]) => key === category)?.[1] : `${reasonLabel} · ${resolution === 'refund' ? 'Refund' : 'Replacement'}`}</p>
+          <p>{selectedItem?.productName ?? 'The whole order or the delivery'} · {exchanging ? 'Exchange' : complaint ? complaintCategories.find(([key]) => key === category)?.[1] : `${reasonLabel} · ${resolution === 'refund' ? 'Refund' : 'Replacement'}`}</p>
+          {step === 4 && exchanging && target && <><p className="font-semibold wrap-anywhere">{quantity} × {target.label} · {target.available} in stock</p>{exchangeSummary}</>}
         </section>
         {activeForm.error ? <p role="alert" className="text-sm font-semibold text-[#A8232E]">{activeForm.error}</p> : null}
       </fieldset>
 
       <div className="grid gap-2 pt-2 sm:flex sm:items-center sm:justify-between">
         {step > 1 ? <button type="button" onClick={() => go(step - 1)} className={aftercareSecondary} disabled={activeForm.pending}><ChevronLeft className="size-4" aria-hidden="true"/> Back</button> : null}
-        {step < 4 ? <button type="button" onClick={event => { if (event.currentTarget.form?.reportValidity()) go(step + 1); }} className={`${aftercarePrimary} sm:ml-auto sm:min-w-48`}>Continue</button> : <button type="submit" className={`${aftercarePrimary} sm:ml-auto sm:min-w-48`} disabled={activeForm.pending || !activeForm.canSubmit}>{activeForm.pending ? 'Sending…' : complaint ? 'Send complaint' : 'Send return request'}</button>}
+        {step < 4 ? <button type="button" onClick={event => { if (event.currentTarget.form?.reportValidity()) go(step + 1); }} className={`${aftercarePrimary} sm:ml-auto sm:min-w-48`} disabled={activeForm.pending || (step === 3 && exchanging && !enough)}>Continue</button> : <button type="submit" className={`${aftercarePrimary} sm:ml-auto sm:min-w-48`} disabled={activeForm.pending || !activeForm.canSubmit || (exchanging && !enough)}>{activeForm.pending ? 'Sending…' : complaint ? 'Send complaint' : exchanging ? 'Send exchange request' : 'Send return request'}</button>}
       </div>
     </form>
     <HelpSidebar context={context}/>

@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { packedWeightRange, parsePackedWeightKg } from '@/lib/shipping/packed-weight';
 import { FormGuide } from '@/components/forms/form-guide';
 import { Ban, CircleCheckBig, Send } from 'lucide-react';
@@ -168,8 +169,8 @@ export function AdminOrderFulfillmentActions({ orderId, status, initialTrackingC
               {attemptPresent ? (
                 <div className="my-3 space-y-2 text-sm">
                   <p>A prior fulfilment action may have succeeded. Check this order before starting another attempt.</p>
-                  <Button type="button" variant="outline" disabled={pending} onClick={() => {
-                    if (!window.confirm('A prior fulfilment action may already have succeeded. Check the order first. Starting a new attempt may duplicate it. Continue?')) return;
+                  <Button type="button" variant="outline" disabled={pending} onClick={async () => {
+                    if (!(await askBeforeChange('A prior fulfilment action may already have succeeded. Check the order first. Starting a new attempt may duplicate it. Continue?'))) return;
                     clearSessionAttempt(keyFor(selected));
                     setAttemptPresent(false);
                     setError('');

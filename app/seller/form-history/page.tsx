@@ -103,3 +103,5 @@ export default async function SellerFormHistoryPage({ searchParams }: {
     }>Next older records</Link> : null}
   </main>;
 }
+
+export const metadata = { title: 'Form history · Seller Studio' };

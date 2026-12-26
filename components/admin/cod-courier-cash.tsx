@@ -401,15 +401,15 @@ function CourierCashView({ cash, actorId, superAdmin, incomingHref, returnTo, pa
             </output>
             {parcel ? <div className="space-y-3 border-t pt-3">
               <label className="block text-sm font-semibold">Verified bank credit
-                <select value={receiptId} onChange={event => setReceiptId(event.target.value)} className={`${input} font-normal`}>
+                <select value={receiptId} onChange={event => setReceiptId(event.target.value)} className={`${input} truncate font-normal`}>
                   <option value="">Choose the independently verified credit</option>
                   {receipts.map(row => <option key={row.id} value={row.id}>{row.transactionIdentity} · {money(row.unallocatedMinor)} available</option>)}
                 </select>
               </label>
-              {receipt ? <p className="text-sm text-muted-foreground">Bank credit · {taskTime(receipt.bankAt)} Nepal time · {money(receipt.amountMinor)} originally received{receiptMatches ? '' : ' · Enter this exact received amount above.'}</p>
+              {receipt ? <p className="wrap-anywhere text-sm text-muted-foreground">Bank credit · <bdi>{receipt.transactionIdentity}</bdi> · {taskTime(receipt.bankAt)} Nepal time · {money(receipt.amountMinor)} originally received{receiptMatches ? '' : ' · Enter this exact received amount above.'}</p>
                 : <Link className="inline-flex min-h-11 items-center text-sm font-semibold underline" href={incomingHref}>Verify a bank credit in Customer bank transfers</Link>}
               {hasMultiple ? <label className="block text-sm font-semibold">Parcel to match now
-                <select value={parcel.id} onChange={event => { clearAllocation(); setAllocationId(event.target.value); }} className={`${input} font-normal`}>
+                <select value={parcel.id} onChange={event => { clearAllocation(); setAllocationId(event.target.value); }} className={`${input} truncate font-normal`}>
                   {picked.map(row => <option key={row.id} value={row.id}>{row.orderNumber}</option>)}
                 </select>
               </label> : null}

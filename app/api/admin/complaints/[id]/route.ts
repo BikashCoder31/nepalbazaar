@@ -35,7 +35,7 @@ export async function POST(
   if (!isTrustedMutationRequest(request))
     return json({ error: 'Request origin was not accepted.' }, 403);
   try {
-    const staff = await requireStaffApi('support.manage');
+    const staff = await requireStaffApi('case.manage');
     if(hasActorIntentMismatch(request,staff.id))throw new StaffAuthorizationError('The signed-in staff account changed. Open this original care record again.',403);
     const { id } = await context.params;
     let parsed: unknown;

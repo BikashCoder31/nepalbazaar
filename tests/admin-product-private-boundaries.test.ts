@@ -16,11 +16,13 @@ registerHooks({resolve(specifier,context,next){const modules:Record<string,strin
  };return modules[specifier]?{url:'data:text/javascript,'+encodeURIComponent(modules[specifier]),shortCircuit:true}:next(specifier,context);}});
 async function concerned(){const f=await productPublicationFixture();try{const view=await getProductPublicationReview(f.db,'reviewer',f.sent.caseId),published=await reviewProductPublication(f.db,{actorId:'reviewer',requestId:'queue-concern-publish',expectedRevision:String(view.revision),now:f.now+4},{caseId:f.sent.caseId,versionId:view.candidate.versionId,expectedCaseRevision:String(view.caseRevision),action:'approve_and_publish',reason:'Publish this exact fictional cup before recording a supported concern.',checks:{sameItem:true,accurateCover:true,eligibilityEvidence:[]}});const concern=await reportProductConcern(f.db,{actorId:'registered-owner',requestId:'queue-concern-report',expectedRevision:null,now:f.now+5},{productId:view.productId,kind:'price_error',publicVersionId:published.versionId,note:'Please review the displayed price for this original fictional product.'});return{...f,concern,productId:view.productId};}catch(error){f.dispose();throw error;}}
 
-void test('priority queue and trusted assignee selection exclude the exact retained Product party',async()=>{
+void test('only the Super Admin can receive their own retained product task',async()=>{
  const f=await concerned();try{
   f.sqlite.exec("UPDATE seller_profiles SET user_id='foreign' WHERE id='registered';INSERT INTO user_roles(user_id,role,assigned_at) VALUES('registered-owner','super_admin',1)");
+  assert.equal((await listReviewTasks(f.db,'registered-owner')).some(row=>row.sourceType==='product_priority'&&row.sourceId===f.concern.id),true);
+  assert.equal(await selectReviewOwner(f.db,{sourceType:'product_priority',sourceId:f.concern.id},[{userId:'registered-owner',available:true}]),'registered-owner');
+  f.sqlite.exec("DELETE FROM user_roles WHERE user_id='registered-owner' AND role='super_admin'; INSERT INTO user_roles(user_id,role,assigned_at) VALUES('registered-owner','admin',1)");
   assert.equal((await listReviewTasks(f.db,'registered-owner')).some(row=>row.sourceType==='product_priority'&&row.sourceId===f.concern.id),false);
-  assert.equal(await selectReviewOwner(f.db,{sourceType:'product_priority',sourceId:f.concern.id},[{userId:'registered-owner',available:true},{userId:'reviewer',available:true}]),'reviewer');
  }finally{f.dispose();}
 });
 

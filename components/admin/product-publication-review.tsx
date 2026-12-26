@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import {SellerDeskProduct} from './seller-desk-product';
 import {ProductReviewConfirmation} from './product-review-confirmation';
 import {UnverifiedDiscountNotice} from './discount-omission-option';
@@ -157,7 +158,7 @@ function ProductPublicationReviewBody({caseId,initial=null,blocked=false,onRecor
         {canApproveAndPublish && <button type="button" className={primaryButton} disabled={!reviewReady||!publishReady} onClick={()=>void decide('approve_and_publish')}>Approve &amp; publish</button>}
         <button type="button" className={canApproveAndPublish?button:primaryButton} disabled={!reviewReady} onClick={()=>void decide('approve_only')}>Approve for later</button>
         <button type="button" className={button} disabled={reason.trim().length<10} onClick={()=>void decide('request_changes')}>Ask for changes</button>
-        <button type="button" className={button+' border-transparent text-[#A8232E]'} disabled={reason.trim().length<10} onClick={()=>{if(window.confirm('Reject this product? The seller will receive your reason.'))void decide('reject');}}>Reject…</button>
+        <button type="button" className={button+' border-transparent text-[#A8232E]'} disabled={reason.trim().length<10} onClick={async ()=>{if((await askBeforeChange('Reject this product? The seller will receive your reason.')))void decide('reject');}}>Reject…</button>
       </div>
     </>}
   </fieldset>}

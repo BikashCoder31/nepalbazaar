@@ -1,3 +1,4 @@
+import {withPublicPromises} from './product-promises';
 import {productDetailKeys,type ProductDetailAnswers} from './category-fields';
 import {publicProductEligibility,publicProductVisibility} from './eligibility';
 import { companyOfferForBuyer, isCompanyBuyer, type CompanyOffer } from './buyer-eligibility';
@@ -209,7 +210,7 @@ function publicSet(productId:string,head:OfferHead,{matrix,offers}:ReturnType<ty
  const axes=matrix.axes.map(axis=>({...axis,values:axis.values.filter(value=>offers.some(offer=>offer.selection.some(selected=>selected.axisId===axis.id&&selected.valueId===value.id)))}));
  const rawDetails=head.publicJson?JSON.parse(head.publicJson).details??{}:{},omittedFields=new Set(['condition','inventoryQuantity','price','compareAtPrice','coverImage','occasionIds','sellerSku','originEvidenceReference','licenceReference']);
  const details=Object.fromEntries([...productDetailKeys].filter(key=>!omittedFields.has(key)).flatMap(key=>typeof rawDetails[key]==='string'||Array.isArray(rawDetails[key])&&rawDetails[key].every((value:unknown)=>typeof value==='string')?[[key,rawDetails[key]]]:[])) as ProductDetailAnswers;
- return {productId,publicVersionId:head.publicVersionId,versionId:head.versionId,details,axes,offers,orderable:offers.some(offer=>offer.orderable),display:summarizePublicOffers(offers),
+ return {productId,publicVersionId:head.publicVersionId,versionId:head.versionId,details:withPublicPromises(details),axes,offers,orderable:offers.some(offer=>offer.orderable),display:summarizePublicOffers(offers),
   ...(company ? {companySellerName:company.legalSellerName} : {})};
 }
 

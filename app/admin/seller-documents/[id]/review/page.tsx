@@ -21,3 +21,5 @@ export default async function Page({params,searchParams}:{params:Promise<{id:str
   return <DocumentReviewWorkspace returnTo={returnTo} readiness={await getSellerReadiness(db,source.sellerId,new Date().getTime()).catch(()=>null)} workspace={workspace} sellerId={source.sellerId} documentId={id}
     requestId={linked?.id} viewerId={staff.id} needsReplacement={Boolean(source.needsReplacement)}/>;
 }
+
+export const metadata = { title: 'Review seller document · Admin' };

@@ -54,3 +54,5 @@ export default async function AccountingPage({
   return <AccountingWorkspaceView workspace={workspace} currentRates={currentRates}
     ledgerActorId={accountingSourceKnown(env) ? staff.id : undefined} />;
 }
+
+export const metadata = { title: 'Accounting · Admin' };

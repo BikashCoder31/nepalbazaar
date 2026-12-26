@@ -1,3 +1,4 @@
+import { addOperationsJobs } from './today-extra-jobs';
 import { sellerDeskTaskKey } from '@/lib/admin/seller-desk';
 import { deskHref } from './seller-desk-navigation';
 import { countOrdersForOperations } from '@/lib/db/repositories/orders';
@@ -17,6 +18,7 @@ import { reminderTiming } from '@/lib/admin/task-time';
 import { payableOrderTotalSql } from '@/lib/db/repositories/platform-service-fee';
 import { pendingCodCallsSql } from '@/lib/orders/first-cod-review';
 import { listSellerPayoutFixes } from '@/lib/sellers/payout-fixes';
+import {listStaffHelp} from '@/lib/staff/help';
 import { readFailedAddresses } from '@/lib/operations/admin-message-history';
 import type { AdminStaffAccess } from './admin-sections';
 import { todayReviewTask, todayShortDate, type TodayTask } from './overview-today-model';
@@ -136,7 +138,7 @@ export async function readTodaySources({
   const exceptions = orders !== undefined ? await readExceptionWorkQueue(db, actor.id).catch(() => null) : undefined;
   const recorded = exceptions?.items;
   const unrecorded = orders !== undefined ? await listUnrecordedParcelExceptions(db, actor.id).catch(() => null) : undefined;
-  const cash = actor.role === 'super_admin' && can(actor, 'payment.receipt.verify')
+  const cash = can(actor, 'job.cash')
     ? await readCourierCashDue(db, actor.id).catch(() => null) : undefined;
   const reminders = await readTodayReminders(db, actor, now, tasks, returnTo).catch(() => null);
   const native = tasks.filter((task): task is NativeReviewTask => !('finance' in task));
@@ -190,7 +192,17 @@ export async function readTodaySources({
       href: withAdminReturnTo(person.href ?? '/admin/business-emails?view=needs-you', returnTo), action: person.href ? 'Open record' : 'Open Emails',
     });
   }
+  const requests=actor.role==='super_admin'?await listStaffHelp(db,actor.id).catch(()=>null):[];
+  for(const request of requests?.slice(0,100)??[]){
+    rows.push({
+      id:'staff-help:'+request.id,helpRequestId:request.id,section:'Today',type:'Staff help',
+      title:'Please check this '+request.label,context:(request.name||'An Admin')+' asked for help.',
+      startedAt:request.startedAt,dueAt:null,state:'action',ownerId:null,ownerName:null,assignment:null,
+      href:request.href,action:'Open job',
+    });
+  }
   const partial = [
+    ...(requests===null?['Staff help unavailable']:requests.length>100?['Showing the first 100 help requests']:[]),
     ...(handoffs.partial ? ['Some seller action details unavailable'] : []),
     ...(pickups === null ? ['Pickup tasks unavailable'] : []),
     ...(codConfirmations === null ? ['COD confirmation tasks unavailable'] : []),
@@ -233,6 +245,7 @@ export async function readTodaySources({
       href: withAdminReturnTo('/admin/payments?' + query + '#cod-parcel-' + encodeURIComponent(row.jobId), returnTo), action: 'Check cash',
     });
   }
+  const bankTransfers = await addOperationsJobs(db,actor,returnTo,rows,open,partial);
   const positions = new Map(rows.map((row, index) => [row.id, index]));
   for (const reminder of reminders?.rows ?? []) {
     const index = positions.get(reminder.id);
@@ -270,7 +283,7 @@ export async function readTodaySources({
     });
   }
   return {
-    rows, partial, orders,
+    rows, partial, orders, bankTransfers,
     courierCash: cash ? {
       paisa: cash.reduce((sum, row) => sum + row.amountPaisa, 0),
       parcels: cash.length,

@@ -1,3 +1,4 @@
+import {canReviewOwnPayout,activePayoutSuperAdminSql} from './payout-actor-scope';
 import { companyOwnedItemSql, independentLedgerSql } from './company-owned';
 import {actualManualReceiptUseSql} from './receipt-use-accounting';
 import {customerRefundReversalPendingSql,CUSTOMER_REFUND_REVERSAL_BLOCKER,customerRefundCorrectionDisposition} from './customer-refund-reversal';
@@ -252,7 +253,7 @@ async function openSellerRecoveryAttempt(db:D1Database,ctx:CommandContext,input:
   const personalValues=source.kind==='refund'?[source.sellerId,ctx.actorId,source.orderId,ctx.actorId]:[source.sellerId,ctx.actorId];
   const id=existing?.id??crypto.randomUUID(),result={id,revision:existing?.revision??0};
   const state=source.blocker?(source.confirmedPaisa?'reconciliation':'provisional'):source.confirmedPaisa?'awaiting_approval':'closed_no_balance';
-  const statements=[...authority.statements,...paymentGuard(db,personal,personalValues)];
+  const statements=[...authority.statements,...paymentGuard(db,`((${personal}) OR ${activePayoutSuperAdminSql('?')})`,[...personalValues,ctx.actorId])];
   if(!existing)statements.push(
     db.prepare('UPDATE seller_profiles SET updated_at=updated_at WHERE id=?').bind(source.sellerId),
     db.prepare(`INSERT INTO seller_recovery_cases(id,source_kind,source_id,refund_id,supplier_adjustment_id,seller_id,payout_model,currency,original_source_json,
@@ -304,7 +305,7 @@ async function reviewDigest(row:RecoveryCaseRow,source:SellerRecoverySource){
 }
 async function assertIndependent(db:D1Database,source:SellerRecoverySource,actorId:string){
   const retained=await db.prepare(`SELECT json_extract(original_source_json,'$.ownerId') AS ownerId,json_extract(original_source_json,'$.customerId') AS customerId FROM seller_recovery_cases WHERE source_kind=? AND source_id=?`).bind(source.kind,source.id).first<{ownerId:string;customerId:string|null}>();
-  if([source.ownerId,source.customerId,source.originalCustomerId,retained?.ownerId,retained?.customerId].includes(actorId))throw new RecoveryAuthorityError('An eligible operator without a personal interest must handle this recovery.');
+  if([source.ownerId,source.customerId,source.originalCustomerId,retained?.ownerId,retained?.customerId].includes(actorId)&&!await canReviewOwnPayout(db,actorId))throw new RecoveryAuthorityError('An eligible operator without a personal interest must handle this recovery.');
 }
 export async function getSellerRecoveryReview(db:D1Database,actorId:string,id:string,options:{allowReadOnly?:boolean}={}){
   const authority=options.allowReadOnly
@@ -488,7 +489,7 @@ export async function retireSellerRecoveryPayoutSource(db:D1Database,ctx:Command
  if(ctx.expectedRevision!==String(row.revision)||input.reviewDigest!==await reviewDigest(row,source)||input.noFundsRemainSentConfirmed!==true||!original)throw new SellerRecoveryError('Review the exact original unsent or fully reconciled instruction. Paid, processing, partial-return and uncertain money cannot be released.');
  if(input.reason.trim().length<10||input.reason.length>1500||input.publicMessage.trim().length<10||input.publicMessage.length>1500||input.evidenceReference.trim().length<8||input.evidenceReference.length>1500)throw new SellerRecoveryError('Record the original instruction proof, reservation decision and owner explanation.',400);
  const model=recoveryPayoutModels[row.model],packets=(await db.prepare(`SELECT id,state,revision,started_at AS startedAt,account_version_id AS accountId,source_snapshot_json AS snapshot FROM payout_transfer_packets WHERE ${model.column}=? ORDER BY id`).bind(original.id).all<{id:string;state:string;revision:number;startedAt:number|null;accountId:string;snapshot:string}>()).results;
- if(packets.some(p=>JSON.parse(p.snapshot).ownerId===ctx.actorId))throw new RecoveryAuthorityError('An operator with an original beneficiary interest cannot retire this instruction.');
+ if(packets.some(p=>JSON.parse(p.snapshot).ownerId===ctx.actorId)&&authority.role!=='super_admin')throw new RecoveryAuthorityError('An operator with an original beneficiary interest cannot retire this instruction.');
  const linksSql=row.model==='registered'?`SELECT pe.ledger_entry_id AS id,e.amount_paisa AS amount,pe.released_at AS releasedAt FROM payout_entries pe JOIN seller_ledger_entries e ON e.id=pe.ledger_entry_id WHERE pe.payout_id=? ORDER BY pe.ledger_entry_id`:
   row.model==='managed'?`SELECT 'allocation' AS kind,a.entitlement_id AS id,a.amount_paisa AS amount,a.disposition FROM managed_payout_allocations a WHERE a.payout_id=? UNION ALL SELECT 'legacy' AS kind,pe.settlement_entry_id AS id,x.amount_paisa AS amount,'retained' AS disposition FROM managed_payout_entries pe JOIN managed_settlement_entries x ON x.id=pe.settlement_entry_id WHERE pe.payout_id=? ORDER BY kind,id`:
   `SELECT obligation_id AS id,amount_paisa AS amount FROM managed_supplier_payments WHERE id=?`;
@@ -626,7 +627,7 @@ export async function approveSellerRecovery(db:D1Database,ctx:CommandContext,inp
   const responseNotice={inbox:await operationalNotificationRequestId('business.seller.recovery',ctx.requestId,'owner','in_app'),email:await operationalNotificationRequestId('business.seller.recovery',ctx.requestId,'owner','email')};
   const clock=checkoutCommitClock(db),result={id:row.id,revision:row.revision+1};
   try{await db.batch([...authority.statements,...nativeSourceGuards(db,source),...await recoveryEvidenceGuards(db,evidence,source),
-    ...paymentGuard(db,'EXISTS(SELECT 1 FROM seller_profiles WHERE id=? AND user_id<>?) AND NOT EXISTS(SELECT 1 FROM orders WHERE id=? AND customer_id=?)',[source.sellerId,ctx.actorId,source.orderId,ctx.actorId]),
+    ...paymentGuard(db,`((EXISTS(SELECT 1 FROM seller_profiles WHERE id=? AND user_id<>?) AND NOT EXISTS(SELECT 1 FROM orders WHERE id=? AND customer_id=?)) OR ${activePayoutSuperAdminSql('?')})`,[source.sellerId,ctx.actorId,source.orderId,ctx.actorId,ctx.actorId]),
     db.prepare(`UPDATE seller_recovery_cases SET exposure_paisa=?,confirmed_paisa=?,approved_cap_paisa=?,state='open',blocker=NULL,approved_by=?,approved_at=${clock},plan_json=?,
       revision=revision+1,next_action_at=${clock}+86400000,updated_at=${clock} WHERE id=? AND revision=? AND approved_cap_paisa=0 AND state=?`)
       .bind(source.exposurePaisa,source.confirmedPaisa,source.confirmedPaisa,ctx.actorId,JSON.stringify(plan),row.id,row.revision,row.state),...paymentGuard(db,'changes()=1'),

@@ -17,8 +17,9 @@ export async function aftercareFollowup(db:D1Database,type:AftercareSource,id:st
 }
 function guard(db:D1Database,predicate:string,values:unknown[]=[]){const id=crypto.randomUUID();return[db.prepare(`INSERT INTO operation_transaction_guards(id,valid) SELECT ?,CASE WHEN ${predicate} THEN 1 ELSE 0 END`).bind(id,...values),db.prepare('DELETE FROM operation_transaction_guards WHERE id=?').bind(id)];}
 async function eligible(db:D1Database,actorId:string,type:AftercareSource,orderId:string){
+ let authority;try{authority=await staffMutationGuard(db,actorId,'case.manage',AftercareConflict);}catch(error){if(type!=='return_request'||!(error instanceof AftercareConflict))throw error;authority=await staffMutationGuard(db,actorId,'order.manage',AftercareConflict);}
+ if(authority.role==='super_admin')return authority;
  if(await db.prepare('SELECT 1 FROM orders o WHERE o.id=? AND (o.customer_id=? OR EXISTS(SELECT 1 FROM order_items i JOIN seller_profiles s ON s.id=i.seller_id WHERE i.order_id=o.id AND s.user_id=?))').bind(orderId,actorId,actorId).first())throw new AftercareConflict('Choose an eligible operator without a personal customer or supplier interest.');
- let authority;try{authority=await staffMutationGuard(db,actorId,'support.manage',AftercareConflict);}catch(error){if(type!=='return_request'||!(error instanceof AftercareConflict))throw error;authority=await staffMutationGuard(db,actorId,'order.manage',AftercareConflict);}
  return {...authority,statements:[...authority.statements,...guard(db,'EXISTS(SELECT 1 FROM orders o WHERE o.id=? AND (o.customer_id IS NULL OR o.customer_id<>?) AND NOT EXISTS(SELECT 1 FROM order_items i JOIN seller_profiles s ON s.id=i.seller_id WHERE i.order_id=o.id AND s.user_id=?))',[orderId,actorId,actorId])]};
 }
 export async function recordAftercareFollowup(db:D1Database,ctx:CommandContext,input:AftercareFollowup,form?:CommerceForm){

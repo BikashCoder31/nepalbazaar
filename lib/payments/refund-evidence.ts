@@ -26,10 +26,19 @@ export function refundBankStaffEvidenceSql(db:D1Database,intent:string,customer:
   : `('${staffEvidenceKeyPrefix}'||${intent}.id)`;
  return `(${intent}.uploaded_by<>${customer} OR HEX(${intent}.object_key)=HEX(${staffKey}))`;
 }
+// Only currently authorised staff can supply a bank acknowledgement. An Admin's
+// job must still be present when the payment is recorded, including on retry.
+export function refundUploaderRoleSql(db:D1Database) {
+ return `(uploader_role.role='super_admin' OR (uploader_role.role='admin' AND EXISTS (
+   SELECT 1 FROM staff_permission_profiles uploader_profile
+    WHERE uploader_profile.user_id=uploader.id AND json_valid(uploader_profile.permissions_json)
+      AND ${responseScopeContains(db,'uploader_profile.permissions_json',"'job.refunds'")})))`;
+}
 async function scopeAuthority(db:D1Database,actorId:string,scope:FinanceEvidenceScope,mode:FinanceEvidenceMode){
  if(!scope||!['obligation','company_account','order'].includes(scope.kind)||typeof scope.id!=='string'||scope.id.length>191)throw new AccessError('Use an existing private financial source.');
  const statements:D1PreparedStatement[]=[];let ownStaffUpload=false;
- if(mode==='staff')statements.push(...(await staffMutationGuard(db,actorId,'refund.approve.standard',AccessError,'super_admin')).statements);
+ const authority=mode==='staff'?await staffMutationGuard(db,actorId,'job.refunds',AccessError):null;
+ if(authority)statements.push(...authority.statements);
  else if(mode!=='customer'||scope.kind!=='obligation')throw new AccessError('Use your own original refund for private customer evidence.');
  if(scope.kind==='obligation'){
   const row=await getRefundObligation(db,scope.id);if(!row)throw new AccessError('The original refund is unavailable.');
@@ -38,13 +47,13 @@ async function scopeAuthority(db:D1Database,actorId:string,scope:FinanceEvidence
    if(!await db.prepare('SELECT 1 WHERE '+predicate).bind(scope.id,actorId).first())throw new AccessError('Only the authenticated refund owner may access this customer evidence.');
    statements.push(...paymentGuard(db,predicate,[scope.id,actorId]));
   }else{
-   statements.push(...await refundIndependence(db,actorId,row.customerId,row.orderId,row.receiptId,true));
+   statements.push(...await refundIndependence(db,actorId,row.customerId,row.orderId,row.receiptId,authority?.role==='super_admin'));
    ownStaffUpload=row.customerId===actorId;
   }
  }else if(scope.kind==='order'){
   const order=await db.prepare('SELECT customer_id AS customerId FROM orders WHERE id=?').bind(scope.id).first<{customerId:string|null}>();
   if(!order?.customerId)throw new AccessError('An original identified customer order is required.');
-  statements.push(...await refundIndependence(db,actorId,order.customerId,scope.id,null,true));
+  statements.push(...await refundIndependence(db,actorId,order.customerId,scope.id,null,authority?.role==='super_admin'));
  }else{
   const predicate=`EXISTS(SELECT 1 FROM company_payment_account_versions v WHERE v.id=? AND NOT ${responseScopeContains(db,'v.conflicts_json','?')})`;
   if(!await db.prepare('SELECT 1 WHERE '+predicate).bind(scope.id,actorId).first())throw new AccessError('The retained company account is unavailable or personally conflicted.');

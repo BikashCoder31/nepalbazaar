@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import Link from 'next/link';
 import { Children, isValidElement, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -92,8 +93,8 @@ export function GovernanceConsole({
     if (!activeAttempts[key]) return null;
     return <div className="space-y-2 text-xs text-muted-foreground">
       <p>A prior governance action may have succeeded. Check its record before starting a new attempt.</p>
-      <Button type="button" variant="outline" disabled={pending} onClick={() => {
-        if (!window.confirm('This governance action may already have succeeded. Check its record first. Start a new request reference?')) return;
+      <Button type="button" variant="outline" disabled={pending} onClick={async () => {
+        if (!(await askBeforeChange('This governance action may already have succeeded. Check its record first. Start a new request reference?'))) return;
         clearSessionAttempt(key);
         if (catalogs[action].status === 'stale') catalogs[action].refresh();
         setActiveAttempts((prior) => ({ ...prior, [key]: false }));

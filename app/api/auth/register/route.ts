@@ -1,3 +1,4 @@
+import { accountCreated } from '@/lib/auth/account-history';
 import { passwordConfirmationError } from '@/lib/auth/password-confirmation';
 import { formText } from '@/lib/http/bounded-body';
 import { readIdentityFormBody } from '@/lib/auth/identity-form-body';
@@ -87,6 +88,7 @@ export async function POST(request: Request): Promise<Response> {
            VALUES (?, ?, ?, NULL, ?, 'en-NP', 'active', ?, ?)`,
         )
         .bind(userId, authSubject, email, displayName, now, now),
+      accountCreated(database,userId,now),
       database
         .prepare(
           `INSERT INTO user_credentials (user_id, password_hash, password_salt, password_version, created_at, updated_at)

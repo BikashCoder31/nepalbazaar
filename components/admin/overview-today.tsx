@@ -1,5 +1,6 @@
 'use client';
 
+import {StaffHelp} from './staff-help';
 import { SellerChecklistRequest } from './seller-checklist-request';
 import { WorkStatus } from '@/components/ui/work-progress';
 import { ActivityLine } from './activity-controls';
@@ -27,8 +28,8 @@ import { AdminOrderFulfillmentActions } from './order-fulfillment-actions';
 const todayDate = new Intl.DateTimeFormat('en-GB', {
   weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kathmandu',
 });
-const icons = { Today: ClipboardList, Orders: Package, Care: Undo2, Sellers: Store, Catalog: FileText, Money: Wallet, Settings: CircleAlert };
-const sectionLabels = { Today: 'Today', Orders: 'Orders & delivery', Care: 'Customer support', Sellers: 'Sellers', Catalog: 'Products & homepage', Money: 'Payments', Settings: 'Settings' };
+const icons = { Today: ClipboardList, Orders: Package, Care: Undo2, Sellers: Store, Catalog: FileText, Money: Wallet, Growth: FileText, Settings: CircleAlert };
+const sectionLabels = { Today: 'Today', Orders: 'Orders & delivery', Care: 'Customer support', Sellers: 'Sellers', Catalog: 'Products & homepage', Money: 'Payments', Growth: 'Offers & rewards', Settings: 'Settings' };
 const summaries = [
   ['overdue', 'Late', Clock3],
   ['unowned', 'Nobody has it yet', UserRound],
@@ -122,11 +123,12 @@ type TodayOverviewProps = {
   observedAt: number;
   returnTo: string;
   maintenance?: MaintenanceWindow | null;
+  jobSearch?: ReactNode;
   metrics: ReactNode;
   sidebar: ReactNode;
 };
 
-export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, firstName, observedAt, returnTo, metrics, sidebar, maintenance }: TodayOverviewProps) {
+export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, firstName, observedAt, returnTo, jobSearch, metrics, sidebar, maintenance }: TodayOverviewProps) {
   const router = useRouter();
   const initialView = 'open' as const;
   const [{ view, filters }, setView] = useState(() => readTodayFilters(new URL(returnTo, 'https://hastabazaar.invalid').searchParams, initialView));
@@ -277,6 +279,7 @@ export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, f
           <CalendarDays size={17} aria-hidden="true" /> {todayDate.format(observedAt)}
         </time>
       </header>
+      {jobSearch}
       <p className="text-base text-[#465573]">{queue.action.length} {queue.action.length===1?'job needs':'jobs need'} attention.
         {!filters.sort && queue.overdue.length ? ' Late jobs are first.' : ''}</p>
       {maintenance && maintenance.endsAt > observedAt ? <p className="today-queue-notice">
@@ -378,6 +381,7 @@ export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, f
                     </> : (
                       <Link className="today-open-task" href={href} data-review-open>{task.action} <ArrowRight size={15} aria-hidden="true" /></Link>
                     )}
+                    {task.helpRequestId && <StaffHelp actorId={actorId} job={{finish:task.helpRequestId}} />}
                     {task.reminder && <SellerChecklistRequest actorId={actorId} {...task.reminder} label="Remind seller" />}
                     {task.assignment && !task.ownerId ? <button type="button" disabled={!canAssign} onClick={() => startAssignment([task.id])}>I’ll do it</button> : null}
                   </div>

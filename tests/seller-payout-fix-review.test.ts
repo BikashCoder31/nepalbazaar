@@ -64,11 +64,12 @@ void test('approval retains an open fix, sends exactly one note via each seller 
     });
     await replace(id,replacementId,now+2);
     assert.equal((await open())[0].waitingFor, 'staff');
-    const uploadNotices = sqlite.prepare(`SELECT channel,recipient_user_id,subject_en FROM notification_messages
+    const uploadNotices = sqlite.prepare(`SELECT channel,recipient_user_id,subject_en,body_en FROM notification_messages
       WHERE template_key='business.seller.document.review' AND related_id=? ORDER BY recipient_user_id,channel`).all(replacementId);
+    for(const notice of uploadNotices)assert.match(String(notice.body_en),/business registration/);
     assert.deepEqual(uploadNotices.map(row => [row.recipient_user_id, row.channel, row.subject_en]), [
-      ['registered-owner', 'email', 'We received your replacement document'],
-      ['registered-owner', 'in_app', 'We received your replacement document'],
+      ['registered-owner', 'email', 'We received your changes'],
+      ['registered-owner', 'in_app', 'We received your changes'],
       ['reviewer', 'email', 'A seller re-uploaded a document'],
       ['reviewer', 'in_app', 'A seller re-uploaded a document'],
     ]);

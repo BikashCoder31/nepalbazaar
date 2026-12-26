@@ -40,6 +40,8 @@ export async function commissionDatabase(options:{seedSellers?:boolean}={}) {
             };
           },
           async run() {
+            // D1 returns rows from SELECTs within a batch, just as it does for all().
+            if (/^\s*SELECT\b/i.test(sql)) return { ...await this.all(), meta: { changes: 0 } };
             return {
               success: true,
               results: [],

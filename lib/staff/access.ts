@@ -24,7 +24,22 @@ export interface StaffAccessComparison {
   unchanged: readonly Permission[];
 }
 
+export const STAFF_JOBS: readonly StaffAccessRight[] = [
+  {permission:'job.orders',label:'Orders and couriers',description:'Confirm, book, track and fix deliveries.'},
+  {permission:'job.returns',label:'Returns and complaints',description:'Check returned items and decide complaints.'},
+  {permission:'job.support',label:'Customer support',description:'Answer customer messages.'},
+  {permission:'job.products',label:'New products',description:'Check and put products in the shop.'},
+  {permission:'job.shops',label:'Open and stop shops',description:'Check papers and open or pause shops.'},
+  {permission:'job.seller_details',label:'Seller details',description:'Update names, phone numbers and bank details.'},
+  {permission:'job.catalog',label:'Categories and homepage',description:'Change what buyers see.'},
+  {permission:'job.offers',label:'Offers and gift cards',description:'Create offers, codes and gift cards.'},
+  {permission:'job.refunds',label:'Refunds',description:'Approve and pay refunds, including large ones.'},
+  {permission:'job.payouts',label:'Pay sellers',description:'Check, approve and pay sellers.'},
+  {permission:'job.cash',label:'Cash from couriers',description:'Record cash and check transfers.'},
+  {permission:'job.reports',label:'Reports and history',description:'See sales and who did what.'},
+];
 export const STAFF_ACCESS_RIGHTS: readonly StaffAccessRight[] = [
+  ...STAFF_JOBS,
   {
     permission: 'system.health.view',
     label: 'View service health',

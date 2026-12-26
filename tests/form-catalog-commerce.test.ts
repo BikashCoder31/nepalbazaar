@@ -1047,13 +1047,13 @@ void test('checkout client submits the published answer with the core order payl
     await form.getByRole('button', { name: 'Place order' }).click();
     await form.getByText(/differs from the prior attempt/).waitFor();
     assert.equal(payloads.length, 1, 'changed intent must not reuse an uncertain order attempt');
-    page.once('dialog', (dialog) => dialog.dismiss());
     await form.getByRole('button', { name: 'Start a different order' }).click();
+    await page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click();
     await form.getByRole('button', { name: 'Place order' }).click();
     await form.getByText(/differs from the prior attempt/).waitFor();
     assert.equal(payloads.length, 1, 'cancelled reset retains the original attempt');
-    page.once('dialog', (dialog) => dialog.accept());
     await form.getByRole('button', { name: 'Start a different order' }).click();
+    await page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
     await form.getByRole('button', { name: 'Place order' }).click();
     await page.waitForFunction(() => document.body.textContent?.includes('Correct the delivery details.') === false);
     assert.equal(payloads.length, 2, 'explicit new attempt remains submittable after a domain conflict');

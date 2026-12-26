@@ -103,3 +103,5 @@ export default async function PayoutDetailPage({ params }: { params: Promise<{ i
     </div>
   );
 }
+
+export const metadata = { title: 'Seller payment details · Admin' };

@@ -48,7 +48,7 @@ export default async function SellerRegistrationPage() {
         <SellerRegistrationIntakeForm wizard accountId={owner.userId} accountEmail={owner.email} verifiedEmails={verifiedEmails}
           managedTerms={managed.status === 'ready' ? managed.terms : undefined}
           registeredTerms={registered.status === 'ready' ? { percent: registered.terms.percent, context: registered.terms.context } : undefined} />
-        <div className="mt-8"><RegistrationGuide /></div>
+        <details className="mt-6"><summary className="min-h-12 cursor-pointer py-3 font-semibold">How to apply</summary><RegistrationGuide /></details>
       </main>
       <footer className="border-t border-[#E4DACA] bg-[#FCF9F4] text-sm text-[#665B4D]">
         <div className={shell + ' flex flex-wrap items-center justify-between gap-x-5 py-3'}>

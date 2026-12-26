@@ -75,3 +75,5 @@ export default async function SellerAccessDeniedPage() {
     </main>
   );
 }
+
+export const metadata = { title: 'Seller access denied' };

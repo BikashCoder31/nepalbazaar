@@ -1,3 +1,4 @@
+import { can } from '@/lib/marketplace/permissions';
 import { SellerDetails } from './seller-details';
 import { AdminPageTitle } from '@/components/admin/page-help';
 import { SellerApplicationQueue } from '@/components/admin/seller-application-queue';
@@ -45,7 +46,7 @@ function normalizedPage(value: string | undefined): number {
 export default async function SellerRegistryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ seller?:string; page?: string; q?: string; status?: string; workspace?:string;liveActivation?:string;reviewType?:string;appPage?:string;appSort?:string }>;
+  searchParams: Promise<{ seller?:string; bank?:string; page?: string; q?: string; status?: string; workspace?:string;liveActivation?:string;reviewType?:string;appPage?:string;appSort?:string }>;
 }) {
   const staff=await requireStaffPage('/admin/sellers', 'seller.application.review');
   const database = requireDatabase(env as unknown as { DB?: D1Database });
@@ -56,8 +57,8 @@ export default async function SellerRegistryPage({
     redirect('/admin/sellers/'+encodeURIComponent(sellerId)+'#seller-readiness');
   }
   if (params.workspace==='details' || params.seller !== undefined) {
-    if (staff.role !== 'super_admin') notFound();
-    return <SellerDetails db={database} actorId={staff.id} query={params} />;
+    if (!can(staff,'job.seller_details')) notFound();
+    return <SellerDetails db={database} actorId={staff.id} allowOwnShop={staff.role==='super_admin'} canClose={can(staff,'seller.suspend')} query={params} />;
   }
   const overview = params.workspace === 'overview';
   if (overview && staff.role !== 'super_admin') notFound();
@@ -107,7 +108,7 @@ export default async function SellerRegistryPage({
     <div className="min-w-0 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <AdminPageTitle><h1 className="section-title">{overview ? 'Seller overview' : directory ? 'All shops' : reviewTitles[params.reviewType ?? ''] ?? 'Sellers'}</h1></AdminPageTitle>
-        {staff.role === 'super_admin' && <Link className="section-link inline-flex min-h-12 items-center" href="/admin/sellers?workspace=details">Manage seller details</Link>}
+        {can(staff,'job.seller_details') && <Link className="section-link inline-flex min-h-12 items-center" href="/admin/sellers?workspace=details">Manage seller details</Link>}
         {staff.role === 'super_admin' && !overview && <Link className="section-link inline-flex min-h-11 items-center" href={overviewHref}>Seller overview</Link>}
         <Link className="section-link inline-flex min-h-11 items-center" href={directory ? '/admin/sellers' : '/admin/sellers?workspace=directory#seller-directory'}>
           {directory ? 'Return to review tasks' : 'Open the seller directory'} →

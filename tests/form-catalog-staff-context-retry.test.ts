@@ -60,14 +60,14 @@ void test('staff classification keeps an opaque request across lost response and
     await page.getByRole('alert').getByText(/different content/i).waitFor();
     assert.equal(requests[1].idempotencyKey, original);
     assert.ok((await page.evaluate(() => Object.values(sessionStorage))).includes(original));
-    page.once('dialog', (dialog: {dismiss():Promise<void>}) => void dialog.dismiss());
     await page.getByRole('button', { name: 'Start a new attempt' }).click();
+    await page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click();
     const thirdResponse=page.waitForResponse((response: {url():string}) => new URL(response.url()).pathname.endsWith('/classification'));
     await page.getByRole('button', { name: 'Save classification' }).click();
     await thirdResponse;
     assert.equal(requests[2].idempotencyKey, original);
-    page.once('dialog', (dialog: {accept():Promise<void>}) => void dialog.accept());
     await page.getByRole('button', { name: 'Start a new attempt' }).click();
+    await page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
     const fourthResponse=page.waitForResponse((response: {url():string}) => new URL(response.url()).pathname.endsWith('/classification'));
     await page.getByRole('button', { name: 'Save classification' }).click();
     await fourthResponse;
@@ -170,14 +170,14 @@ void test('staff catalogue, exception, payout, privacy and both rider sites requ
         assert.equal(await page.evaluate(() => (globalThis as {staleCalls?:number}).staleCalls??0), 0,
           `${target.mode}: a domain 409 is not a stale form`);
         const resetName=target.mode==='privacy' ? /Start a new decision attempt/i : /Start a new attempt/i;
-        page.once('dialog', (dialog: {dismiss():Promise<void>}) => void dialog.dismiss());
         await page.getByRole('button', { name: resetName }).click();
+        await page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click();
         const thirdResponse=page.waitForResponse((response: {url():string}) => new URL(response.url()).pathname === target.path);
         await submit();
         await thirdResponse;
         assert.equal(bodies[2].requestId ?? bodies[2].idempotencyKey, first, `${target.mode}: cancelled reset`);
-        page.once('dialog', (dialog: {accept():Promise<void>}) => void dialog.accept());
         await page.getByRole('button', { name: resetName }).click();
+        await page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
         const fourthResponse=page.waitForResponse((response: {url():string}) => new URL(response.url()).pathname === target.path);
         await submit();
         await fourthResponse;

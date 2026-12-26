@@ -41,3 +41,5 @@ export default async function SellerRequestsPage({searchParams}:{searchParams?:P
     </nav>
   </div>;
 }
+
+export const metadata = { title: 'My requests · Seller Studio' };

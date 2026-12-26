@@ -10,7 +10,7 @@ type PartyScope={payoutId?:string;operation?:'prepare'|'release';originalEntitle
 export interface LiveManagedFinanceReceipt{id:string;recordKind:'live';status?:string;released?:number;}
 function originalReleaseScope(result:{released?:number;originalEntitlementIds?:string[]}):PartyScope{if(!Number.isSafeInteger(result.released)||Number(result.released)<0||Number(result.released)>0&&!Array.isArray(result.originalEntitlementIds))throw new LiveFinanceError('The original eligibility receipt needs source review.');return {originalEntitlementIds:result.originalEntitlementIds??[]};}
 async function authority(db:D1Database,actorId:string,sellerId:string,scope:PartyScope={},now=Date.now()){
- const staff=await staffMutationGuard(db,actorId,'payout.prepare',LiveFinanceAuthorityError,'super_admin');
+ const staff=await staffMutationGuard(db,actorId,'job.payouts',LiveFinanceAuthorityError);
  const parties=scope.originalEntitlementIds?await liveManagedEntitlementPartyAuthority(db,{sellerId,actorId,entitlementIds:scope.originalEntitlementIds}):await getLiveManagedPayoutPartyAuthority(db,{sellerId,actorId,...scope},now);
  return [...staff.statements,...parties.guards];
 }
@@ -49,7 +49,7 @@ export async function runLiveManagedFinanceAction(db:D1Database,actorId:string,s
 }
 export async function recoverLiveManagedFinanceAction(db:D1Database,actorId:string,sellerId:string,requestId:string):Promise<LiveManagedFinanceReceipt|null>{
  if(!reference(requestId))throw new LiveFinanceError('Use the original protected action reference.',400);
- const staff=await staffMutationGuard(db,actorId,'payout.prepare',LiveFinanceAuthorityError,'super_admin');
+ const staff=await staffMutationGuard(db,actorId,'job.payouts',LiveFinanceAuthorityError);
  const saved=await db.prepare(`SELECT action,subject_type subjectType,subject_id subjectId,command_result_json result FROM audit_logs WHERE actor_id=? AND request_id=? AND command_key IS NOT NULL AND action IN('managed.live.eligibility.released','managed.live.payout.prepared','managed.live.payout.cancelled')`).bind(actorId,requestId).first<{action:string;subjectType:string;subjectId:string;result:string}>();
  if(!saved){await db.batch(await authority(db,actorId,sellerId,{originalEntitlementIds:[]}));return null;}
  if(saved.subjectType==='seller'&&saved.subjectId!==sellerId||saved.subjectType==='managed_payout'&&!await db.prepare("SELECT 1 FROM managed_payouts WHERE id=? AND seller_id=? AND record_kind='live'").bind(saved.subjectId,sellerId).first()){await db.batch(staff.statements);return null;}

@@ -18,6 +18,8 @@ export function mailboxClaimStatements(db: D1Database, userId: string, now: numb
   db.prepare(`DELETE FROM user_sessions WHERE user_id=? AND ${unverified}`).bind(userId,userId,userId),
   db.prepare(`DELETE FROM user_credentials WHERE user_id=? AND ${unverified} AND NOT EXISTS (SELECT 1 FROM user_roles WHERE user_id=? AND role IN ('admin','super_admin'))`).bind(userId,userId,userId,userId),
   ]),
+  db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,created_at)
+    SELECT ?,?,'account.email_verified','user',?,? WHERE ${unverified}`).bind(crypto.randomUUID(),userId,userId,now,userId,userId),
   db.prepare(`INSERT OR IGNORE INTO account_email_verifications(user_id,email,verified_at) SELECT id,lower(email),? FROM users WHERE id=? AND status='active'`).bind(now,userId),
   db.prepare(`UPDATE account_email_verifications SET email=(SELECT lower(email) FROM users WHERE id=?), verified_at=? WHERE user_id=? AND EXISTS(SELECT 1 FROM users WHERE id=? AND status='active')`).bind(userId,now,userId,userId),
  ];

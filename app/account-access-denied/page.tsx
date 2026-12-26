@@ -33,3 +33,5 @@ export default async function AccountAccessDeniedPage() {
     </main>
   );
 }
+
+export const metadata = { title: 'Account access denied' };

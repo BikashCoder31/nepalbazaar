@@ -67,3 +67,5 @@ export default async function SellerProductAnswerHistoryPage({ params, searchPar
     </section>
   </main>;
 }
+
+export const metadata = { title: 'Product answers · Seller Studio' };

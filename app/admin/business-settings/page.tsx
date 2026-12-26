@@ -122,3 +122,5 @@ export default async function BusinessSettingsPage({
     </div>
   );
 }
+
+export const metadata = { title: 'Business settings · Admin' };

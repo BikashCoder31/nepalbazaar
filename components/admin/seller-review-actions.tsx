@@ -1,7 +1,9 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useSellerReviewProgress } from './seller-review-progress';
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, FilePenLine, SearchCheck, XCircle } from 'lucide-react';
 
@@ -137,6 +139,18 @@ export function SellerReviewActions({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const progress = useSellerReviewProgress(sellerId);
+  const [startedFor, setStartedFor] = useState<string | null>(null);
+  // Only a confirmed start can expose the note early. Decisions still need the
+  // refreshed record, including current document problems and approval rights.
+  const loadingReview = status === 'submitted' && startedFor === sellerId;
+  // A slow record refresh should never resend a decision or reset the note.
+  const recheckDocuments = useEffectEvent(() => router.refresh());
+  useEffect(() => {
+    if (!loadingReview) return;
+    const retry = window.setTimeout(() => recheckDocuments(), 4000);
+    return () => window.clearTimeout(retry);
+  }, [loadingReview, sellerId]);
   const [payoutAccountReference, setPayoutAccountReference] = useState('');
   const [settlementTermsReference, setSettlementTermsReference] = useState('');
 
@@ -161,11 +175,12 @@ export function SellerReviewActions({
 
   const available = registrationIntake && !canApproveRegistration
     ? actions.filter(item => !item.action.startsWith('approve')) : actions;
-  if (available.length === 0) {
+  const waitingForSeller = status === 'needs_changes' || (status === 'under_review' && progress?.pendingStatus === 'needs_changes');
+  if (waitingForSeller || available.length === 0) {
     return (
       <div className="space-y-3">
         <output className="block text-sm font-medium" aria-live="polite">{message}</output>
-        <p className="text-sm leading-6 text-muted-foreground">{status === 'needs_changes' ? 'Waiting for the seller to update the application. You can review it again after they send the changes.' : 'No review action is available for this application status.'}</p>
+        <p className="text-sm leading-6 text-muted-foreground">{waitingForSeller ? 'Waiting for the seller to update the application. You can review it again after they send the changes.' : 'No review action is available for this application status.'}</p>
       </div>
     );
   }
@@ -221,7 +236,11 @@ export function SellerReviewActions({
       clearSessionAttempt(attemptKey);
       setAttemptRevision((revision) => revision + 1);
       fingerprint.current = null;
-      setMessage(selected.action === 'start_review' ? 'Review started. Check the documents and record the next decision.' : 'Review decision saved. Application approval and activation readiness remain separate.');
+      setStartedFor(selected.action === 'start_review' ? sellerId : null);
+      if (selected.action === 'start_review') progress?.confirm('under_review');
+      if (selected.action === 'request_changes') progress?.confirm('needs_changes');
+      setMessage(selected.action === 'request_changes' ? 'Review decision saved.' :
+        selected.action === 'start_review' ? 'Review started. Check the documents and record the next decision.' : 'Review decision saved. Application approval and activation readiness remain separate.');
       setSelected(null);
       setReason('');
       router.refresh();
@@ -239,7 +258,7 @@ export function SellerReviewActions({
         <p className="text-sm">Only a Super Admin can approve this registration.</p> : null}
 
       <output className="block text-sm font-medium" aria-live="polite">{pending ? 'Saving review decision…' : message}</output>
-      {status === 'under_review' ? (
+      {status === 'under_review' || loadingReview ? (
         <div className="space-y-2">
           <label htmlFor="review-note" className="text-sm font-semibold">
             Review note
@@ -298,7 +317,7 @@ export function SellerReviewActions({
         A prior review attempt may have succeeded. Retry only the same action and answers, or check its outcome before starting a new attempt.
       </p> : null}
       {attemptPresent ? <Button type="button" variant="outline" disabled={pending}
-        onClick={() => { if (window.confirm('A prior review may have succeeded. Check its outcome first. Start a new request reference?')) {
+        onClick={async () => { if ((await askBeforeChange('A prior review may have succeeded. Check its outcome first. Start a new request reference?'))) {
           clearSessionAttempt(attemptKey); fingerprint.current = null; setAttemptRevision((revision) => revision + 1); setError('');
           if (catalog.status === 'stale') catalog.refresh();
         } }}>Start a new attempt</Button> : null}
@@ -310,7 +329,15 @@ export function SellerReviewActions({
       ) : null}
 
       <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl bg-[#14213D] p-3 text-white">
-        {available.map((definition) => {
+        {loadingReview ? <>
+          <output>Checking the latest documents before you decide. If they do not appear, reload the review.</output>
+          <Button type="button" variant="outline" className="min-h-11 text-[#14213D]" onClick={async () => {
+            if (await askBeforeChange(
+              'Your review has started. Reloading will show the latest documents. Unsaved notes and changes on this page will be lost.',
+              'Reload review',
+            )) window.location.reload();
+          }}>Check again</Button>
+        </> : available.map((definition) => {
           const Icon = definition.icon;
           return (
             <Button

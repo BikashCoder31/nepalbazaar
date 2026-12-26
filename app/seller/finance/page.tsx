@@ -54,7 +54,7 @@ export default async function SellerFinancePage() {
 
     {checklist.bankStatus === 'missing' ? <p className="flex flex-wrap items-center gap-3 text-base">
       Add your bank account first.
-      <Link className="section-link inline-flex min-h-12 items-center" href="#seller-bank-evidence">Add bank account</Link>
+      <Link className="section-link inline-flex min-h-12 items-center" href="#bank-details">Add bank account</Link>
     </p> : null}
     {earnings.managed ? <SellerEarningsSummary earnings={earnings} /> : null}
     {open ? <PayoutTracker item={open} overview={overview} /> : null}
@@ -65,10 +65,11 @@ export default async function SellerFinancePage() {
           availablePaisa={earnings.registered.availablePaisa} readiness={readiness}
           hasOpenRequest={requests.some(request => request.status === 'submitted')} /> : null}
         <SellerPayoutFixes fixes={fixes} place="earnings" canSell={checklist.canSell} />
-        <div id="seller-bank-evidence" className="scroll-mt-20">
+        <details id="seller-bank-evidence" className="scroll-mt-20 rounded-xl border bg-card px-4" open={fixes.some(fix=>fix.id==='bank_verification'&&fix.turn==='seller')||undefined}>
+          <summary className="min-h-12 cursor-pointer py-3 font-semibold">{bank?'Review bank account':'Add bank account'}</summary>
           <SellerBankDetailsForm accountId={seller.userId} overview correctionRequired={fixes.some(fix => fix.id === 'bank_verification' && fix.turn === 'seller')}
             maskedAccount={bank ? { bankName: bank.bankName, lastFour: bank.lastFour, beneficiary: bank.beneficiary } : null} />
-        </div>
+        </details>
       </div>
       <div className="min-w-0 space-y-5">
         {showRegistered || payouts.length || requests.length ? <PayoutHistory payouts={payouts} requests={requests} /> :
@@ -103,3 +104,5 @@ export default async function SellerFinancePage() {
     </div>
   </div>;
 }
+
+export const metadata = { title: 'Earnings · Seller Studio' };

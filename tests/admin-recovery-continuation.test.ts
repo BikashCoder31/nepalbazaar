@@ -19,7 +19,8 @@ const hash = (token: string) => createHash('sha256').update(token).digest('hex')
 const originalNow = Date.now;
 
 async function fixture(work: (value: { f: ReturnType<typeof securityDatabase>; store: SecurityStore; service: MfaService; lastCode: string; originalSecret: string; token: string; originalHash: string }) => Promise<void>) {
-  const f = securityDatabase(); context.db = f.db; context.key = Buffer.from(randomBytes(32)).toString('base64url'); context.initialized = false;
+  const f = securityDatabase({ accountHistory: true });
+  context.db = f.db; context.key = Buffer.from(randomBytes(32)).toString('base64url'); context.initialized = false;
   context.now = originalNow(); Date.now = () => context.now;
   try {
     f.sqlite.prepare('INSERT INTO users VALUES (?,?,?,?,?,?)').run(userId, userId, `${userId}@local.hastabazaar.test`, 'Fictional owner', 'active', context.now);

@@ -2,7 +2,7 @@ import { isGregorianDate, nepalDayIso } from '@/lib/dates/nepal-calendar';
 import { reviewActivity, reviewDueAt, reviewHasAssignment, reviewTaskLabel, reviewTaskOpen, reviewTitle, type ReviewQueueTask } from '@/lib/admin/review-queue-view';
 import { reviewTaskHref } from '@/lib/admin/review-task-links';
 
-type TodaySection = 'Today' | 'Orders' | 'Care' | 'Sellers' | 'Catalog' | 'Money' | 'Settings';
+type TodaySection = 'Today' | 'Orders' | 'Care' | 'Sellers' | 'Catalog' | 'Money' | 'Growth' | 'Settings';
 export type TaskAssignment = { taskId: string; revision: number };
 export type TodayTask = {
   id: string;
@@ -21,6 +21,7 @@ export type TodayTask = {
   href: string;
   action: string;
   codConfirmationOrderId?: string;
+  helpRequestId?: string;
   reminder?: {sellerId:string; itemId:string; note:string; remind:boolean};
   photo?: string;
 };
@@ -130,12 +131,21 @@ export function reviewTaskCanAssign(task: ReviewQueueTask) {
   return !('finance' in task) && reviewTaskOpen(task) && task.sourceType !== 'product_priority' && !task.assignmentLocked;
 }
 
+function stateForRefund(next:string) {
+  if (next.includes('provide refund')) return 'View request';
+  if (next.includes('verify original')) return 'Check bank';
+  if (next.includes('reconcile') || next.includes('returned')) return 'Check result';
+  if (next.includes('begin one')) return 'Pay refund';
+  return 'Check refund';
+}
+
 export function todayReviewTask(task: ReviewQueueTask, returnTo: string, ownerName: string | null, copy?: TodayTaskCopy): TodayTask {
   const [section, type, defaultAction] = presentation[task.sourceType];
   const title = reviewTitle(task);
   const pan = task.sourceType === 'seller_document' && !('finance' in task) && task.recordTitle === 'PAN document';
   const category = !('finance' in task) && task.categoryReviewPending;
-  const action = category ? 'Check category' : pan ? 'Review PAN' : defaultAction;
+  const refund = 'finance' in task && task.finance.sourceKind === 'return_refund';
+  const action = refund ? task.sourceType==='refund_source' ? 'Open refund' : stateForRefund(task.finance.nextActor) : category ? 'Check category' : pan ? 'Review PAN' : defaultAction;
   const state = copy?.waitingForSeller ? 'waiting' : task.status === 'awaiting_review' ? 'action' : reviewTaskOpen(task) ? 'waiting' : 'done';
   const product = !('finance' in task) && state === 'action' &&
     (task.sourceType === 'product_review' && ['submitted', 'under_review'].includes(task.sourceStatus) ||
@@ -146,7 +156,7 @@ export function todayReviewTask(task: ReviewQueueTask, returnTo: string, ownerNa
   const next = task.nextActor === 'You' ? 'Seller' : task.nextActor;
   return {
     id: task.id, section, type: copy?.type ?? (category ? 'Product review' : type),
-    title: copy?.title ?? (product && task.recordTitle ? 'Review product: ' + task.recordTitle
+    title: refund ? action+' · '+title.replace(/^.*?— /,'') : copy?.title ?? (product && task.recordTitle ? 'Review product: ' + task.recordTitle
       : 'finance' in task || !task.sellerName || !('recordTitle' in task)
         ? ('finance' in task ? title : reviewTaskLabel(task) + ' · ' + title)
         : title),

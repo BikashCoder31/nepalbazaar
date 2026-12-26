@@ -59,3 +59,14 @@ void test('customer case notifications open the owned order aftercare section',(
  assert.equal(notificationDestination('customer','customer','return_request','r-1',{orderNumber:'HK-1'}),'/orders/HK-1#aftercare-title');
  assert.equal(notificationDestination('customer','customer','complaint','c-1',{orderNumber:'HK-2'}),'/orders/HK-2#aftercare-title');
 });
+
+void test('every measured action has its own sentence and linked technical actions stay together',async()=>{
+ const {recordedActionMatrix,groupActivity}=await import('../lib/db/repositories/business-activity');
+ const {actionWords}=await import('../lib/admin/action-words');
+ for(const row of recordedActionMatrix)assert.ok(Object.hasOwn(actionWords,row.action),row.action);
+ const first={id:'1',action:'order.preparation.command',actorId:'a',actorName:'A',subjectType:'order',subjectId:'one',createdAt:5,requestId:'test'};
+ const result=groupActivity([first,{...first,id:'2',action:'order.seller.start_packing'},{...first,id:'3',subjectId:'two'},{...first,id:'4',requestId:null}]);
+ assert.equal(result.length,3);
+ assert.equal(result[0].action,'order.seller.start_packing');
+ assert.equal(result[0].related?.[0].id,'1');
+});

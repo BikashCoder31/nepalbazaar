@@ -1,3 +1,4 @@
+import type { OrderStoryEvent } from '@/lib/admin/order-story';
 import Link from 'next/link';
 import { OrderOfferDetails } from '@/components/commerce/order-offer-details';
 import { withAdminReturnTo } from '@/lib/admin/return-context';
@@ -14,6 +15,7 @@ const panel = 'min-w-0 rounded-[14px] border border-[#E4DACA] bg-card p-5';
 
 export function OrderOverview({
   order,
+  story,
   sellers,
   courierNames,
   pickupAt,
@@ -22,6 +24,7 @@ export function OrderOverview({
   sellerPhone,
 }: {
   order: FulfillmentOrderDetail;
+  story?: readonly OrderStoryEvent[] | null;
   sellers: Map<string, string>;
   courierNames: string[];
   pickupAt: number | null;
@@ -30,6 +33,7 @@ export function OrderOverview({
   sellerPhone: string | null;
 }) {
   const address = order.address;
+  const activity: readonly OrderStoryEvent[] = story ?? order.history;
   return (
     <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <div className="space-y-5">
@@ -72,15 +76,16 @@ export function OrderOverview({
         </section>
         <section className={panel}>
           <h2 className="font-semibold">Activity</h2>
-          {order.history.length ? (
+          {story===null && <p role="alert">Some updates couldn’t load. Try again.</p>}
+          {activity.length ? (
             <ol className="mt-4 space-y-3 text-sm">
-              {order.history.map((event) => (
+              {activity.map((event) => (
                 <li className="flex min-w-0 items-start gap-2.5" key={event.id}>
                   <span
                     className="grid size-7 shrink-0 place-items-center rounded-full bg-[#14213D] text-[0.65rem] font-semibold text-white"
                     aria-hidden="true"
                   >
-                    {(event.actorName || 'System')
+                    {(event.by || event.actorName || 'Not recorded')
                       .trim()
                       .split(/\s+/)
                       .slice(0, 2)
@@ -89,8 +94,8 @@ export function OrderOverview({
                   </span>
                   <div className="min-w-0">
                     <p>
-                      <strong>{event.actorName || 'Customer/system'}</strong> ·{' '}
-                      {orderStage(event.toStatus)}{' '}
+                      <strong>{event.by || event.actorName || 'Not recorded'}</strong> ·{' '}
+                      {event.label ?? orderStage(event.toStatus)}{' '}
                       <span className="text-[#675B4E]">
                         · {formatOrderTime(event.createdAt)}
                       </span>

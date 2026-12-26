@@ -14,7 +14,7 @@ const fixture={db:null as D1Database|null,createElement,actorId:'reviewer',role:
 (globalThis as typeof globalThis&{overviewAuthorityFixture:typeof fixture}).overviewAuthorityFixture=fixture;
 const reactModule = import.meta.resolve('react');
 registerHooks({resolve(specifier,context,next){const modules:Record<string,string>={
- 'cloudflare:workers':'export const env={get DB(){return globalThis.overviewAuthorityFixture.db}};',
+ 'next/headers':'export async function headers(){return new Headers()}', 'cloudflare:workers':'export const env={get DB(){return globalThis.overviewAuthorityFixture.db}};',
  'next/navigation':'export function usePathname(){return "/admin"};export function useSearchParams(){return new URLSearchParams()};export function useRouter(){return{refresh(){}}};export function redirect(path){throw Error(path)};export function notFound(){throw Error("Not found")}',
  'next/image': `import React from ${JSON.stringify(reactModule)}; export default function Image({unoptimized,...props}){return React.createElement('img',props)}`,
  'next/link':'export default function Link({children,scroll,prefetch,...props}){return globalThis.overviewAuthorityFixture.createElement("a",props,children)}',
@@ -50,7 +50,7 @@ void test('Today links a failed bank or payout count to the source without repor
     const prepare = f.db.prepare.bind(f.db);
     let transfers = false;
     f.db.prepare = sql => {
-      if (sql.includes('FROM queue WHERE lane')) {
+      if (sql.includes('FROM queue q JOIN orders o ON o.id=q.id')) {
         transfers = true;
         throw Error('Isolated transfer count failure');
       }
@@ -164,4 +164,23 @@ void test('a failed parcel moves from the first check to its recorded follow-up 
     fixture.db = null;
     await f.dispose();
   }
+});
+
+void test('Today shares one job read with its menu, isolated by request, staff member and navigation',async()=>{
+ const f=await completeVersionFixture(Date.now());
+ try {
+  const {readAdminJobs,readAdminSidebarCounts,countTodayJobs}=await import('../components/admin/admin-review-data');
+  const request=new Headers(), staff={id:'reviewer',role:'super_admin' as const,permissions:[]};
+  const jobs=readAdminJobs(f.db,staff,'/admin',{},request);
+  const menu=readAdminSidebarCounts(f.db,staff,'/admin',{},request);
+  assert.equal(jobs,readAdminJobs(f.db,{...staff},'/admin',{},request));
+  assert.deepEqual((await menu).today,countTodayJobs((await jobs).today.rows).today);
+  const fresh=readAdminJobs(f.db,staff,'/admin',{},new Headers(request));
+  assert.notEqual(fresh,jobs);
+  await fresh;
+  const next=readAdminJobs(f.db,staff,'/admin?period=week',{},request);
+  assert.notEqual(next,jobs);
+  await next;
+  await assert.rejects(readAdminJobs(f.db,{...staff,id:'foreign'},'/admin?period=week',{},request));
+ }finally{f.dispose();}
 });

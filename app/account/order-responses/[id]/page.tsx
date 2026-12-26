@@ -32,3 +32,5 @@ export default async function PreparationPage({ params }: { params: Promise<{ id
     </div>
   );
 }
+
+export const metadata = { title: 'Order response' };

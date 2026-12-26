@@ -1,3 +1,4 @@
+import {staffMutationGuard} from './staff-mutation-guard';
 import { IncentiveError } from '../../incentives/types';
 import {getLoyaltyState} from './loyalty';
 import { nepalRewardDay } from '../../incentives/loyalty-policy';
@@ -18,7 +19,8 @@ import {
   type ReportWindow,
 } from '../../incentives/reporting';
 
-async function requireSuperAdmin(db: D1Database, actor: IncentiveActor) {
+async function requireSuperAdmin(db: D1Database, actor: IncentiveActor, promo=false) {
+  if(promo&&actor)await staffMutationGuard(db,actor.id,'job.offers',Error).catch(()=>{throw new IncentiveError('unauthorized');});
   if (
     !actor ||
     typeof actor.id !== 'string' ||
@@ -29,8 +31,8 @@ async function requireSuperAdmin(db: D1Database, actor: IncentiveActor) {
     actor.authSubject.length > 191 ||
     !(await db
       .prepare(`SELECT 1 FROM users u WHERE u.id=? AND u.auth_subject=? AND u.status='active'
-        AND EXISTS(SELECT 1 FROM user_roles role WHERE role.user_id=u.id AND role.role='super_admin')`)
-      .bind(actor.id, actor.authSubject)
+        AND EXISTS(SELECT 1 FROM user_roles role WHERE role.user_id=u.id AND (role.role='super_admin' OR (?=1 AND role.role='admin')))`)
+      .bind(actor.id, actor.authSubject,Number(promo))
       .first())
   ) {
     throw new IncentiveError('unauthorized');
@@ -294,7 +296,7 @@ export async function getPromoAdminReport(
   filters: IncentiveFilters = {},
   now: number = Date.now(),
 ): Promise<PromoAdminReport> {
-  await requireSuperAdmin(db, actor);
+  await requireSuperAdmin(db, actor,true);
   const window = reportWindow(filters);
   nepalRewardDay(now);
   const activityFrom = `FROM promo_redemptions d JOIN promo_campaigns c ON c.id=d.campaign_id
@@ -333,7 +335,7 @@ export async function getPromoAdminReport(
       .all<PromoActivityRow>(),
     history(db, 'promo_campaign', window),
   ]);
-  await requireSuperAdmin(db, actor);
+  await requireSuperAdmin(db, actor,true);
   const filteredDiscountPaisa = filteredDiscounts.results.reduce(
     (sum, row) => sum + BigInt(row.discountPaisa),
     BigInt(0),

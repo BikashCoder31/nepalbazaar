@@ -8,7 +8,7 @@ import { requireDatabase } from '@/lib/db/d1';
 import { listActiveOccasions } from '@/lib/db/repositories/products';
 export const dynamic = 'force-dynamic';
 export const metadata = {
-  title: 'All categories | Hastabazaar',
+  title: 'All categories',
   alternates: { canonical: 'https://hastabazaar.com/categories' },
 };
 export default async function CategoriesPage() {

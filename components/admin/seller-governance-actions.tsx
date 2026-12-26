@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
@@ -43,8 +44,10 @@ function kathmanduLocalTime(value: string): number | null {
 
 export function SellerGovernanceActions({
   sellerId,
-  current,
+  current, closeShop=false, canCheckRetention=true,
 }: {
+  closeShop?:boolean;
+  canCheckRetention?:boolean;
   sellerId: string;
   current: {
     mode: SellerRestrictionMode;
@@ -63,7 +66,7 @@ export function SellerGovernanceActions({
   const attemptPresent = useSyncExternalStore(subscribeToAttempt,
     () => hasSessionAttempt(attemptKey), () => false);
   const [mode, setMode] = useState<SellerRestrictionMode>(
-    current?.mode ?? 'active',
+    closeShop ? 'disabled' : current?.mode ?? 'active',
   );
   const [obligationMode, setObligationMode] =
     useState<ExistingObligationMode>(
@@ -161,7 +164,7 @@ export function SellerGovernanceActions({
           >
             <option value="active">Active</option>
             <option value="suspended">Suspended until a set time</option>
-            <option value="disabled">Disabled indefinitely</option>
+            <option value="disabled">Closed until you reopen it</option>
           </NativeSelect>
         </label>
         <label htmlFor="seller-obligation-mode" className="space-y-1 text-sm font-semibold">
@@ -230,7 +233,7 @@ export function SellerGovernanceActions({
         A prior restriction attempt may have succeeded. Retry only the same decision and answers, or check its outcome before starting a new attempt.
       </p> : null}
       {attemptPresent ? <Button type="button" variant="outline" disabled={pending}
-        onClick={() => { if (window.confirm('A prior restriction may have succeeded. Check its outcome first. Start a new request reference?')) {
+        onClick={async () => { if ((await askBeforeChange('A prior restriction may have succeeded. Check its outcome first. Start a new request reference?'))) {
           clearSessionAttempt(attemptKey); fingerprint.current = null; setAttemptRevision((revision) => revision + 1); setMessage('');
           if (catalog.status === 'stale') catalog.refresh();
         } }}>Start a new attempt</Button> : null}
@@ -257,22 +260,20 @@ export function SellerGovernanceActions({
             })
           }
         >
-          {pending ? 'Saving…' : 'Record seller decision'}
+          {pending ? 'Saving…' : mode==='disabled'?'Close this shop':'Record seller decision'}
         </Button>
-        <Button
+        {canCheckRetention && <Button
           type="button"
           disabled={pending}
           variant="outline"
           onClick={() => send({ action: 'deletion_preflight' })}
         >
-          Run non-destructive deletion preflight
-        </Button>
+          Check which records must stay
+        </Button>}
       </div>
       <p className="text-xs leading-5 text-muted-foreground">
         Unsafe-goods or suspected-fraud cases cannot automatically continue
-        fulfillment. A deletion preflight only inventories obligations and
-        retention gates; it never deletes orders, invoices, refunds,
-        settlements, evidence, or accounts.
+        delivery. No records will be deleted.
       </p>
       {message ? (
         <output className="block text-sm font-medium" aria-live="polite">

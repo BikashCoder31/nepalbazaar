@@ -99,3 +99,5 @@ export default async function LocalTestingPage() {
   );
 }
 
+
+export const metadata = { title: 'Local preview' };

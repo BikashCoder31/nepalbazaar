@@ -23,10 +23,10 @@ export async function evaluateManagedLiveEligibility(db:D1Database,sellerId:stri
  need(scope.seller.accountStatus==='active'&&Boolean(ownerRole),'owner','Restore the authoritative owning account and its permitted maker access.');
  need(['approved_for_activation','active'].includes(scope.seller.stage)&&!['rejected','suspended'].includes(scope.seller.status),'application','Complete the actual application review; approval remains separate from commercial activation.');
  need(!restriction,'restriction','Resolve the specific active commercial restriction; existing obligations remain separate.');
- need(Boolean(identity?.ready),'identity','Verify current applicable legal identity evidence independently.');
+ need(Boolean(identity?.ready),'identity','Check the maker’s current ID.');
  need(scope.orderStorageReady,'order_storage','The site owner needs to apply database update 0177 to enable orders before bank setup. No action is needed from the maker.','Site owner',staff);
  const required=scope.currentOffer.agreementVersion===MANAGED_SUPPLIER_AGREEMENT_VERSION?['representative_identity','pan_certificate']:['representative_identity'];
- for(const kind of required)need(scope.sources.documents.some(document=>document.kind===kind&&document.reviewedBy!==null&&document.reviewedBy!==scope.ownerId&&document.reviewedAt!==null&&(document.validUntil===null||document.validUntil>now)),'document:'+kind,'Verify the current applicable '+kind.replaceAll('_',' ')+' source.','Seller / eligible independent Super Admin','/seller/registration');
+ for(const kind of required)need(scope.sources.documents.some(document=>document.kind===kind&&document.reviewedBy!==null&&(document.reviewedBy!==scope.ownerId||scope.ownerReviewAllowed)&&document.reviewedAt!==null&&(document.validUntil===null||document.validUntil>now)),'document:'+kind,'Verify the current applicable '+kind.replaceAll('_',' ')+' source.','Seller or Super Admin','/seller/registration');
  need(!holds.newOrdersHeld,'new_order_hold','Complete explicit disposition of every applicable new-order hold; verifying a document alone does not restore material-identity order acceptance.');
  const programSteps=[
   [Boolean(scope.settings.company.versionId),'managed_maker_company_account','Publish the company selling account.'],
@@ -38,7 +38,7 @@ export async function evaluateManagedLiveEligibility(db:D1Database,sellerId:stri
  need(scope.seller.storedModel===null||scope.seller.storedModel===MANAGED_LIVE_MODEL,'existing_model','Do not silently change an existing commercial model; fixed supplier live ordering remains unavailable.');
  need(managedMakerModelIsLiveSelectable(MANAGED_LIVE_MODEL),'live_implementation','The real sale-linked invoice, order, refund and settlement implementation must be verified before live activation.');
  need(Boolean(scope.acceptedTerms),'current_terms','The shop owner needs to sign in to Seller Studio, open Documents & agreement and accept the current company and fee terms.','Seller',managedSellingTermsHref);
- need(Boolean(products),'reviewed_product','Independently review at least one actual product. Activation does not publish drafts or create stock.','Seller / product reviewer','/seller/products');
+ need(Boolean(products),'reviewed_product','Review at least one product. Activation does not publish drafts or create stock.','Seller / product reviewer','/seller/products');
  need(Boolean(clearance),'external_clearance','Check the legal and accounting documents for the maker’s identity, registration, taxes and invoice issuer. Save the reviewed clearance.','Eligible Super Admin / Hastabazaar operations','/admin/sellers/'+encodeURIComponent(sellerId)+'#seller-live-trading');
  // No setup form is needed locally. Only a saved series can enable orders.
  const localInvoicePlan=!clearance&&!financial.ready?await planLocalInvoiceSeries(db,scope):null;

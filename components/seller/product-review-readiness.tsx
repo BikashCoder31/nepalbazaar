@@ -1,4 +1,5 @@
 import { Check, TriangleAlert } from 'lucide-react';
+import { exchangeOfferIssues } from '@/lib/products/product-promises';
 import { evaluateCategoryReadiness, type CategoryDetailModel, type ReadinessIssue } from '@/lib/products/category-fields';
 import { defaultNewProductCondition } from '@/lib/products/guided-product-details';
 import type { IntakeSnapshot } from '@/lib/products/intake-workspace';
@@ -33,7 +34,7 @@ export function productReadinessIssues(snapshot: IntakeSnapshot, category: Categ
   }
   if (!savedGuidance) {
     const matrix = validateOfferMatrix(snapshot.offers);
-    currentIssues.push(...offerPublicationIssues(matrix));
+    currentIssues.push(...offerPublicationIssues(matrix), ...exchangeOfferIssues(answers, matrix.matrix));
     if (matrix.matrix.offers.some(row => row.included && row.mediaId && (!snapshot.mediaIds.includes(row.mediaId) || !photos.has(row.mediaId)))) {
       currentIssues.push({ field: 'offers', reason: 'Choose an attached photo for this offer.', code: 'invalid' });
     }

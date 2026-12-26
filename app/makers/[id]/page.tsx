@@ -215,3 +215,5 @@ export default async function MakerPage({ params }: { params: Promise<{ id: stri
     </>
   );
 }
+
+export const metadata = { title: 'Meet the maker' };

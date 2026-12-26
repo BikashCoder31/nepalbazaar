@@ -82,7 +82,7 @@ async function readSavedVariantRefundPricingEffect(db: D1Database, source: { id:
 }
 
 export async function refundCommand(db:D1Database,ctx:CommandContext,action:string,subjectId:string,payload:unknown,superAdmin=false){
- const authority=await staffMutationGuard(db,ctx.actorId,'refund.approve.standard',RefundAuthorityError,superAdmin?'super_admin':undefined);
+ const authority=await staffMutationGuard(db,ctx.actorId,superAdmin?'job.refunds':'refund.approve.standard',RefundAuthorityError);
  const source={action:'refund.obligation.'+action,subjectType:'refund_obligation',subjectId},receipt=await commandReceipt(db,ctx,source,payload);
  return {authority,receipt,async commit<T>(statements:D1PreparedStatement[],result:T):Promise<T>{if(receipt.replayed)return receipt.result as T;const value=result as {id?:string;state?:string;blocked?:boolean};const nativeActions=['opened','destination_verified','packet_prepared','packet_approved','packet_started','packet_outcome','packet_voided'];const status=value.blocked?'funding_blocked':action==='packet_outcome'?'packet_'+value.state:action;const notices=nativeActions.includes(action)?await financialNoticeStatements(db,ctx,{kind:'finance.refund',sourceId:action==='opened'?value.id!:subjectId,status}):[];try{await db.batch([...authority.statements,...statements,...notices,...authority.statements,receipt.insert(result)]);return result;}catch(error){const retry=await commandReceipt(db,ctx,source,payload);if(retry.replayed)return retry.result as T;if(isFundingBankReversalFreshnessError(error))throw new RefundObligationError(FUNDING_BANK_REVERSAL_REVERIFY_MESSAGE);throw error;}}};
 }

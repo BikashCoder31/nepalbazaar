@@ -44,6 +44,8 @@ export async function incentiveReportDatabase(beforeMigration?: (name: string, s
             };
           },
           async run() {
+            // D1 batch returns rows for SELECTs, even when mixed with writes.
+            if (/^\s*SELECT\b/i.test(sql)) return { ...await this.all(), meta: { changes: 0 } };
             return {
               success: true,
               results: [],

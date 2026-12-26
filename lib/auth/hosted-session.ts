@@ -131,6 +131,7 @@ export async function createHostedSessionForUser(
   proof: {
     mailbox?: boolean;
     registration?: boolean;
+    contactRotation?: boolean;
     onPasswordRemoved?: () => void;
     passwordHash?: string;
     securityKey?: string;
@@ -190,6 +191,11 @@ export async function createHostedSessionForUser(
       ),
   );
   const sessionIndex = statements.length - 1;
+  if(!proof.registration && !proof.contactRotation) {
+    statements.push(database.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,created_at)
+      SELECT ?,user_id,'account.signed_in','user',user_id,? FROM user_sessions
+      WHERE token_hash=? AND user_id=? AND created_at=?`).bind(crypto.randomUUID(),now,tokenHash(token),user.id,now));
+  }
   if (
     (user.isStaff || user.isSeller) &&
     proof.passwordHash &&

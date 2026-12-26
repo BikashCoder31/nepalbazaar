@@ -1,4 +1,5 @@
 import type { PublicProductRow } from '@/lib/db/repositories/products';
+import { publicPromises, warrantyFields } from './product-promises';
 import { detailText, type ProductDetailKey } from './category-fields';
 import { draftCustomerPrice, offerCount, offerUnits } from './guided-offers';
 import type { IntakeSnapshot } from './intake-workspace';
@@ -58,8 +59,7 @@ export function sellerProductPreview(snapshot: IntakeSnapshot, settings: Preview
   const display = summarizePublicOffers(offers);
   const preparation = offerCount(fact('preparationDays'));
   const purchasable = offers.some(row=>row.orderable);
-  const warrantyFields = ['warrantyProvider','warrantyDuration','warrantyTerms'] as const;
-  const details = Object.fromEntries((['brand','model','unitContents','packQuantity','sizeGuide','compatibility','power',...warrantyFields] as const)
+  const details = Object.fromEntries((['brand','model','unitContents','packQuantity','sizeGuide','compatibility','power'] as const)
     .map(field=>[field,fact(field)]));
   const product = publicProductDetails({
     id:settings.id,sellerId:settings.sellerId,slug:'',media,
@@ -80,7 +80,7 @@ export function sellerProductPreview(snapshot: IntakeSnapshot, settings: Preview
     primaryMediaId:images[0]?.id??null,
     offerSet:offers.length||axes.length?{
       productId:settings.id,versionId:settings.id,publicVersionId:null,orderable:purchasable,
-      axes:axes.map(axis=>({...axis,values:axis.values.filter(value=>value.label.trim())})),offers,display,details,
+      axes:axes.map(axis=>({...axis,values:axis.values.filter(value=>value.label.trim())})),offers,display,details:{...details,...publicPromises(snapshot.answers)},
     }:null,
   }) satisfies PublicProductRow;
   return {product,preparationRecorded:preparation!==null};

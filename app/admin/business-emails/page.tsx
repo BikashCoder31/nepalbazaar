@@ -155,3 +155,5 @@ export default async function BusinessEmails({ searchParams }: {
     </details>
   </div>;
 }
+
+export const metadata = { title: 'Outgoing emails · Admin' };
