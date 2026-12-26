@@ -124,7 +124,7 @@ const ownerAppliedMigrations = await Promise.all(ownerCompanions.map(async compa
     // its own statement, and still require the final delimiter reset.
     const next = triggers[index + 1];
     const statement = sql.slice(trigger.start, next?.start);
-    const shape = /^CREATE(?: OR REPLACE)? TRIGGER (?:IF NOT EXISTS )?`?\w+`?\s+(BEFORE|AFTER)\s+(INSERT|UPDATE|DELETE)\s+ON\s+`?(\w+)`?\s+FOR\s+EACH\s+ROW\s+(?:PRECEDES priced_order_acceptance_snapshot_insert\s+)?(BEGIN\b[\s\S]*?\bEND)\$\$[ \t]*\r?\n[ \t]*(DELIMITER[ \t]+;|$)/i.exec(statement);
+    const shape = /^CREATE(?: OR REPLACE)? TRIGGER (?:IF NOT EXISTS )?`?\w+`?\s+(BEFORE|AFTER)\s+(INSERT|UPDATE|DELETE)\s+ON\s+`?(\w+)`?\s+FOR\s+EACH\s+ROW\s+(?:(?:PRECEDES (?:priced_order_acceptance_snapshot_insert|refund_execution_packet_required)|FOLLOWS refunds_single_sa_update)\s+)?(BEGIN\b[\s\S]*?\bEND)\$\$[ \t]*\r?\n[ \t]*(DELIMITER[ \t]+;|$)/i.exec(statement);
     if (!shape || (!shape[5] && next?.action !== 'CREATE')) throw new Error('Unsupported owner trigger definition in ' + path);
     requiredExactTriggerDefinitions[trigger.name] = shape[4];
     requiredTriggerShapes[trigger.name] = { timing: shape[1].toUpperCase(), event: shape[2].toUpperCase(), table: shape[3] };

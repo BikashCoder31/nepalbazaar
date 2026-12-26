@@ -220,10 +220,14 @@ void test('historical release generation covers its maintained non-reset SQL inv
           assert.equal(Object.keys(entry.requiredExactTriggerDefinitions).length, triggers.length);
           for (const trigger of triggers) {
             const name = trigger.split(' ')[0];
-            const start = trigger.indexOf('FOR EACH ROW ');
+            const start = trigger.indexOf('BEGIN');
             const end = trigger.indexOf('END$$');
             assert.ok(start > 0 && end > start, name);
-            const expected = trigger.slice(start + 'FOR EACH ROW '.length, end + 3);
+            if (name === 'refund_execution_packet_required')
+              assert.ok(trigger.slice(0, start).endsWith('FOR EACH ROW FOLLOWS refunds_single_sa_update '));
+            if (name === 'refunds_single_sa_update')
+              assert.ok(trigger.slice(0, start).endsWith('FOR EACH ROW PRECEDES refund_execution_packet_required '));
+            const expected = trigger.slice(start, end + 3);
             assert.equal(entry.requiredExactTriggerDefinitions[name], expected, name);
           }
         }

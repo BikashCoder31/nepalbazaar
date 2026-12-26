@@ -281,7 +281,12 @@ if(process.argv.includes('--mariadb')){
      }
    }
    const schema=base+read('deployment/babal/mariadb-managed-fixed-supply.sql').split('\n').filter(line=>/^CREATE TABLE IF NOT EXISTS .(managed_supply_records|managed_supplier_obligations|managed_supplier_payments|seller_route_transition_applications). /.test(line)).join('\n')+records;
-   compare(run,schema,read('deployment/babal/mariadb-single-super-admin-reviews.sql'),q=>run(q).trim().split('\n').filter(Boolean));
+   // The real 0180 approval guard anchors the replacement refund checks.
+   const original=read('deployment/babal/mariadb-single-super-admin-approvals.sql')
+     .split('\n').find(line=>line.startsWith('CREATE TRIGGER refunds_single_sa_update '));
+   assert.ok(original);
+   const previous=schema+'\nDELIMITER $$\n'+original+'\nDELIMITER ;\n';
+   compare(run,previous,read('deployment/babal/mariadb-single-super-admin-reviews.sql'),q=>run(q).trim().split('\n').filter(Boolean));
    console.log('MariaDB passed');
  }finally{execFileSync('docker',['stop',name]);}
 }

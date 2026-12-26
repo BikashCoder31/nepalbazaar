@@ -477,8 +477,10 @@ CREATE OR REPLACE TRIGGER managed_live_packet_void_parties BEFORE UPDATE ON payo
 DELIMITER ;
 
 -- A delegated refund still requires the original payment, actor, exact amount and proof.
+-- Preserve the order of the two existing refund guards. On pricing-enabled
+-- databases the original price protection must remain the fourth guard.
 DELIMITER $$
-CREATE OR REPLACE TRIGGER refund_execution_packet_required BEFORE UPDATE ON refunds FOR EACH ROW BEGIN IF (NEW.status<>OLD.status AND NEW.status IN('processing','paid','failed') AND (NOT EXISTS(SELECT 1 FROM outgoing_payment_packets p JOIN refund_obligations o ON o.id=p.obligation_id JOIN users u ON u.id=NEW.processed_by JOIN user_roles role ON role.user_id=u.id
+CREATE OR REPLACE TRIGGER refund_execution_packet_required BEFORE UPDATE ON refunds FOR EACH ROW FOLLOWS refunds_single_sa_update BEGIN IF (NEW.status<>OLD.status AND NEW.status IN('processing','paid','failed') AND (NOT EXISTS(SELECT 1 FROM outgoing_payment_packets p JOIN refund_obligations o ON o.id=p.obligation_id JOIN users u ON u.id=NEW.processed_by JOIN user_roles role ON role.user_id=u.id
   WHERE o.source_kind='return_refund' AND o.source_id=NEW.id AND p.state=NEW.status AND p.amount_paisa=NEW.amount_paisa-NEW.wallet_credit_paisa-NEW.referral_discount_paisa-NEW.promo_discount_paisa
   AND u.status='active' AND (role.role='super_admin' OR (
     HEX(role.role)=HEX('admin') AND HEX(u.id)=HEX(NEW.processed_by)
@@ -507,7 +509,7 @@ CREATE OR REPLACE TRIGGER refunds_single_sa_insert BEFORE INSERT ON refunds FOR 
 DELIMITER ;
 
 DELIMITER $$
-CREATE OR REPLACE TRIGGER refunds_single_sa_update BEFORE UPDATE ON refunds FOR EACH ROW BEGIN IF (NOT(NEW.high_value_approved_by<=>OLD.high_value_approved_by) OR NOT(NEW.approved_by<=>OLD.approved_by) OR (NEW.status='approved' AND OLD.status<>'approved')) AND NEW.high_value_approved_by=NEW.approved_by AND NOT EXISTS(
+CREATE OR REPLACE TRIGGER refunds_single_sa_update BEFORE UPDATE ON refunds FOR EACH ROW PRECEDES refund_execution_packet_required BEGIN IF (NOT(NEW.high_value_approved_by<=>OLD.high_value_approved_by) OR NOT(NEW.approved_by<=>OLD.approved_by) OR (NEW.status='approved' AND OLD.status<>'approved')) AND NEW.high_value_approved_by=NEW.approved_by AND NOT EXISTS(
       SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
       WHERE HEX(u.id)=HEX(NEW.high_value_approved_by) AND HEX(u.status)=HEX('active') AND (
         HEX(r.role)=HEX('super_admin') OR (

@@ -1956,7 +1956,7 @@
     },
     {
       "path": "deployment/babal/mariadb-single-super-admin-reviews.sql",
-      "sha256": "31bfde82ef8a5e314b83d4527d14d1c9c30e266fc8886028df7ddb0532562bd1",
+      "sha256": "cac7669fcbd3fa8f5ea52b8a239839c9ad1f5814f4f9b7e93a4474bdbed2e9fd",
       "usage": "owner-applied",
       "d1": {
         "path": "drizzle/0181_single_super_admin_reviews.sql",
