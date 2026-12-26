@@ -20,6 +20,27 @@ if (enabled) {
 }
 after(async () => {mysql.createPool = createPool; await connection?.end(); for (const pool of pools) await pool.end();});
 
+void test('MariaDB Help checks availability and extends a temporary pause when API credit runs out', {skip: !enabled}, async () => {
+  assert.ok(connection);
+  const { askSupportAi, supportAiStatus } = await import('../lib/support/ai-replies');
+  const database = env.DB as unknown as D1Database;
+  await connection.query("INSERT INTO users(id,email,display_name,created_at,updated_at) VALUES ('help-owner','help-owner@example.test','Fictional Help owner',1,1)");
+  await connection.query(`INSERT INTO business_setting_versions
+    (id,setting_key,version,value_json,status,change_control,effective_from,reason,created_by,created_at,last_request_id)
+    VALUES ('help-ai-1','support_ai_replies_enabled',1,'true','published','simple',1,'Fixture only','help-owner',1,'help-ai-request')`);
+  const config = { apiKey: 'fixture-only', model: 'fixture-model' };
+  const inputs = { database, config, request: new Request('https://shop.example.invalid/api/support/ai-replies'),
+    question: 'Where can I see delivery charges?' };
+  const limited = (code: string) => async () => Response.json({ error: { code } },
+    { status: 429, headers: { 'Retry-After': '2' } });
+  assert.equal(await supportAiStatus(database, config, 100), 'ready');
+  assert.deepEqual(await askSupportAi({ ...inputs, now: 100, fetcher: limited('rate_limit_exceeded') }), { status: 'limited' });
+  assert.equal(await supportAiStatus(database, config, 2099), 'limited');
+  assert.equal(await supportAiStatus(database, config, 2100), 'ready');
+  assert.deepEqual(await askSupportAi({ ...inputs, now: 2101, fetcher: limited('insufficient_quota') }), { status: 'limited' });
+  assert.equal(await supportAiStatus(database, config, 100000), 'limited');
+});
+
 void test('actual MariaDB adapter initializes protected auth, publishes historical draft fields and saves typed answers atomically', {skip: !enabled}, async () => {
   const db = env.DB as unknown as D1Database;
   assert.ok(connection);
