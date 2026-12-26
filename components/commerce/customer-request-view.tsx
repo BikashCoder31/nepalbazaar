@@ -102,7 +102,7 @@ export function CustomerRequestView({ record, context, actorId, viewerScope, own
           <dl className="space-y-2.5 text-sm">
             <Detail label="Sent" value={shortAftercareDate(sent)}/>
             <Detail label="Reason" value={customerRequestReason(kind === 'return' ? record.row.reason : record.row.category)}/>
-            {returned ? <Detail label="You asked for" value={`${returned.requestedResolution === 'replacement' ? 'Replacement' : 'Refund'}${amount != null && amount > 0 ? ` · ${aftercareMoney(amount)}` : ''}`}/> : null}
+            {returned ? <Detail label="You asked for" value={`${returned.exchangeLabel ? 'Exchange · ' + returned.exchangeLabel + ' · NPR 0 delivery' : returned.requestedResolution === 'replacement' ? 'Replacement' : 'Refund'}${amount != null && amount > 0 ? ` · ${aftercareMoney(amount)}` : ''}`}/> : null}
             {refundDestination ? <Detail label="Verified refund account" value={refundDestination}/> : null}
           </dl>
           {returned ? <><OrderOfferDetails offer={returned.offerSnapshot}/><p className="text-sm leading-relaxed text-[#46536F]">{returned.eligibilityReasonEn}</p></> : null}

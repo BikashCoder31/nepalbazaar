@@ -20,6 +20,7 @@ import { requireDatabase } from '@/lib/db/d1';
 import { formatPaisaExact } from '@/lib/marketplace/money-display';
 import { getOperationsReturnDetail, type ReturnCaseDetail } from '@/lib/db/repositories/returns';
 import {readCareQueue} from '@/lib/admin/care-queue';
+import { purchasedCover } from '@/lib/returns/listing-photo';
 import { getProductMediaObject } from '@/lib/db/repositories/products';
 import { recordedReturnCourierExpenses } from '@/lib/returns/courier-expenses';
 import { listFormAnswersForSubjectPage } from '@/lib/db/repositories/form-answers';
@@ -35,13 +36,7 @@ async function listingPhoto(db: D1Database, item: ReturnCaseDetail, mayViewPriva
   const snapshot = item.offerSnapshot;
   let mediaId = snapshot?.mediaId;
   if (!mediaId && snapshot?.publicVersionId) {
-    const publication = await db.prepare(
-      `SELECT json_extract(public_json, '$.coverMediaId') AS mediaId
-       FROM product_publication_decisions
-       WHERE product_id=? AND version_id=? AND action IN ('approve_and_publish', 'publish_approved')
-       ORDER BY created_at DESC, id DESC LIMIT 1`,
-    ).bind(snapshot.productId, snapshot.publicVersionId).first<{ mediaId: string | null }>();
-    mediaId = publication?.mediaId;
+    mediaId = await purchasedCover(db, snapshot.productId, snapshot.publicVersionId);
   }
   const historical = Boolean(mediaId);
   if (!mediaId && !snapshot?.publicVersionId) {
@@ -126,7 +121,7 @@ export default async function AdminReturnCasePage({
         <Status value={item.status} />
       </div>
       <div className="space-y-1 rounded-xl bg-muted/50 px-4 py-3 text-sm">
-        <p className="font-semibold">The customer asked for {item.requestedResolution==='refund'?'a refund':item.requestedResolution==='replacement'?'a replacement':item.requestedResolution.replaceAll('_',' ')} · {item.quantity} {item.quantity===1?'item':'items'}</p>
+        <p className="font-semibold">The customer asked for {item.exchangeLabel ? 'an exchange for ' + item.exchangeLabel : item.requestedResolution==='refund'?'a refund':item.requestedResolution==='replacement'?'a replacement':item.requestedResolution.replaceAll('_',' ')} · {item.quantity} {item.quantity===1?'item':'items'}</p>
         {closed ? <p>This request is closed. You can still read the history.</p> :
           <nav aria-label="Return steps" className="flex flex-wrap items-center gap-x-5 font-semibold underline underline-offset-4">
             <a href="#return-decision" className="inline-flex min-h-11 items-center">{decisionDue ? "Review request" : "Check the next step"}</a>
@@ -169,6 +164,10 @@ export default async function AdminReturnCasePage({
             canApproveStandard={canReview}
             canManageParcels={canManageParcels}
             changeOfMind={item.reason==='change_of_mind'}
+            exchangeLabel={item.exchangeLabel}
+            exchangeNeedsResolution={Boolean(item.exchangeLabel && item.handling &&
+              (item.handling.state.handedAt || item.handling.state.receivedQuantity ||
+                item.handling.shipments.some(shipment=>shipment.state==='lost')))}
             handling={canReview && item.handling ? {
               inspected: item.handling.state.inspectedQuantity, waived: item.handling.state.waivedQuantity,
               restocked: item.handling.state.restockedQuantity,
@@ -223,7 +222,7 @@ export default async function AdminReturnCasePage({
             <dl className="mt-5 grid gap-5 text-sm sm:grid-cols-2 lg:grid-cols-3">
               <Detail label="Reason">{customerRequestReason(item.reason)}</Detail>
               <Detail label="Customer wants">
-                {item.requestedResolution.replaceAll('_',' ')}
+                {item.exchangeLabel ? 'Exchange · ' + item.exchangeLabel + ' · NPR 0 delivery' : item.requestedResolution.replaceAll('_',' ')}
               </Detail>
               <Detail label="Quantity">
                 {item.quantity} of {item.itemQuantity}
@@ -291,7 +290,7 @@ export default async function AdminReturnCasePage({
         <aside className="min-w-0 space-y-6">
           {item.handling && canManageParcels ? <details open={!decisionDue && !closed} className="min-w-0 rounded-xl border bg-card px-4 py-2">
             <summary className="min-h-11 cursor-pointer content-center font-semibold">{closed?'Items and replacements':'Record a return step'}</summary>
-            <ReturnHandlingActions workspace={item.handling} actorId={staff.id} superAdmin={staff.role==='super_admin'} currentInstructions={instructions}/>
+            <ReturnHandlingActions workspace={item.handling} actorId={staff.id} superAdmin={staff.role==='super_admin'} currentInstructions={instructions} exchangeLabel={item.exchangeLabel}/>
           </details> : null}
           {item.staffFollowup && canFollowUp ? <div id="return-update" className="scroll-mt-24">
             <AftercareFollowupActions sourceType="return_request" source={item.staffFollowup} actorId={staff.id}/>

@@ -128,7 +128,7 @@ export async function SellerReturnDetail({ db, seller, id, query, embedded = fal
       <summary className="flex min-h-11 cursor-pointer items-center font-semibold">Case details and evidence</summary>
       <div className="space-y-3 pb-4 text-sm">
         <OrderOfferDetails offer={item.offerSnapshot} />
-        <dl className="space-y-2"><div><dt className="font-semibold">Requested resolution</dt><dd>{item.requestedResolution}</dd></div>
+        <dl className="space-y-2"><div><dt className="font-semibold">Requested resolution</dt><dd>{item.exchangeLabel ? 'Exchange · ' + item.exchangeLabel + ' · NPR 0 delivery' : item.requestedResolution}</dd></div>
           <div><dt className="font-semibold">Eligibility</dt><dd className="capitalize">{item.eligibilityDecision.replaceAll('_', ' ')}</dd><dd>{item.eligibilityReasonEn}</dd></div>
         </dl>
         <ReturnPhysicalSummary value={item.physical} />

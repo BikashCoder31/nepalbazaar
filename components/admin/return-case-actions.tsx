@@ -37,6 +37,8 @@ type Props = {
   handling?: { inspected: number; waived: number; restocked: number; deliveredReference?: string | null; delivered: boolean } | null;
   canManageParcels?: boolean;
   changeOfMind?: boolean;
+  exchangeLabel?: string | null;
+  exchangeNeedsResolution?: boolean;
 };
 
 const variationQuestions = [
@@ -147,6 +149,7 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
   const decisionEffect = action==='request_changes' ? 'The customer will see your question. The return stays open.'
     : action==='reject' ? 'The customer will see your reason. This closes the request without a refund.'
     : outcome==='refund'? 'Saving records your refund decision. A Super Admin may need to approve it. No money is sent here.'
+    : outcome==='replacement' && props.exchangeLabel ? 'Approval sets aside ' + props.quantity + ' × ' + props.exchangeLabel + '. Staff then confirm the delivery date and send the exchange.'
     : outcome==='replacement'? 'The customer will see the decision. Staff still need to reserve and send the replacement.'
     : outcome==='return_to_origin'? 'Staff must record the return and check the item before closing this case.'
     : 'Choose an outcome and check who is responsible.';
@@ -291,7 +294,7 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
           </div>
         </div>
         <div className="grid gap-2">
-          {differentFromListing || normalVariation ? (
+          {differentFromListing || (normalVariation && !props.exchangeNeedsResolution) ? (
             <Button type="button" className="min-h-11 whitespace-normal bg-[#A8232E] text-center text-white hover:bg-[#8e1d28]"
               aria-controls={decisionFormId} disabled={pending || Boolean(failedAttemptKey)}
               onClick={() => openDecision(differentFromListing ? 'refund' : 'close')}>
@@ -327,10 +330,13 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
               className="min-h-11 min-w-0 w-full rounded-lg border bg-background px-3 text-sm"
             >
               <option value="request_changes">Ask the customer a question</option>
-              <option value="reject">Decline the request</option>
+              {!props.exchangeNeedsResolution && <option value="reject">Decline the request</option>}
               <option value="approve">Approve the return</option>
             </select>
           </Field>
+          {props.exchangeNeedsResolution && <p className="text-sm text-muted-foreground">
+            The customer handed over the original or the replacement was lost. Review the exchange or a refund with the customer.
+          </p>}
           {action === 'approve' ? (
             <>
               <Field label="Outcome">
