@@ -163,3 +163,19 @@ export async function readBankTransferQueue(db: D1Database, actorId: string, exa
   }));
   return { now, counts, orders, unmatched: unmatched.results };
 }
+
+// Only the keys and dates used by Today. Never project bank instructions into the menu.
+export async function readTransferJobs(db:D1Database,actorId:string) {
+  await staffReadGuard(db,actorId,financePermissions,BankTransferAccessError);
+  const {today,now}=await readQueueTime(db);
+  const result=await db.prepare(queueQuery(db)+`
+    SELECT q.id,q.orderNumber,q.lane,q.claimId,q.deadlineAt,o.created_at AS startedAt,
+      (SELECT MIN(e.id) FROM manual_payment_exceptions e WHERE e.order_id=q.id AND e.state<>'resolved'
+       AND e.kind NOT IN ('fulfillment_release','cod_remittance')) AS exceptionId
+    FROM queue q JOIN orders o ON o.id=q.id WHERE q.lane IN ('check','release','problems')
+    UNION ALL SELECT NULL,NULL,'problems',NULL,NULL,e.created_at,e.id ${unmatchedReceipts}`)
+    .bind(today,now).all<{id:string|null;orderNumber:string|null;lane:'check'|'release'|'problems';claimId:string|null;
+      deadlineAt:number|null;startedAt:number;exceptionId:string|null}>();
+  await staffReadGuard(db,actorId,financePermissions,BankTransferAccessError);
+  return result.results;
+}

@@ -291,11 +291,9 @@ export function AccountingWorkspaceView({
                         : 'Period flow'}
                       {m.status === 'needs_review' ? ' · Needs review' : ''}
                     </p>
-                    <p className="text-sm leading-6 text-muted-foreground">
-                      {m.explanation}
-                    </p>
-                    <details className="break-words text-xs text-muted-foreground">
-                      <summary className="cursor-pointer py-2 font-medium">Where this figure comes from</summary>
+                    <details open={m.status === 'needs_review' || m.amountPaisa === null || undefined} className="break-words text-sm text-muted-foreground">
+                      <summary className="min-h-12 cursor-pointer py-3 font-medium">Where this figure comes from</summary>
+                      <p className="mb-2 leading-6">{m.explanation}</p>
                       {m.sourceKinds.length
                         ? m.sourceKinds.map(kind => kind.replaceAll('_', ' ')).join(', ')
                         : 'Not connected'}

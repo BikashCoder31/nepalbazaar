@@ -9,6 +9,16 @@ import { validateAnswersForDefinition, validateFormDraft } from '../lib/forms/va
 
 const root = resolve(import.meta.dirname, '..');
 
+void test('contact codes and staff roles cannot record or request custom answers',()=>{
+  for(const id of ['account.contact-code','staff.role-change'] as const){
+    const form=FORM_REGISTRY[id];
+    assert.equal(form.capabilities.answerBehavior,'none');
+    assert.deepEqual(form.capabilities.customFieldTypes,[]);
+    assert.ok(form.baseFields.every(field=>field.capability==='protected'));
+    assert.equal(isFormCatalogEditable(form),false);
+  }
+});
+
 void test('complete rollout has no pending adapter or unidentified rendered form', async () => {
   assert.deepEqual(Object.values(FORM_REGISTRY).filter((definition) => definition.adapterId.startsWith('pending:')).map((definition) => definition.id), []);
   const sites = await collectFormSites(root);

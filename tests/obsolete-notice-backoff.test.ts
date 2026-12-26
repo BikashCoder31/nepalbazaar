@@ -9,10 +9,13 @@ function attempt(f:Awaited<ReturnType<typeof payoutTransferFixture>>,id:string,p
 
 void test('obsolete retry is cancelled during backoff while every possible or known provider handoff is retained',async()=>{
  const f=await payoutTransferFixture();try{
+ f.sqlite.exec("INSERT INTO users(id,email,display_name,status,created_at,updated_at) VALUES('fixture-review','help@local.hastabazaar.test','Fictional reviewer','active',1,1); INSERT INTO user_roles(user_id,role,assigned_at) VALUES('fixture-review','super_admin',1)");
  const packet=await preparePayoutTransfer(f.db,f.ctx('t29-backoff-packet'),{model:'registered',payoutId:f.payoutId,accountVersionId:f.accountVersionId,reason:'Prepare one original instruction to inspect only its fictional operational delivery states.'});
- const pending=notice(f,packet.id,'reviewer'),handoff=notice(f,packet.id,'payout-owner');
+ const pending=notice(f,packet.id,'reviewer'),handoff=notice(f,packet.id,'fixture-review');
+ assert.equal(notice(f,packet.id,'payout-owner'),undefined);
  await approvePayoutTransfer(f.db,f.ctx('t29-backoff-approved','0'),{packetId:packet.id,reason:'Approve this original exact packet without claiming a completed bank payment.'});
- const accepted=notice(f,packet.id,'reviewer'),captured=notice(f,packet.id,'payout-owner');
+ const accepted=notice(f,packet.id,'reviewer'),captured=notice(f,packet.id,'fixture-review');
+ assert.equal(notice(f,packet.id,'payout-owner'),undefined);
  await startPayoutTransfer(f.db,f.ctx('t29-backoff-started','1'),{packetId:packet.id,reason:'The newer processing outcome makes earlier queued preparation and approval messages obsolete.'});
  const now=Date.now();attempt(f,String(pending.id),'not_accepted',now);attempt(f,String(handoff.id),'handoff_started',now);attempt(f,String(accepted.id),'accepted',now);attempt(f,String(captured.id),'captured',now);
  assert.equal((await reconcileObsoleteOperationalNotice(f.db,String(pending.id),now)).cancelled,1);

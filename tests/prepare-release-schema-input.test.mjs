@@ -23,9 +23,10 @@ void test('legacy fixture discovery leaves owner-applied SQL available for expli
     import { pathToFileURL } from 'node:url';
     const manifest = JSON.parse(readFileSync('deployment/babal/release-manifest.json', 'utf8'));
     const ownerPaths = manifest.ownerAppliedMigrations.map(migration => migration.d1.path);
-    assert.equal(ownerPaths.length, 16);
+    assert.equal(ownerPaths.length, 17);
     const replacement = 'drizzle/0180_company_sale_replacement.sql';
-    assert.equal(ownerPaths.at(-1), replacement);
+    assert.equal(ownerPaths.at(-2), replacement);
+    assert.equal(ownerPaths.at(-1), 'drizzle/0181_single_super_admin_reviews.sql');
     const company = 'drizzle/0179_company_sale_permits.sql';
     assert.ok(ownerPaths.includes(company));
     const invoices = 'drizzle/0178_shop_invoices.sql';

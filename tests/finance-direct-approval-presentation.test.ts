@@ -20,5 +20,12 @@ void test('SuperAdmin payout request preparation offers direct approval and Admi
   const {PayoutRequestActions}=await import('../components/admin/payout-request-actions');
   const direct=renderToStaticMarkup(createElement(PayoutRequestActions,{id:'request',actorId:'admin',role:'super_admin'}));
   const pending=renderToStaticMarkup(createElement(PayoutRequestActions,{id:'request',actorId:'admin',role:'admin'}));
-  assert.match(direct,/Create approved payout/);assert.match(pending,/Prepare for Super Admin approval/);
+  assert.match(direct,/Create approved payout/);assert.match(pending,/Prepare for approval/);
+  assert.doesNotMatch(pending,/Create approved payout|Super Admin approval/);
+  const forAmount=(role:'admin'|'super_admin')=>renderToStaticMarkup(createElement(PayoutRequestActions,{
+    id:'request',actorId:'reviewer',role,approvalAmount:'NPR 500',
+  }));
+  assert.match(forAmount('super_admin'),/Approve available balance/);
+  assert.match(forAmount('admin'),/Prepare payout/);
+  assert.doesNotMatch(forAmount('admin'),/Approve available balance/);
 });

@@ -130,3 +130,5 @@ export default async function FormCatalogPage() {
     <Link href="/admin/form-submissions" className="section-link inline-flex min-h-11 w-fit items-center text-sm">Sign-in and identity request history</Link>
   </div>;
 }
+
+export const metadata = { title: 'Forms · Admin' };

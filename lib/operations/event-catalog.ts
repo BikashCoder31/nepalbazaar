@@ -3,6 +3,7 @@ import { isCourierNoticeTemplate, readCourierEmailNoticeSource } from './courier
 import { pairedMessageChannels, referralWalletMessage } from './message-event-catalog';
 import { checklistRequestTemplate, documentExpiryTemplate } from '../sellers/shop-checklist-evidence';
 import { isCurrentOrderAccountMessage, orderMessageStatus } from './order-message-statements';
+import { managedNoticeReadiness } from './managed-notice-readiness';
 /** Source adapters keep their own transaction guards; this catalogue owns shared
  * channel identity and current-version suppression for implemented families. */
 export const operationalNotificationChannels = pairedMessageChannels;
@@ -112,7 +113,7 @@ export async function isCurrentOperationalNotice(db: D1Database, notice: {
     if(notice.relatedType!=='managed_live_activation'||!['seller','staff'].includes(notice.audience))return false;
     const source=await db.prepare('SELECT seller_id sellerId FROM managed_live_activation_decisions WHERE id=?').bind(notice.relatedId).first<{sellerId:string}>();if(!source)return false;
     if(notice.audience==='staff'){try{await(await import('../managed-commerce/live-activation-support')).managedLiveAuthority(db,notice.userId,source.sellerId);}catch(error){if(error instanceof Error&&'status' in error&&error.status===403)return false;throw error;}}
-    const current=await(await import('../managed-commerce/live-readiness')).readManagedLiveEligibility(db,source.sellerId,now);if(!current.enabled||current.decision?.id!==notice.relatedId)return false;
+    const current=await(await managedNoticeReadiness()).readManagedLiveEligibility(db,source.sellerId,now);if(!current.enabled||current.decision?.id!==notice.relatedId)return false;
   }
   if(notice.template==='business.seller.recovery.claim'&&notice.audience==='staff'&&!await db.prepare(`SELECT 1 FROM seller_recovery_repayment_claims q JOIN seller_recovery_cases c ON c.id=q.case_id JOIN seller_profiles s ON s.id=c.seller_id WHERE q.id=? AND q.submitted_by<>? AND s.user_id<>?
     AND NOT EXISTS(SELECT 1 FROM refunds r JOIN orders original_order ON original_order.id=r.order_id WHERE r.id=c.refund_id AND original_order.customer_id=?)`).bind(notice.relatedId,notice.userId,notice.userId,notice.userId).first())return false;

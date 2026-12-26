@@ -1,3 +1,4 @@
+import {promiseIssues} from './product-promises';
 import {isGregorianDate} from '@/lib/dates/nepal-calendar';
 import {giftOccasionIssue} from './gift-occasion-policy';
 
@@ -8,7 +9,7 @@ const definitions=[
  ['materials','Materials and origin',[['materials','Materials'],['countryOfOrigin','Country of origin'],['originStory','Product or craft story']]],
  ['specifications','Specifications and compatibility',[['specifications','Distinguishing specifications'],['dimensions','Dimensions with units'],['colour','Colour'],['variations','Other descriptive options'],['compatibility','Compatibility'],['power','Power, plug or battery information'],['activeDevice','Is this an active electronic device?']]],
  ['care','Care and safe use',[['careInstructions','Care instructions'],['safetyInformation','Safe-use information']]],
- ['warranty','Warranty and aftercare',[['warrantyOffered','Is a warranty offered?'],['warrantyProvider','Who provides the warranty?'],['warrantyDuration','Warranty duration'],['warrantyTerms','How to claim the warranty'],['returnEligible','Seller-stated return eligibility'],['returnConditions','Additional return information']]],
+ ['warranty','Warranty and aftercare',[['warrantyOffered','Is a warranty offered?'],['warrantyProvider','Who provides the warranty?'],['warrantyDuration','Warranty duration'],['warrantyCoverage','What the warranty covers'],['warrantyTerms','How to claim the warranty'],['guaranteeOffered','Is a guarantee offered?'],['guaranteeDuration','Guarantee duration'],['guaranteePromise','What the seller promises'],['exchangeEligible','Allow exchanges?'],['exchangeColours','Eligible colours'],['exchangeSizes','Eligible sizes'],['returnEligible','Seller-stated return eligibility'],['returnConditions','Additional return information']]],
  ['preparation','Preparation and applicable dates',[['madeToOrder','Made to order'],['preparationDays','Preparation days'],['packageSize','Package size'],['manufacturedAt','Manufacture date'],['expiresAt','Expiry date']]],
  ['presentation','Photos and discovery',[['coverImage','Product photos'],['occasionIds','Gift occasions']]],
  ['offer','Price and draft availability',[['price','Selling price (NPR)'],['compareAtPrice','Original price (NPR)'],['inventoryQuantity','Draft available quantity']]],
@@ -50,8 +51,7 @@ export function evaluateCategoryReadiness(model:CategoryDetailModel,answers:Prod
  const price=detailText(answers,'price'),[rupees,decimal='']=price.split('.'),paisa=Number(rupees+decimal.padEnd(2,'0'));if(!/^\d+(?:\.\d{1,2})?$/.test(price)||!Number.isSafeInteger(paisa)||paisa<=0)add(publication,'price','Provide a valid positive price for the actual offer.',price?'invalid':'missing');
  const pack=detailText(answers,'packQuantity');if(!/^\d+$/.test(pack)||!Number.isSafeInteger(Number(pack))||Number(pack)<1)add(publication,'packQuantity','State the actual positive whole number of pieces in one sales unit.',pack?'invalid':'missing');
  if(productDateRange(answers).reversed)add(publication,'expiresAt',productDateOrderMessage,'invalid');
- const warranty=detailText(answers,'warrantyOffered');if(warranty&&!['yes','no'].includes(warranty))add(publication,'warrantyOffered','Use an explicit Yes or No when declaring a warranty.','invalid');
- if(warranty==='yes')for(const field of ['warrantyProvider','warrantyDuration','warrantyTerms'] as const)if(!detailText(answers,field))add(publication,field,'An offered warranty needs its actual provider, duration and claim terms.');
+ publication.push(...promiseIssues(answers));
  for(const [rules,rows]of [[model.contract?.publicationRules,publication],[model.contract?.orderingRules,ordering]] as const)for(const rule of rules??[]){
   if(rule.when){const condition=detailText(answers,rule.when.field);if(!condition){add(rows,rule.when.field,'Clarify this fact so the applicable category requirement can be assessed.');continue;}if(['fitDependent','activeDevice','warrantyOffered','madeToOrder'].includes(rule.when.field)&&!['yes','no'].includes(condition)){add(rows,rule.when.field,'Clarify this fact as Yes or No before deciding which requirement applies.','invalid');continue;}if(condition!==rule.when.equals)continue;}
   if(!detailText(answers,rule.field))add(rows,rule.field,rule.reason);

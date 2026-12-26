@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import {useCommercialScope,CommercialRecovery} from '@/components/admin/commercial-recovery';
 import {FinanceAccessNotice} from '@/components/admin/finance-access-notice';
@@ -395,11 +396,11 @@ function ReferralSettingsScope({actorId,campaign}:{actorId:string;campaign:Refer
             type="button"
             variant="workspace-outline"
             disabled={pending}
-            onClick={() => {
+            onClick={async () => {
               if (
-                !window.confirm(
+                !(await askBeforeChange(
                   'A prior referral change may already have succeeded. Check the offer first. Starting a new attempt may duplicate it. Continue?',
-                )
+                ))
               )
                 return;
               clearSessionAttempt(attemptKey);

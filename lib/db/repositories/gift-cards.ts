@@ -69,9 +69,8 @@ export async function issueGiftCard(
   const authority = await staffMutationGuard(
     db,
     o.actorId,
-    'admin.invite',
+    'job.offers',
     GiftCardAccessError,
-    'super_admin',
   );
   const prior = await db
     .prepare(
@@ -120,7 +119,7 @@ export async function issueGiftCard(
       ...await operationalBusinessNotificationStatements(db,{kind:'gift.issued',sourceId:id,eventId:id,actorId:o.actorId,now:o.now}),
     ]);
   } catch {
-    try{await staffMutationGuard(db,o.actorId,'admin.invite',GiftCardAccessError,'super_admin');}catch{throw new GiftCardAccessError('Current gift card access changed. Reopen the intended staff account.',false);}
+    try{await staffMutationGuard(db,o.actorId,'job.offers',GiftCardAccessError);}catch{throw new GiftCardAccessError('Current gift card access changed. Reopen the intended staff account.',false);}
     throw new GiftCardUnconfirmedError(
       'The gift card issuance outcome is unconfirmed. Check its saved result or retry the exact original request before starting another issuance.',
     );

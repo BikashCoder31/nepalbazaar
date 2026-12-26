@@ -267,6 +267,14 @@ void test('action case counts include only owned cases still awaiting seller res
       VALUES('waiting-admin',?,'damaged','Isolated admin review','under_investigation',?)`)
       .run(f.itemId, f.financialNow);
     const before = snapshot(f.sqlite);
+    const {getSellerComplaintDetail,listComplaintsForSeller}=await import('../lib/db/repositories/complaints');
+    const own=await getSellerComplaintDetail(readOnly(f.db),'owned-complaint-0',f.sellerId);
+    assert.equal(own?.orderNumber,'Not recorded');
+    assert.equal(await getSellerComplaintDetail(readOnly(f.db),'owned-complaint-0','other-shop'),null);
+    const visible=await listComplaintsForSeller(readOnly(f.db),f.sellerId);
+    assert.ok(visible.some(c=>c.id==='owned-complaint-0'));
+    assert.ok(!visible.some(c=>c.id==='other'));
+    assert.equal(visible.find(c=>c.id==='responded')?.sellerResponse,null);
     assert.deepEqual(
       await getSellerActionCaseCounts(readOnly(f.db), f.sellerId),
       { returns: 1, complaints: 16 },

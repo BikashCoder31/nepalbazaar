@@ -36,3 +36,5 @@ export default async function TransitionHistory({params,searchParams}:{params:Pr
     <section className="space-y-4"><h2 className="font-heading text-2xl">Saved form answers</h2>{answers.answers.map(answer=><AnswerDetails key={answer.id} answer={answer}/>)}{!answers.answers.length?<p>No saved form answers on this page.</p>:null}{answers.nextCursor?<Link className="section-link" href={link('answer',answers.nextCursor)}>Older form answers</Link>:null}</section>
   </main>;
 }
+
+export const metadata = { title: 'Shop registration change' };

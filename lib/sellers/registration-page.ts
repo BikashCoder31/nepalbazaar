@@ -14,7 +14,7 @@ async function isRetainedManagedIntake(db: D1Database, sellerId: string, userId:
     WHERE intake.seller_id=? AND intake.user_id=? AND intake.version=?
       AND transition.from_route='managed_maker' AND transition.to_route='registered_seller'
       AND transition.status='applied' AND transition.requested_by=intake.user_id
-      AND transition.reviewed_by<>transition.requested_by
+      AND transition.reviewed_by IS NOT NULL
       AND transition.effective_at<=transition.applied_at AND transition.applied_at BETWEEN intake.updated_at AND ?
       AND acceptance.simulation_label=? LIMIT 1`)
     .bind(sellerId, userId, version, now, SIMULATED_RECORD_LABEL).first());

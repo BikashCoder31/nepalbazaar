@@ -16,7 +16,7 @@ export default async function GiftCardsPage({ searchParams }: {
   searchParams?: Promise<{ giftId?: string; beforeAt?: string; beforeId?: string;
     historyAt?: string; historyId?: string }>;
 } = {}) {
-  const staff = await requireStaffPage('/admin/gift-cards', 'admin.invite');
+  const staff = await requireStaffPage('/admin/gift-cards', 'job.offers');
   const db = requireDatabase(env as unknown as { DB?: D1Database });
   const scope=await readGiftCardViewScope(db,staff.id,'staff');
   const cards = await listGiftCards(db);
@@ -112,3 +112,5 @@ export default async function GiftCardsPage({ searchParams }: {
     </div>
   );
 }
+
+export const metadata = { title: 'Gift cards · Admin' };

@@ -77,3 +77,5 @@ export default async function EmailCodePage({
     </AuthPanels>
   );
 }
+
+export const metadata = { title: 'Enter sign-in code' };

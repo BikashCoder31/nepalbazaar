@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { sellerTaskTimestamp } from '@/lib/seller/task-presentation';
 import { FormGuide } from '@/components/forms/form-guide';
 import { CompanySellingIdentity, ManagedMakerIdentityFields, ManagedMakerAgreementFields } from './managed-maker-identity-fields';
@@ -51,8 +52,8 @@ export function MakerApplicationProfileForm({ profile, managedTerms, editableAt 
     const timeout = window.setTimeout(() => setHasPendingAttempt(hasSessionAttempt(attemptKey)), 0);
     return () => window.clearTimeout(timeout);
   }, [attemptKey]);
-  function resetAttempt() {
-    if (!window.confirm('A previous maker profile save may already have succeeded. Check your application progress first. Starting a new attempt can create duplicate history. Start a new attempt anyway?')) return;
+  async function resetAttempt() {
+    if (!(await askBeforeChange('A previous maker profile save may already have succeeded. Check your application progress first. Starting a new attempt can create duplicate history. Start a new attempt anyway?'))) return;
     try { sessionStorage.removeItem(attemptKey); sessionStorage.removeItem(`${attemptKey}:expected-version`); }
     catch { setMessage('Browser session storage is unavailable. Please enable it before submitting.'); return; }
     setHasPendingAttempt(false);

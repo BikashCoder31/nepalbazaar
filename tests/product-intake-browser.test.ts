@@ -278,8 +278,34 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   assert.equal(await description.inputValue(),'');
   await description.fill('Contains one gift box with a printed card.');
   const returns=about.getByLabel('Return eligibility',{exact:true});
-  assert.deepEqual(await returns.locator('option:not(:disabled)').allTextContents(),['Returnable','Not returnable']);
+  assert.deepEqual(await returns.locator('option:not(:disabled)').allTextContents(),['Yes, returnable','No, not returnable']);
   await returns.selectOption('no');
+  const warrantyOffered=about.getByRole('combobox',{name:'Is a warranty offered?',exact:true});
+  const warrantyFields=['Who gives the warranty','Warranty length','What it covers','How to claim it'];
+  for(const name of warrantyFields)assert.equal(await about.getByRole('textbox',{name,exact:true}).count(),0);
+  await warrantyOffered.selectOption('yes');
+  const warrantyClaim=about.getByRole('textbox',{name:'How to claim it',exact:true});
+  for(const name of warrantyFields)assert.equal(await about.getByRole('textbox',{name,exact:true}).isVisible(),true);
+  assert.equal(await warrantyClaim.getAttribute('placeholder'),'e.g. Contact Hastabazaar support with your order number');
+  await warrantyClaim.fill('Include the order number when contacting Hastabazaar.');
+  await warrantyOffered.selectOption('no');
+  for(const name of warrantyFields)assert.equal(await about.getByRole('textbox',{name,exact:true}).count(),0);
+  await warrantyOffered.selectOption('yes');
+  assert.equal(await warrantyClaim.inputValue(),'Include the order number when contacting Hastabazaar.');
+  await warrantyClaim.fill('');
+  await warrantyOffered.selectOption('');
+  const guarantee=about.getByLabel('Is a guarantee offered?',{exact:true});
+  await guarantee.selectOption('yes');
+  await about.getByLabel('Guarantee length',{exact:true}).fill('30 days');
+  await about.getByLabel('What you promise',{exact:true}).fill('We replace a loose handle.');
+  await guarantee.selectOption('no');
+  assert.equal(await about.getByLabel('What you promise',{exact:true}).count(),0);
+  const exchange=about.getByLabel('Allow exchanges?',{exact:true});
+  await exchange.selectOption('yes');
+  await about.getByLabel('Eligible colours').selectOption('all');
+  await about.getByLabel('Eligible sizes').selectOption('all');
+  await exchange.selectOption('no');
+
   f.sqlite.exec(`INSERT INTO categories(id,slug,name_en,is_active,sort_order,created_at,updated_at) VALUES
    ('example-pottery','lt-pottery-clay','Pottery & clay',1,0,1,1),
    ('example-jewellery','lt-jewellery','Jewellery',1,0,1,1),
@@ -556,16 +582,7 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   }
   assert.equal(await productDetails.getByLabel('Add another detail',{exact:true}).count(),0);
   assert.match(await productDetails.getByRole('textbox',{name:'The story behind this product',exact:true}).getAttribute('placeholder')??'',/workshop/);
-  const warrantyOffered=productDetails.getByRole('combobox',{name:'Is a warranty offered?',exact:true});
-  const warrantyFields=['Who gives the warranty','Warranty length','How to claim it'];
-  for(const name of warrantyFields)assert.equal(await productDetails.getByRole('textbox',{name,exact:true}).count(),0);
-  await warrantyOffered.selectOption('yes');
-  const warrantyClaim=productDetails.getByRole('textbox',{name:'How to claim it',exact:true});
-  for(const name of warrantyFields)assert.equal(await productDetails.getByRole('textbox',{name,exact:true}).isVisible(),true);
-  assert.equal(await warrantyClaim.getAttribute('placeholder'),'e.g. Contact Hastabazaar support with your order number');
-  await warrantyClaim.fill('Include the order number when contacting Hastabazaar.');
-  await warrantyOffered.selectOption('no');
-  for(const name of warrantyFields)assert.equal(await productDetails.getByRole('textbox',{name,exact:true}).count(),0);
+  assert.equal(await productDetails.getByRole('combobox',{name:'Is a warranty offered?',exact:true}).count(),0);
   const productDates=productDetails.getByRole('region',{name:'Product dates',exact:true});
   assert.equal(await productDates.getByText('December 2027',{exact:true}).isVisible(),true);
   const madeOn=productDates.getByLabel('Made on',{exact:true});
@@ -591,10 +608,7 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   assert.equal(await useBefore.inputValue(),'2026-12-01');
   await useBefore.fill('2027-12-01');
   assert.equal(await productDates.getByText('December 2027',{exact:true}).count(),0);
-  await warrantyOffered.selectOption('yes');
-  assert.equal(await warrantyClaim.inputValue(),'Include the order number when contacting Hastabazaar.');
-  await warrantyClaim.fill('');
-  await warrantyOffered.selectOption('');
+
   await productDetails.getByLabel('Height (cm)',{exact:true}).fill('7.62');
   await productDetails.getByRole('button',{name:'Add capacity',exact:true}).click();
   await productDetails.getByLabel('Holds (ml)',{exact:true}).fill('150');

@@ -21,7 +21,7 @@ registerHooks({ resolve(specifier, context, nextResolve) {
   `);
   if (specifier === '@/lib/auth/staff') return stub(`
     export class StaffAuthorizationError extends Error{constructor(message,status){super(message);this.status=status;}}
-    export async function requireStaffApi(permission){if(permission!=='support.manage'||!globalThis.dispatchEvidenceFixture.staff)
+    export async function requireStaffApi(permission){if(permission!=='case.manage'||!globalThis.dispatchEvidenceFixture.staff)
       throw new StaffAuthorizationError('Evidence permission required',403);return {id:'owner',role:'super_admin'};}
   `);
   return nextResolve(specifier, context);

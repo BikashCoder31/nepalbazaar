@@ -1,3 +1,4 @@
+import {closePaidTestReturn} from './helpers/close-paid-test-return';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {carrierUnpaidFixture} from './helpers/carrier-unpaid-fixture';
@@ -21,6 +22,7 @@ for(const model of ['registered','managed','fixed'] as const)void test(`${model}
   assert.equal(await eligible(),originalPool,'The restored component cannot be silently used by another recovery case.');
   const statement=await getSellerRecoveryStatement(f.db,current.source.ownerId,f.caseId);
   assert.equal(statement.carrierUnpaidCoveredPaisa,amount);assert.equal(statement.reconciliation,false);assert.equal(JSON.stringify(statement).includes('FICTIONAL-PRIVATE-CARRIER'),false);
+  if(!('recordId'in f)&&!('context'in f))await closePaidTestReturn(f,'original-unpaid-payout');
   const accountVersionId='sources'in f?f.sources.accountVersionId:'payoutSources'in f?f.payoutSources.accountVersionId:f.accountVersionId;
   const funding=await getRefundFundingAvailability(f.db,accountVersionId);
   const fundingCtx=f.ctx('carrier-unpaid-payout-funds',String(funding.revision));

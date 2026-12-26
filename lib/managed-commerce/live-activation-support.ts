@@ -1,3 +1,4 @@
+import {activePayoutSuperAdminSql as activeSuperAdmin} from '../payments/payout-actor-scope';
 import {staffMutationGuard} from '../db/repositories/staff-mutation-guard';
 import {paymentGuard} from '../payments/manual-receipts';
 import {commandReceipt,type CommandContext} from '../workflows/contracts';
@@ -7,12 +8,12 @@ export const MANAGED_LIVE_MODEL='managed_sale_linked_percentage_v1' as const;
 export const liveDigest=async(value:unknown)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),byte=>byte.toString(16).padStart(2,'0')).join('');
 export function liveText(value:unknown,label:string,min=8,max=1500){if(typeof value!=='string'||value.trim().length<min||value.length>max||/[\p{Cc}<>]/u.test(value))throw new ManagedLiveError('Record the actual '+label+'.',400);return value.trim();}
 /** Code-owned SQL selectors only; the same retained-party rule fences lists and commands. */
-export function managedLivePartyPredicate(sellerExpression:'?'|'seller.id'='?'){return `EXISTS(SELECT 1 FROM seller_profiles s JOIN users u ON u.id=s.user_id WHERE s.id=${sellerExpression} AND s.user_id<>?) AND NOT EXISTS(SELECT 1 FROM managed_maker_application_details retained WHERE retained.seller_id=${sellerExpression} AND retained.agreement_accepted_by=?) AND NOT EXISTS(SELECT 1 FROM managed_live_clearances retained WHERE retained.seller_id=${sellerExpression} AND retained.owner_id=?) AND NOT EXISTS(SELECT 1 FROM managed_live_activation_decisions retained WHERE retained.seller_id=${sellerExpression} AND retained.owner_id=?)`;}
+export function managedLivePartyPredicate(sellerExpression:'?'|'seller.id'='?'){return `EXISTS(SELECT 1 FROM seller_profiles s JOIN users u ON u.id=s.user_id WHERE s.id=${sellerExpression} AND (s.user_id<>? OR ${activeSuperAdmin("s.user_id")})) AND NOT EXISTS(SELECT 1 FROM managed_maker_application_details retained WHERE retained.seller_id=${sellerExpression} AND retained.agreement_accepted_by=? AND NOT ${activeSuperAdmin("retained.agreement_accepted_by")}) AND NOT EXISTS(SELECT 1 FROM managed_live_clearances retained WHERE retained.seller_id=${sellerExpression} AND retained.owner_id=? AND NOT ${activeSuperAdmin("retained.owner_id")}) AND NOT EXISTS(SELECT 1 FROM managed_live_activation_decisions retained WHERE retained.seller_id=${sellerExpression} AND retained.owner_id=? AND NOT ${activeSuperAdmin("retained.owner_id")})`;}
 export async function managedLiveAuthority(db:D1Database,actorId:string,sellerId:string){
  const authority=await staffMutationGuard(db,actorId,'seller.application.review',ManagedLiveAuthorityError,'super_admin');
  const predicate=managedLivePartyPredicate();
  const values=[sellerId,actorId,sellerId,actorId,sellerId,actorId,sellerId,actorId];
- if(!await db.prepare('SELECT 1 WHERE '+predicate).bind(...values).first())throw new ManagedLiveError('An eligible Super Admin without a current or retained personal seller interest must review this live commercial action.',403);
+ if(!await db.prepare('SELECT 1 WHERE '+predicate).bind(...values).first())throw new ManagedLiveError('A Super Admin needs to check the shop and the saved owner details.',403);
  return [...authority.statements,...paymentGuard(db,predicate,values)];
 }
 export async function managedLiveCommand(db:D1Database,ctx:CommandContext,action:string,sellerId:string,payload:unknown){

@@ -121,8 +121,8 @@ void test('desk decisions call the original product, document and payout actions
             else await approve.click();
           }else{
             await page.getByLabel('Note to the seller').fill('Reviewed the exact cup details, cover, and offered item.');
-            page.once('dialog',dialog=>void dialog.accept());
             await page.getByRole('button',{name:'Reject…'}).click();
+            await page.getByRole('dialog').getByRole('button',{name:'Continue'}).click();
           }
         }
         await page.waitForSelector('body[data-recorded="true"]');

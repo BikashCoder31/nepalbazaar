@@ -3,7 +3,7 @@ import { financialNoticeStatements } from '../operations/financial-notices';
 import { responseScopeContains } from '../orders/response-sql';
 import type { CommandContext } from '../workflows/contracts';
 import { paymentGuard } from './manual-receipts';
-import { refundBankStaffEvidenceSql } from './refund-evidence';
+import { refundBankStaffEvidenceSql, refundUploaderRoleSql } from './refund-evidence';
 import {
   customerRefundDelayReasons,
   currentRefundDelayReasonSql,
@@ -110,7 +110,7 @@ export async function recordRefundBankSubmission(
   JOIN finance_evidence_intents i ON i.id=? AND i.scope_kind='obligation' AND i.scope_id=original.id
   JOIN finance_evidence_files f ON f.id=i.id
   JOIN users uploader ON uploader.id=i.uploaded_by AND uploader.status='active' AND ${refundBankStaffEvidenceSql(db, 'i', 'original.customer_id')}
-  JOIN user_roles uploader_role ON uploader_role.user_id=uploader.id AND uploader_role.role='super_admin'
+  JOIN user_roles uploader_role ON uploader_role.user_id=uploader.id AND ${refundUploaderRoleSql(db)}
   WHERE p.id=? AND p.obligation_id=? AND p.revision=? AND p.state=? AND original.state=p.state
    AND p.currency='NPR' AND p.amount_paisa=?
    AND ? BETWEEN p.started_at AND ${now} AND destination.status='verified'

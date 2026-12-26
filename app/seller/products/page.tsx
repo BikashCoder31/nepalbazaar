@@ -202,3 +202,5 @@ export default async function SellerProductsPage({
     </div>
   );
 }
+
+export const metadata = { title: 'Products · Seller Studio' };

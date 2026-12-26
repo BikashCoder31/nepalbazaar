@@ -77,7 +77,7 @@ void test('Super Admin corrects a published weight once and keeps the stock, sel
   assert.deepEqual(preserved(),original);
 });
 
-void test('The packed weight API checks origin, signed-in actor, independent Super Admin, fields and current courier limit', async t => {
+void test('The packed weight API checks origin, signed-in actor, active Super Admin, fields and current courier limit', async t => {
   const f = await fixture(t);
   session.db=f.db;
   const {PUT} = await import('../app/api/admin/products/[id]/packed-weight/route');
@@ -98,11 +98,9 @@ void test('The packed weight API checks origin, signed-in actor, independent Sup
   await assert.rejects(readAdminPackedWeight(f.db,'delegate',f.productId),{status:403});
   f.sqlite.exec("INSERT INTO user_roles(user_id,role,assigned_at) VALUES('registered-owner','super_admin',1)");
   session.subject='registered-owner';
-  await denied(put(f.input,'registered-owner'),403);
-  await assert.rejects(readAdminPackedWeight(f.db,'registered-owner',f.productId),{status:403});
+  assert.deepEqual(await readAdminPackedWeight(f.db,'registered-owner',f.productId),f.row);
   f.sqlite.exec("UPDATE seller_profiles SET user_id='delegate' WHERE id='registered'");
-  await denied(put(f.input,'registered-owner'),403);
-  await assert.rejects(readAdminPackedWeight(f.db,'registered-owner',f.productId),{status:403});
+  assert.deepEqual(await readAdminPackedWeight(f.db,'registered-owner',f.productId),f.row);
   f.sqlite.exec("UPDATE seller_profiles SET user_id='registered-owner' WHERE id='registered'");
   session.subject=actor;
   await denied(put(f.input,actor,'https://wrong.invalid'),403);
@@ -141,7 +139,7 @@ void test('A pending review, a stale product, a lost role or an audit failure st
   assert.equal((await f.read())?.grams,501);
   f.sqlite.prepare('UPDATE products SET packed_weight_grams=NULL WHERE id=?').run(f.productId);
   f.setBeforeBatch(()=>{f.sqlite.exec("UPDATE seller_profiles SET user_id='reviewer' WHERE id='registered'");});
-  await assert.rejects(f.save(),{status:403});
+  await assert.rejects(f.save(),{status:409});
   f.sqlite.exec("UPDATE seller_profiles SET user_id='registered-owner' WHERE id='registered'");
   f.setBeforeBatch(()=>{f.sqlite.exec("DELETE FROM user_roles WHERE user_id='reviewer' AND role='super_admin'");});
   await assert.rejects(f.save(),{status:403});

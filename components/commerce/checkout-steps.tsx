@@ -3,8 +3,9 @@ import type { ReactNode } from 'react';
 
 export type CheckoutStepNumber = 1 | 2 | 3 | 4;
 
-export function CheckoutStep({ number, title, active, complete, summary, onChange, children }: {
+export function CheckoutStep({ number, displayNumber = number, title, active, complete, summary, onChange, children }: {
   number: CheckoutStepNumber;
+  displayNumber?: number;
   title: string;
   active: boolean;
   complete: boolean;
@@ -18,7 +19,7 @@ export function CheckoutStep({ number, title, active, complete, summary, onChang
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-3">
         <h2 className="flex min-w-0 items-center gap-3 text-lg font-semibold text-[#14213d]" id={id + '-title'} tabIndex={-1}>
           <span aria-hidden="true" className={`grid size-8 shrink-0 place-items-center rounded-full text-sm ${active ? 'bg-[#14213d] text-white' : complete ? 'bg-[#286649] text-white' : 'bg-[#ebe1cf] text-[#655848]'}`}>
-            {!active && complete ? <Check className="size-4" /> : number}
+            {!active && complete ? <Check className="size-4" /> : displayNumber}
           </span>
           {title}
           {complete && !active ? <span className="sr-only">Completed</span> : null}

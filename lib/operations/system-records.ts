@@ -44,8 +44,9 @@ export async function searchSystemRecords(db:D1Database,actorId:string,input:Sys
   const tasks=await listReviewTasks(db,actorId,undefined,{limit:1000,reference:input.reference,fromAt:from??undefined,beforeAt:to===null?undefined:to+86400000});
   for(const row of tasks){
    if(input.reference&&input.reference!==row.id||input.status&&input.status!==row.status||input.actor&&input.actor!==row.ownerId)continue;
-   const original=await reviewTaskReminderSource(db,row.id);if(!original||original.current.ownerId===actorId||original.current.conflictIds?.includes(actorId))continue;
+   const original=await reviewTaskReminderSource(db,row.id);if(!original)continue;
    let current;try{current=await staffMutationGuard(db,actorId,original.current.permission,FormHealthAccessError,original.current.reserved?'super_admin':undefined);}catch(error){if(!(error instanceof FormHealthAccessError))throw error;if(!original.current.alternativePermission)continue;try{current=await staffMutationGuard(db,actorId,original.current.alternativePermission,FormHealthAccessError);}catch(denied){if(denied instanceof FormHealthAccessError)continue;throw denied;}}
+   if(current.role!=='super_admin'&&(original.current.ownerId===actorId||original.current.conflictIds?.includes(actorId)))continue;
    sourceGuards.push(...current.statements,...paymentGuard(db,original.current.predicate,original.current.values));
    rows.push({reference:row.id,type:'review',record:row.sourceType,action:'review',status:row.status,environment:input.environment,releaseId:null,version:row.revision,category:null,createdAt:row.startedAt,actorId:row.ownerId,href:'/admin?reviewQ='+encodeURIComponent(row.sourceId)+'#seller-review-queue'});if(rows.length>=limit)break;
   }

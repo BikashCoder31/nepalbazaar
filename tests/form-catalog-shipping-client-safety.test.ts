@@ -181,14 +181,14 @@ for (const target of targets) {
       const button = form.getByRole('button', { name: target.submit, exact: true });
       assert.equal(await button.isDisabled(), true);
       const version = h.versions.get(target.id);
-      h.page.once('dialog', (dialog) => dialog.dismiss());
       await h.page.getByRole('button', { name: target.reset, exact: true }).click();
+      await h.page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click();
       assert.equal(await button.isDisabled(), true);
       assert.equal(h.versions.get(target.id), version);
       assert.equal(await h.page.evaluate((id: string) => Object.values(sessionStorage).includes(id), original), true);
       const pending = h.pauseRefresh();
-      h.page.once('dialog', (dialog) => dialog.accept());
       await h.page.getByRole('button', { name: target.reset, exact: true }).click();
+      await h.page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
       await pending;
       assert.equal(await button.isDisabled(), true, 'A pending real configuration fetch must keep submission frozen.');
       h.resumeRefresh();

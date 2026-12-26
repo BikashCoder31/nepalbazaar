@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import Link from 'next/link';
 import { useState,useEffect,useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -57,8 +58,8 @@ export function ManagedTermsAcceptance({ ownerId,sellerId, offer:currentOffer, f
     {!attempt&&!alreadyAccepted&&!recovery&&confirmedOffer!==currentOffer.id&&<p>Read the terms below. If you agree, tick the box and press “Accept these terms”.</p>}
     <details><summary className="min-h-11 cursor-pointer py-2 font-semibold underline">Read the full selling terms</summary><ul className="mt-3 list-disc space-y-3 pl-5">{offer.snapshot.terms.map(term => <li key={term}>{term}</li>)}</ul></details>
     {storageError?<p role="alert">{storageError}</p>:null}
-    {attempt||storageError?<button type="button" className="underline" disabled={busy} onClick={()=>{
-      if(!window.confirm('Check the saved agreement and answer history first. Clear this recorded attempt and start a new acceptance only if needed?'))return;
+    {attempt||storageError?<button type="button" className="underline" disabled={busy} onClick={async ()=>{
+      if(!(await askBeforeChange('Check the saved agreement and answer history first. Clear this recorded attempt and start a new acceptance only if needed?')))return;
       sessionStorage.removeItem(managedTermsAttemptKey(ownerId,sellerId,currentOffer.id));setAttempt(null);setStorageError('');setMessage('Recorded attempt cleared after your history review.');
     }}>Start again after checking history</button>:null}
     {attempt?<form onSubmit={event=>void submit(event)} className="space-y-3" data-form-id={formId}><p>We couldn’t confirm your last try. Try again with the same terms and answers.</p><Button type="submit" disabled={busy||!loaded||Boolean(storageError)}>Retry original acceptance</Button></form>:alreadyAccepted||confirmedOffer===currentOffer.id ? <div className="rounded-lg border p-4">

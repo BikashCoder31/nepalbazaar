@@ -99,7 +99,7 @@ for(const grouped of [true,false])void test(grouped?'first publication lets the 
  }
  const f=await productPublicationFixture('',Date.now()-10_000,true,matrix);let browser;try{
   globalThis.publicationBrowserDb=f.db;globalThis.publicationBrowserActor='registered-owner';const api=await import('../app/api/seller/product-availability/route'),view=await getProductPublicationReview(f.db,'reviewer',f.sent.caseId);await reviewProductPublication(f.db,{actorId:'reviewer',requestId:'browser-pack-publication',expectedRevision:String(view.revision),now:f.now+4},{caseId:f.sent.caseId,versionId:view.candidate.versionId,expectedCaseRevision:String(view.caseRevision),action:'approve_and_publish',reason:'Review both actual fictional cup packs with their distinct quantities and prices.',checks:{sameItem:true,accurateCover:true,eligibilityEvidence:[]}});
-  const bundle=await build({stdin:{sourcefile:'stock-browser.tsx',resolveDir:process.cwd(),loader:'tsx',contents:`import React from'react';import{createRoot}from'react-dom/client';import{ProductAvailabilityPanel}from'./components/products/product-availability-panel';createRoot(document.getElementById('root')).render(<main className="mx-auto max-w-4xl p-4"><ProductAvailabilityPanel productId="${view.productId}" scope="seller"/></main>);`},plugins:[publicationFramework],bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'}}),css=await postcss([tailwind()]).process((await readFile('app/globals.css','utf8')).replace("@import 'tailwindcss';","@import 'tailwindcss' source(none);\n@source '../components';\n@source '../app';\n@source '../hooks';\n@source '../lib';\n@source inline('mx-auto max-w-5xl max-w-4xl p-4 p-5');"),{from:'app/globals.css'}),runtime=await import(process.env.PLAYWRIGHT_MODULE??'playwright');browser=await runtime.chromium.launch({headless:true,executablePath:process.env.CHROME_PATH??'C:/Program Files/Google/Chrome/Application/chrome.exe'});const page=await browser.newPage({viewport:{width:390,height:844}}),errors:string[]=[],moves:Record<string,unknown>[]=[];let lost=true;
+  const bundle=await build({stdin:{sourcefile:'stock-browser.tsx',resolveDir:process.cwd(),loader:'tsx',contents:`import React from'react';import{createRoot}from'react-dom/client';import{ProductAvailabilityPanel}from'./components/products/product-availability-panel';createRoot(document.getElementById('root')).render(<main className="mx-auto max-w-4xl p-4"><ProductAvailabilityPanel productId="${view.productId}" scope="seller" standalone/></main>);`},plugins:[publicationFramework],bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'}}),css=await postcss([tailwind()]).process((await readFile('app/globals.css','utf8')).replace("@import 'tailwindcss';","@import 'tailwindcss' source(none);\n@source '../components';\n@source '../app';\n@source '../hooks';\n@source '../lib';\n@source inline('mx-auto max-w-5xl max-w-4xl p-4 p-5');"),{from:'app/globals.css'}),runtime=await import(process.env.PLAYWRIGHT_MODULE??'playwright');browser=await runtime.chromium.launch({headless:true,executablePath:process.env.CHROME_PATH??'C:/Program Files/Google/Chrome/Application/chrome.exe'});const page=await browser.newPage({viewport:{width:390,height:844}}),errors:string[]=[],moves:Record<string,unknown>[]=[];let lost=true;
   page.on('pageerror',(error:Error)=>errors.push(error.message));await page.route('**/*',async(route:Route)=>{const request=route.request(),url=new URL(request.url());try{
    if(url.hostname!=='localhost')throw new Error('Unexpected fixture destination: '+url.origin);if(url.pathname==='/stock')return route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><div id="root"></div><script src="/app.js"></script>'});if(url.pathname==='/app.js')return route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0].text});if(url.pathname==='/style.css')return route.fulfill({contentType:'text/css',body:css.css});if(await productOutcomeRoute(route))return;if(url.pathname!=='/api/seller/product-availability')throw new Error('Unintercepted fixture request: '+url.pathname);
    const payload=request.method()==='POST'?request.postDataJSON():null,native=new Request(request.url(),{method:request.method(),headers:{...request.headers(),origin:'http://localhost:3018'},...(payload?{body:request.postData()!}:{})}),response=payload?await api.POST(native):await api.GET(native);if(payload?.action==='confirm_starting_stock')moves.push(payload);if(payload?.action==='move_stock'){moves.push(payload);if(response.ok&&lost){lost=false;return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Fictional acknowledgement lost after the transfer committed.'})});}}return route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});
@@ -112,8 +112,30 @@ for(const grouped of [true,false])void test(grouped?'first publication lets the 
    await confirm.waitFor({timeout:6000});
    assert.deepEqual(await fields.evaluateAll((inputs:HTMLInputElement[])=>inputs.map(item=>Number(item.value))),savedCounts);
    assert.equal(await confirm.isEnabled(),false);
-   await page.getByText('Check one option at a time').click();
-   await page.getByText('Check all options together').click();
+   const single=page.getByText('Check one option at a time');
+   const all=page.getByText('Check all options together');
+   const warning=page.getByRole('dialog',{name:'Leave without saving?'});
+   for(const width of [390,820,1180,1366,1440]){
+    await page.setViewportSize({width,height:900});
+    await fields.first().fill('16');
+    await single.click();
+    await warning.waitFor({timeout:3000});
+    await page.keyboard.press('Escape');
+    assert.equal(await fields.first().inputValue(),'16');
+    await single.click();
+    await warning.getByRole('button',{name:'Leave without saving'}).click();
+    const count=page.getByLabel('How many can you sell now?');
+    await count.fill('21');
+    await all.click();
+    await warning.getByRole('button',{name:'Go back'}).click();
+    assert.equal(await count.inputValue(),'21');
+    await all.click();
+    await warning.getByRole('button',{name:'Leave without saving'}).click();
+    assert.equal(await fields.first().inputValue(),String(savedCounts[0]));
+    assert.equal(moves.length,0);
+   }
+   await single.click();
+   await all.click();
    await consent.check();
    await fields.nth(0).fill('1.5');
    assert.equal(await consent.isChecked(),false);

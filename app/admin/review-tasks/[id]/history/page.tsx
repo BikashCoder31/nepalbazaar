@@ -28,3 +28,5 @@ export default async function AssignmentHistoryPage({params,searchParams}:{param
   {history.length === 100 ? <p className="text-sm">Showing the first 100 changes.</p> : null}
  </div>;
 }
+
+export const metadata = { title: 'Task history · Admin' };

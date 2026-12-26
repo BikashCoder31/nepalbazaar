@@ -45,3 +45,5 @@ export default async function IncidentsPage({ searchParams }: {
     />}
   </section>;
 }
+
+export const metadata = { title: 'Website problems · Admin' };

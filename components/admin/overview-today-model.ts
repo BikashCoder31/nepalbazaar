@@ -2,7 +2,7 @@ import { isGregorianDate, nepalDayIso } from '@/lib/dates/nepal-calendar';
 import { reviewActivity, reviewDueAt, reviewHasAssignment, reviewTaskLabel, reviewTaskOpen, reviewTitle, type ReviewQueueTask } from '@/lib/admin/review-queue-view';
 import { reviewTaskHref } from '@/lib/admin/review-task-links';
 
-type TodaySection = 'Today' | 'Orders' | 'Care' | 'Sellers' | 'Catalog' | 'Money' | 'Settings';
+type TodaySection = 'Today' | 'Orders' | 'Care' | 'Sellers' | 'Catalog' | 'Money' | 'Growth' | 'Settings';
 export type TaskAssignment = { taskId: string; revision: number };
 export type TodayTask = {
   id: string;
@@ -21,6 +21,7 @@ export type TodayTask = {
   href: string;
   action: string;
   codConfirmationOrderId?: string;
+  helpRequestId?: string;
   reminder?: {sellerId:string; itemId:string; note:string; remind:boolean};
   photo?: string;
 };
@@ -31,13 +32,13 @@ export const todayShortDate = new Intl.DateTimeFormat('en-GB', {
 });
 
 export const todayViews = [
-  ['open', 'All open tasks', 'No open tasks', 'You have no tasks to follow up here.'],
+  ['open', 'All jobs', 'No open tasks', 'You have no tasks to follow up here.'],
   ['action', 'Needs action', 'All clear', 'Nothing needs a decision right now.'],
-  ['overdue','Overdue','No overdue tasks',''],
-  ['decision', 'Needs my decision', 'Nothing needs your decision', 'You can still check all open tasks.'],
-  ['mine', 'Mine', 'Nothing assigned to you', 'Open Unassigned and choose Assign to me to pick up a task.'],
-  ['unowned', 'Unassigned', 'No unassigned tasks needing action', ''],
-  ['waiting', 'Waiting', 'Nothing waiting on others', ''],
+  ['overdue','Late','No overdue tasks',''],
+  ['decision', 'Jobs I can take', 'Nothing needs your decision', 'You can still check all open tasks.'],
+  ['mine', 'Mine', 'Nothing assigned to you', 'Choose a job nobody has yet and select “I’ll do it”.'],
+  ['unowned', 'Nobody has it yet', 'No unassigned tasks needing action', ''],
+  ['waiting', 'Waiting for others', 'Nothing waiting on others', ''],
   ['done', 'Done today', 'No decisions recorded yet today', 'Finished tasks with a recorded outcome appear here until midnight, Nepal time.'],
 ] as const;
 export type TodayView = typeof todayViews[number][0];
@@ -48,7 +49,7 @@ export function readTodayFilters(params: Pick<URLSearchParams, 'get'>, defaultVi
   const view = todayViews.find(([key]) => key === params.get('todayView'))?.[0] ?? defaultView;
   const from = params.get('todayFrom') ?? '', to = params.get('todayTo') ?? '';
   const filters: TodayFilters = {
-    ...(params.get('todaySort')==='oldest'?{sort:'oldest'}:{}),
+    ...(['oldest','latest'].includes(params.get('todaySort')??'')?{sort:params.get('todaySort')!}:{}),
     section: params.get('todaySection') ?? '',
     type: params.get('todayType') ?? '',
     from: isGregorianDate(from) ? from : '',
@@ -73,6 +74,13 @@ export function todayQueue(tasks: readonly TodayTask[], actorId: string, now: nu
     const date = nepalDayIso(task.startedAt);
     return (!filters.from || date >= filters.from) && (!filters.to || date <= filters.to);
   }).sort((a, b) => filters.sort==='oldest'?ageOrder(a,b):(b.activity?.at??b.startedAt)-(a.activity?.at??a.startedAt)||a.id.localeCompare(b.id));
+  const today = nepalDayIso(now);
+  const priority = (task: TodayTask) => task.state !== 'action' ? 3 : todayTaskOverdue(task,now) ? 0 :
+    task.dueAt !== null && nepalDayIso(task.dueAt) === today ? 1 : 2;
+  if (!filters.sort) {
+    const priorities = new Map(matches.map(task => [task, priority(task)]));
+    matches.sort((a,b) => priorities.get(a)! - priorities.get(b)!);
+  }
   const action = matches.filter(task => task.state === 'action');
   return {
     open: matches.filter(task => task.state !== 'done'),
@@ -123,12 +131,21 @@ export function reviewTaskCanAssign(task: ReviewQueueTask) {
   return !('finance' in task) && reviewTaskOpen(task) && task.sourceType !== 'product_priority' && !task.assignmentLocked;
 }
 
+function stateForRefund(next:string) {
+  if (next.includes('provide refund')) return 'View request';
+  if (next.includes('verify original')) return 'Check bank';
+  if (next.includes('reconcile') || next.includes('returned')) return 'Check result';
+  if (next.includes('begin one')) return 'Pay refund';
+  return 'Check refund';
+}
+
 export function todayReviewTask(task: ReviewQueueTask, returnTo: string, ownerName: string | null, copy?: TodayTaskCopy): TodayTask {
   const [section, type, defaultAction] = presentation[task.sourceType];
   const title = reviewTitle(task);
   const pan = task.sourceType === 'seller_document' && !('finance' in task) && task.recordTitle === 'PAN document';
   const category = !('finance' in task) && task.categoryReviewPending;
-  const action = category ? 'Check category' : pan ? 'Review PAN' : defaultAction;
+  const refund = 'finance' in task && task.finance.sourceKind === 'return_refund';
+  const action = refund ? task.sourceType==='refund_source' ? 'Open refund' : stateForRefund(task.finance.nextActor) : category ? 'Check category' : pan ? 'Review PAN' : defaultAction;
   const state = copy?.waitingForSeller ? 'waiting' : task.status === 'awaiting_review' ? 'action' : reviewTaskOpen(task) ? 'waiting' : 'done';
   const product = !('finance' in task) && state === 'action' &&
     (task.sourceType === 'product_review' && ['submitted', 'under_review'].includes(task.sourceStatus) ||
@@ -139,7 +156,7 @@ export function todayReviewTask(task: ReviewQueueTask, returnTo: string, ownerNa
   const next = task.nextActor === 'You' ? 'Seller' : task.nextActor;
   return {
     id: task.id, section, type: copy?.type ?? (category ? 'Product review' : type),
-    title: copy?.title ?? (product && task.recordTitle ? 'Review product: ' + task.recordTitle
+    title: refund ? action+' · '+title.replace(/^.*?— /,'') : copy?.title ?? (product && task.recordTitle ? 'Review product: ' + task.recordTitle
       : 'finance' in task || !task.sellerName || !('recordTitle' in task)
         ? ('finance' in task ? title : reviewTaskLabel(task) + ' · ' + title)
         : title),

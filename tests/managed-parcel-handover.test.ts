@@ -1,3 +1,4 @@
+import {orderStory,orderAnswerLinks} from '../lib/admin/order-story';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { orderedLiveMakerFixture } from './helpers/ordered-live-maker-fixture';
@@ -83,6 +84,13 @@ void test('dispatch consumes a managed option once, even with retries and separa
     await operateParcel(f.db, f.collect);
     await operateParcel(f.db, f.collect);
     assert.deepEqual(await f.stock(), after);
+    const story=await orderStory(f.db,f.orderId,[],true);
+    for(const label of ['Booked a courier','Handed the parcel to the courier','Delivered the parcel','Recorded cash paid by the customer']) {
+      assert.equal(story.filter(event=>event.label===label).length,1,label);
+    }
+    assert.ok(story.every((event,index)=>!index||event.createdAt<=story[index-1].createdAt));
+    assert.deepEqual(await orderStory(f.db,'missing',[],true),[]);
+    assert.deepEqual(await orderAnswerLinks(f.db,'missing'),[]);
     const paid = await receipt();
     assert.equal(paid?.paymentStatus, 'paid');
     assert.equal((await f.customerParcel()).collectedPaisa, f.collect.amountPaisa);

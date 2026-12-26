@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import {ACTOR_INTENT_HEADER} from '@/lib/http/actor-intent';
 
 import { FormGuide } from '@/components/forms/form-guide';
@@ -262,8 +263,8 @@ function ScopedComplaintCaseActions({
       {retrying && <details open={catalog.status === 'stale'}>
         <summary className="min-h-11 cursor-pointer content-center text-sm font-medium">Need to change your reply?</summary>
         <p className="text-sm">Check the case history first. If your reply is there, you are done. To retry the same reply, use the send button above.</p>
-        <Button type="button" variant="outline" disabled={pending} onClick={() => {
-          if (!window.confirm('Did you check the case history? Sending a new reply could send the same message twice. Start again?')) return;
+        <Button type="button" variant="outline" disabled={pending} onClick={async () => {
+          if (!(await askBeforeChange('Did you check the case history? Sending a new reply could send the same message twice. Start again?'))) return;
           clearSessionAttempt(attempt);
           if (catalog.status === 'stale') catalog.refresh();
           setFailedAttemptKey(null);

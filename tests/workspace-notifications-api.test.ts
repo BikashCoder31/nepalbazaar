@@ -30,6 +30,29 @@ void test('actual notification endpoints enforce current recipient access withou
     const response = await get(); assert.equal(response.status, 200);
     const body = await response.json() as { unreadCount: number; items: { id: string }[] };
     assert.equal(body.unreadCount, 1); assert.deepEqual(body.items.map(item => item.id), ['own-notice']);
+    // Exercise the real panel with a single dropped read, a repeated failure,
+    // and an unrelated database error. Neither writes nor access checks retry.
+    for (const [failure, failures, status, attempts] of [
+      [Object.assign(new Error('Network connection lost.'), { retryable: true }), 1, 200, 2],
+      [new Error('driver', { cause: Object.assign(new Error(), { code: 'ECONNRESET' }) }), 2, 503, 2],
+      [new Error('private query details'), 1, 503, 1],
+    ] as const) {
+      let calls = 0;
+      globalThis.workspaceNoticeDb = new Proxy(f.db, { get(target, property) {
+        if (property === 'prepare') return (sql: string) => {
+          if (/FROM notification_messages n/i.test(sql) && ++calls <= failures) throw failure;
+          return target.prepare(sql);
+        };
+        return Reflect.get(target, property, target);
+      } });
+      const attempt = await get();
+      assert.equal(attempt.status, status);
+      assert.equal(calls, attempts);
+      const result = await attempt.json() as { items?: { id: string }[] };
+      assert.deepEqual(result.items?.map(item => item.id), status === 200 ? ['own-notice'] : undefined);
+      assert.doesNotMatch(JSON.stringify(result), /private query details/);
+    }
+    globalThis.workspaceNoticeDb = f.db;
     assert.equal((await read('own-notice', 'https://foreign.test')).status, 403);
     assert.equal((await read('private-staff')).status, 404);
     assert.equal((await read('own-notice')).status, 200);

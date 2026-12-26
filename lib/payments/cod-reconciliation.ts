@@ -12,14 +12,14 @@ export interface CodReconciliationInput{jobId:string;receiptId:string|null;expec
 function text(value:unknown,min:number,max:number){if(typeof value!=='string'||value.trim().length<min||value.length>max||/[\p{Cc}<>]/u.test(value))throw new ManualPaymentError('Record exact parcel, receipt, evidence and original cost terms.',400);return value.trim();}
 /** Links real company money to collection. Approved company carrier costs never become bank cash or a new seller fee. */
 export async function reconcileCodReceipt(db:D1Database,context:CommandContext,input:CodReconciliationInput){
- const authority=await staffMutationGuard(db,context.actorId,'payment.receipt.verify',CodAuthorityError,'super_admin'),cmd=await paymentCommand(db,context,'cod.reconciled',text(input.jobId,1,160),input,authority.statements);if(cmd.receipt.replayed)return cmd.receipt.result as {id:string;jobId:string};
+ const authority=await staffMutationGuard(db,context.actorId,'job.cash',CodAuthorityError),cmd=await paymentCommand(db,context,'cod.reconciled',text(input.jobId,1,160),input,authority.statements);if(cmd.receipt.replayed)return cmd.receipt.result as {id:string;jobId:string};
  const evidence=text(input.evidenceReference,8,120),reason=text(input.reason,10,1000);if(!Number.isSafeInteger(input.amountPaisa)||input.amountPaisa<0||!Array.isArray(input.deductions)||input.deductions.length>20||new Set(input.deductions.map(d=>d.courierCostId)).size!==input.deductions.length)throw new ManualPaymentError('Use exact cash and distinct evidenced cost allocations.',400);
  let deductions=0;for(const d of input.deductions){text(d.courierCostId,1,160);text(d.termsEvidence,8,500);if(!Number.isSafeInteger(d.amountPaisa)||d.amountPaisa<=0)throw new ManualPaymentError('Each deduction must be a positive exact amount.',400);deductions+=d.amountPaisa;}if(!Number.isSafeInteger(deductions+input.amountPaisa)||deductions+input.amountPaisa<=0)throw new ManualPaymentError('Record actual cash or an independently authorized documented deduction.',400);
- const parcel=await db.prepare("SELECT j.order_id AS orderId,p.version,p.method,p.rider_user_id AS riderId,o.customer_id AS customerId,s.user_id AS sellerOwner,o.payment_mode AS paymentMode,p.collected_paisa AS collected,p.remitted_paisa AS reported FROM shipping_parcels p JOIN shipping_jobs j ON j.id=p.shipping_job_id JOIN orders o ON o.id=j.order_id JOIN seller_profiles s ON s.id=j.seller_id WHERE p.shipping_job_id=?").bind(input.jobId).first<{orderId:string;version:number;method:string|null;riderId:string|null;customerId:string;sellerOwner:string;paymentMode:string;collected:number;reported:number}>();
+ const parcel=await db.prepare("SELECT j.order_id AS orderId,j.seller_id AS sellerId,p.version,p.method,p.rider_user_id AS riderId,o.customer_id AS customerId,s.user_id AS sellerOwner,o.payment_mode AS paymentMode,p.collected_paisa AS collected,p.remitted_paisa AS reported FROM shipping_parcels p JOIN shipping_jobs j ON j.id=p.shipping_job_id JOIN orders o ON o.id=j.order_id JOIN seller_profiles s ON s.id=j.seller_id WHERE p.shipping_job_id=?").bind(input.jobId).first<{orderId:string;sellerId:string;version:number;method:string|null;riderId:string|null;customerId:string|null;sellerOwner:string;paymentMode:string;collected:number;reported:number}>();
  if (!parcel || parcel.paymentMode !== 'cod' || context.expectedRevision !== String(parcel.version))
   throw new ManualPaymentError('Refresh the original COD parcel and its collection history.');
- if (parcel.customerId === context.actorId || parcel.sellerOwner === context.actorId)
-  throw new CodAuthorityError('An eligible Super Admin without a customer or seller interest must review this reconciliation.');
+ if (authority.role!=='super_admin' && (parcel.customerId === context.actorId || parcel.sellerOwner === context.actorId))
+  throw new CodAuthorityError('Ask a Super Admin to check cash for your own order or shop.');
  if (deductions && parcel.method !== 'courier')
   throw new ManualPaymentError('These deductions require an actual carrier cost and its authorized company allocation.');
  const record=input.cashRecordId?await db.prepare("SELECT id,status,amount_paisa AS amount,rider_user_id AS riderId FROM parcel_cash_records WHERE id=? AND shipping_job_id=? AND kind='remittance' AND status IN('pending','posted')").bind(input.cashRecordId,input.jobId).first<{id:string;status:string;amount:number;riderId:string|null}>():null;
@@ -29,6 +29,7 @@ export async function reconcileCodReceipt(db:D1Database,context:CommandContext,i
   throw new ManualPaymentError('A deduction-only disposition must not create a zero-value cash receipt.', 400);
  const riderId = record ? record.riderId : parcel.riderId;
  const actorIsRider = riderId === context.actorId;
+ if(actorIsRider&&authority.role!=='super_admin')throw new CodAuthorityError('Ask a Super Admin to check your own cash.');
  const clock = checkoutCommitClock(db);
  const id = crypto.randomUUID();
  const statements = [
@@ -36,8 +37,10 @@ export async function reconcileCodReceipt(db:D1Database,context:CommandContext,i
   ...paymentGuard(db, `EXISTS(SELECT 1 FROM shipping_parcels p JOIN shipping_jobs j ON j.id=p.shipping_job_id
     JOIN orders o ON o.id=j.order_id JOIN seller_profiles s ON s.id=j.seller_id
     WHERE p.shipping_job_id=? AND p.version=? AND COALESCE(HEX(p.rider_user_id),'')=COALESCE(HEX(?),'')
-      AND (o.customer_id IS NULL OR o.customer_id<>?) AND s.user_id<>? AND o.payment_mode='cod')`,
-   [input.jobId, parcel.version, parcel.riderId, context.actorId, context.actorId]),
+      AND j.order_id=? AND j.seller_id=? AND HEX(s.user_id)=HEX(?)
+      AND COALESCE(HEX(o.customer_id),'')=COALESCE(HEX(?),'')
+      AND (?=1 OR ((o.customer_id IS NULL OR o.customer_id<>?) AND s.user_id<>?)) AND o.payment_mode='cod')`,
+   [input.jobId, parcel.version, parcel.riderId, parcel.orderId, parcel.sellerId, parcel.sellerOwner, parcel.customerId, Number(authority.role==='super_admin'), context.actorId, context.actorId]),
   db.prepare('UPDATE shipping_parcels SET version=version+1,operation_request_id=? WHERE shipping_job_id=? AND version=?')
    .bind(context.requestId, input.jobId, parcel.version),
   ...paymentGuard(db, 'changes()=1'),
@@ -80,7 +83,7 @@ export async function reconcileCodReceipt(db:D1Database,context:CommandContext,i
  for(const d of input.deductions)statements.push(db.prepare(`INSERT INTO cod_approved_deductions(id,shipping_job_id,courier_cost_id,amount_paisa,approved_by,terms_evidence,party_allocation_json,created_at) VALUES(?,?,?,?,?,?,?,${clock})`).bind(crypto.randomUUID(),input.jobId,d.courierCostId,d.amountPaisa,context.actorId,d.termsEvidence,JSON.stringify({party:'company',courierCostId:d.courierCostId,termsEvidence:d.termsEvidence})));
  statements.push(...await preparePaymentException(db,{sourceKey:'cod:'+input.jobId,orderId:parcel.orderId,receiptId:input.receiptId,kind:'cod_remittance',reason:'Actual company cash and approved costs are recorded; the remaining collected amount still needs reconciliation.',ownerId:context.actorId,now:context.now,predicate:'EXISTS(SELECT 1 FROM cod_reconciliation_balances WHERE shipping_job_id=? AND remaining_paisa>0)',values:[input.jobId]}),db.prepare(`UPDATE manual_payment_exceptions SET state='resolved',revision=revision+1,last_event_id=?,updated_at=${clock} WHERE source_key=? AND state<>'resolved' AND EXISTS(SELECT 1 FROM cod_reconciliation_balances WHERE shipping_job_id=? AND remaining_paisa=0 AND correction_held=0)`).bind(id,'cod:'+input.jobId,input.jobId));
  if(input.receiptId)statements.push(db.prepare(`UPDATE manual_payment_exceptions SET state='resolved',revision=revision+1,last_event_id=?,updated_at=${clock} WHERE source_key=? AND state<>'resolved' AND EXISTS(SELECT 1 FROM company_money_receipts r WHERE r.id=? AND r.amount_minor-COALESCE((SELECT SUM(reversed.amount_minor) FROM company_receipt_reversals reversed WHERE reversed.receipt_id=r.id),0)=(COALESCE((SELECT SUM(${actualManualReceiptUseSql('u')}) FROM manual_receipt_uses u WHERE u.receipt_id=r.id AND u.state IN('allocated','returned')),0)+COALESCE((SELECT SUM(${actualRecoveryAllocationSql('recovery_use')}) FROM seller_recovery_allocations recovery_use WHERE recovery_use.receipt_id=r.id),0)))`).bind(id,'receipt:'+input.receiptId,input.receiptId));
- statements.push(db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,reason,next_json,created_at) VALUES(?,?,'cod.company_receipt.reconciled','shipping_job',?,?,?,${clock})`).bind(crypto.randomUUID(),context.actorId,input.jobId,reason,JSON.stringify({receiptId:input.receiptId,cashRecordId:cashId,cashPaisa:input.amountPaisa,approvedCompanyCostsPaisa:deductions,riderUserId:riderId,actorIsRider})));
+ statements.push(db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,reason,next_json,created_at) VALUES(?,?,'cod.company_receipt.reconciled','shipping_job',?,?,?,${clock})`).bind(crypto.randomUUID(),context.actorId,input.jobId,reason,JSON.stringify({ownOrder:parcel.customerId===context.actorId,ownShop:parcel.sellerOwner===context.actorId,receiptId:input.receiptId,cashRecordId:cashId,cashPaisa:input.amountPaisa,approvedCompanyCostsPaisa:deductions,riderUserId:riderId,actorIsRider})));
  statements.push(...buildEarningsAccrualStatements(db,{orderId:parcel.orderId,now:context.now}));
  return cmd.commit(statements,{id,jobId:input.jobId});
 }

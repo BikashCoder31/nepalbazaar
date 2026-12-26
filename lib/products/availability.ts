@@ -15,7 +15,7 @@ export interface ProductAvailabilityInput {productId:string;action:ProductAvaila
 class AvailabilityPermissionError extends OfferError {constructor(message:string){super(message,403);}}
 async function authority(db:D1Database,actorId:string,productId:string,staff:boolean){
  if(!staff)return offerAuthority(db,actorId,productId);
- const result=await staffMutationGuard(db,actorId,'product.review',AvailabilityPermissionError,'super_admin');
+ const result=await staffMutationGuard(db,actorId,'job.products',AvailabilityPermissionError);
  return [...result.statements,...await productStaffPartyGuards(db,actorId,productId)];
 }
 async function productSource(db:D1Database,productId:string){const row=await db.prepare('SELECT p.name_en AS name,p.seller_id AS sellerId,s.user_id AS ownerId FROM products p JOIN seller_profiles s ON s.id=p.seller_id WHERE p.id=?').bind(productId).first<{name:string;sellerId:string;ownerId:string}>();if(!row)throw new OfferError('This product is unavailable.',404);return row;}
@@ -53,8 +53,8 @@ async function stockOptions(db:D1Database,productId:string){
   return {...row,offer,optionLabel};
  });
 }
-export async function getProductAvailability(db:D1Database,actorId:string,productId:string,now:number=Date.now()){
- const product=await productSource(db,productId),owner=product.ownerId===actorId,readGuards=await authority(db,actorId,productId,!owner);
+export async function getProductAvailability(db:D1Database,actorId:string,productId:string,now:number=Date.now(),staffView=false){
+ const product=await productSource(db,productId),owner=!staffView&&product.ownerId===actorId,readGuards=await authority(db,actorId,productId,!owner);
  const [state,head,offers,readiness,visibility,allocations]=await Promise.all([productAvailabilityState(db,productId),publicationHead(db,productId),stockOptions(db,productId),getSellerReadiness(db,product.sellerId,now),readVisibility(db,productId,now),getProductStockAllocations(db,productId)]);
  // Give the owner a way to correct a first count while the new listing is in review.
  // Private candidates must never supply names or availability for a published version.

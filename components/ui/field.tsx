@@ -236,3 +236,19 @@ export {
   FieldContent,
   FieldTitle,
 };
+
+/** Direct children of a field-pair grid share label, control and feedback rows. */
+export function FieldLine({ id, label, help, error, children }: {
+  id: string; label: React.ReactNode; help?: React.ReactNode; error?: React.ReactNode;
+  children: (props: { id: string; 'aria-describedby'?: string; 'aria-invalid'?: true }) => React.ReactNode;
+}) {
+  const describedBy = [help && id+'-help', error && id+'-error'].filter(Boolean).join(' ');
+  return <div className="field-line">
+    <Label htmlFor={id}>{label}</Label>
+    {children({id, 'aria-describedby':describedBy || undefined, 'aria-invalid':error ? true : undefined})}
+    <div className="text-sm empty:hidden">
+      {help && <p id={id+'-help'} className="text-muted-foreground">{help}</p>}
+      {error && <p id={id+'-error'} role="alert" className="font-semibold text-destructive">{error}</p>}
+    </div>
+  </div>;
+}

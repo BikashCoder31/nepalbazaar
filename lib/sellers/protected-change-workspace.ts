@@ -15,7 +15,7 @@ async function protectedChangeWorkspaceSource(db:D1Database,caseId:string,actorI
     c.source_request_id AS sourceRequestId,c.source_document_id AS sourceDocumentId,c.replacement_document_id AS replacementDocumentId,c.original_bank_reference AS originalBankReference,
     c.requested_at AS requestedAt,c.updated_at AS updatedAt,c.reviewed_at AS reviewedAt,c.review_reason AS reviewReason,c.invalid_current AS invalidCurrent,c.active_permission_id AS permissionId,
     v.identity_revision AS identityRevision,v.bank_revision AS bankRevision,t.due_at AS dueAt,
-    CASE WHEN owner.status='active' AND owner.id<>s.user_id AND EXISTS(SELECT 1 FROM user_roles WHERE user_id=owner.id AND role='super_admin') THEN owner.display_name ELSE NULL END AS owner
+    CASE WHEN owner.status='active' AND EXISTS(SELECT 1 FROM user_roles WHERE user_id=owner.id AND role='super_admin') THEN owner.display_name ELSE NULL END AS owner
     FROM seller_protected_change_cases c JOIN seller_profiles s ON s.id=c.seller_id JOIN seller_protected_revisions v ON v.seller_id=s.id
     LEFT JOIN complete_version_legacy_transitions legacy ON legacy.case_id=c.id LEFT JOIN review_tasks t ON t.source_id=c.id AND t.source_type IN ('document_change','protected_change') AND (legacy.review_task_id IS NULL OR t.id=legacy.review_task_id) LEFT JOIN users owner ON owner.id=t.owner_id WHERE c.id=?`)
     .bind(caseId).first<{id:string;sellerId:string;kind:'bank'|'identity';classification:string;status:string;version:number;reason:string;scopeJson:string;proposedJson:string|null;

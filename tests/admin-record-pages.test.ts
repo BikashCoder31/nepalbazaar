@@ -192,7 +192,23 @@ void test('the recorded cash exception opens its own incoming queue and the manu
     assert.ok(JSON.stringify(panel.props.workspace).includes(f.orderId));
     state.subject='delegate';
     await assert.rejects(exception(record(String(id))),destination('/staff-access-denied'));
-    await assert.rejects(order(record(f.orderId)),destination('/staff-access-denied'));
+    const help = new URLSearchParams({job:'/admin/payments/orders/'+f.orderId,staff:'delegate'});
+    await assert.rejects(order(record(f.orderId)),destination('/staff-access-denied?'+help));
+    const assign=f.sqlite.prepare("UPDATE staff_permission_profiles SET permissions_json=?,version=version+1 WHERE user_id='delegate'");
+    assign.run('["job.cash"]');
+    const cash=await order(record(f.orderId));
+    assert.equal(cash.props.actorId,'delegate');
+    assert.equal(cash.props.canRelease,false);
+    assert.equal(cash.props.superAdmin,false);
+    assert.equal(cash.props.exact,true);
+    assert.ok(JSON.stringify(cash.props.workspace.orders).includes(f.orderId));
+    await assert.rejects(order(record('missing-payment')),destination('Not found'));
+    assign.run('["job.orders"]');
+    const release=await order(record(f.orderId));
+    assert.ok(release.props.review);
+    assert.equal(release.props.workspace,undefined);
+    assign.run('[]');
+    await assert.rejects(order(record(f.orderId)),destination('/staff-access-denied?'+help));
   } finally { releaseRecordFixture();f.dispose(); }
 });
 

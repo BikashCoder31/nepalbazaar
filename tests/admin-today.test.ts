@@ -15,7 +15,7 @@ function task(id: string, overrides: Partial<TodayTask> = {}): TodayTask {
   };
 }
 
-void test('Today sorts latest first and keeps overdue visible while claiming the oldest eligible unowned task', () => {
+void test('Today opens with late work, then today, then other work while claiming the oldest eligible unowned task', () => {
   const rows = [
     task('routine oldest', { startedAt: now - 300 }),
     task('overdue newest', { dueAt: now - 50 }),
@@ -25,8 +25,8 @@ void test('Today sorts latest first and keeps overdue visible while claiming the
     task('done', { state: 'done', assignment: null }),
   ];
   const queue = todayQueue(rows, 'staff', now, { section: '', type: '', from: '', to: '' });
-  assert.deepEqual(queue.open.map(row => row.id), ['assigned', 'overdue newest', 'waiting', 'overdue older', 'routine oldest']);
-  assert.deepEqual(queue.action.map(row => row.id), ['assigned', 'overdue newest', 'overdue older', 'routine oldest']);
+  assert.deepEqual(queue.open.map(row => row.id), ['overdue newest', 'overdue older', 'assigned', 'routine oldest', 'waiting']);
+  assert.deepEqual(queue.action.map(row => row.id), ['overdue newest', 'overdue older', 'assigned', 'routine oldest']);
   assert.deepEqual(queue.overdue.map(row=>row.id),['overdue newest','overdue older']);
   assert.deepEqual(queue.mine.map(row => row.id), ['assigned']);
   assert.deepEqual(queue.unowned.map(row => row.id), ['overdue newest', 'overdue older', 'routine oldest']);

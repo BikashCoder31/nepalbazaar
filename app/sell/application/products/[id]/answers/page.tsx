@@ -71,3 +71,5 @@ export default async function MakerDraftAnswerHistoryPage({ params, searchParams
     </section>
   </main>;
 }
+
+export const metadata = { title: 'Product answers' };

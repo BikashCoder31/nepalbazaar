@@ -1,3 +1,4 @@
+import {activePayoutSuperAdminSql as activeSuperAdmin} from '../payments/payout-actor-scope';
 import { applyPackedWeightCorrections, showCurrentPackedWeights } from './packed-weight-corrections';
 import {productReviewContext} from './review-context';
 import {reviewPriceReferences} from './review-price-references';
@@ -36,7 +37,8 @@ export async function getProductPublicationReview(db:D1Database,actorId:string,c
  const candidate=await candidateSource(db,caseId);if(!candidate)throw new OfferError('This case does not yet have a complete submitted product candidate.',404);
  let canReview=true,readGuards:D1PreparedStatement[]=[];
  try{readGuards=await offerAuthority(db,actorId,candidate.productId,true);}catch(error){if(!(error instanceof OfferError)||error.status!==403)throw error;canReview=false;}
- if(candidate.ownerId===actorId)throw new PublicationPermissionError('An independent permitted member of staff must decide this product.');
+ const ownReview=candidate.ownerId===actorId;
+ if(ownReview)await staffMutationGuard(db,actorId,'product.review',PublicationPermissionError,'super_admin');
  let canPublish=true;try{const publisher=await staffMutationGuard(db,actorId,'product.publish',PublicationPermissionError);if(!canReview)readGuards=publisher.statements;}catch(error){if(!(error instanceof PublicationPermissionError))throw error;canPublish=false;}
  if(!canReview&&!canPublish)throw new PublicationPermissionError('Current product review or publishing permission is required.');
  const head=(await publicationHead(db,candidate.productId))!,{removedMediaIds:privateRemovedUploads,...original}=JSON.parse(candidate.snapshotJson) as IntakeSnapshot;
@@ -59,19 +61,19 @@ export async function getProductPublicationReview(db:D1Database,actorId:string,c
  const priceReferences=await reviewPriceReferences(db,candidate.productId,candidate.sellerId,candidate.offerVersionId,snapshot.offers);
 
  if(canReview)await offerAuthority(db,actorId,candidate.productId,true);else await staffMutationGuard(db,actorId,'product.publish',PublicationPermissionError);
- const availability=await productAvailabilityState(db,candidate.productId);let canManageAvailability=false;try{await staffMutationGuard(db,actorId,'product.review',PublicationPermissionError,'super_admin');canManageAvailability=true;}catch(error){if(!(error instanceof PublicationPermissionError))throw error;}
+ const availability=await productAvailabilityState(db,candidate.productId);let canManageAvailability=false;try{await staffMutationGuard(db,actorId,'job.products',PublicationPermissionError);canManageAvailability=true;}catch(error){if(!(error instanceof PublicationPermissionError))throw error;}
  const operationalStock=canReview?await getProductStockAllocations(db,candidate.productId):[];
  const legacyStock=canReview&&!offer!.inventoryMapped?await db.prepare('SELECT sku,inventory_quantity AS available FROM products WHERE id=?').bind(candidate.productId).first<{sku:string;available:number}>():null;
  const priceHistory=canReview?await orderablePriceObservations(db,candidate.productId,candidate.sellerId):[];
  const approvedOmittedDiscountOfferIds=approval?(JSON.parse(approval.review) as RecordedPublicationReview).omittedDiscountOfferIds??[]:[];
  const presentation=await productReviewContext(db,candidate,snapshot,canReview,canManageAvailability);
  const result={presentation,priceHistory,legacyStock,inventoryMapped:Boolean(offer!.inventoryMapped),operationalStock,availability,canManageAvailability,actorId,productId:candidate.productId,sellerId:candidate.sellerId,draftId:candidate.draftId,uploads,currentUploads,priceReferences,categoryChanged:category.versionId!==candidate.categoryVersionId,revision:head.revision,caseRevision:candidate.caseRevision,caseState:candidate.caseState,pendingVersionId:head.pendingVersionId,currentVersionId:head.currentVersionId,canReview,canPublish,offerRevision:offer!.revision,candidate:{versionId:candidate.versionId,workspaceVersionId:candidate.workspaceVersionId,offerVersionId:candidate.offerVersionId,snapshot},current:currentValue,approvedDecisionId:head.approvedDecisionId===approval?.id?approval.id:null,approvedRecordId:approval?.id??null,approvedOmittedDiscountOfferIds,category};
- const originalSource='EXISTS(SELECT 1 FROM product_intake_cases c JOIN product_intake_drafts d ON d.id=c.draft_id JOIN seller_profiles s ON s.id=d.seller_id JOIN product_publication_candidates pc ON pc.case_id=c.id WHERE c.id=? AND c.revision=? AND c.version_id=? AND pc.id=? AND pc.product_id=? AND d.id=? AND d.owner_id=? AND d.owner_id<>? AND s.user_id<>?)',sourceValues=[candidate.caseId,candidate.caseRevision,candidate.workspaceVersionId,candidate.versionId,candidate.productId,candidate.draftId,candidate.ownerId,actorId,actorId];
+ const originalSource=`EXISTS(SELECT 1 FROM product_intake_cases c JOIN product_intake_drafts d ON d.id=c.draft_id JOIN seller_profiles s ON s.id=d.seller_id JOIN product_publication_candidates pc ON pc.case_id=c.id WHERE c.id=? AND c.revision=? AND c.version_id=? AND pc.id=? AND pc.product_id=? AND d.id=? AND d.owner_id=? AND ((d.owner_id<>? AND s.user_id<>?) OR ${activeSuperAdmin('?')}))`,sourceValues=[candidate.caseId,candidate.caseRevision,candidate.workspaceVersionId,candidate.versionId,candidate.productId,candidate.draftId,candidate.ownerId,actorId,actorId,actorId];
  try{await db.batch([...readGuards,...offerGuard(db,originalSource,sourceValues),...publicationHeadGuard(db,candidate.productId,head),...headGuard(db,candidate.productId,offer!)]);}
  catch(error){
   if(!productReadGuardConflict(error))throw new OfferError('Current Product review could not be confirmed. Keep your entries and retry.',503);
-  const current=await candidateSource(db,caseId);if(!current||current.ownerId===actorId)throw new PublicationPermissionError('The original Product source or current access changed.');
-  const owner=await db.prepare('SELECT s.user_id AS id FROM products p JOIN seller_profiles s ON s.id=p.seller_id WHERE p.id=?').bind(candidate.productId).first<{id:string}>();if(!owner||owner.id===actorId)throw new PublicationPermissionError('An independent permitted reviewer must open this Product source.');
+  const current=await candidateSource(db,caseId);if(!current||(current.ownerId===actorId&&!ownReview))throw new PublicationPermissionError('The original Product source or current access changed.');
+  const owner=await db.prepare('SELECT s.user_id AS id FROM products p JOIN seller_profiles s ON s.id=p.seller_id WHERE p.id=?').bind(candidate.productId).first<{id:string}>();if(!owner||(owner.id===actorId&&!ownReview))throw new PublicationPermissionError('An independent permitted reviewer must open this Product source.');
   if(canReview)await offerAuthority(db,actorId,candidate.productId,true);else await staffMutationGuard(db,actorId,'product.publish',PublicationPermissionError);
   throw new OfferError('The Product candidate or current source changed. Keep your entries and compare the recorded version.',409);
  }
@@ -91,7 +93,7 @@ function publicProductUpdate(db:D1Database,productId:string,publicValue:ProductP
  const d=publicValue.details,text=(key:keyof typeof d)=>detailText(d,key),preparation=text('preparationDays');
  if(preparation&&(!/^\d+$/.test(preparation)||!Number.isSafeInteger(Number(preparation))))throw new OfferError('State a whole actual preparation period or leave an unknown ordering fact unresolved.');
  const materialValues=Array.isArray(d.materials)?d.materials:text('materials')?[text('materials')]:[];
- const warranty=text('warrantyOffered')==='yes'?[text('warrantyProvider'),text('warrantyDuration'),text('warrantyTerms')].join('\n'):null;
+ const warranty=text('warrantyOffered')==='yes'?[text('warrantyProvider'),text('warrantyDuration'),text('warrantyCoverage'),text('warrantyTerms')].filter(Boolean).join('\n'):null;
  const originReference=snapshot.privateReview.originEvidenceReference?.trim()||null;
  const columns:Record<string,string|number|null>={category_id:publicValue.categoryId,name_en:text('nameEn'),name_ne:text('nameNe')||null,description_en:text('descriptionEn'),description_ne:text('descriptionNe')||null,price_paisa:publicValue.pricePaisa,compare_at_price_paisa:publicValue.compareAtPricePaisa,producer:text('producer'),country_of_origin:text('countryOfOrigin'),origin_evidence_reference:originReference,materials:text('materials'),materials_json:JSON.stringify(materialValues),origin_story:text('originStory')||null,dimensions:text('dimensions')||null,size:text('size')||null,colour:text('colour')||null,variations:text('variations')||null,specifications:text('specifications')||null,care_instructions:text('careInstructions')||null,safety_information:text('safetyInformation')||null,return_conditions:text('returnConditions')||null,return_eligible:text('returnEligible')==='no'?0:1,warranty,made_to_order:text('madeToOrder')==='yes'?1:0,preparation_days:preparation?Number(preparation):0,manufactured_at:dateValue(text('manufacturedAt')),expires_at:dateValue(text('expiresAt')),licence_reference:snapshot.privateReview.licenceReference?.trim()||null,status:'published',reviewed_by:ctx.actorId,review_note:null,review_request_id:ctx.requestId,updated_at:ctx.now};
  if(packedWeightGrams!==undefined)columns.packed_weight_grams=packedWeightGrams;
@@ -104,7 +106,7 @@ export async function reviewProductPublication(db:D1Database,ctx:CommandContext,
  const candidate=await candidateSource(db,input.caseId,input.versionId);if(!candidate)throw new OfferError('The exact submitted product candidate is unavailable.',404);
  const publishing=['approve_and_publish','publish_approved'].includes(input.action),approving=['approve_only','approve_and_publish','publish_approved'].includes(input.action);
  const authority=input.action==='publish_approved'?(await staffMutationGuard(db,ctx.actorId,'product.publish',PublicationPermissionError)).statements:await offerAuthority(db,ctx.actorId,candidate.productId,true);
- const independent="NOT EXISTS(SELECT 1 FROM products p JOIN seller_profiles s ON s.id=p.seller_id WHERE p.id=? AND s.user_id=?)";
+ const independent=`NOT EXISTS(SELECT 1 FROM products p JOIN seller_profiles s ON s.id=p.seller_id WHERE p.id=? AND s.user_id=? AND NOT ${activeSuperAdmin('s.user_id')})`;
  if(!await db.prepare(`SELECT 1 WHERE ${independent}`).bind(candidate.productId,ctx.actorId).first())throw new OfferError('An independent permitted reviewer must decide this product.',403);
  const publisher=input.action==='approve_and_publish'?(await staffMutationGuard(db,ctx.actorId,'product.publish',PublicationPermissionError)).statements:[];
  const discountAuthority=omit?(await staffMutationGuard(db,ctx.actorId,'product.review',PublicationPermissionError,'super_admin')).statements:[];

@@ -26,12 +26,22 @@ export async function PATCH(request: Request) {
       typeof body.productCategories !== 'string' || body.productCategories.length > 500 || !Number.isSafeInteger(body.version)) return reply({ error: 'Invalid product description.' }, 400);
     if (profile.version !== body.version) return reply({ error: 'Your dashboard details changed. Reload and review them before saving.' }, 409);
     const guard = crypto.randomUUID();
+    const now = Date.now();
+    const previous = {businessDescription: profile.businessDescription, productCategories: profile.productCategories};
+    const next = {businessDescription: body.businessDescription.trim(), productCategories: body.productCategories.trim()};
     await db.batch([
-      db.prepare(`UPDATE seller_participation_profiles SET version=version+1,updated_at=? WHERE seller_id=? AND version=?`).bind(Date.now(), profile.id, body.version),
+      db.prepare(`UPDATE seller_participation_profiles SET version=version+1,updated_at=?
+        WHERE seller_id=? AND version=? AND application_stage NOT IN ('rejected','suspended')`).bind(now, profile.id, body.version),
       db.prepare(`INSERT INTO operation_transaction_guards(id,valid) SELECT ?,CASE WHEN changes()=1 AND EXISTS(SELECT 1 FROM seller_profiles s JOIN users u ON u.id=s.user_id
-        WHERE s.id=? AND s.user_id=? AND s.status NOT IN ('rejected','suspended') AND u.status='active') THEN 1 ELSE 0 END`).bind(guard, profile.id, actor.userId),
+        WHERE s.id=? AND s.user_id=? AND s.status NOT IN ('rejected','suspended') AND u.status='active'
+        AND COALESCE(HEX(s.business_description),'')=COALESCE(HEX(?),'')
+        AND COALESCE(HEX(s.product_categories),'')=COALESCE(HEX(?),'')) THEN 1 ELSE 0 END`)
+        .bind(guard, profile.id, actor.userId, previous.businessDescription, previous.productCategories),
       db.prepare('UPDATE seller_profiles SET business_description=?,product_categories=?,updated_at=? WHERE id=? AND user_id=?')
-        .bind(body.businessDescription.trim(), body.productCategories.trim(), Date.now(), profile.id, actor.userId),
+        .bind(next.businessDescription, next.productCategories, now, profile.id, actor.userId),
+      db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,previous_json,next_json,request_id,created_at)
+        VALUES(?,?,'seller.application.description_updated','seller',?,?,?,?,?)`)
+        .bind(crypto.randomUUID(),actor.userId,profile.id,JSON.stringify(previous),JSON.stringify(next),guard,now),
       db.prepare('DELETE FROM operation_transaction_guards WHERE id=?').bind(guard),
     ]);
     return reply({ ok: true, version: profile.version + 1 });

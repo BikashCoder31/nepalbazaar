@@ -31,3 +31,5 @@ export default async function SellerProtectedChangePage({params}:{params:Promise
     <SellerDocumentHistory workspace={workspace.evidence}/>
   </div>;
 }
+
+export const metadata = { title: 'Requested changes · Seller Studio' };

@@ -21,6 +21,7 @@ export interface FixtureLocator {
 }
 export interface FixtureResponse {request(): FixtureRequest; status(): number; url(): string}
 export interface FixturePage extends Omit<FixtureLocator, 'evaluate'> {
+  setViewportSize(size:{width:number;height:number}):Promise<void>;
  route(pattern: string, handler: (route: FixtureRoute) => Promise<void>): Promise<void>;
  goto(url: string): Promise<unknown>; reload(): Promise<unknown>; close(): Promise<void>;
  addScriptTag(options: {content: string}): Promise<unknown>;

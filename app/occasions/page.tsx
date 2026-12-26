@@ -6,7 +6,7 @@ import { readDiscoveryOccasions } from '@/lib/catalog/taxonomy-discovery';
 import { requireDatabase } from '@/lib/db/d1';
 export const dynamic = 'force-dynamic';
 export const metadata = {
-  title: 'All gift occasions | Hastabazaar',
+  title: 'All gift occasions',
   alternates: { canonical: 'https://hastabazaar.com/occasions' },
 };
 export default async function OccasionsPage() {

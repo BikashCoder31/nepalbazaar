@@ -114,6 +114,22 @@ void test('the buyer sees the linked colour, actual photo, measurements and reac
     assert.match(await summary.innerText(), /Indigo.*Medium.*2.*1,600/);
   }
 
+  // A fresh visit must let the buyer ask for help without silently ordering a colour.
+  for (const width of [390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 840 });
+    await page.getByRole('button', { name: 'Clear choices' }).click();
+    for (const action of [add, buy]) {
+      assert.equal(await action.isEnabled(), true);
+      await action.click();
+      assert.equal(await colour.locator('button:focus').count(), 1);
+      assert.equal(await colour.locator('[aria-pressed=true]').count(), 0);
+      assert.equal(await size.locator('[aria-pressed=true]').count(), 0);
+      assert.deepEqual(errors, []);
+    }
+    await colour.getByRole('button', { name: 'Indigo' }).click();
+    assert.match(await summary.innerText(), /Indigo.*Medium/);
+  }
+
   // The product has a Brick Red photo for Small. With that photo withdrawn the only fallback is Indigo.
   set.offers.find(row => row.id === 'small')!.hasMatchedPhoto = false;
   await visit('?offer=large');

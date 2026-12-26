@@ -7,7 +7,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { ReactElement } from 'react';
 import type { AuthenticatedUser } from '../app/auth';
 
-async function renderDeniedPage(user: AuthenticatedUser | null) {
+type DeniedParams = { job?: string; staff?: string };
+
+async function renderDeniedPage(user: AuthenticatedUser | null, params: DeniedParams = {}) {
   const output = await build({
     entryPoints: ['app/staff-access-denied/page.tsx'], absWorkingDir: process.cwd(),
     bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external',
@@ -23,12 +25,12 @@ async function renderDeniedPage(user: AuthenticatedUser | null) {
       }));
     } }],
   });
-  const pageModule = { exports: {} as { default: () => Promise<ReactElement> } };
+  const pageModule = { exports: {} as { default: (props: { searchParams: Promise<DeniedParams> }) => Promise<ReactElement> } };
   runInNewContext(output.outputFiles[0].text, {
     require: createRequire(import.meta.url), module: pageModule, exports: pageModule.exports,
     deniedPageUser: user,
   });
-  return renderToStaticMarkup(await pageModule.exports.default());
+  return renderToStaticMarkup(await pageModule.exports.default({ searchParams: Promise.resolve(params) }));
 }
 
 void test('authenticated permission denial offers workspace recovery without claiming staff membership is missing', async () => {
@@ -43,6 +45,17 @@ void test('authenticated permission denial offers workspace recovery without cla
   assert.match(logoutForm, /target="_top"/);
   assert.match(html, /<button[^>]*type="submit"[^>]*>Use another account<\/button>/);
   assert.doesNotMatch(html, />Staff sign in<\/a>/);
+});
+
+void test('history and shop denials offer help without exposing a report or seller details', async () => {
+  const user = { userId: 'catalogue', displayName: 'Sample worker', email: 'catalogue@local.hastabazaar.test',
+    fullName: null, mailboxVerified: true };
+  for (const job of ['/admin/activity', '/admin/sellers/fictional-shop', '/admin/progress']) {
+    const html = await renderDeniedPage(user, { job, staff: 'catalogue' });
+    assert.match(html, /Staff access restricted/);
+    assert.equal(html.includes('Ask a Super Admin'), job !== '/admin/progress');
+    assert.doesNotMatch(html, /data-seller-record|fictional-shop|staff\.activity-filter|Completed steps recorded/);
+  }
 });
 
 void test('anonymous denial retains invitation verification and sign-in instead of authenticated recovery', async () => {

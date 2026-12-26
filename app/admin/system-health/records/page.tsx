@@ -93,3 +93,5 @@ export default async function RecordsPage({ searchParams }: {
     {canAudit && <Link className={`${link} section-link text-sm`} href={withAdminReturnTo('/admin/activity', currentHref)}>View staff activity</Link>}
   </section>;
 }
+
+export const metadata = { title: 'System checks · Admin' };

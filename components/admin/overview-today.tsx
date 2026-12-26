@@ -1,6 +1,8 @@
 'use client';
 
+import {StaffHelp} from './staff-help';
 import { SellerChecklistRequest } from './seller-checklist-request';
+import { WorkStatus } from '@/components/ui/work-progress';
 import { ActivityLine } from './activity-controls';
 import { ArrowRight, CalendarDays, ChevronDown, ChevronRight, CircleAlert, ClipboardList, Clock3, FileText, ListFilter, Package, Store, Undo2, UserRound, UserRoundPlus, Wallet } from 'lucide-react';
 import Link from 'next/link';
@@ -26,15 +28,15 @@ import { AdminOrderFulfillmentActions } from './order-fulfillment-actions';
 const todayDate = new Intl.DateTimeFormat('en-GB', {
   weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kathmandu',
 });
-const icons = { Today: ClipboardList, Orders: Package, Care: Undo2, Sellers: Store, Catalog: FileText, Money: Wallet, Settings: CircleAlert };
-const sectionLabels = { Today: 'Today', Orders: 'Orders & delivery', Care: 'Customer support', Sellers: 'Sellers', Catalog: 'Products & homepage', Money: 'Payments', Settings: 'Settings' };
+const icons = { Today: ClipboardList, Orders: Package, Care: Undo2, Sellers: Store, Catalog: FileText, Money: Wallet, Growth: FileText, Settings: CircleAlert };
+const sectionLabels = { Today: 'Today', Orders: 'Orders & delivery', Care: 'Customer support', Sellers: 'Sellers', Catalog: 'Products & homepage', Money: 'Payments', Growth: 'Offers & rewards', Settings: 'Settings' };
 const summaries = [
-  ['overdue', 'Overdue tasks', Clock3],
-  ['unowned', 'Unassigned tasks', UserRound],
-  ['open', 'All open tasks', ClipboardList],
+  ['overdue', 'Late', Clock3],
+  ['unowned', 'Nobody has it yet', UserRound],
+  ['open', 'All jobs', ClipboardList],
 ] as const;
 const countFormat = new Intl.NumberFormat('en-NP');
-const pageSize = 5;
+const pageSize = 10;
 const dateFields = { from: { label: 'Opened from' }, to: { label: 'Opened through' } };
 const filterKeys = { sort:'todaySort', section: 'todaySection', type: 'todayType', from: 'todayFrom', to: 'todayTo' } as const;
 
@@ -67,7 +69,7 @@ function TodayFilterPopover({ tasks, filters, view, onApply }: {
   const applied = Object.values(filters).filter(Boolean).length;
   return (
     <Popover open={open} onOpenChange={next => { if (next) { setDraft(filters); setNextView(view); } setOpen(next); }}>
-      <PopoverTrigger className="today-button min-h-11!" type="button">
+      <PopoverTrigger className="today-button min-h-12!" type="button">
         <ListFilter size={16} aria-hidden="true" /> Filters{applied ? ' (' + applied + ')' : ''}
       </PopoverTrigger>
       <PopoverContent align="end" className="today-filter-popover">
@@ -79,8 +81,8 @@ function TodayFilterPopover({ tasks, filters, view, onApply }: {
             </select>
           </label>
           <label>Sort by
-            <select value={draft.sort || 'latest'} onChange={event => setDraft({ ...draft, sort: event.target.value === 'oldest' ? 'oldest' : '' })}>
-              <option value="latest">Latest activity first</option><option value="oldest">Oldest waiting first</option>
+            <select value={draft.sort || ''} onChange={event => setDraft({ ...draft, sort: event.target.value })}>
+              <option value="">Late jobs first</option><option value="latest">Latest activity first</option><option value="oldest">Oldest waiting first</option>
             </select>
           </label>
           <div>
@@ -121,13 +123,14 @@ type TodayOverviewProps = {
   observedAt: number;
   returnTo: string;
   maintenance?: MaintenanceWindow | null;
+  jobSearch?: ReactNode;
   metrics: ReactNode;
   sidebar: ReactNode;
 };
 
-export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, firstName, observedAt, returnTo, metrics, sidebar, maintenance }: TodayOverviewProps) {
+export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, firstName, observedAt, returnTo, jobSearch, metrics, sidebar, maintenance }: TodayOverviewProps) {
   const router = useRouter();
-  const initialView = tasks.some(task => todayTaskOverdue(task, observedAt)) ? 'overdue' : 'open';
+  const initialView = 'open' as const;
   const [{ view, filters }, setView] = useState(() => readTodayFilters(new URL(returnTo, 'https://hastabazaar.invalid').searchParams, initialView));
   const [beforeMine, setBeforeMine] = useState<TodayView>(initialView);
   const [limit, setLimit] = useState(() => readTodayLimit(new URL(returnTo, 'https://hastabazaar.invalid').searchParams));
@@ -269,13 +272,16 @@ export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, f
   }
 
   return (
-    <div className="today-overview">
+    <div className="today-overview work-screen">
       <header className="today-heading">
         <AdminPageTitle><h1>{nepalGreeting(observedAt)}{firstName ? ', ' + firstName : ''}</h1></AdminPageTitle>
         <time className="today-date" dateTime={new Date(observedAt).toISOString()} title="Nepal time">
           <CalendarDays size={17} aria-hidden="true" /> {todayDate.format(observedAt)}
         </time>
       </header>
+      {jobSearch}
+      <p className="text-base text-[#465573]">{queue.action.length} {queue.action.length===1?'job needs':'jobs need'} attention.
+        {!filters.sort && queue.overdue.length ? ' Late jobs are first.' : ''}</p>
       {maintenance && maintenance.endsAt > observedAt ? <p className="today-queue-notice">
         {maintenance.startsAt > observedAt ? 'The shop will pause at ' + taskTime(maintenance.startsAt) : 'The shop is paused'}.
         {' '}It will reopen at {taskTime(maintenance.endsAt)} Nepal time.{' '}
@@ -294,26 +300,22 @@ export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, f
       <div className="today-grid">
         <section id="seller-review-queue" className="today-panel today-queue" aria-labelledby="today-tasks-heading">
           <div className="today-queue-header">
-            <h2 id="today-tasks-heading" aria-live="polite">{view === 'mine' ? 'My tasks' : view === 'overdue' ? 'Overdue tasks'
-              : view === 'unowned' ? 'Tasks nobody has picked up' : viewLabel[1]}</h2>
+            <h2 id="today-tasks-heading" aria-live="polite">{view === 'mine' ? 'My tasks' : view === 'overdue' ? 'Late'
+              : view === 'unowned' ? 'Nobody has it yet' : viewLabel[1]}</h2>
             <button type="button" className="today-link" onClick={() => update(view === 'mine' ? beforeMine : 'mine', filters)}>
               {view === 'mine' ? 'Back to list' : 'My tasks'} <ArrowRight size={15} aria-hidden="true" />
             </button>
             <TodayFilterPopover tasks={currentTasks} filters={filters} view={view} onApply={update} />
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-x-3 border-b px-5 py-2 text-sm">
-            <button type="button" className="today-link min-h-11" aria-pressed={view === 'decision'}
-              onClick={() => update(view === 'decision' ? 'open' : 'decision', filters)}>
-              {view === 'decision' ? 'All open tasks' : 'Needs my decision'} · {view === 'decision' ? queue.open.length : queue.decision.length}
+          {queue.waiting.length > 0 && <div className="border-b px-5">
+            <button type="button" className="today-link" onClick={() => update(view === 'waiting' ? 'open' : 'waiting', filters)}>
+              {view === 'waiting' ? 'All jobs' : 'Waiting for others'} · {view === 'waiting' ? queue.open.length : queue.waiting.length}
             </button>
-            <span className="max-w-prose text-[#465573]">{view === 'decision'
-              ? 'Your tasks and tasks you can pick up. Open a task to see what you can do.'
-              : 'Unassigned means nobody has picked this up. Overdue tasks can also be unassigned.'}</span>
-          </div>
+          </div>}
           {selectedRows.length ? <div className="today-selection">
             <strong>{countFormat.format(selectedRows.length)} selected</strong>
             <button type="button" className="today-button" disabled={busy || pending.length > 0}
-              onClick={() => startAssignment(selectedRows.map(task => task.id))}>Assign to me</button>
+              onClick={() => startAssignment(selectedRows.map(task => task.id))}>I’ll do it</button>
             <button type="button" className="today-button" onClick={() => setSelected([])}>Clear</button>
           </div> : null}
           {message && !assignmentOpen ? <div className="today-queue-notice">
@@ -335,8 +337,8 @@ export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, f
                 const href = withAdminReturnTo(task.href, todayReturnTo(returnTo, view, filters, anchor, limit));
                 const ownedByMe = task.ownerId === actorId;
                 const owner = ownedByMe ? 'Assigned to you' : task.ownerId ? task.ownerName ?? 'Assigned'
-                  : task.ownerKnown === false ? 'See record' : 'Nobody assigned yet';
-                return <li key={task.id} id={'today-task-' + task.id} className="today-task">
+                  : task.ownerKnown === false ? 'See record' : 'Nobody has it yet';
+                return <li key={task.id} id={'today-task-' + task.id} className="today-task" data-late={late}>
                   <span className="today-task-icon" title={sectionLabels[task.section] + ' · ' + task.type}>
                     <Icon size={25} aria-hidden="true" />
                     {task.photo ? <span key={task.photo} data-media-frame="cover" className={mediaFrameClass('cover', 'today-product-photo size-full aspect-square')}>
@@ -344,7 +346,6 @@ export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, f
                         className={mediaObjectClass('cover')} onError={event => { event.currentTarget.hidden = true; }} />
                     </span> : null}
                     <span className="sr-only">{sectionLabels[task.section]} · {task.type}</span>
-                    {task.reminder && <SellerChecklistRequest actorId={actorId} {...task.reminder} label="Remind seller" />}
                     {task.assignment && !task.ownerId ? <label className="today-check">
                       <input type="checkbox" aria-label={'Select ' + task.title} disabled={!canAssign}
                         className="size-[1.1rem] accent-[#14213D] disabled:opacity-40"
@@ -357,12 +358,14 @@ export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, f
                   </span>
                   <div className="today-task-copy">
                     <h3>{task.title}</h3>
+                    {task.state === 'waiting' && <WorkStatus state="waiting">Waiting for others</WorkStatus>}
                     <p className="today-task-context">
                       {task.context} · <span className="today-owner-pill">{owner}</span>
                     </p>
                     {task.state === 'action' && task.dueAt !== null ? <p className="today-deadline" data-overdue={late}>
+                      <WorkStatus state={late ? 'late' : 'current'}>{late ? taskDuration(observedAt - task.dueAt) + ' late' : 'Due soon'}</WorkStatus>{' '}
                       Due <time dateTime={new Date(task.dueAt).toISOString()} title="Nepal time">{taskTime(task.dueAt)}</time>
-                      {late && ' · ' + taskDuration(observedAt - task.dueAt) + ' overdue'}
+
                     </p> : null}
                     <div className="today-task-activity">
                       <ActivityLine actorId={task.codConfirmationOrderId ? undefined : actorId}
@@ -378,8 +381,9 @@ export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, f
                     </> : (
                       <Link className="today-open-task" href={href} data-review-open>{task.action} <ArrowRight size={15} aria-hidden="true" /></Link>
                     )}
+                    {task.helpRequestId && <StaffHelp actorId={actorId} job={{finish:task.helpRequestId}} />}
                     {task.reminder && <SellerChecklistRequest actorId={actorId} {...task.reminder} label="Remind seller" />}
-                    {task.assignment && !task.ownerId ? <button type="button" disabled={!canAssign} onClick={() => startAssignment([task.id])}>Assign to me</button> : null}
+                    {task.assignment && !task.ownerId ? <button type="button" disabled={!canAssign} onClick={() => startAssignment([task.id])}>I’ll do it</button> : null}
                   </div>
                 </li>;
               })}
@@ -397,7 +401,7 @@ export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, f
           {oldest && view !== 'mine' ? <div className="today-assign">
             <button type="button" className="today-button" disabled={busy || pending.length > 0}
               onClick={() => startAssignment([oldest.id], true)}>
-              <UserRoundPlus size={17} aria-hidden="true" /> Give me the oldest unassigned task
+              <UserRoundPlus size={17} aria-hidden="true" /> I’ll take the oldest job
             </button>
           </div> : null}
         </section>
@@ -414,7 +418,7 @@ export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, f
           }
         }}>
         <DialogContent className="today-assignment-dialog" showCloseButton={!busy}>
-          <DialogTitle>{draft?.oldest ? 'Assign the oldest available task to me' : 'Assign to me'}</DialogTitle>
+          <DialogTitle>{draft?.oldest ? 'Assign the oldest available task to me' : 'I’ll do it'}</DialogTitle>
           <DialogDescription>{draft?.targets.length === 1
             ? draft.targets[0].title
             : `Assign ${draft?.targets.length ?? 0} selected tasks to yourself.`}</DialogDescription>
@@ -428,7 +432,7 @@ export function TodayOverview({ tasks, partialSources, paymentChecks, actorId, f
             <button type="button" className="today-button" disabled={busy} onClick={closeAssignment}>{pending.length ? 'Return to tasks' : 'Cancel'}</button>
             <button type="button" className="today-button today-button-primary"
               disabled={busy || (!pending.length && reason.trim().length < 10)} onClick={() => void assign()}>
-              {busy ? 'Assigning…' : pending.length ? 'Retry the same assignment' : 'Assign to me'}
+              {busy ? 'Assigning…' : pending.length ? 'Retry the same assignment' : 'I’ll do it'}
             </button>
           </DialogFooter>
         </DialogContent>

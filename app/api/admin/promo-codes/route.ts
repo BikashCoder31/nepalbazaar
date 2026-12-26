@@ -53,9 +53,9 @@ export async function POST(request: Request) {
   if (!isTrustedMutationRequest(request))
     return json({ error: 'Cross-site requests are not allowed.' }, 403);
   try {
-    const actor = await requireStaffApi('commercial_policy.manage');
+    const actor = await requireStaffApi('job.offers');
     if(hasActorIntentMismatch(request,actor.id))throw new StaffAuthorizationError('The signed-in account changed. Refresh this commercial view before using its retained fields.',403);
-    if (actor.role !== 'super_admin') throw new IncentiveError('unauthorized');
+    if (actor.role !== 'super_admin'&&!actor.permissions?.includes('job.offers')) throw new IncentiveError('unauthorized');
     const body = await readBoundedJsonObject(request);
     const allowed = [
       'action',
@@ -130,9 +130,9 @@ export async function POST(request: Request) {
 }
 export async function GET(request: Request) {
   try {
-    const actor = await requireStaffApi('commercial_policy.manage');
+    const actor = await requireStaffApi('job.offers');
     if(hasActorIntentMismatch(request,actor.id))throw new StaffAuthorizationError('The signed-in account changed. Refresh this commercial view before using its retained fields.',403);
-    if (actor.role !== 'super_admin') throw new IncentiveError('unauthorized');
+    if (actor.role !== 'super_admin'&&!actor.permissions?.includes('job.offers')) throw new IncentiveError('unauthorized');
     const params = new URL(request.url).searchParams;
     if (
       [...params.keys()].some(

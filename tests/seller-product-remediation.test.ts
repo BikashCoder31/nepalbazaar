@@ -47,6 +47,7 @@ function form(requestId:string,review='review'){
 function request(body:FormData,method:'POST'|'PATCH'='PATCH'){return new Request('http://localhost/api/seller/products/product',{method,headers:{origin:'http://localhost'},body});}
 void test('seller PATCH saves intentional materials additions/removals/empty and retains omitted translations through reload',async()=>{
  const f=fixture();try{
+  f.sqlite.exec("INSERT INTO users(id,email,display_name,status,created_at,updated_at) VALUES('staff-notice','review@example.test','Reviewer','active',1,1); INSERT INTO user_roles(user_id,role,assigned_at) VALUES('staff-notice','super_admin',1)");
   const {PATCH}=await import('../app/api/seller/products/[id]/route');
   for(const [index,materials] of [['Cotton','Wood'],['Wood'],[]].entries()){
    const review=String(f.sqlite.prepare("SELECT review_request_id FROM products WHERE id='product'").get()?.review_request_id);
@@ -55,6 +56,9 @@ void test('seller PATCH saves intentional materials additions/removals/empty and
    const result=await PATCH(request(body),{params:Promise.resolve({id:'product'})});assert.equal(result.status,200,await result.text());
    const row=f.sqlite.prepare("SELECT materials,materials_json,name_ne,description_ne FROM products WHERE id='product'").get();
    assert.equal(row?.materials,materials.join(', '));assert.equal(row?.materials_json,JSON.stringify(materials));assert.equal(row?.name_ne,'Nepali name');assert.equal(row?.description_ne,'Nepali description');
+   const changes=f.sqlite.prepare("SELECT audience_role,subject_en,body_en FROM notification_messages WHERE template_key='business.product.submitted' AND channel='in_app' ORDER BY created_at DESC").all();
+   assert.equal(changes.filter(row=>row.audience_role==='seller' && row.subject_en==='We received your changes').length,index+1);
+   assert.ok(changes.some(row=>row.audience_role==='staff' && String(row.body_en).includes('materials')));
    const audits=f.sqlite.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='product.resubmitted'").get()?.n;
    assert.equal((await PATCH(request(body),{params:Promise.resolve({id:'product'})})).status,200);assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='product.resubmitted'").get()?.n,audits);
    globalThis.remediationSeller='outsider';assert.equal((await PATCH(request(body),{params:Promise.resolve({id:'product'})})).status,404);globalThis.remediationSeller='seller';

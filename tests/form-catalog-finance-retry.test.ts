@@ -161,14 +161,14 @@ void test('seven finance and staff forms retain opaque attempts across uncertain
         const preservedContext = await form.getByLabel('Finance context').inputValue();
         const readValues = () => form.evaluate((element: HTMLFormElement) => Array.from(element.querySelectorAll('input:not([name="formVersion"]),textarea,select')).map((field) => { const control = field as HTMLInputElement; return {name:control.name,id:control.id,value:control.value,checked:field instanceof HTMLInputElement ? field.checked : undefined}; }));
         const preservedValues = await readValues();
-        page.once('dialog', (dialog: {dismiss(): Promise<void>}) => void dialog.dismiss());
         await page.getByRole('button', { name: 'Start a new attempt' }).evaluate((button: HTMLButtonElement) => button.click());
+        await page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click();
         assert.equal(await submitButton.isDisabled(), true, `${target.form}: cancelled stale reset stays frozen`);
         assert.equal(configReads, frozenConfigReads, `${target.form}: cancelled reset does not refresh`);
         assert.equal(await page.evaluate((id: string) => Object.values(sessionStorage).includes(id), original), true, `${target.form}: cancelled reset keeps request`);
         assert.equal(bodies.length, frozenBodyCount);
-        page.once('dialog', (dialog: {accept(): Promise<void>}) => void dialog.accept());
         await page.getByRole('button', { name: 'Start a new attempt' }).evaluate((button: HTMLButtonElement) => button.click());
+        await page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
         await page.waitForFunction(({ formId, name }: { formId: string; name: string }) => {
           const refreshedForm = document.querySelector<HTMLFormElement>(`form[data-form-id="${formId}"]`);
           return Array.from(refreshedForm?.querySelectorAll('button') ?? [])

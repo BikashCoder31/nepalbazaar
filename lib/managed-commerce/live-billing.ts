@@ -154,7 +154,8 @@ export async function prepareLiveManagedInvoiceStatements(db:D1Database,input:{o
   const cleared=scope?JSON.parse(scope.issuerSnapshotJson) as ManagedLiveIssuer:null;
   const identity=scope&&cleared?{financialScopeId:scope.id,issuerModel:scope.issuerModel,issuerScopeDigest:scope.issuerScopeDigest,
     issuer:{...cleared,reference:scope.companyEntityReference,kind:'company',pan:cleared.taxRegistrationNumber}}
-   :{issuerModel:'registered_shop_v1',issuer:group.snapshot.issuer};
+   :{issuerModel:'registered_shop_v1',issuer:group.snapshot.issuer,
+      sellerAgreementNote:['PAN','VAT','BOTH'].includes(group.snapshot.issuer.taxMode)?'v1':undefined};
   const snapshot=JSON.stringify({...group.snapshot,commercialValuePaisa,...identity,taxDocument:false,recordKind:'live',orderId:input.orderId});
 
   for(const line of lines){
@@ -213,12 +214,13 @@ export async function issueLiveManagedInvoiceAdjustment(db:D1Database,ctx:Comman
  const authority=await staffMutationGuard(db,ctx.actorId,'refund.approve.standard',ManagedLiveFinancialError,'super_admin');
  const receipt=await commandReceipt(db,ctx,{action:'managed.live.invoice.adjustment',subjectType:'managed_invoice_group',subjectId:input.invoiceGroupId},input);
  const invoice=await db.prepare("SELECT g.id,g.order_id AS orderId,g.invoice_number AS invoiceNumber,g.snapshot_json AS snapshotJson,o.customer_id AS customerId FROM managed_invoice_groups g JOIN orders o ON o.id=g.order_id WHERE g.id=? AND g.record_kind='live'").bind(input.invoiceGroupId).first<{id:string;orderId:string;invoiceNumber:string;snapshotJson:string;customerId:string}>();
- if(!invoice||invoice.customerId===ctx.actorId)throw new ManagedLiveFinancialError('An independent operator must open the exact original actual invoice.');
+ if(!invoice)throw new ManagedLiveFinancialError('Open the original invoice to make a correction.');
  const originalScope=(JSON.parse(invoice.snapshotJson) as {financialScopeId:string}).financialScopeId;
  if(!originalScope)throw new ManagedLiveFinancialError('Only the issuing company can correct this invoice.');
  assertScopeEnvironment(db,originalScope);
  const independence=`NOT EXISTS(SELECT 1 FROM managed_invoice_groups original_invoice WHERE original_invoice.id=? AND ${liveInvoicePartySql('original_invoice','?','?')})`,independentValues=[invoice.id,originalScope,...Array.from({length:4},()=>ctx.actorId)];
- if(!await db.prepare('SELECT 1 WHERE '+independence).bind(...independentValues).first())throw new ManagedLiveFinancialError('An eligible operator without a current or retained invoice seller interest is required.',403);
+ const ownShop=!await db.prepare('SELECT 1 WHERE '+independence).bind(...independentValues).first();
+ if(authority.role!=='super_admin'&&(ownShop||invoice.customerId===ctx.actorId))throw new ManagedLiveFinancialError('Ask a Super Admin to correct an invoice for your shop or order.',403);
  if(receipt.replayed)return receipt.result as {id:string;invoiceGroupId:string};
  if(ctx.expectedRevision!==null)throw new ManagedLiveFinancialError('Use a fresh original invoice adjustment request.');
  text(input.reason,'original invoice adjustment reason',10,1000);
@@ -236,8 +238,8 @@ export async function issueLiveManagedInvoiceAdjustment(db:D1Database,ctx:Comman
  }else throw new ManagedLiveFinancialError('Choose an actual original refund or cancellation source.');
  if(!Number.isSafeInteger(fullValue)||!Number.isSafeInteger(amountPaisa)||amountPaisa<=0||amountPaisa+Number(previous?.amount??0)>fullValue)throw new ManagedLiveFinancialError('The original commercial value or completed refund credit needs reconciliation.');
  const id=crypto.randomUUID(),result={id,invoiceGroupId:invoice.id};
- const snapshot=JSON.stringify({originalInvoiceId:invoice.id,originalInvoiceNumber:invoice.invoiceNumber,sourceKind:input.sourceKind,sourceId:input.sourceId,amountPaisa,issuerModel:LIVE_MANAGED_INVOICE_MODEL,taxDocument:false,recordKind:'live'});
- await db.batch([...authority.statements,...paymentGuard(db,independence,independentValues),...paymentGuard(db,sourcePredicate,sourceBindings),
+ const snapshot=JSON.stringify({ownOrder:invoice.customerId===ctx.actorId,ownShop,originalInvoiceId:invoice.id,originalInvoiceNumber:invoice.invoiceNumber,sourceKind:input.sourceKind,sourceId:input.sourceId,amountPaisa,issuerModel:LIVE_MANAGED_INVOICE_MODEL,taxDocument:false,recordKind:'live'});
+ await db.batch([...authority.statements,...(authority.role==='super_admin'?[]:paymentGuard(db,independence,independentValues)),...paymentGuard(db,sourcePredicate,sourceBindings),
   ...paymentGuard(db,"EXISTS(SELECT 1 FROM managed_invoice_groups WHERE id=? AND snapshot_json=? AND record_kind='live') AND COALESCE((SELECT SUM(amount_paisa) FROM managed_invoice_adjustments WHERE invoice_group_id=? AND record_kind='live' AND kind='credit_note'),0)=?",[invoice.id,invoice.snapshotJson,invoice.id,Number(previous?.amount??0)]),
   db.prepare('UPDATE managed_live_invoice_series SET next_number=next_number+1,revision=revision+1 WHERE financial_scope_id=?').bind(original.financialScopeId),...paymentGuard(db,'changes()=1'),
   db.prepare(`INSERT INTO managed_invoice_adjustments(id,invoice_group_id,adjustment_number,kind,amount_paisa,reason_code,note,snapshot_json,simulation_label,request_id,created_by,issued_at,record_kind) SELECT ?,?,?||'-'||CAST(n.next_number-1 AS TEXT),'credit_note',?,?,?,?,NULL,?,?,?,'live' FROM managed_live_invoice_series n JOIN managed_live_financial_scopes f ON f.id=n.financial_scope_id WHERE f.id=?`).bind(id,invoice.id,'CN-'+invoice.invoiceNumber,amountPaisa,input.sourceKind,input.reason,snapshot,ctx.requestId,ctx.actorId,ctx.now,original.financialScopeId),

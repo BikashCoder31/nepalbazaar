@@ -7,7 +7,7 @@ import { getProductPublicationReview, reviewProductPublication } from '../lib/pr
 import { saveProductWorkspace, submitProductIntake } from '../lib/products/intake-workspace';
 import { productPublicationFixture } from './helpers/product-publication-fixture';
 import { companyStoreMakerFixture } from './helpers/company-store-maker-fixture';
-import { readAdminSidebarCounts } from '../components/admin/admin-review-data';
+import { readAdminJobs, readAdminSidebarCounts } from '../components/admin/admin-review-data';
 import { getAdminWorkSummary } from '../lib/db/repositories/admin-workspace';
 import {
   getAdminDashboardStats, getSellerRegistryCounts, listSellerApplicationsForReview,
@@ -22,7 +22,12 @@ void test('approval for activation leaves an opening job until the shop can sell
       const desk = await readSellerDesk(f.db, staff.id, f.now + 10);
       const applications = desk.items.filter(row => row.group === 'applications');
       assert.equal(applications.length, expected);
-      assert.equal((await readAdminSidebarCounts(f.db, staff)).sellers?.value, expected);
+      const {today} = await readAdminJobs(f.db,staff,'/admin',{});
+      const counts = await readAdminSidebarCounts(f.db,staff);
+      const open = today.rows.filter(job=>job.state!=='done');
+      assert.equal(counts.today?.value,open.length);
+      assert.equal(counts.sellers?.value,open.filter(job=>job.section==='Sellers').length);
+      assert.equal(open.filter(job=>job.type==='Applications'||job.type==='Open shop').length,expected);
       assert.equal((await getAdminWorkSummary(f.db, staff.role, undefined, staff.id)).sellers, expected);
       const stats = await getAdminDashboardStats(f.db);
       assert.equal(stats.submittedSellers + stats.sellersUnderReview, expected);
@@ -147,4 +152,23 @@ void test('registered seller re-uploads, product assistance and original payout 
     assert.ok(!after.items.some(row => row.sourceId==='replacement'));
     assert.equal(after.doneToday,desk.doneToday+1);
   } finally { f.dispose(); }
+});
+
+void test('only an active Super Admin can see their own prepared payment in the seller desk', async () => {
+  const f=await productPublicationFixture();
+  try {
+    const owner='registered-owner';
+    f.sqlite.prepare(`INSERT INTO payouts(id,seller_id,payout_number,status,amount_paisa,destination_reference,
+      prepared_by,scheduled_for,created_at,updated_at) VALUES('personal','registered','OWN','prepared',1000,'FIXTURE','delegate',?,?,?)`)
+      .run(f.now,f.now,f.now);
+    const role=f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,?,1)");
+    role.run(owner,'super_admin');
+    const read=()=>readSellerDesk(f.db,owner,f.now+100);
+    assert.equal((await read()).items.filter(row=>row.id==='payout_candidate:personal').length,1);
+    f.sqlite.prepare("UPDATE users SET status='disabled' WHERE id=?").run(owner);
+    await assert.rejects(read);
+    f.sqlite.prepare("UPDATE users SET status='active' WHERE id=?").run(owner);
+    f.sqlite.prepare("UPDATE user_roles SET role='admin' WHERE user_id=? AND role='super_admin'").run(owner);
+    await assert.rejects(read);
+  } finally {f.dispose();}
 });

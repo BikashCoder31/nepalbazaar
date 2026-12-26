@@ -1,3 +1,4 @@
+import {notifyStaffAccess} from '@/lib/email/staff-access';
 import {env} from 'cloudflare:workers';
 import {StaffAuthorizationError} from '@/lib/auth/staff';
 import {requireStaffIntentApi,requireExistingStaffIntentApi} from '@/lib/auth/staff-intent';
@@ -41,5 +42,9 @@ export async function POST(request:Request){let invoked=false;if(!isTrustedMutat
   if(input.primaryId==='')input.primaryId=null;
  invoked=true;
  const result=await executeTeamGovernance(db,{actorId:actor.id,authSubject:actor.authSubject,requestId,expectedRevision:expectedRevision as string|null,now:Date.now()},input as unknown as TeamCommand);
+ if(raw.action==='offboard_staff'){
+   const person=await db.prepare('SELECT email FROM users WHERE id=?').bind(raw.sourceId).first<{email:string}>();
+   if(person)await notifyStaffAccess(db,env,person.email,'removed from staff');
+ }
  return json({saved:true,result,reference:{actorId:actor.id,requestId,action:raw.action,sourceId:raw.sourceId},message:'The Team change was recorded. Original business decisions and deadlines remain authoritative.'});
  }catch(error){return failure(error,invoked);}}

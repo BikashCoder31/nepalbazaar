@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { AdminPageTitle } from '@/components/admin/page-help';
 
 import { FormGuide } from '@/components/forms/form-guide';
@@ -189,8 +190,8 @@ function HomepageHeroManagerScope({actorId,
   const original = savedSource?.value ?? initialSlides;
   const changed = JSON.stringify(slides) !== JSON.stringify(original);
 
-  function editCopy(version: HeroVersion) {
-    if (changed && !window.confirm('Replace the unsaved edits on this page with a copy of this version?')) return;
+  async function editCopy(version: HeroVersion) {
+    if (changed && !(await askBeforeChange('Replace the unsaved edits on this page with a copy of this version?'))) return;
     setSlides(version.value.map(slide => ({ ...slide })));
     setSavedSource(version);
     setPreviewId(version.value[0]?.id ?? '');
@@ -251,7 +252,7 @@ function HomepageHeroManagerScope({actorId,
 
   async function changeVersion(version:HeroVersion,action:'publish'|'reverse') {
     if(busy||command.pending||upload.pending||!command.scope.current())return;setMessage('');command.setMessage('');upload.setMessage('');
-    if (changed && !window.confirm('This uses the saved version and reloads the page. Discard your unsaved edits?')) return;
+    if (changed && !(await askBeforeChange('This uses the saved version and reloads the page. Discard your unsaved edits?'))) return;
     try {await command.run({action,sourceId:version.id,endpoint:'/api/admin/business-settings/changes/'+encodeURIComponent(version.id),body:{action,expectedRevision:version.revision,effectiveFrom:action==='publish'&&effectiveFrom?parseNepalDateTime(effectiveFrom):undefined,reason,...catalogPayload()},verify:(response,data)=>verifyResponse(response,data as SettingsResponse|null,action,'Hero change could not be recorded.'),onRecorded:()=>window.location.reload()});}
     catch(error){if(command.scope.current())setMessage(error instanceof Error?error.message:'Hero change could not be recorded.');}
   }
@@ -805,7 +806,7 @@ function SlideEditor({
         {text('imageNote', 'Image/video note (optional, up to two lines)', 100, slide.imageNote, true)}
         <div className="flex flex-wrap justify-between gap-2">
           <Button type="button" size="workspace" variant="workspace-outline" onClick={onEdit}>Close editor</Button>
-          <Button type="button" size="workspace" variant="workspace-destructive" onClick={() => { if (window.confirm('Remove this banner from the working draft?')) onRemove(); }}><Trash2 /> Remove banner</Button>
+          <Button type="button" size="workspace" variant="workspace-destructive" onClick={async () => { if ((await askBeforeChange('Remove this banner from the working draft?'))) onRemove(); }}><Trash2 /> Remove banner</Button>
         </div>
       </div> : null}
     </article>

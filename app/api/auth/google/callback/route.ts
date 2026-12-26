@@ -1,3 +1,4 @@
+import { accountCreated } from '@/lib/auth/account-history';
 import { env } from 'cloudflare:workers';
 import { securitySignInDestination } from '@/lib/auth/sign-in-destination';
 
@@ -93,6 +94,7 @@ export async function GET(request: Request): Promise<Response> {
             now,
             now,
           ),
+        accountCreated(database,userId,now),
         database
           .prepare(
             "INSERT INTO user_roles (user_id, role, assigned_by, assigned_at) VALUES (?, 'customer', NULL, ?)",

@@ -7,8 +7,9 @@ function expression(value:string){if(!/^(?:\?|(?:[a-z_]+|NEW)\.[a-z_]+)$/.test(v
 export function liveSnapshotPartySql(snapshot:string,actor='?',allowOwnSeller=false){
  alias(snapshot);expression(actor);
  const seller=`party_owner.user_id=${actor} OR party_decision.owner_id=${actor}`;
- const sellerParty=allowOwnSeller?`((${seller}) AND NOT (party_owner.user_id=${actor} AND ${activePayoutSuperAdminSql(actor)}))`:seller;
- return `(${snapshot}.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=${snapshot}.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=${snapshot}.live_activation_decision_id WHERE party_owner.id=${snapshot}.seller_id AND (${sellerParty} OR ${snapshot}.live_customer_id=${actor} OR party_order.customer_id=${actor})))`;
+ const parties=`(${seller} OR ${snapshot}.live_customer_id=${actor} OR party_order.customer_id=${actor})`;
+ const conflict=allowOwnSeller?`(${parties} AND NOT ${activePayoutSuperAdminSql(actor)})`:parties;
+ return `(${snapshot}.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=${snapshot}.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=${snapshot}.live_activation_decision_id WHERE party_owner.id=${snapshot}.seller_id AND ${conflict}))`;
 }
 export function liveInvoicePartySql(invoice:string,actor='?',financialScopeExpression?:string){
  alias(invoice);expression(actor);if(financialScopeExpression)expression(financialScopeExpression);

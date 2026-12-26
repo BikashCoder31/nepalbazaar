@@ -5,7 +5,7 @@ import {OfferAddToCart} from '@/components/commerce/offer-add-to-cart';
 import { ncmRateCheckout } from '@/lib/delivery/ncm-checkout';
 import {getDeliveryRates} from '@/lib/db/repositories/delivery-rates';
 
-import {productPhotoUrls,publicUrl,productStructuredData,publishedRating,safeJsonLd} from '@/lib/seo/discovery';
+import {productPhotoUrls,publicUrl,productStructuredData,safeJsonLd} from '@/lib/seo/discovery';
 import { env } from 'cloudflare:workers';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -28,7 +28,7 @@ import { getCustomerReadContext } from '@/lib/auth/customer';
 import {
   getReviewableOrderItem,
   isWishlisted,
-  listPublishedReviews,
+  publishedReviewPage,
 } from '@/lib/db/repositories/customers';
 import { WishlistButton } from '@/components/account/wishlist-button';
 import { ReviewForm } from '@/components/account/review-form';
@@ -106,14 +106,13 @@ export default async function ProductPage({
   // Keep the cached public row and search metadata unchanged. Only the
   // signed-in buyer sees a purchase button for the reviewed company item.
   const purchase = await productForBuyer(database,product,customer?.userId);
-  const [reviews, saved, reviewable, myReview, rating, relatedListings] = await Promise.all([
-    listPublishedReviews(database, product.id),
+  const [{reviews, rating}, saved, reviewable, myReview, relatedListings] = await Promise.all([
+    publishedReviewPage(database, product.id),
     customer ? isWishlisted(database, customer.userId, product.id) : false,
     customer
       ? getReviewableOrderItem(database, customer.userId, product.id)
       : null,
     customer ? database.prepare('SELECT status FROM product_reviews WHERE customer_id=? AND product_id=? ORDER BY created_at DESC LIMIT 1').bind(customer.userId,product.id).first<{status:string}>() : null,
-    publishedRating(database,product.id),
     listPublishedProducts(database, { sellerId: product.sellerId, limit: 5 }, catalogue),
   ]);
   const extras = await getReviewExtras(database, reviews.map(review => review.id));

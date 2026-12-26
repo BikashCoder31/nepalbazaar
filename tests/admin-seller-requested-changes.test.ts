@@ -8,7 +8,7 @@ import { readSellerRequestedChanges } from '../lib/admin/seller-requested-change
 import { staffPublicProfileCommand } from '../lib/sellers/public-profile-commands';
 import { getProfileContactLocations } from '../lib/sellers/profile-contact-locations';
 import { readOverviewData } from '../app/admin/sellers/[id]/overview-data';
-import { getSellerApplicationForReview } from '../lib/db/repositories/seller-applications';
+import { getSellerApplicationForReview, getSellerRegistryCounts, listSellerRegistry } from '../lib/db/repositories/seller-applications';
 
 void test('a requested shop edit changes only the selected seller details and records the staff member once',async()=>{
   const f=await companyStoreMakerFixture();
@@ -26,7 +26,9 @@ void test('a requested shop edit changes only the selected seller details and re
       reason:'The seller asked us to correct the details by phone.',
       changes:{email:'Shop@local.hastabazaar.test',phone:'+9779800000001',pickupAddress:'12 Loom Lane, Kathmandu',
         returnAddress:'4 Return Street, Kathmandu',description:'A small clay studio making handmade cups.'}};
-    const save=(patch:Record<string,unknown>={},actor='reviewer')=>staffPublicProfileCommand(db,id,actor,{...body,...patch},now+10);
+    const recipients:string[][]=[];
+    const save=(patch:Record<string,unknown>={},actor='reviewer')=>staffPublicProfileCommand(db,id,actor,{...body,...patch},now+10,
+      async addresses=>{recipients.push(addresses);return true;});
     await assert.rejects(save({},f.actorId),/permission/);
     await assert.rejects(readSellerRequestedChanges(db,id,f.actorId),/permission/);
     for(const patch of [{reason:' '},{confirmed:false},{changes:{phone:'invalid'}},{changes:{email:'bad'}},
@@ -35,8 +37,10 @@ void test('a requested shop edit changes only the selected seller details and re
       await assert.rejects(save(patch));
     assert.deepEqual(await read(),original);
     await save();await save();
+    assert.equal(recipients.length,1);
+    assert.deepEqual(recipients[0].slice(1),[original.values.email,body.changes.email.toLowerCase()]);
     const after=await read();
-    assert.deepEqual(after.values,{...body.changes,email:body.changes.email.toLowerCase()});
+    assert.deepEqual(after.values,{...original.values,...body.changes,email:body.changes.email.toLowerCase()});
     assert.equal(after.history.length,1);
     assert.equal(after.history[0].reason,body.reason);
     assert.equal(after.history[0].actor,'Fictional reviewer');
@@ -61,7 +65,7 @@ void test('a requested shop edit changes only the selected seller details and re
   } finally { f.sqlite.close(); }
 });
 
-void test('concurrent edits, self-review and revoked staff access fail without partial writes',async()=>{
+void test('only an active Super Admin can review their own shop and conflicting edits fail without partial writes',async()=>{
   const f=await companyStoreMakerFixture();
   try {
     const {db,sqlite,sellerId:id,now}=f;
@@ -73,9 +77,12 @@ void test('concurrent edits, self-review and revoked staff access fail without p
     assert.equal((await readSellerRequestedChanges(db,id,'reviewer')).history.length,0);
     const seller=await getSellerApplicationForReview(db,id,'reviewer');
     assert.ok(seller);
-    await assert.rejects(readOverviewData(db,seller,f.actorId,{},true),/different Super Admin/);
+    await assert.rejects(readOverviewData(db,seller,f.actorId,{},true),/permission/);
     sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(f.actorId);
-    await assert.rejects(readSellerRequestedChanges(db,id,f.actorId),/another Super Admin/);
+    const own=await readSellerRequestedChanges(db,id,f.actorId);
+    const other=await readSellerRequestedChanges(db,id,'reviewer');
+    assert.deepEqual(own.values,other.values);
+    assert.notEqual(own.revision,other.revision);
     const fresh=await readSellerRequestedChanges(db,id,'reviewer');
     f.setBeforeBatch(()=>{sqlite.exec("DELETE FROM user_roles WHERE user_id='reviewer' AND role='super_admin'");});
     await assert.rejects(staffPublicProfileCommand(db,id,'reviewer',{action:'seller_requested_changes',requestId:'guard-test-2',
@@ -104,4 +111,48 @@ void test('the overview reads the seller’s published option counts and subsequ
     assert.equal(after.products.find(p=>p.id===f.productId)?.hidden,1);
     assert.equal(after.totals.products,before.totals.products);
   } finally { f.dispose(); }
+});
+
+void test('the Seller details job can request and approve public name and town without changing the registration',async()=>{
+  const {readyMaker}=await import('./helpers/company-store-lifecycle-fixture');
+  const {activateManagedMakerForSimulation}=await import('../lib/managed-commerce/activation');
+  const f=await readyMaker();
+  try{
+    const {db,sqlite,sellerId:id,now}=f;
+    await activateManagedMakerForSimulation(db,f.activation);
+    for(const actor of ['reviewer',f.actorId]){
+      if(actor==='reviewer') sqlite.exec("UPDATE user_roles SET role='admin' WHERE user_id='reviewer' AND role='super_admin'");
+      else sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'admin',1)").run(actor);
+      sqlite.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES(?,?,1,'reviewer',1) ON CONFLICT(user_id) DO UPDATE SET permissions_json=excluded.permissions_json").run(actor,JSON.stringify(['job.seller_details']));
+    }
+    const facts=()=>sqlite.prepare('SELECT s.trading_name,s.legal_name,s.municipality,s.updated_at,r.answers_json,r.version FROM seller_profiles s LEFT JOIN seller_registration_intakes r ON r.seller_id=s.id WHERE s.id=?').get(id);
+    const registration=facts();
+    const read=()=>readSellerRequestedChanges(db,id,'reviewer');
+    const original=await read(),changes={publicName:'Fictional Clay Shop',publicCity:'Pokhara'};
+    const request={action:'seller_requested_changes',expectedRevision:original.revision,requestId:'public-edit',confirmed:true,
+      reason:'The seller asked for the spelling on the shop page to change.',changes};
+    await assert.rejects(staffPublicProfileCommand(db,id,f.actorId,request,now+100),/own shop/i);
+    await assert.rejects(staffPublicProfileCommand(db,id,'reviewer',{...request,changes:{publicCity:'a'.repeat(121)}},now+101));
+    await staffPublicProfileCommand(db,id,'reviewer',request,now+102);
+    await staffPublicProfileCommand(db,id,'reviewer',request,now+103);
+    const pending=await read();
+    assert.deepEqual(pending.values,original.values);
+    assert.equal(pending.history.length,1);
+    assert.equal(pending.history[0].reason,request.reason);
+    assert.deepEqual(pending.history[0].changes,Object.entries(changes).map(([field,after])=>({field,before:original.values[field as keyof typeof changes],after})));
+    const row=sqlite.prepare("SELECT id,version FROM seller_public_profile_corrections WHERE seller_id=? AND status='requested'").get(id)!;
+    const approval={action:'apply',correctionId:row.id,expectedVersion:row.version,scopeConfirmed:true,reason:'I checked the requested shop name and town.',requestId:'approve-public-edit'};
+    await assert.rejects(staffPublicProfileCommand(db,id,f.actorId,approval,now+104),/own shop/i);
+    await staffPublicProfileCommand(db,id,'reviewer',approval,now+105);
+    assert.deepEqual((await read()).values,{...original.values,...changes});
+    assert.deepEqual(facts(),registration);
+    const application=await getSellerApplicationForReview(db,id,'reviewer');
+    assert.equal(application?.publicName,changes.publicName);
+    assert.equal(application?.publicCity,changes.publicCity);
+    const filter={q:changes.publicName};
+    assert.equal((await getSellerRegistryCounts(db,filter)).total,1);
+    const shops=await listSellerRegistry(db,1,12,filter);
+    assert.equal(shops[0]?.publicName,changes.publicName);
+    assert.equal(shops[0]?.id,id);
+  } finally {f.dispose();}
 });

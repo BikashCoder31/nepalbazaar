@@ -108,6 +108,8 @@ export async function verifyLocalEnvironmentFiles(projectRoot) {
     if(name.startsWith('.dev.vars'))throw new Error(`${name} would shadow the protected Worker key. The checked local preview loads that key from its private installation file; review this environment file separately.`);
     try {
       const values = parseEnv(contents);
+      if (Object.keys(values).some(key => key.toUpperCase() === 'HASTABAZAAR_PREVIEW_COPY'))
+        throw new Error('Select a local preview copy only on the launch command.');
       if(Object.keys(values).some(name=>name.toUpperCase()==='HASTABAZAAR_SECURITY_KEY'))throw new Error('The security key must stay in the protected installation file, not an environment file.');
       createLocalEnvironment(values);
       assertStagingRoot(projectRoot, values);
@@ -259,7 +261,9 @@ async function main() {
   assertStagingRoot(projectRoot, environment);
   const checkout = await readLocalCheckout(projectRoot, process.cwd(), environment);
   await verifyLocalEnvironmentFiles(projectRoot);
-  const data = await checkLocalData(projectRoot, environment);
+  const { previewDataProject } = await import('./staging/preview-copy.mjs');
+  const dataProject = await previewDataProject(projectRoot, environment);
+  const data = await checkLocalData(dataProject, environment);
   const cli = join(projectRoot, 'node_modules', 'vinext', 'dist', 'cli.js');
   try { await access(cli); }
   catch { throw new Error('Local dependencies are missing. Review the dependency setup in the canonical project.'); }
@@ -270,7 +274,7 @@ async function main() {
     return;
   }
   const {provisionLocalSecurityKey}=await import('./staging/security-key.mjs');
-  const securityKey=await provisionLocalSecurityKey(projectRoot,data.hasSecurityRecords);
+  const securityKey=await provisionLocalSecurityKey(dataProject,data.hasSecurityRecords);
   if(environment.HASTABAZAAR_SECURITY_KEY && environment.HASTABAZAAR_SECURITY_KEY!==securityKey)throw new Error('Inherited security key conflicts with this local installation.');
   environment.HASTABAZAAR_SECURITY_KEY=securityKey;
   // strictPort is enforced by the local-staging server settings in vite.config.ts.

@@ -6,7 +6,7 @@ import {commissionDatabase} from './helpers/commission-database';
 const reactModule = import.meta.resolve('react');
 registerHooks({resolve(specifier,context,nextResolve){
  const stubs: Record<string,string> = {
-  'cloudflare:workers': 'export const env={};',
+  'next/headers':'export async function headers(){return new Headers()}', 'cloudflare:workers': 'export const env={};',
   'next/navigation': 'export function redirect(){throw new Error("Unexpected redirect")};export function usePathname(){return "/admin"};export function useSearchParams(){return new URLSearchParams()};export function useRouter(){return {refresh(){},replace(){}}}',
   'next/image': `import React from ${JSON.stringify(reactModule)}; export default function Image({unoptimized,...props}){return React.createElement('img',props)}`,
   'next/link': 'export default function Link({children}){return children}',

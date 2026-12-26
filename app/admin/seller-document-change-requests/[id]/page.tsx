@@ -22,3 +22,5 @@ export default async function Page({params,searchParams}:{params:Promise<{id:str
   return <div className="space-y-5">{changeHref?<Link className="section-link" href={changeHref}>Check restrictions and payment holds →</Link>:<p>Check the original approval and any restrictions before you decide on this older request.</p>}
     <DocumentReviewWorkspace returnTo={returnTo} readiness={await getSellerReadiness(db,source.sellerId,new Date().getTime()).catch(()=>null)} workspace={await sellerDocumentWorkspace(db,source.sellerId,staff.id,'staff')} sellerId={source.sellerId} requestId={id} viewerId={staff.id}/></div>;
 }
+
+export const metadata = { title: 'Document change request · Admin' };

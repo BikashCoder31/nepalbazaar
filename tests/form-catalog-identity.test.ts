@@ -422,8 +422,10 @@ void test('identity history pages enforce current account and restricted Super A
     const ownHtml = renderToStaticMarkup(await ownerPage());
     assert.match(ownHtml, /Your sign-in form history/);
     assert.match(ownHtml, /Submitted answers/);
-    await assert.rejects(() => ownerPage({ searchParams: Promise.resolve({ afterAt: 'bad', afterId: 'x' }) }),
-      /Not found/);
+    const incomplete = renderToStaticMarkup(await ownerPage({ searchParams: Promise.resolve({ afterAt: 'bad', afterId: 'x' }) }));
+    assert.match(incomplete, /This link is incomplete/);
+    assert.match(incomplete, /href="\/form-submissions"/);
+    assert.doesNotMatch(incomplete, /Submitted answers/);
     sqlite.prepare("UPDATE users SET status='suspended' WHERE id=?").run(owner.id);
     await assert.rejects(() => ownerPage(), /Not found/);
 

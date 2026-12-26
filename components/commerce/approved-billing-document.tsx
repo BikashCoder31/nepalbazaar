@@ -252,7 +252,10 @@ export function ApprovedBillingDocument({snapshot,kind,documentNumber,group,stam
       <footer><div className="invoice-brand"><img data-media-mode="contain" className="object-contain" src="/brand/hastabazaar-mark-192.png" alt="Hastabazaar" width={40} height={40}/>
         <div><strong>{company?'Hastabazaar':'Ordered through Hastabazaar'}</strong><br/><small>billing@hastabazaar.com / www.hastabazaar.com</small></div></div>
         {invoice.count>1?<div><strong>Invoice {invoice.position} of {invoice.count} for this order</strong></div>:null}
-      </footer></div>:null}
+      </footer>
+      {issuer.kind==='registered' && group?.sellerAgreementNote==='v1' ?
+        <p className="invoice-seller-note" style={{margin:'8px 0 0',fontSize:'12px',lineHeight:1.4,color:'#414650'}}>* The seller is responsible for any tax on the goods. Hastabazaar records its fees separately, as per the marketplace agreement.</p>:null}
+      </div>:null}
     {receipt&&!invoice&&!company?<div className="bill-channel"><img data-media-mode="contain" className="object-contain" src="/brand/hastabazaar-logo-lockup-640.png" alt="Hastabazaar" width={45} height={45}/><p><strong>Ordered through Hastabazaar</strong><br/>billing@hastabazaar.com | www.hastabazaar.com</p></div>:null}
     {receipt&&!invoice?<div className="bill-authorization">{company&&stampSource?<img data-media-mode="contain" data-company-stamp className="bill-stamp object-contain" src={stampSource} alt="Hasta Bazaar Private Limited company stamp" width={136} height={118}/>:null}<p>Authorized signature / stamp</p></div>:null}
   </article>;

@@ -7,7 +7,7 @@ import {closedIntakeFields,intakeCommand,intakeId,intakeQuery,intakeReply,intake
 import {OfferError} from './offer-support';
 import {readBoundedJsonObject} from '../http/form-json-body';
 import {isTrustedMutationRequest} from '../http/request-security';
-export async function readAvailabilityHttp(request:Request,db:D1Database,actorId:string,scope:'owner'|'staff'){intakeActor(request,actorId);const query=intakeQuery(request,['productId']),id=query.get('productId');if(!intakeId(id))throw new OfferError('Choose the exact saved product.',400);const view=await getProductAvailability(db,actorId,id,Date.now());if(view.owner!==(scope==='owner'))throw new OfferError('Use the workspace for your exact owner or independent staff role.',403);return intakeReply(view);}
+export async function readAvailabilityHttp(request:Request,db:D1Database,actorId:string,scope:'owner'|'staff'){intakeActor(request,actorId);const query=intakeQuery(request,['productId']),id=query.get('productId');if(!intakeId(id))throw new OfferError('Choose the exact saved product.',400);const view=await getProductAvailability(db,actorId,id,Date.now(),scope==='staff');if(view.owner!==(scope==='owner'))throw new OfferError('Use the workspace for your exact owner or independent staff role.',403);return intakeReply(view);}
 export async function mutateAvailabilityHttp(request:Request,db:D1Database,actorId:string,scope:'owner'|'staff'){
  const boundary=productMutationBoundary();
  if(!isTrustedMutationRequest(request))return intakeErrorReply('Cross-site requests are not allowed.',403,'rejected_before_write');

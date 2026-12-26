@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import type { RegisteredSellerTerms } from '@/lib/db/repositories/marketplace-settings';
 
@@ -110,8 +111,8 @@ export function SellerApplicationForm({
     return () => window.clearTimeout(timeout);
   }, []);
 
-  function resetAttempt() {
-    if (!window.confirm('A previous application may already have succeeded. Check for your application reference or contact support first. Starting a new attempt can create a duplicate application. Start a new attempt anyway?')) return;
+  async function resetAttempt() {
+    if (!(await askBeforeChange('A previous application may already have succeeded. Check for your application reference or contact support first. Starting a new attempt can create a duplicate application. Start a new attempt anyway?'))) return;
     try { sessionStorage.removeItem(applicationAttemptKey); }
     catch {
       setState({ status: 'error', message: 'Browser session storage is unavailable. Please enable it before submitting.' });

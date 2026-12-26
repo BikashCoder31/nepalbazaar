@@ -72,6 +72,6 @@ export function canViewStaffNotification(staff:PermissionSubject,type:string|nul
 
  if(type==='exception_work'&&!can(staff,'order.manage'))return false;
  if(requiredPermission != null)return (staff.role==='admin'||staff.role==='super_admin')&&permissions.includes(requiredPermission as Permission)&&can(staff,requiredPermission as Permission);
- const required:Record<string,Permission>={exception_work:'order.manage',order:'order.manage',product:'product.review',seller_application:'seller.application.review',return_request:'support.manage',complaint:'support.manage',payout:'payout.prepare',payout_request:'payout.prepare'};
+ const required:Record<string,Permission>={exception_work:'order.manage',order:'order.manage',product:'product.review',seller_application:'seller.application.review',return_request:'case.manage',complaint:'case.manage',payout:'payout.prepare',payout_request:'payout.prepare'};
  return (staff.role==='admin'||staff.role==='super_admin')&&!!type&&!!required[type]&&can(staff,required[type]);
 }

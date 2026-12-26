@@ -5,11 +5,12 @@ import { bankSatisfiedReceiptReturnSql } from './receipt-return-bank-satisfactio
 import { pendingCodCollectionSql, postedCodCollectionSql } from './refund-cod-proof';
 
 export type OrderRefundViewer =
-  | { kind: 'account'; customerId: string }
+  | { kind: 'account'; customerId: string; includePaidTotal?: boolean }
   | { kind: 'guest'; receiptTokenHash: string };
 
 export type OrderRefundInquiry =
-  | { state: 'no_cash_refund' | 'settled'; amountPaisa: 0 }
+  | { state: 'no_cash_refund'; amountPaisa: 0 }
+  | { state: 'settled'; amountPaisa: 0; paidPaisa?: number }
   | { state: 'owed'; amountPaisa: number }
   | { state: 'needs_reconciliation'; amountPaisa: null };
 
@@ -329,7 +330,12 @@ export async function readOrderRefundInquiry(
     } else if (approved > (paisa(record.originalCash) ?? 0)) {
       return reconciliation;
     }
-    return outstanding ? { state: 'owed', amountPaisa: outstanding } : { state: 'settled', amountPaisa: 0 };
+    if (outstanding) return { state: 'owed', amountPaisa: outstanding };
+    // Count the verified refund once, even if a bank return required another transfer.
+    if (viewer.kind === 'account' && viewer.includePaidTotal && approved > 0) {
+      return { state: 'settled', amountPaisa: 0, paidPaisa: approved };
+    }
+    return { state: 'settled', amountPaisa: 0 };
   } catch (error) {
     if (error instanceof SyntaxError || error instanceof TypeError) return reconciliation;
     throw error;

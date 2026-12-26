@@ -25,12 +25,13 @@ export async function requestBuyNow(
   return checkoutPath('/checkout', reference);
 }
 
-export function ProductActions({ productPage, quantity, pricePaisa, label, blocked, pending, added, notice, onAction }: {
+export function ProductActions({ productPage, quantity, pricePaisa, label, blocked, guidance, pending, added, notice, onAction }: {
   productPage: boolean;
   quantity: number;
   pricePaisa?: number | null;
   label?: string;
   blocked?: string | null;
+  guidance?: string | null;
   pending: 'add_to_cart' | 'buy_now' | null;
   added?: boolean;
   notice?: ReactNode;
@@ -39,7 +40,7 @@ export function ProductActions({ productPage, quantity, pricePaisa, label, block
   const summary = useId();
   return <div data-product-mobile-add={productPage ? '' : undefined} className="grid grid-cols-2 gap-2">
     <div data-product-action-summary id={summary} aria-live="polite" className="col-span-2 wrap-anywhere text-sm">
-      <p>{blocked || [label, 'Qty ' + quantity,
+      <p>{blocked || guidance || [label, 'Qty ' + quantity,
         pricePaisa != null && Number.isSafeInteger(pricePaisa * quantity)
           ? formatPaisaExact(pricePaisa * quantity).replace(/\.00$/, '') : null].filter(Boolean).join(' · ')}</p>
       {notice}

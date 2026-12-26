@@ -26,3 +26,5 @@ export default async function RuntimeControlsPage() {
     <RuntimeControls key={staff.id} actorId={staff.id} initialWindow={maintenance} initialIdle={idle} initialNow={now} />
   </div>;
 }
+
+export const metadata = { title: 'Maintenance and sign-in · Admin' };

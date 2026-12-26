@@ -153,7 +153,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams?: Pro
           {approving ? <PayoutRequestActions id={request.id} actorId={staff.id} role={staff.role} approvalAmount={payoutAmount(row.amountPaisa)} /> : null}
           {staff.role === 'super_admin' ? <PayoutHoldButton bankChange={bank?.pendingChange} /> : null}
           {!approving ? <Link className={actionLink} href={originalHref}>Open request record</Link> : null}
-        </>} finalApproval={approving}
+        </>} finalApproval={approving && staff.role === 'super_admin'}
         historyHref={approving ? originalHref : undefined} />;
     }
 
@@ -229,3 +229,5 @@ export default async function PayoutsPage({ searchParams }: { searchParams?: Pro
     </div>
   );
 }
+
+export const metadata = { title: 'Payouts · Admin' };

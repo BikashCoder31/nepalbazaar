@@ -1,3 +1,5 @@
+import { logDatabaseFailure } from '@/lib/db/safe-error';
+import { orderStory, orderAnswerLinks } from '@/lib/admin/order-story';
 import { AdminPageTitle } from '@/components/admin/page-help';
 import { readRecordMessages, RecordMessages } from '@/components/admin/record-messages';
 import { StaffReviewAccessBoundary } from '@/components/admin/staff-review-access-boundary';
@@ -59,6 +61,7 @@ import {
   getPaidManualReleaseReview,
   ManualPaymentError,
 } from '@/lib/payments/manual-receipts';
+import {StaffHelp} from '@/components/admin/staff-help';
 import { requireStaffPage } from '@/lib/auth/staff';
 import { requireDatabase } from '@/lib/db/d1';
 import { getOperationsOrderDetail } from '@/lib/db/repositories/fulfillment';
@@ -84,6 +87,8 @@ function phoneHref(phone: string) {
   return /^\+?\d+$/.test(number) ? 'tel:' + number : null;
 }
 
+export const metadata = { title: 'Order details' };
+
 export default async function AdminOrderPage({
   params,
   searchParams,
@@ -102,7 +107,9 @@ export default async function AdminOrderPage({
   const order = await getOperationsOrderDetail(db, id);
   if (!order) notFound();
   const address = order.address;
-  const [marketplaceFees, customerFees] = await Promise.all([
+  const [story, answerLinks, marketplaceFees, customerFees] = await Promise.all([
+    orderStory(db,id,order.history,staff.role==='super_admin').catch(error=>{logDatabaseFailure('order story',error);return null;}),
+    orderAnswerLinks(db,id).catch(()=>null),
     readOrderMarketplaceFeeViews(
       db,
       order.items.map((item) => item.id),
@@ -414,13 +421,14 @@ export default async function AdminOrderPage({
       };
     if (order.status === 'dispatched')
       return {
-        title: 'Courier · deliver this order',
-        detail:
-          order.paymentMode === 'cod'
-            ? 'Record delivery and customer cash collection when confirmed.'
-            : 'Record delivery when the courier confirms receipt.',
-        label: 'Check delivery',
-        href: '#parcel-cash',
+        title: 'With courier · waiting for delivery',
+        detail: visibleParcels.some(parcel => parcel.method === 'own_rider' && parcel.status === 'dispatched')
+          ? 'Check the delivery agent’s proof before marking their parcel delivered.'
+          : order.paymentMode === 'cod'
+            ? 'Wait for the courier to confirm the customer received the parcel. Record any cash separately.'
+            : 'Mark the parcel delivered only after the courier confirms the customer received it.',
+        label: 'Record delivery',
+        href: '#courier',
       };
     const uncollected = visibleParcels
       .filter(parcel => parcel.status === 'delivered' && parcel.paymentMode === 'cod')
@@ -528,7 +536,10 @@ export default async function AdminOrderPage({
               {address.recipientName}
               {address.locality ? ' in ' + address.locality : ''} · {itemCount}{' '}
               {itemCount === 1 ? 'item' : 'items'}
-              {sellerNames.length ? ' from ' + sellerNames.join(', ') : ''}
+              {sellerNames.length ? ' from ' : ''}
+              {Array.from(sellerById,([sellerId,name],index)=><span key={sellerId}>{index?', ':''}
+                {can(staff,'job.seller_details') ? <Link className="underline" href={'/admin/sellers?seller='+encodeURIComponent(sellerId)}>{name}</Link> : name}
+              </span>)}
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -651,6 +662,7 @@ export default async function AdminOrderPage({
           panels={{
             overview: (
               <OrderOverview
+                story={story}
                 order={order}
                 sellers={sellerById}
                 courierNames={courierNames}
@@ -779,7 +791,7 @@ export default async function AdminOrderPage({
                         </li>
                       ))}
                     </ul>
-                  ) : <p className="mt-2 text-sm">Ask a Super Admin to check delivery details.</p>}
+                  ) : staff.role==='admin'?<StaffHelp key={id} actorId={staff.id} job={{path:'/admin/orders/'+id}} />:<p>Delivery details are unavailable.</p>}
                   <p className="mt-2 break-words text-sm text-muted-foreground">
                     Estimate: {order.estimatedMinDays}–{order.estimatedMaxDays}{' '}
                     days
@@ -899,45 +911,17 @@ export default async function AdminOrderPage({
                     actorId={staff.id}
                   />
                 </div>
-                <StaffFormHistoryLinks
-                  returnTo={detailHref}
-                  entries={[
-                    {
-                      kind: 'order-fulfillment',
-                      subjectId: id,
-                      label: 'Fulfillment answers',
-                    },
-                    {
-                      kind: 'order-fulfillment-cancellation',
-                      label: 'Fulfillment cancellation answers',
-                    },
-                    {
-                      kind: 'order-fulfillment-cancellation-review',
-                      label: 'Fulfillment review answers',
-                    },
-                    {
-                      kind: 'cancellation-approved',
-                      label: 'Approved cancellation answers',
-                    },
-                    {
-                      kind: 'cancellation-rejected',
-                      label: 'Rejected cancellation answers',
-                    },
-                  ]}
-                />
+                {answerLinks === null ? <p role="alert">We couldn’t load the saved answers. Try again.</p>
+                  : answerLinks.length ? <StaffFormHistoryLinks returnTo={detailHref} entries={answerLinks}/> : null}
                 <OrderMarketplaceFees fees={marketplaceFees} />
-                {staff.role === 'super_admin' ? (
+                {staff.role === 'super_admin' && deliveryAnswers.answers.length > 0 ? (
                   <section className={panel + ' space-y-3'}>
                     <h3 className="font-semibold">
                       Saved delivery-assignment answers
                     </h3>
-                    {deliveryAnswers.answers.length ? (
-                      deliveryAnswers.answers.map((answer) => (
+                    {deliveryAnswers.answers.map((answer) => (
                         <AnswerDetails key={answer.id} answer={answer} />
-                      ))
-                    ) : (
-                      <p>No saved assignment answers.</p>
-                    )}
+                      ))}
                     {deliveryAnswers.nextCursor ? (
                       <Link
                         className="inline-flex min-h-11 items-center underline"

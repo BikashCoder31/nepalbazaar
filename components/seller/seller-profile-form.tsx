@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -55,9 +56,9 @@ function OwnedSellerProfileForm({profile,sellerId,accountId,isCurrent}:ProfilePr
     setCheckedUnconfirmed(true);setMessage('No original receipt is confirmed. This does not prove the save failed. Keep its reference and check again before a different action.');return 'unconfirmed';
   }
   async function checkOriginal(){if(busy||!isCurrent())return;setBusy(true);try{await originalOutcome();}catch(error){if(isCurrent())setMessage(error instanceof Error?error.message:'The original result could not be checked.');}finally{if(isCurrent())setBusy(false);}}
-  function resetAttempt(){
+  async function resetAttempt(){
     if(!isCurrent()||!checkedUnconfirmed){setMessage('Check the original workshop result before starting a different attempt.');return;}
-    if(!window.confirm('The original save remains unconfirmed and may still have succeeded. Review its history first. Start a separate new attempt anyway?'))return;
+    if(!(await askBeforeChange('The original save remains unconfirmed and may still have succeeded. Review its history first. Start a separate new attempt anyway?')))return;
     if(retainedKey.current)clearSessionAttempt(retainedKey.current);retainedKey.current=null;pending.current=null;setHasPendingBody(false);setHasPendingAttempt(false);setCheckedUnconfirmed(false);setMessage('A separate workshop attempt is ready. The original outcome remains unconfirmed.');
   }
   async function submit(event:React.SyntheticEvent<HTMLFormElement>){

@@ -104,6 +104,8 @@ function ScopedOfferAddToCart({ productId, available, pricePaisa, purchasable, p
   </div>;
 
   const maximum = Math.min(10, selected?.available ?? available);
+  const needsChoice = productPage && raw !== undefined && context?.hydrated && context.nextAxis;
+  const guidance = needsChoice ? 'Choose ' + needsChoice.label.toLowerCase() + ' first. Tap either button to find it.' : null;
   const blocked = raw === undefined || !context?.hydrated ? 'Checking your choice…'
     : context.guidance ?? (!selected?.orderable ? 'Choose an available option first.'
       : quantity > maximum ? 'Only ' + maximum + ' available. Choose a smaller quantity.'
@@ -127,7 +129,11 @@ function ScopedOfferAddToCart({ productId, available, pricePaisa, purchasable, p
         {sending ? 'Confirming…' : pending.buyNow ? 'Retry Buy now' : 'Retry exact cart action'}
       </Button>
     </div> : <ProductActions productPage={productPage} quantity={quantity} label={label} pricePaisa={selected?.pricePaisa}
-      blocked={blocked} notice={message} pending={null} onAction={action => void submit(action === 'buy_now')} />}
+      blocked={needsChoice ? null : blocked} guidance={guidance} notice={message} pending={null}
+      onAction={action => {
+        if (needsChoice) context.focusNext();
+        else if (!blocked) void submit(action === 'buy_now');
+      }} />}
     <ProductBagLink />
   </div>;
 }
