@@ -1,3 +1,4 @@
+import { ReadFailure } from '@/components/ui/read-failure';
 import { env } from 'cloudflare:workers';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -25,7 +26,7 @@ export default async function FormSubmissionsPage({ searchParams }: {
   const query = await searchParams;
   let after;
   try { after = readIdentityHistoryCursor(query?.afterAt, query?.afterId); }
-  catch { notFound(); }
+  catch { return <ReadFailure href="/form-submissions" badLink />; }
   const history = await listOwnedIdentityAnswersPage(db, viewer.id, after);
   const allowed = await Promise.all(history.answers.map((answer) => authorizeFormAnswerRead(db, viewer, answer)));
   if (allowed.some((value) => !value)) notFound();
@@ -40,3 +41,5 @@ export default async function FormSubmissionsPage({ searchParams }: {
     }>Next 50 answers</Link> : null}
   </main>;
 }
+
+export const metadata = { title: 'My submitted forms' };

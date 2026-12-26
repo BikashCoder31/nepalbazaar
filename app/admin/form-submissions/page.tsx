@@ -1,3 +1,4 @@
+import { ReadFailure } from '@/components/ui/read-failure';
 import { AdminPageTitle } from '@/components/admin/page-help';
 import { env } from 'cloudflare:workers';
 import Link from 'next/link';
@@ -22,7 +23,7 @@ export default async function RestrictedFormSubmissionsPage({ searchParams }: {
   const query = await searchParams;
   let after;
   try { after = readIdentityHistoryCursor(query?.afterAt, query?.afterId); }
-  catch { notFound(); }
+  catch { return <ReadFailure href="/admin/form-submissions" badLink />; }
   // Older saved cursors used ascending order. Keep their original direction.
   const order = query?.sort === 'oldest' || (after && !query?.sort) ? 'oldest' : 'newest';
   const history = await listRestrictedIdentityRequestAnswersPage(db, after, order);
@@ -68,3 +69,5 @@ export default async function RestrictedFormSubmissionsPage({ searchParams }: {
     </nav>
   </div>;
 }
+
+export const metadata = { title: 'Form submissions · Admin' };

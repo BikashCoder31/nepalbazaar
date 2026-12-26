@@ -188,7 +188,7 @@ export async function saveTaxonomy(
   const input = cleanTaxonomy(options.input);
   const parentChange=options.input.parentId!==undefined;
   if(parentChange&&(options.kind!=='category'||options.input.expectedParentId===undefined))throw new CatalogManagementConflictError('A category parent change requires its exact previous parent.');
-  const parentAuthority=parentChange?await staffMutationGuard(database,options.actorId,'catalog.manage',CatalogManagementConflictError,'super_admin'):null;
+  const parentAuthority=parentChange?await staffMutationGuard(database,options.actorId,'job.catalog',CatalogManagementConflictError):null;
   for(const parent of [options.input.parentId,options.input.expectedParentId])if(parent!==null&&parent!==undefined&&(typeof parent!=='string'||!/^[A-Za-z0-9_-]{1,160}$/.test(parent)))throw new CatalogManagementConflictError('Choose a supported category parent.');
   const { table, media, assignments, parent } = taxonomyImageStorage[options.kind];
   const label = options.kind === 'category' ? 'Category' : 'Occasion';

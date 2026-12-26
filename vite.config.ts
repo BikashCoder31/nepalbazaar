@@ -74,6 +74,10 @@ export default defineConfig(async ({ command, mode }) => {
   const previewEnvironment = command === 'serve' && process.env.HASTABAZAAR_RUNTIME_ENV === 'local_staging'
     ? { ...process.env, ...loadEnv(mode, process.cwd(), 'HASTABAZAAR_LOCAL_SKIP_STAFF_MFA') }
     : process.env;
+  const dataProject = process.env.HASTABAZAAR_PREVIEW_COPY === undefined ? process.cwd()
+    : command === 'serve' && process.env.HASTABAZAAR_RUNTIME_ENV === 'local_staging'
+      ? await (await import('./scripts/staging/preview-copy.mjs')).previewDataProject(process.cwd(), process.env)
+      : (() => { throw new Error('A preview copy requires local development serve mode.'); })();
   const localDecoderOptIn = process.env.HASTABAZAAR_LOCAL_RIDER_DECODER;
   if (localDecoderOptIn && (command !== 'serve' || process.env.NODE_ENV === 'production' || process.env.DEPLOY_TARGET))
     throw new Error('The local rider decoder is forbidden in builds and hosted runtimes.');
@@ -137,7 +141,7 @@ export default defineConfig(async ({ command, mode }) => {
       ? { watch: { useFsEvents: false, usePolling: true } }
       : undefined,
     plugins: [
-      ...(command === 'serve' && process.env.HASTABAZAAR_RUNTIME_ENV === 'local_staging' ? [localSecurityPolicyPlugin()] : []),
+      ...(command === 'serve' && process.env.HASTABAZAAR_RUNTIME_ENV === 'local_staging' ? [localSecurityPolicyPlugin(dataProject)] : []),
       ...(localDecoder ? [localDecoder] : []),
       ...(localProductMedia ? [localProductMedia] : []),
       ...(localCatalogMedia ? [localCatalogMedia] : []),
@@ -153,7 +157,7 @@ export default defineConfig(async ({ command, mode }) => {
         remoteBindings: false,
         persistState:
           process.env.HASTABAZAAR_RUNTIME_ENV === 'local_staging'
-            ? { path: '.staging/state' }
+            ? { path: dataProject === process.cwd() ? '.staging/state' : dataProject + '/.staging/state' }
             : { path: '.wrangler/state' },
       }),
     ],

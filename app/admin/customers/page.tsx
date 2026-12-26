@@ -1,3 +1,4 @@
+import { RecordHistory } from '@/components/admin/record-history';
 import { taskTime } from '@/lib/admin/task-time';
 import { env } from 'cloudflare:workers';
 import { Search, Smartphone, TriangleAlert } from 'lucide-react';
@@ -462,6 +463,7 @@ export default async function CustomersPage({
                 </Link>
               </nav>
             )}
+      <RecordHistory db={db} staff={staff} type="user" id={customer.id}/>
             <RecordMessages record={messages} />
           </div>
         ) : null}

@@ -5,7 +5,7 @@ import { FormRuntimeError } from '@/lib/forms/runtime';
 import { digestFormRequest, isValidatedFormVersionStale, validateSellerFormSubmission } from '@/lib/forms/submission';
 import { payoutSellerActorSql } from '@/lib/payments/payout-actor-scope';
 import { payoutRunRequestGroupLength as groupLength, payoutRunRequestLength as requestLength, payoutRunRequestPrefix as requestPrefix } from '@/lib/payments/payout-bank-file-scope';
-import { payoutRequestReadySql, sellerPayoutRequestReadiness } from '@/lib/payments/payout-request-readiness';
+import { payoutRequestGuards, sellerPayoutRequestReadiness } from '@/lib/payments/payout-request-readiness';
 import { payoutRunCalendar } from '@/lib/payments/payout-run-calendar';
 import { protectedGuard } from '@/lib/sellers/protected-change-policy';
 import { payoutDate } from '../workspace-data';
@@ -202,7 +202,7 @@ export async function approveRunPayout(db: D1Database, staff: Pick<StaffUser, 'i
           AND checked.reservedPaisa=checked.amountPaisa AND checked.invalidSources=0)`,
       [staff.id, staff.id, payoutId, source.sellerId, source.status, source.updatedAt, source.amountPaisa,
         source.beneficiaryVersionId, source.identityRevision, source.bankRevision, source.orderCount, source.availableAt]),
-      ...protectedGuard(db, payoutRequestReadySql(db, now), [source.sellerId]),
+      ...payoutRequestGuards(db,source.sellerId,now),
       ...statements,
     ]);
   } catch (error) {

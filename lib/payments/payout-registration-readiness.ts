@@ -1,3 +1,4 @@
+import {catalogueClock} from '../products/catalogue-clock';
 import {checkoutCommitClock} from '../checkout/commit-policy-guards';
 import {protectedGuard,verifiedIdentityAtCommitSql,verifiedIdentitySql} from '../sellers/protected-change-policy';
 import {sellerPayoutFixOpenSql} from '../sellers/payout-fixes';
@@ -39,7 +40,7 @@ function currentBeneficiarySql(db:D1Database,model:PayoutModel,identity:string,c
 }
 
 export async function payoutRegistrationBlocker(db:D1Database,sellerId:string,model:PayoutModel,now:number,destination?:string) {
- const evidence=registrationEvidenceSql(db,model,String(now));
+ const evidence=registrationEvidenceSql(db,model,catalogueClock(now));
  const row=await db.prepare(`SELECT CASE
   ${model==='registered'?`WHEN ${sellerPayoutFixOpenSql(db,'s.id')} THEN 'Payout on hold until the seller has fixed the requested documents.'`:''}
   WHEN NOT (${modernIntakeSql}) THEN NULL
@@ -48,7 +49,7 @@ export async function payoutRegistrationBlocker(db:D1Database,sellerId:string,mo
   WHEN NOT (${evidence.identity}) THEN 'Review the current identity and PAN evidence before payouts.'
   WHEN NOT (${evidence.business}) THEN 'Review the current business registration evidence before payouts.'
   WHEN NOT (${evidence.vat}) THEN 'Review the current VAT evidence before payouts.'
-  WHEN NOT COALESCE((${currentBeneficiarySql(db,model,verifiedIdentitySql('s.id',now),String(now),destination===undefined?'1=1':'s.payout_account_reference=?')}),0)
+  WHEN NOT COALESCE((${currentBeneficiarySql(db,model,verifiedIdentitySql('s.id',now),catalogueClock(now),destination===undefined?'1=1':'s.payout_account_reference=?')}),0)
     THEN 'Review the verified beneficiary and current identity before payouts.'
  END AS blocker FROM seller_profiles s WHERE s.id=?`)
   .bind(...(destination===undefined?[]:[destination]),sellerId).first<{blocker:string|null}>();
@@ -58,12 +59,17 @@ export async function payoutRegistrationBlocker(db:D1Database,sellerId:string,mo
 export function payoutRegistrationGuards(db:D1Database,sellerId:string,model:PayoutModel,destination?:string) {
  const clock=checkoutCommitClock(db);
  const evidence=registrationEvidenceSql(db,model,clock);
+ const conditions = [
+  ...(model==='registered'?[settlementTermsSql]:[]),
+  evidence.identity, evidence.business, evidence.vat,
+  currentBeneficiarySql(db,model,verifiedIdentityAtCommitSql(db,'s.id'),clock,destination===undefined?'1=1':'s.payout_account_reference=?'),
+ ];
  return [
   db.prepare('UPDATE seller_profiles SET updated_at=updated_at WHERE id=?').bind(sellerId),
   ...protectedGuard(db,`EXISTS(SELECT 1 FROM seller_profiles s WHERE s.id=? AND ${completeIntakeSql}
-   ${model==='registered'?`AND NOT (${sellerPayoutFixOpenSql(db,'s.id')})`:''}
-   AND (NOT ${modernIntakeSql} OR (${model==='registered'?settlementTermsSql+' AND ':''}${evidence.identity} AND ${evidence.business} AND ${evidence.vat}
-     AND ${currentBeneficiarySql(db,model,verifiedIdentityAtCommitSql(db,'s.id'),clock,destination===undefined?'1=1':'s.payout_account_reference=?')})))`,
-   [sellerId,...(destination===undefined?[]:[destination])]),
+    ${model==='registered'?`AND NOT (${sellerPayoutFixOpenSql(db,'s.id')})`:''})`,[sellerId]),
+  ...conditions.flatMap((condition,index)=>protectedGuard(db,
+    `EXISTS(SELECT 1 FROM seller_profiles s WHERE s.id=? AND (NOT ${modernIntakeSql} OR (${condition})))`,
+    index===conditions.length-1 && destination!==undefined ? [sellerId,destination] : [sellerId])),
  ];
 }

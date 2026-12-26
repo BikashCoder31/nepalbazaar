@@ -271,3 +271,5 @@ export default async function RiderPage() {
     </main>
   );
 }
+
+export const metadata = { title: 'Delivery jobs' };

@@ -4,7 +4,7 @@ import { commandReceipt } from '../workflows/contracts';
 import {nativeCommandProvenance} from '../operations/native-form-health';
 import {protectedAdminAuthority,protectedAdminProof,protectedAdminCasePreflight} from './protected-admin-recovery';
 import {protectedChangeEvent,protectedChangeNotice} from './protected-change-events';
-import {recoveryPayoutReadySql} from '../payments/recovery-payout-policy';
+import {recoveryPayoutChecks} from '../payments/recovery-payout-policy';
 import {checkoutCommitClock} from '../checkout/commit-policy-guards';
 import {payoutSellerActorSql} from '../payments/payout-actor-scope';
 
@@ -61,10 +61,10 @@ export function protectedGuard(db:D1Database,predicate:string,values:unknown[]) 
 export function protectedPayoutGuards(db:D1Database,sellerId:string,actorId:string,payout?:{id?:string;model:'registered'|'managed'|'fixed';recordKind?:'live'}) {
   // Keep the same predicates atomic while avoiding native D1's expression
   // depth limit when recovery readiness expands its retained source proofs.
-  const recovery=recoveryPayoutReadySql('?',payout?.model??'registered',payout?.recordKind);
+  const checks=recoveryPayoutChecks('?',payout?.model??'registered',payout?.recordKind);
   return [...protectedGuard(db,noProtectedHoldSql('?','payouts'),[sellerId]),
     ...protectedGuard(db,`EXISTS(SELECT 1 FROM seller_profiles source_seller WHERE source_seller.id=? AND ${payoutSellerActorSql('source_seller.user_id','?')})`,[sellerId,actorId,actorId]),
-    ...protectedGuard(db,recovery,Array.from({length:(recovery.match(/\?/g)??[]).length},()=>sellerId)),
+    ...checks.flatMap(check=>protectedGuard(db,check,[sellerId])),
     ...(payout?.id?protectedGuard(db,'NOT EXISTS(SELECT 1 FROM seller_payout_review_blocks WHERE payout_model=? AND payout_id=?)',[payout.model,payout.id]):[])];
 }
 /** Append in the source submission transaction. Existing packets retain their original facts and reservations. */

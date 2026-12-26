@@ -1,3 +1,4 @@
+import { accountCreated } from '@/lib/auth/account-history';
 import { env } from 'cloudflare:workers';
 import { securitySignInDestination } from '@/lib/auth/sign-in-destination';
 
@@ -93,6 +94,7 @@ export async function GET(request: Request): Promise<Response> {
             now,
             now,
           ),
+        accountCreated(database,userId,now),
         database
           .prepare(
             "INSERT INTO user_roles (user_id, role, assigned_by, assigned_at) VALUES (?, 'customer', NULL, ?)",
@@ -100,11 +102,12 @@ export async function GET(request: Request): Promise<Response> {
           .bind(userId, now),
       ]);
     }
+    let choosePassword = false;
     const session = await createHostedSessionForUser(
       database,
       userId,
       Date.now(),
-      { mailbox: true },
+      { mailbox: true, onPasswordRemoved: () => { choosePassword = true; } },
       undefined,
       undefined,
       database.prepare(`SELECT CASE WHEN EXISTS(
@@ -116,7 +119,7 @@ export async function GET(request: Request): Promise<Response> {
       Location: await securitySignInDestination(
         database,
         userId,
-        flow.returnTo,
+        choosePassword ? '/choose-password?return_to=' + encodeURIComponent(flow.returnTo) : flow.returnTo,
       ),
       'Cache-Control': 'no-store',
     });

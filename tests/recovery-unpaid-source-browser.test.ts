@@ -54,7 +54,8 @@ void test('Finance original-unpaid review retains the existing deduction and rec
  await form.getByLabel('Evidence-based decision and reason').fill('FICTIONAL-PRIVATE-BROWSER-COMPANY-REASON: recognize the original refund deduction already covered by wholly unpaid earned money.');
  await form.getByLabel('Original unpaid deduction explained to the seller').fill('Your original refund used your unpaid original earnings. No repayment is due.');
  await form.getByRole('button',{name:'Confirm original unpaid earnings used',exact:true}).click();
- await page.getByRole('button',{name:'Check saved outcome',exact:true}).waitFor();
+ // The button appears disabled before the first request finishes. Wait for the lost reply.
+ await page.getByRole('button',{name:'Check saved outcome',exact:true,disabled:false}).waitFor();
  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM seller_recovery_unpaid_sources').get()!.n,1);
  await page.getByRole('button',{name:'Check saved outcome',exact:true}).click();await form.waitFor({state:'detached'});
  assert.equal(posts,1);assert.equal(f.sqlite.prepare('SELECT approved_cap_paisa FROM seller_recovery_cases WHERE id=?').get(recoveryId)!.approved_cap_paisa,0);

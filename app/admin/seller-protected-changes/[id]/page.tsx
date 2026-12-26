@@ -14,3 +14,5 @@ export default async function StaffProtectedChangePage({params,searchParams}:{pa
  const workspace=await protectedChangeWorkspace(db,id,staff.id,'staff').catch(error=>{if(error instanceof ProtectedChangeError&&error.status===404)notFound();throw error;});
  return <ProtectedChangeReviewWorkspace returnTo={returnTo} readiness={await getSellerReadiness(db,workspace.record.sellerId,new Date().getTime()).catch(()=>null)} workspace={workspace} actorId={staff.id}/>;
 }
+
+export const metadata = { title: 'Check private seller changes · Admin' };

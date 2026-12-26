@@ -40,3 +40,5 @@ export default async function ManagedInvoicePage({params}:{params:Promise<{order
     <div className="mt-7 print:hidden"><PrintDocumentButton /></div>
   </article></main>;
 }
+
+export const metadata = { title: 'Order invoice' };

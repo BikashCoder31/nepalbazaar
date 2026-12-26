@@ -40,19 +40,21 @@ const effects:Record<HandlingAction,string>={
 const control='mt-1 block min-h-11 w-full min-w-0 max-w-full rounded-lg border bg-background px-3 py-2 text-base';
 const nepalInput=(time:number)=>new Date(time+20700000).toISOString().slice(0,19);
 const parseNepal=(value:FormDataEntryValue|null)=>typeof value==='string'?Date.parse(value+'+05:45'):NaN;
-type Props={currentInstructions?:NonNullable<import('@/lib/returns/handling').PublicReturnHandling>['instructions'];workspace:NonNullable<ReturnHandlingWorkspace>;actorId:string;superAdmin:boolean};
+type Props={currentInstructions?:NonNullable<import('@/lib/returns/handling').PublicReturnHandling>['instructions'];workspace:NonNullable<ReturnHandlingWorkspace>;actorId:string;superAdmin:boolean;exchangeLabel?:string|null};
 export function ReturnHandlingActions(props:Props){
  const scope=useOwnedFormScope(JSON.stringify([props.actorId,props.workspace.state.caseId]));
  return <ScopedReturnHandlingActions key={scope.key} {...props}/>;
 }
-function ScopedReturnHandlingActions({workspace,actorId,superAdmin,currentInstructions}:Props){
+function ScopedReturnHandlingActions({workspace,actorId,superAdmin,currentInstructions,exchangeLabel}:Props){
  const {state,shipments}=workspace,catalog=usePublishedFormConfig(formId),formRef=useRef<HTMLFormElement>(null);
  const stepRef=useRef<HTMLSelectElement>(null);
  const outstanding = state.quantity-state.receivedQuantity-state.waivedQuantity;
  const unchecked = state.receivedQuantity-state.inspectedQuantity;
  const canInstruct = state.instructionsAt===null && ['approved','pending_high_value_approval'].includes(state.caseStatus);
  const [action,setAction]=useState<HandlingAction|''>(canInstruct?'instructions':''),[amendInstructions,setAmendInstructions]=useState(false),command=useCaseCommand(formId,actorId,'physical-return',state.caseId,`/api/admin/returns/${encodeURIComponent(state.caseId)}/handling`,{onResponse:(response,code)=>catalog.handleSubmissionResponse(response,code),onSuccess:()=>{formRef.current?.reset();setAction('');setAmendInstructions(false);}}),{busy,saved,message}=command;
- const needsReserved = action==='dispatch_replacement'||action==='cancel_replacement';
+ const exchangeHeld = exchangeLabel && state.outcome==='replacement' && ['approved','received','in_transit'].includes(state.caseStatus)
+   && !shipments.some(s=>['reserved','dispatched','delivered'].includes(s.state));
+ const needsReserved = action==='dispatch_replacement'||(action==='cancel_replacement'&&!exchangeHeld);
  const needsShipment = needsReserved||action==='deliver_replacement'||action==='lost_replacement';
  const matches=shipments.filter(s=>s.state===(needsReserved?'reserved':'dispatched'));
  const maxQuantity=action==='inspect'?unchecked:outstanding;
@@ -62,6 +64,7 @@ function ScopedReturnHandlingActions({workspace,actorId,superAdmin,currentInstru
     ? 'Instructions have already been sent. To change them before handover, choose “Agree on a pickup time”.'
     : 'Ask a staff member with refund approval access to review the return first.';
   if(action==='arrange'||action==='handoff'){
+   if(exchangeLabel&&!['approved','received','pending_high_value_approval'].includes(state.caseStatus))return 'Staff must review the exchange again before arranging a return.';
    if(!state.instructionsAt)return 'Send return instructions first.';
    if(state.handedAt!==null)return 'The customer has already handed over the item. You can record its arrival next.';
   }
@@ -69,6 +72,7 @@ function ScopedReturnHandlingActions({workspace,actorId,superAdmin,currentInstru
   if(action==='inspect'&&unchecked<=0)return state.receivedQuantity?'All items received so far have been checked.':'Record the items you received first.';
   if(action==='sufficient_evidence'&&state.sufficientEvidenceAt!==null)return 'Staff already recorded when they had enough proof. Review the case history.';
   if(action==='prepare_replacement'&&(state.outcome!=='replacement'||!['approved','received'].includes(state.caseStatus)))return 'Check that a replacement is approved. If the return is on the way, record its arrival first.';
+  if(action==='prepare_replacement'&&exchangeLabel&&!exchangeHeld)return 'This exchange already has a shipment. Check the shipment history.';
   if(needsShipment&&!matches.length)return needsReserved?'There is no reserved replacement. Check the shipment history before reserving stock.':'There is no replacement on the way. Check the shipment history and record when it was sent.';
   return '';
  }
@@ -103,7 +107,7 @@ function ScopedReturnHandlingActions({workspace,actorId,superAdmin,currentInstru
     ...(action==='instructions'||action==='arrange'&&amendInstructions?{instructions:{destination:data.get('destination'),method:data.get('method'),packaging:data.get('packaging'),safeHandlingConfirmed:data.get('safeHandlingConfirmed')==='on'}}:{}),
     ...(action==='arrange'?{availabilityAt:parseNepal(data.get('availabilityAt')),customerAgreementReference:data.get('customerAgreementReference')}:{}),
     ...(action==='prepare_replacement'?{customerAgreementReference:data.get('customerAgreementReference'),promisedAt:parseNepal(data.get('promisedAt'))}:{}),
-    ...(['dispatch_replacement','deliver_replacement','cancel_replacement','lost_replacement'].includes(action)?{shipmentId:data.get('shipmentId')}:{}),...(action==='dispatch_replacement'?{carrierReference:data.get('carrierReference')}:{}),
+    ...(needsShipment?{shipmentId:data.get('shipmentId')}:{}),...(action==='dispatch_replacement'?{carrierReference:data.get('carrierReference')}:{}),
     ...configuredJsonPayload(catalog.config,configured.answers,baseKeys)});
   }catch(error){command.setMessage(error instanceof Error?error.message:'Review the current action form.');}
  }
@@ -122,6 +126,7 @@ function ScopedReturnHandlingActions({workspace,actorId,superAdmin,currentInstru
  const closed=['resolved','rejected'].includes(state.caseStatus);
  return <section id="return-handling" className="min-w-0 scroll-mt-24 space-y-3 text-sm leading-6">
   <h2 className="text-xl font-semibold">Return and replacement</h2>
+  {exchangeHeld && <p className="font-semibold">Set aside for this exchange · {state.quantity} × {exchangeLabel}</p>}
   <p>Received {state.receivedQuantity} of {state.quantity} · Checked {state.inspectedQuantity} · Back in stock {state.restockedQuantity}</p>
   {state.waivedQuantity>0&&<p>The customer can keep {state.waivedQuantity}.</p>}
   {saved?<div className="space-y-2 rounded-lg bg-muted p-3">
@@ -138,10 +143,14 @@ function ScopedReturnHandlingActions({workspace,actorId,superAdmin,currentInstru
     <label className="block">What happened?
       <select ref={stepRef} required className={control} value={action} onChange={event=>{setAction(event.target.value as HandlingAction);setAmendInstructions(false);}}>
         <option value="" disabled>Choose a step</option>
-        {Object.entries(labels).filter(([key])=>key!=='waive_return'||superAdmin).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+        {Object.entries(labels).filter(([key])=>key!=='waive_return'||superAdmin).map(([key,label])=><option key={key} value={key}>{exchangeLabel && key==='prepare_replacement'?'Prepare the exchange':label}</option>)}
       </select>
     </label>
-    {action && !blocked ? <p className="rounded-lg bg-muted p-3">{effects[action]}</p>:null}
+    {action && !blocked ? <p className="rounded-lg bg-muted p-3">{
+      exchangeLabel && action==='prepare_replacement'?'The item is already set aside. Save the delivery date agreed with the customer.':
+      exchangeLabel && action==='cancel_replacement'?'Only cancel before sending. This releases the stock and asks staff to review the exchange again.':
+      exchangeLabel && action==='lost_replacement'?'Confirm the loss with the courier. Staff will review the exchange again. The lost item stays out of stock.':
+      effects[action]}</p>:null}
     {action && !blocked ? <div className="min-w-0 space-y-3" key={action}>
       {timeField('occurredAt','When did this happen? (Nepal time)')}
       {action==='arrange'?<>
@@ -174,7 +183,7 @@ function ScopedReturnHandlingActions({workspace,actorId,superAdmin,currentInstru
         {matches.map(s=><option value={s.id} key={s.id}>{s.carrierReference||s.id} · {s.quantity} {s.quantity===1?'item':'items'}</option>)}
        </select>
       </label>:null}
-      {action==='dispatch_replacement'?field('carrierReference','Courier tracking number',4,200):null}
+      {action==='dispatch_replacement'?field('carrierReference','Courier tracking number',4,100):null}
     </div>:null}
     {field('evidenceReference','Proof reference',8,500)}
     <p className="text-sm text-muted-foreground">Use a receipt number or a link to the proof you checked. Write at least 10 characters in each message below.</p>

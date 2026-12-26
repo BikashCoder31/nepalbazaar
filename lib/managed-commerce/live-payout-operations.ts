@@ -78,7 +78,7 @@ export async function getLiveManagedPayoutPartyAuthority(db:D1Database,input:{se
  return liveManagedEntitlementPartyAuthority(db,{sellerId:input.sellerId,actorId:input.actorId,entitlementIds:ids});
 }
 export async function prepareLiveManagedPayout(db:D1Database,ctx:CommandContext,input:{sellerId:string;scheduledFor:number;expectedAmountPaisa:number;expectedSnapshot:string;reason:string}){
- const authority=await staffMutationGuard(db,ctx.actorId,'payout.prepare',ManagedLiveFinancialError,'super_admin');
+ const authority=await staffMutationGuard(db,ctx.actorId,'job.payouts',ManagedLiveFinancialError);
  const receipt=await commandReceipt(db,ctx,{action:'managed.live.payout.prepared',subjectType:'seller',subjectId:input.sellerId},input);
  if(receipt.replayed){const saved=receipt.result as {id:string;recordKind:'live'};await getLiveManagedPayoutPartyAuthority(db,{sellerId:input.sellerId,actorId:ctx.actorId,payoutId:saved.id},ctx.now);return saved;}
  const blocker=await payoutRegistrationBlocker(db,input.sellerId,'managed',ctx.now);
@@ -116,7 +116,7 @@ export async function liveManagedPayoutExecutionSource(db:D1Database,payoutId:st
 }
 
 export async function releaseLiveManagedEligibility(db:D1Database,ctx:CommandContext,input:{sellerId:string;reason:string}){
- const authority=await staffMutationGuard(db,ctx.actorId,'payout.prepare',ManagedLiveFinancialError,'super_admin');
+ const authority=await staffMutationGuard(db,ctx.actorId,'job.payouts',ManagedLiveFinancialError);
  const receipt=await commandReceipt(db,ctx,{action:'managed.live.eligibility.released',subjectType:'seller',subjectId:input.sellerId},input);
  if(receipt.replayed){const saved=receipt.result as {released:number;originalEntitlementIds?:string[]};if(saved.released>0&&!saved.originalEntitlementIds)throw new ManagedLiveFinancialError('The original eligibility source receipt needs review.');await liveManagedEntitlementPartyAuthority(db,{sellerId:input.sellerId,actorId:ctx.actorId,entitlementIds:saved.originalEntitlementIds??[]});return {released:saved.released};}
  if(ctx.expectedRevision!==null||input.reason.trim().length<10||input.reason.length>1000)throw new ManagedLiveFinancialError('Review the original actual eligibility reason and fresh request.');
@@ -131,7 +131,7 @@ export async function releaseLiveManagedEligibility(db:D1Database,ctx:CommandCon
  return result;
 }
 export async function cancelLiveManagedPayout(db:D1Database,ctx:CommandContext,input:{payoutId:string;reason:string}){
- const authority=await staffMutationGuard(db,ctx.actorId,'payout.approve',ManagedLiveFinancialError,'super_admin');
+ const authority=await staffMutationGuard(db,ctx.actorId,'job.payouts',ManagedLiveFinancialError);
  const row=await db.prepare("SELECT p.id,p.seller_id AS sellerId,p.status,p.updated_at AS updatedAt FROM managed_payouts p WHERE p.id=? AND p.record_kind='live'").bind(input.payoutId).first<{id:string;sellerId:string;status:string;updatedAt:number}>();
  if(!row)throw new ManagedLiveFinancialError('Open the original actual payout.',403);
  const receipt=await commandReceipt(db,ctx,{action:'managed.live.payout.cancelled',subjectType:'managed_payout',subjectId:row.id},input);

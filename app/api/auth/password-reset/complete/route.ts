@@ -1,3 +1,4 @@
+import { mailboxSessionHash } from '@/lib/auth/hosted-session';
 import { formText } from '@/lib/http/bounded-body';
 import { readIdentityFormBody } from '@/lib/auth/identity-form-body';
 import { env } from 'cloudflare:workers';
@@ -5,7 +6,7 @@ import { requireDatabase } from '@/lib/db/d1';
 import {
   readResetCookie,
   resetCookie,
-  resetPassword,
+  resetPassword, setClaimedPassword,
 } from '@/lib/auth/password-reset';
 import { safeSignInReturnPath } from '@/lib/auth/sign-in-destination';
 import { consumeAuthenticationRateLimit as consumeRequestRateLimit } from '@/lib/http/rate-limit';
@@ -25,6 +26,7 @@ export async function POST(request: Request) {
   const back = safeSignInReturnPath(
     formText(form, 'return_to', '/account'),
   );
+  const claim = formText(form,'claim','') === '1';
   const password = formText(form, 'password', '');
   const confirm = formText(form, 'confirm_password', '');
   const code = formText(form, 'code', '').trim();
@@ -32,7 +34,7 @@ export async function POST(request: Request) {
     new Response(null, {
       status: 303,
       headers: {
-        Location: `/forgot-password/reset?return_to=${encodeURIComponent(back)}&error=${error}`,
+        Location: `${claim && error!=='invalid' ? '/choose-password' : '/forgot-password/reset'}?return_to=${encodeURIComponent(back)}&error=${error}`,
         'Cache-Control': 'no-store',
       },
     });
@@ -42,7 +44,7 @@ export async function POST(request: Request) {
   if (
     !(
       await consumeRequestRateLimit(db, request, {
-        scope: `password-reset-complete:${readResetCookie(request.headers).slice(0,16)}`,
+        scope: `password-reset-complete:${claim ? mailboxSessionHash(request.headers)?.slice(0,16) : readResetCookie(request.headers).slice(0,16)}`,
         limit: 10,
         windowMs: 10 * 60_000,
       })
@@ -66,11 +68,21 @@ export async function POST(request: Request) {
   const now = Date.now();
   let completed: boolean;
   try {
-    completed = await resetPassword(db, readResetCookie(request.headers), code, password, now,
-      (userId) => buildFormAnswerInsert(db, { formId: 'identity.password-reset-complete',
+    const answer = (userId:string) => buildFormAnswerInsert(db, { formId: 'identity.password-reset-complete',
         requestId, versionId: submission.versionId, subjectType: 'user', subjectId: userId,
-        actorId: userId, answers: submission.answers, now }),
-      buildIdentityVersionGuard(db, 'identity.password-reset-complete', submission.versionId));
+        actorId: userId, answers: submission.answers, now });
+    const guard = buildIdentityVersionGuard(db, 'identity.password-reset-complete', submission.versionId);
+    if (claim) {
+      const { requireExistingCustomerApi, CustomerAuthorizationError } = await import('@/lib/auth/customer');
+      const actor = await requireExistingCustomerApi().catch(error=>{
+        if(error instanceof CustomerAuthorizationError)return null;
+        throw error;
+      });
+      if (!actor || actor.userId!==formText(form,'owner','')) return fail('invalid');
+      completed = await setClaimedPassword(db,mailboxSessionHash(request.headers),actor.userId,password,now,answer(actor.userId),guard);
+    } else {
+      completed = await resetPassword(db, readResetCookie(request.headers), code, password, now, answer, guard);
+    }
   } catch (error) {
     const used = await db.prepare('SELECT id FROM form_answer_sets WHERE form_id=? AND request_id=? LIMIT 1')
       .bind('identity.password-reset-complete', requestId).first();

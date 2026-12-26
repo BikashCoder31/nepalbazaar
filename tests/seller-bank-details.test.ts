@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { companyStoreMakerFixture } from './helpers/company-store-maker-fixture';
-import { sellerBankState, submitSellerBankDetails, reviewSellerBankDetails } from '../lib/sellers/bank-details';
+import { bankReviewOptions, bankReviewSummary, privateBankWorkspace, sellerBankState, submitSellerBankDetails, reviewSellerBankDetails } from '../lib/sellers/bank-details';
 import { prepareSellerPayout } from '../lib/db/repositories/payouts';
 import { getManagedClearanceScope } from '../lib/managed-commerce/live-clearance';
-import { readProtectedAdminOutcome } from '../lib/sellers/protected-admin-recovery';
+import { ProtectedAdminBeforeWriteError, readProtectedAdminOutcome } from '../lib/sellers/protected-admin-recovery';
 import { verifySellerDocument } from '../lib/sellers/document-review';
 import {requestProtectedChange,reviewProtectedChangePermission,protectedBankFields} from '../lib/sellers/protected-change-requests';
 
@@ -26,9 +26,32 @@ void test('bank details stay pending until independently reviewed and stale/fore
     await assert.rejects(submitSellerBankDetails(f.db, { ...input, actorId: 'another-user' }));
     await submitSellerBankDetails(f.db, input);
     const pending = await sellerBankState(f.db, 'maker'); assert.equal(pending.status, 'pending');
+    const views=()=>f.sqlite.prepare("SELECT next_json FROM audit_logs WHERE action='seller.bank_details.viewed' AND subject_id='maker'").all();
+    const previous=views().length;
+    const summary=await bankReviewSummary(f.db,'maker','reviewer',f.now);
+    assert.equal(summary.proposed?.documentId,input.document.id);
+    assert.equal(bankReviewOptions(summary,[],[]).canDecide,true);
+    assert.equal(bankReviewOptions({...summary,change:null},[],[]).canDecide,false);
+    assert.equal(bankReviewOptions(summary,[],[{documentId:input.document.id}]).canDecide,false);
+    assert.equal(bankReviewOptions(summary,[{kind:'bank_verification',waitingFor:'seller'}],[]).canDecide,false);
+    assert.equal(bankReviewOptions(summary,[{kind:'bank_verification',waitingFor:'staff'}],[]).canDecide,true);
+    assert.equal(JSON.stringify(summary).includes(input.details.bankAccountNumber),false);
+    assert.equal(views().length,previous);
+    await assert.rejects(privateBankWorkspace(f.db,'maker','foreign','staff',f.now));
+    assert.equal(views().length,previous);
+    const revealed=await privateBankWorkspace(f.db,'maker','reviewer','staff',f.now);
+    assert.equal(revealed.proposed?.details.bankAccountNumber,input.details.bankAccountNumber);
+    assert.equal(views().length,previous+1);
+    assert.equal(JSON.stringify(views()).includes(input.details.bankAccountNumber),false);
     await assert.rejects(prepareSellerPayout(f.db, payout), /verified payout destination/);
     await assert.rejects(submitSellerBankDetails(f.db, input), /changed/);
     await assert.rejects(reviewSellerBankDetails(f.db, { sellerId: 'maker', actorId: seller.userId, revision: pending.revision, reference: 'REVIEW-1', reason: 'Independently checked fictional evidence', now: f.now }));
+    await assert.rejects(reviewSellerBankDetails(f.db, { sellerId: 'maker', actorId: 'reviewer', revision: pending.revision,
+      reference: 'WRONG-OWNER', reason: 'Check whether the owner matches the test registration',
+      ownershipBasis: 'same_legal_entity', identityEvidenceConfirmed: true, releaseBankHold: true, now: f.now }),
+      (error: unknown) => error instanceof ProtectedAdminBeforeWriteError && /individual.*bank paper/i.test(error.message));
+    assert.equal((await sellerBankState(f.db, 'maker')).revision, pending.revision);
+    assert.equal(f.sqlite.prepare("SELECT id FROM seller_beneficiary_versions WHERE seller_id='maker'").get(), undefined);
     await reviewSellerBankDetails(f.db, { sellerId: 'maker', actorId: 'reviewer', revision: pending.revision, reference: 'REVIEW-1', reason: 'Independently checked fictional evidence',
       ownershipBasis:'same_person',identityEvidenceConfirmed:true,releaseBankHold:true,now: f.now });
     assert.equal((await sellerBankState(f.db, 'maker')).status, 'verified');
@@ -105,4 +128,26 @@ void test('verified bank replacement requires exact current permission and prese
       (await sellerBankState(f.db,'maker')).reference,'Future managed preparation must use the reviewed current beneficiary, while existing packets keep their snapshots');
     assert.equal(f.sqlite.prepare('SELECT original_bank_reference FROM seller_protected_change_cases WHERE id=?').get(caseId)!.original_bank_reference,'OLD-RECEIVING-REFERENCE');
   }finally{f.dispose();}
+});
+
+void test('keeping a verified bank on hold leaves one payment release task', async () => {
+  const f=await companyStoreMakerFixture();try{
+    const identity=f.sqlite.prepare("SELECT id FROM seller_documents WHERE seller_id='maker' AND kind='representative_identity'").get() as {id:string};
+    await verifySellerDocument(f.db,{sellerId:'maker',documentId:identity.id,actorId:'reviewer',reason:'Fictional identity evidence actually inspected',now:f.now});
+    f.sqlite.exec("UPDATE seller_profiles SET payout_account_reference=NULL WHERE id='maker'");
+    const initial=await sellerBankState(f.db,'maker');
+    await submitSellerBankDetails(f.db,{sellerId:'maker',actorId:'maker-user',revision:initial.revision,now:f.now+1,
+      details:{payoutBeneficiary:'Fictional Maker',bankName:'Fictional Bank',bankBranch:'Fictional branch',bankAccountNumber:'987654321'},
+      document:{id:'bank-version-file',kind:'bank_verification',objectKey:'private/seller-documents/maker/bank-version-file',originalName:'bank.png',mimeType:'image/png',sizeBytes:20}});
+    const pending=await sellerBankState(f.db,'maker');
+    await reviewSellerBankDetails(f.db,{sellerId:'maker',actorId:'reviewer',revision:pending.revision,
+      reference:'FICTIONAL-HOLD',reason:'Check the bank before releasing the hold',ownershipBasis:'same_person',
+      identityEvidenceConfirmed:true,releaseBankHold:false,now:f.now+2});
+    const {listReviewTasks}=await import('../lib/workflows/review-tasks');
+    const {readTodaySources}=await import('../components/admin/overview-today-data');
+    const tasks=await listReviewTasks(f.db,'reviewer');
+    const today=await readTodaySources({db:f.db,actor:{role:'super_admin',id:'reviewer'},now:f.now+3,
+      tasks,returnTo:'/admin',financeDecisions:[]});
+    assert.equal(today.rows.filter(row=>row.title.startsWith('Allow payments to ')).length,1);
+  } finally { f.sqlite.close(); }
 });

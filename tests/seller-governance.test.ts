@@ -233,7 +233,7 @@ void test('seller suspension removes public sale availability without disabling 
   }
 });
 
-void test('seller governance rejects unsafe automatic fulfillment, self restriction and stale changes', async () => {
+void test('seller governance rejects unsafe automatic fulfillment, stale changes and allows a Super Admin to close their own shop', async () => {
   const f = await fixture();
   try {
     await assert.rejects(
@@ -306,21 +306,18 @@ void test('seller governance rejects unsafe automatic fulfillment, self restrict
       )
       .bind(now, now)
       .run();
-    await assert.rejects(
-      () =>
-        applySellerRestriction(f.database, {
+    const own=await applySellerRestriction(f.database, {
           sellerId: 'self-seller',
           actorId: 'super-one',
           mode: 'disabled',
           obligationMode: 'admin_review',
           reasonCode: 'owner_request',
-          reason: 'Self restriction must not be allowed.',
+          reason: 'I requested closure of my registered shop.',
           expectedVersion: 0,
           requestId: 'self-change',
           now,
-        }),
-      /cannot restrict their own seller role/i,
-    );
+        });
+    assert.equal(own.mode,'disabled');
   } finally {
     f.dispose();
   }

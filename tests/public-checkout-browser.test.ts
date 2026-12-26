@@ -144,7 +144,7 @@ for(const width of [0,360,390,1280,375,1290]) void test(width===390?'public Fone
    await page.getByText('Total by bank transfer',{exact:true}).waitFor();await page.screenshot({path:'.test-artifacts/t31/public-checkout-before-bank.png',fullPage:true});
    // The retry button can appear while the actual handler is still committing. Wait for its deliberately lost 201 reply.
    const lostBankReply=page.waitForEvent('requestfailed',(request:{method():string;url():string})=>request.method()==='POST'&&request.url()===origin+'/api/checkout');
-   await page.getByRole('button',{name:'Place bank-transfer order',exact:true}).click({timeout:3000});
+   await page.getByRole('button',{name:'Place order',exact:true}).click({timeout:3000});
    await lostBankReply;
    await page.getByText('Your order may have gone through.',{exact:true}).waitFor();
    assert.equal(await page.getByRole('link',{name:'Check my orders',exact:true}).getAttribute('href'),'/account/orders');
@@ -152,7 +152,7 @@ for(const width of [0,360,390,1280,375,1290]) void test(width===390?'public Fone
    assert.equal(JSON.parse(bodies[0]).paymentMethod,'manual_bank');
    assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM company_payment_instructions').get()!.n,1);
    const revision=String(f.sqlite.prepare('SELECT revision FROM company_payment_account_versions WHERE id=?').get(f.accountVersionId)!.revision);await retireCompanyAccount(f.db,{actorId:'reviewer',requestId:'browser-bank-retired',expectedRevision:revision,now:Date.now()},{versionId:f.accountVersionId!,reason:'Stop future instructions while preserving the original uncertain browser request.'});
-   await page.reload();await openCheckoutPayment(page);await page.getByRole('button',{name:'Try the same order again',exact:true}).waitFor();await page.getByRole('checkbox').last().check();assert.equal(await page.getByText('Total on delivery',{exact:true}).count(),0);assert.equal(await page.getByText('Total by bank transfer',{exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'Place COD order',exact:true}).count(),0);await page.setViewportSize({width:390,height:844});await page.screenshot({path:'.test-artifacts/t31/public-checkout-retained-bank-mobile.png',fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth)<=390);
+   await page.reload();await openCheckoutPayment(page);await page.getByRole('button',{name:'Try the same order again',exact:true}).waitFor();await page.getByRole('checkbox').last().check();assert.equal(await page.getByText('Total on delivery',{exact:true}).count(),0);assert.equal(await page.getByText('Total by bank transfer',{exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'Place order',exact:true}).count(),0);await page.setViewportSize({width:390,height:844});await page.screenshot({path:'.test-artifacts/t31/public-checkout-retained-bank-mobile.png',fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth)<=390);
    await page.getByRole('button',{name:'Try the same order again',exact:true}).click();await page.waitForURL('**/orders/**');assert.equal(new URL(page.url()).searchParams.get('placed'),'1');assert.equal(bodies.length,2);assert.deepEqual(JSON.parse(bodies[0]),JSON.parse(bodies[1]));assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM company_payment_instructions').get()!.n,1);assert.equal(f.sqlite.prepare("SELECT reserved FROM offer_stock WHERE offer_id='medium'").get()!.reserved,1);assert.deepEqual(errors,[]);
    const previousFeeVersion = f.sqlite.prepare('SELECT COALESCE(MAX(version), 0) AS version FROM business_setting_versions WHERE setting_key=?').get('platform_service_fee_policy');
    await saveBusinessSettingChange(f.db, {
@@ -171,21 +171,21 @@ for(const width of [0,360,390,1280,375,1290]) void test(width===390?'public Fone
     await page.getByText('Total on delivery', { exact: true }).waitFor();
     assert.equal(await page.getByRole('region', { name: 'Customer service fee', exact: true }).count(), 0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
-    if (width === 390) assert.ok((await page.getByRole('button', { name: 'Place COD order', exact: true }).boundingBox())!.height >= 44);
+    if (width === 390) assert.ok((await page.getByRole('button', { name: 'Place order', exact: true }).boundingBox())!.height >= 44);
    }
    await page.getByRole('checkbox').last().check();
    ready=new Promise<void>(r=>{committed=r});held=new Promise<void>(r=>{release=r;releases.push(r)});holdNext=true;
-   await page.getByRole('button',{name:'Place COD order',exact:true}).click();await ready;
+   await page.getByRole('button',{name:'Place order',exact:true}).click();await ready;
    f.sqlite.prepare("INSERT INTO users(id,auth_subject,email,display_name,status,created_at,updated_at) VALUES('public-b','public-b','public-b@local.hastabazaar.test','Fictional next customer','active',?,?)").run(Date.now(),Date.now());f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES('public-b','customer',?)").run(Date.now());await seedVerifiedCheckoutContact(f.db,'public-b','9822222222',Date.now());
    const originalCartToken=currentCartToken;globalThis.publicCheckoutActor={userId:'public-b',authSubject:'public-b',email:'public-b@local.hastabazaar.test'};currentCartToken=await newCart();await page.evaluate(()=> (window as unknown as {refreshCheckout:()=>void}).refreshCheckout());await page.waitForTimeout(200);await page.locator('#customerEmail').waitFor({state:'attached',timeout:2000});
    const scopeFailures:string[]=[];if(await page.getByLabel(/^Recipient name/).inputValue()!=='Fictional next customer')scopeFailures.push('Former private recipient survived the actual customer/cart switch.');if(await page.getByLabel(/^Street, tole or locality/).inputValue()!=='')scopeFailures.push('Former private locality survived the actual customer/cart switch.');if(await page.getByRole('button',{name:'Try the same order again',exact:true}).count())scopeFailures.push('Former saved attempt was exposed to the next customer/cart.');
    release();await page.waitForTimeout(200);if(new URL(page.url()).pathname!=='/checkout')scopeFailures.push('Delayed former-customer response navigated the current customer to the old order.');assert.deepEqual(scopeFailures,[]);assert.deepEqual(errors,[]);
-   assert.equal(await page.getByLabel(/^Order email/).inputValue(),'public-b@local.hastabazaar.test');assert.equal(await page.getByLabel(/^Contact phone/).inputValue(),'+9779822222222');
+   assert.equal(await page.getByLabel(/^Order email/).inputValue(),'public-b@local.hastabazaar.test');assert.equal(await page.locator('input[name=customerPhone]').inputValue(),'+9779822222222');
    // The old A view cannot submit its private address under B before new props arrive.
    globalThis.publicCheckoutActor={userId:'customer',authSubject:'customer',email:'customer@local.hastabazaar.test'};currentCartToken=await newCart();await page.goto(origin+'/checkout');await openCheckoutPayment(page);await page.getByRole('checkbox').last().check();
    const beforeDenied=f.sqlite.prepare('SELECT COUNT(*) n FROM orders').get()!.n;
    globalThis.publicCheckoutActor={userId:'public-b',authSubject:'public-b',email:'public-b@local.hastabazaar.test'};
-   await page.getByRole('button',{name:'Place COD order',exact:true}).click();await page.getByRole('button',{name:'Reload current checkout',exact:true}).waitFor();
+   await page.getByRole('button',{name:'Place order',exact:true}).click();await page.getByRole('button',{name:'Reload current checkout',exact:true}).waitFor();
    assert.equal(await page.getByLabel(/^Street, tole or locality/).count(),0);assert.equal(await page.getByLabel(/^Recipient name/).count(),0);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM orders').get()!.n,beforeDenied);
    await page.screenshot({path:'.test-artifacts/t31/public-checkout-actor-denied.png',fullPage:true});
    await page.goto(origin+'/checkout');

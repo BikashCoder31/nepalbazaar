@@ -57,11 +57,13 @@ export function RefundReviewSummary({ row, destinations, live, funding, canOpenO
   const acknowledgedAt = live?.privateReview?.submission?.acknowledgedAt;
   const completed = row.state === 'completed';
   const sent = completed || acknowledgedAt !== undefined;
+  const checked=sent || live?.state==='approved' || live?.state==='processing' || live?.state==='uncertain';
+  const transfer=row.originalCashPaisa>0;
   const steps: StepLineStep[] = [
-    { id: 'approved', label: 'Approved', state: 'complete', detail: refundDate(row.authorizedAt) },
-    { id: 'sent', label: 'Sent', state: sent ? 'complete' : 'current', detail: acknowledgedAt === undefined ? undefined : refundDate(acknowledgedAt) },
-    { id: 'confirmed', label: 'Confirmed', state: completed ? 'complete' : sent ? 'current' : 'upcoming' },
-    { id: 'update', label: 'Customer update', state: completed ? 'complete' : 'upcoming', detail: completed ? 'Available in refund details' : undefined },
+    {id:'check',label:'1. Check',state:checked?'complete':'current'},
+    {id:'send',label:transfer?'2. Pay in the bank':'2. Return wallet credit',state:sent?'complete':checked?'current':'upcoming'},
+    {id:'confirm',label:transfer?'3. Enter the bank reference':'3. Confirm wallet credit',state:completed?'complete':sent?'current':'upcoming',
+      detail:acknowledgedAt===undefined?undefined:refundDate(acknowledgedAt)},
   ];
   const amount = refundMoney(row.originalCashPaisa + row.walletPaisa);
   let status = refundStatus(row, live);
@@ -75,22 +77,22 @@ export function RefundReviewSummary({ row, destinations, live, funding, canOpenO
     next = 'This refund is waiting for Finance to confirm the next step.';
   } else if (live && ['processing', 'uncertain'].includes(live.state)) {
     next = live.state === 'uncertain'
-      ? 'Reconcile this attempt with the bank before considering another payment.'
-      : live.amountPaisa ? 'Record the bank’s acknowledgment or confirm the actual completed transfer.' : 'Confirm the original wallet credit has been restored.';
+      ? 'Ask the bank if the money went through. Do not pay again until you know.'
+      : live.amountPaisa ? 'Check the bank result. Enter the bank reference only when the transfer is confirmed.' : 'Confirm the original wallet credit has been restored.';
     if (live.privateReview) {
       action = live.amountPaisa && !live.privateReview.submission && live.state === 'processing'
         ? { label: 'Review bank acknowledgment', id: `refund-action-${live.id}-submission` }
         : { label: live.state === 'uncertain' ? 'Review uncertain bank outcome' : live.amountPaisa ? 'Confirm completed transfer' : 'Confirm wallet credit restoration', id: `refund-action-${live.id}-${live.state === 'uncertain' ? 'outcomes' : 'paid'}` };
     }
   } else if (row.state === 'blocked') {
-    next = 'Review available company funds and the retained refund packet before proceeding.';
+    next = 'Check how much money is available before you pay.';
     action = { label: 'Review company funds', id: 'refund-company-funding' };
   } else if (row.independentReviewer && superAdmin && live?.state === 'prepared') {
-    next = 'Review the exact amount and the retained payment source.';
+    next = 'Check the amount and the account you’ll pay from.';
     action = { label: 'Review refund for approval', id: `refund-action-${live.id}-approve` };
   } else if (row.independentReviewer && superAdmin && live?.state === 'approved') {
-    next = live.amountPaisa ? 'Open the authorized instruction before sending the transfer through the bank.' : 'Open the approved instruction to begin restoring the original wallet credit.';
-    action = { label: live.amountPaisa ? 'Begin refund instruction' : 'Begin wallet credit restoration', id: `refund-action-${live.id}-start` };
+    next = live.amountPaisa ? 'Start the payment here, then send it in your bank. Come back with the bank reference.' : 'Open the approved instruction to begin restoring the original wallet credit.';
+    action = { label: live.amountPaisa ? 'Start bank payment' : 'Begin wallet credit restoration', id: `refund-action-${live.id}-start` };
   } else if (!live && row.state === 'open' && row.independentReviewer) {
     if (row.cashPaisa > 0 && destination?.status === 'submitted') {
       next = 'Verify that the submitted bank details belong to the authorized recipient.';

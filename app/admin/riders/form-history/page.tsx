@@ -1,3 +1,4 @@
+import { ReadFailure } from '@/components/ui/read-failure';
 import { AdminPageTitle } from '@/components/admin/page-help';
 import { env } from 'cloudflare:workers';
 import Link from 'next/link';
@@ -31,7 +32,7 @@ export default async function StaffRiderFormHistoryPage({ searchParams }: {
   try {
     before = readHistoryCursor(query?.beforeAt, query?.beforeId);
     after = readHistoryCursor(query?.afterAt, query?.afterId);
-  } catch { notFound(); }
+  } catch { return <ReadFailure href="/admin/riders/form-history" badLink />; }
 
   if (query?.id) {
     if (!(await riderHistoryOwner(db, kind, query.id))) notFound();
@@ -67,3 +68,5 @@ export default async function StaffRiderFormHistoryPage({ searchParams }: {
     }>Next older records</Link> : null}
   </main>;
 }
+
+export const metadata = { title: 'Delivery form history · Admin' };

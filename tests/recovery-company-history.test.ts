@@ -1,3 +1,4 @@
+import {checkPersonalRecovery} from './helpers/personal-recovery';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {historicalManagedRecoveryFixture} from './helpers/historical-managed-recovery-fixture';
@@ -51,8 +52,7 @@ void test('registered historical company correction preserves its fee and enforc
   const gross=Number(f.sqlite.prepare('SELECT amount_paisa FROM refunds WHERE id=?').get(f.refundId)!.amount_paisa),fee=gross-f.originalPaidPaisa;
   const c=review.source.historicalReview!.candidates[0],candidate={kind:c.kind,payoutId:c.payoutId,scopeId:c.scopeId,capacityPaisa:c.capacityPaisa,nativeProof:c.nativeProof};
   const body={sourceFormId:'system.recovery-finance',action:'company_history',requestId:'registered-company-history-reviewed',expectedRevision:'0',input:{caseId:opened.id,reviewDigest:review.reviewDigest,candidate,amountPaisa:f.originalPaidPaisa,evidenceReference:'FICTIONAL-PRIVATE-COMPANY-HISTORY-PROOF',reason:'Identify only the actual original net deduction, retaining the separately owed original commission reversal.',publicMessage:'The company-owned deduction is identified. Correcting its original gross charge preserves your fee credit.'}};
-  f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES('registered-owner','super_admin',1)").run();
-  await assert.rejects(runRecoveryCommand(f.db,'registered-owner',body,'staff'),/personal|independent/i);
+  await checkPersonalRecovery(f.sqlite,'registered-owner',body);
   await assert.rejects(runRecoveryCommand(f.db,'reviewer',{...body,input:{...body.input,candidate:null}},'staff'),/protected recovery form/i);
   await assert.rejects(runRecoveryCommand(f.db,'reviewer',{...body,input:{...body.input,amountPaisa:gross}},'staff'),/remaining|deduction/i);
   const before=f.sqlite.prepare('SELECT COUNT(*) n FROM seller_ledger_entries').get()!.n;

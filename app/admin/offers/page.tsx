@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { Gift, Plus, Star, Tag, Users } from 'lucide-react';
+import { AdminPageTitle } from '@/components/admin/page-help';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { PromoCodeOfferPanel } from '@/components/admin/promo-code-offer-panel';
@@ -122,9 +123,9 @@ export default async function OffersPage({
 }) {
   const staff = await requireStaffPage(
     '/admin/offers',
-    'commercial_policy.manage',
+    'job.offers',
   );
-  if (staff.role !== 'super_admin') redirect('/staff-access-denied');
+  if (staff.role !== 'super_admin'&&!staff.permissions?.includes('job.offers')) redirect('/staff-access-denied');
   const db = requireDatabase(env as unknown as { DB?: D1Database });
   const params = (await searchParams) ?? {};
   const category =
@@ -157,6 +158,7 @@ export default async function OffersPage({
 
   return (
     <div className="grid min-w-0 gap-4">
+      <AdminPageTitle><h1 className="section-title">Offers</h1></AdminPageTitle>
       <nav
         aria-label="Offer status"
         className="flex min-w-0 flex-wrap items-center gap-2"
@@ -265,7 +267,7 @@ export default async function OffersPage({
             </h2>
             <PromoCodeOfferPanel
               actorId={staff.id}
-              role={staff.role}
+              role={staff.role} canManageOffers={staff.permissions?.includes('job.offers')}
               averageSubtotalPaisa={data.averageSubtotalPaisa}
               defaultCommissionBps={commission?.current.basisPoints}
             />
@@ -307,3 +309,5 @@ export default async function OffersPage({
     </div>
   );
 }
+
+export const metadata = { title: 'Offers · Admin' };

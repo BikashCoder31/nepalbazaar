@@ -1,3 +1,4 @@
+import { publicProfileFieldSql } from '../sellers/public-profile-sql';
 export type AdminQueueFilters = Readonly<{ q?: string; status?: string }>;
 export const sellerQueueStatuses = [
   'draft',
@@ -57,7 +58,7 @@ export function queuePageHref(
 export const sellerApplicationFromSql = `FROM seller_profiles
   LEFT JOIN seller_participation_profiles participation ON participation.seller_id = seller_profiles.id`;
 export const sellerApplicationStageSql = 'COALESCE(participation.application_stage, seller_profiles.status)';
-export const sellerAwaitingReviewSql = `${sellerApplicationStageSql} IN ('submitted', 'under_review')`;
+export const sellerAwaitingReviewSql = `${sellerApplicationStageSql} IN ('submitted', 'under_review', 'approved_for_activation')`;
 
 // The directory groups decisions into its existing filters. This is never a
 // trading or payout permission, and rows keep the underlying shop status.
@@ -79,11 +80,13 @@ export function sellerQueueWhere(filters: AdminQueueFilters) {
   }
   if (normalized.q) {
     const fields = [
+      publicProfileFieldSql('publicName'),
       'seller_profiles.trading_name',
       'seller_profiles.legal_name',
       'seller_profiles.application_reference',
       'seller_profiles.support_email',
       'seller_profiles.support_phone',
+      'seller_profiles.representative_name',
       'owner.display_name',
       'owner.email',
       'owner.phone',

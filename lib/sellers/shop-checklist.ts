@@ -1,3 +1,4 @@
+import { firstProductRequest, openingProductSql, verifiedBankHoldSql } from './opening-job';
 import {acceptedRegistrationTerms} from './registration-consent';
 import {getManagedMakerApplicationTerms} from '../db/repositories/managed-maker-details';
 import {MANAGED_SUPPLIER_AGREEMENT_VERSION,managedSellingTermsHref} from './managed-identity';
@@ -61,6 +62,8 @@ type Profile = {
   pendingDescription: number;
   hasPickup: number;
   hasPhone: number;
+  bankHeld: number;
+  firstProduct: string;
 };
 type Item = Omit<ChecklistItem, 'staffAction' | 'sellerAction' | 'message' | 'requestAction' | 'note' | 'noteAt' | 'expiry' | 'openFix'> &
   Partial<ChecklistItem> & { ask?: string; sources?: string[] };
@@ -88,7 +91,8 @@ async function readProfile(db: D1Database, sellerId: string, ownerId: string) {
     CASE WHEN trim(COALESCE(${jsonValue}(candidate.values_json,'$.about'),''))<>'' THEN 1 ELSE 0 END AS pendingDescription,
     EXISTS(SELECT 1 FROM seller_operational_addresses a WHERE a.seller_id=s.id AND a.purpose='pickup'
       AND trim(a.locality)<>'' ) AS hasPickup,
-    CASE WHEN trim(s.support_phone)<>'' THEN 1 ELSE 0 END AS hasPhone
+    CASE WHEN trim(s.support_phone)<>'' THEN 1 ELSE 0 END AS hasPhone,
+    ${verifiedBankHoldSql} AS bankHeld, ${openingProductSql} AS firstProduct
     FROM seller_profiles s LEFT JOIN seller_public_profile_states p ON p.seller_id=s.id
     LEFT JOIN seller_public_profile_revisions candidate ON candidate.id=(
       SELECT r.id FROM seller_public_profile_revisions r WHERE r.seller_id=s.id AND r.owner_id=s.user_id
@@ -216,6 +220,11 @@ function assembleChecklist({ registrationAccepted=false,sellerId, now, readiness
       detail: 'Hastabazaar is reviewing your ability to take new orders.', sources: [sellerId],
       staffAction: { label: 'Check restrictions', href: '#seller-readiness' } }),
   ];
+  if (readiness?.stage === 'approved_for_activation' && profile?.firstProduct === 'needed') sell.push(box({
+    id:'first_product', label:'First product', status:'missing', turn:'seller',
+    detail:firstProductRequest, ask:firstProductRequest,
+    sellerAction:{label:'Add product', href:'/seller/products/new'},
+  }));
   const stockCheck = onboarding.steps.find(step => step.id === 'stock');
   if (stockCheck) sell.push(box({
     id: 'stock', label: stockCheck.title, status: stockCheck.status === 'Unavailable' ? 'waiting' : 'missing', turn: 'seller',
@@ -291,7 +300,7 @@ function assembleChecklist({ registrationAccepted=false,sellerId, now, readiness
     sources: bankDocuments?.map(doc => doc.id),
   }));
   if (readiness?.blockers.some(blocker => blocker.capability === 'payouts' && blocker.sourceId.startsWith('hold:'))) payouts.push(box({
-    id: 'payout_review', label: 'Payout review', status: 'waiting', turn: 'staff', detail: 'Hastabazaar is reviewing your payout details.',
+    id: 'payout_review', label: 'Payout review', status: 'waiting', turn: 'staff', detail: profile?.bankHeld ? 'We are still checking your bank account.' : 'Hastabazaar is reviewing your payout details.',
     staffAction: { label: 'Open payout checks', href: '#seller-readiness' },
   }));
 

@@ -10,7 +10,7 @@ type Row = { name: string; detail: string; href: string; icon: typeof Mail; stat
 
 const sections: { title: string; rows: Row[] }[] = [
   { title: 'People & sign-in', rows: [
-    { name: 'Staff and access', detail: 'Invite someone, change access or plan cover', href: '/admin/team?tab=people', icon: Users },
+    { name: 'Add or remove staff', detail: 'Invite someone, change access or plan cover', href: '/admin/team?tab=people', icon: Users },
     { name: 'My sign-in and recovery', detail: 'Password, two-step verification and recovery codes', href: '/security?return_to=%2Fadmin%2Fteam', icon: LockKeyhole, keywords: "security MFA 2FA authentication" },
     { name: 'My automatic logout', detail: 'Choose how long you can be away', href: '/admin/runtime-controls#logout', icon: CalendarClock },
   ] },

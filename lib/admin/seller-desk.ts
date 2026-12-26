@@ -1,3 +1,4 @@
+import { payoutSellerActorSql } from '../payments/payout-actor-scope';
 import { listReviewTasks } from '../workflows/review-tasks';
 import { staffMutationGuard } from '../db/repositories/staff-mutation-guard';
 import { getSellerChecklist } from '../sellers/shop-checklist';
@@ -159,9 +160,9 @@ async function payoutItems(db: D1Database, actorId: string) {
   const prepared = await db.prepare(`SELECT p.id,p.payout_number AS number,p.status AS sourceStatus,p.created_at AS startedAt,
       p.scheduled_for AS runAt,p.seller_id AS sellerId,s.trading_name AS sellerName
     FROM payouts p JOIN seller_profiles s ON s.id=p.seller_id
-    WHERE p.status IN ('prepared','scheduled') AND s.user_id<>? AND NOT EXISTS (
+    WHERE p.status IN ('prepared','scheduled') AND ${payoutSellerActorSql('s.user_id','?')} AND NOT EXISTS (
       SELECT 1 FROM payout_transfer_packets t WHERE t.registered_payout_id=p.id AND t.state NOT IN ('failed','void'))`)
-    .bind(actorId).all<{id:string;number:string;sourceStatus:string;startedAt:number;runAt:number;sellerId:string;sellerName:string}>();
+    .bind(actorId,actorId).all<{id:string;number:string;sourceStatus:string;startedAt:number;runAt:number;sellerId:string;sellerName:string}>();
   for (const p of prepared.results) rows.push(item('payout_candidate', p.id, {sellerId:p.sellerId, sellerName:p.sellerName,
     startedAt:p.startedAt, runAt:p.runAt, dueAt:null, sourceStatus:p.sourceStatus,
     title:'Approve payout ' + p.number, href:'/admin/payouts/' + encodeURIComponent(p.id)}));

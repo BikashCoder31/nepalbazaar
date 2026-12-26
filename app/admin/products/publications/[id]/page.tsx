@@ -10,3 +10,5 @@ export default async function ProductPublicationPage({params,searchParams}:{para
  const {id}=await params,query=await searchParams,actor=await requireStaffPage('/admin/products/publications/'+encodeURIComponent(id)),initial=await getProductPublicationReview(requireDatabase(env as unknown as {DB?:D1Database}),actor.id,id);
  return <div className="space-y-6"><ReviewBackLink actorId={actor.id} returnTo={query?.returnTo} fallback="/admin/products/publications"/><header><AdminPageTitle><h1 className="font-heading text-3xl">Review product</h1></AdminPageTitle></header><ProductPublicationReview actorId={actor.id} key={`${actor.id}:${id}`} caseId={id} initial={initial}/></div>;
 }
+
+export const metadata = { title: 'Product publication · Admin' };

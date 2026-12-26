@@ -24,8 +24,8 @@ export default async function PromoCodesPage({
 }: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 } = {}) {
-  const staff = await requireStaffPage('/admin/promo-codes', 'commercial_policy.manage');
-  if (staff.role !== 'super_admin') redirect('/staff-access-denied');
+  const staff = await requireStaffPage('/admin/promo-codes', 'job.offers');
+  if (staff.role !== 'super_admin'&&!staff.permissions?.includes('job.offers')) redirect('/staff-access-denied');
   const database = requireDatabase(env as unknown as { DB?: D1Database });
   const params=(await searchParams)??{},selector=params.campaign;
   if(selector!==undefined&&(typeof selector!=='string'||!selector.trim()||selector.length>191))notFound();
@@ -69,7 +69,7 @@ export default async function PromoCodesPage({
       <section id="manage" className="scroll-mt-28">
         <PromoCodeManager
           actorId={staff.id}
-          role={staff.role}
+          role={staff.role} canManageOffers={staff.permissions?.includes('job.offers')}
           initialPage={focusedPage}
           defaultCommissionBps={commission?.current.basisPoints}
         />
@@ -80,7 +80,12 @@ export default async function PromoCodesPage({
         </p>
       ) : null}
       <PromoActivityReport report={report} />
-      <IncentiveHistoryReport report={report} path="/admin/promo-codes" />
+      <details className="rounded-2xl border bg-card p-4" open={report.window.historyPage > 1}>
+        <summary className="min-h-12 cursor-pointer py-3 font-semibold">Changes to discount codes ({report.historyCount})</summary>
+        <IncentiveHistoryReport report={report} path="/admin/promo-codes" />
+      </details>
     </div>
   );
 }
+
+export const metadata = { title: 'Promo codes · Admin' };

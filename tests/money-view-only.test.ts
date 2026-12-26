@@ -27,7 +27,7 @@ declare global {
 const reactModule = import.meta.resolve('react');
 registerHooks({ resolve(specifier, context, next) {
   const mock = {
-    'cloudflare:workers': `export const env={get DB(){return globalThis.moneyViewFixture.db},APP_ORIGIN:${JSON.stringify(origin)},HASTABAZAAR_RUNTIME_ENV:'test'}`,
+    'next/headers':'export async function headers(){return new Headers()}', 'cloudflare:workers': `export const env={get DB(){return globalThis.moneyViewFixture.db},APP_ORIGIN:${JSON.stringify(origin)},HASTABAZAAR_RUNTIME_ENV:'test'}`,
     '@/app/auth': `export async function getAuthenticatedUser(){return {userId:globalThis.moneyViewFixture.subject}}; export const requireAuthenticatedUser=getAuthenticatedUser;`,
     'next/navigation': `export function redirect(path){throw Object.assign(new Error(path),{status:302,location:path})} export function notFound(){throw Object.assign(new Error('Not found'),{status:404})} export function useRouter(){return{refresh(){}}} export function usePathname(){return '/admin/payments'} export function useSearchParams(){return new URLSearchParams()}`,
     'next/image': `import React from ${JSON.stringify(reactModule)}; export default function Image({unoptimized,...props}){return React.createElement('img',props)}`,
@@ -80,16 +80,16 @@ void test('actual Money pages render with read grants and action endpoints refus
       const { default: transfers } = await import('../app/admin/payments/payouts/page');
       const { default: adminToday } = await import('../app/admin/page');
       const query = Promise.resolve({});
-      const denied = { status: 302, location: '/staff-access-denied' };
+      const denied = (job:string) => ({status:302,location:'/staff-access-denied?'+new URLSearchParams({job,staff:actorId}).toString()});
       globalThis.moneyViewFixture = { db: cash.db, subject: authSubject };
       const cashHtml = renderToStaticMarkup(await courierPage({ searchParams: query }));
       assert.match(cashHtml, /Fictional exact courier/);
       assert.doesNotMatch(cashHtml, /Save and match|Incoming payments and bank receipts/);
-      await assert.rejects(courierPage({ searchParams: Promise.resolve({ view: 'incoming' }) }), denied);
+      await assert.rejects(courierPage({ searchParams: Promise.resolve({ view: 'incoming' }) }), denied('/admin/payments'));
       await assert.rejects(adminToday(), { status: 302, location: '/admin/payments' });
 
       globalThis.moneyViewFixture = { db: finance.db, subject: authSubject };
-      await assert.rejects(transfers(), denied);
+      await assert.rejects(transfers(), denied('/admin/payments/payouts'));
       const pages = [
         ['/admin/payments', cashHtml, 'Courier cash'],
         ['/admin/payouts', renderToStaticMarkup(await payoutsPage()), 'Seller payments'],

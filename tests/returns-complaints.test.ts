@@ -552,7 +552,7 @@ import {
 } from '../lib/db/repositories/returns';
 import {
   addCustomerComplaintReply,
-  createCustomerComplaint,
+  createCustomerComplaint, getSellerComplaintDetail, listComplaintsForSeller,
   respondToComplaintAsSeller,
   updateComplaintAsAdmin,
   ComplaintConflictError,
@@ -2435,7 +2435,7 @@ void test('seller earnings and payouts enforce immutable ledger and maker-checke
       ]),
       [
         ['seller-2', 1_672_000],
-        ['seller-1', 264_000],
+        ['seller-1', 88_000], // Item 3 is still under return review.
       ],
     );
     assert.equal(
@@ -2499,7 +2499,7 @@ void test('seller earnings and payouts enforce immutable ledger and maker-checke
     const capital=await legacyPayoutCapital(db),packet=await payoutTransfers.preparePayoutTransfer(db,capital.ctx('payout-packet'),{model:'registered',payoutId:prepared.id,accountVersionId:capital.accountVersionId,reason:'Bind the original verified beneficiary, actual reserved earnings and free company funds.'});
     await payoutTransfers.approvePayoutTransfer(db,capital.ctx('payout-approved','0'),{packetId:packet.id,reason:'Approve this exact original funded manual payout instruction.'});
     await payoutTransfers.startPayoutTransfer(db,capital.ctx('payout-started','1'),{packetId:packet.id,reason:'Record the actual original fictional manual instruction as processing.'});
-    const actual={packetId:packet.id,outcome:'paid' as const,amountPaisa:264000,bankAt:Date.now()-100,transactionIdentity:'BANK-PAYOUT-001',completedTransferConfirmed:true,exactBeneficiaryConfirmed:true,evidenceReference:'FICTIONAL-INDEPENDENT-COMPLETED-ORIGINAL-PAYOUT',reason:'Reconcile the actual original transfer and exact retained beneficiary once.'},paidContext=capital.ctx('payout-paid','2');
+    const actual={packetId:packet.id,outcome:'paid' as const,amountPaisa:88000,bankAt:Date.now()-100,transactionIdentity:'BANK-PAYOUT-001',completedTransferConfirmed:true,exactBeneficiaryConfirmed:true,evidenceReference:'FICTIONAL-INDEPENDENT-COMPLETED-ORIGINAL-PAYOUT',reason:'Reconcile the actual original transfer and exact retained beneficiary once.'},paidContext=capital.ctx('payout-paid','2');
     await payoutTransfers.recordPayoutTransferOutcome(db,paidContext,actual);await payoutTransfers.recordPayoutTransferOutcome(db,paidContext,actual);
     const paid = await db
       .prepare(
@@ -2511,7 +2511,7 @@ void test('seller earnings and payouts enforce immutable ledger and maker-checke
       { ...paid },
       {
         status: 'paid',
-        amountPaisa: 264_000,
+        amountPaisa: 88_000,
         approvedBy: 'super-1',
         providerReference: 'BANK-PAYOUT-001',
         eventCount: 4,
@@ -2520,7 +2520,7 @@ void test('seller earnings and payouts enforce immutable ledger and maker-checke
     );
     const summary = await getSellerFinanceSummary(db, 'seller-1', payoutNow);
     assert.equal(summary.availablePaisa, 0);
-    assert.equal(summary.paidPaisa, 264_000);
+    assert.equal(summary.paidPaisa, 88_000);
 
     const rejected = await prepareSellerPayout(db, {
       sellerId: 'seller-2',
@@ -3144,6 +3144,39 @@ void test('item return, refund liability, maker-checker, idempotency, and owners
   } finally {
     await fixture.dispose();
   }
+});
+
+void test('whole order complaint reaches both selling shops and keeps seller notes private', async()=>{
+  const f=await databaseFixture();
+  const db=f.database as unknown as D1Database;
+  try{
+    const create=(requestId:string)=>createCustomerComplaint(db,{orderNumber:'HK-TEST-1',
+      receiptTokenHash:'receipt-hash-1',orderItemId:null,category:'product',subject:'Missing parts',
+      detail:'I received only part of my order. Please check every parcel.',locale:'en-NP',requestId,now});
+    const one=await create('single-shop-order');
+    assert.equal(await getSellerComplaintDetail(db,one.id,'seller-2'),null);
+    assert.ok(await getSellerComplaintDetail(db,one.id,'seller-1'));
+    f.sqlite.prepare("UPDATE order_items SET order_id='order-1' WHERE id='item-2'").run();
+    const both=await create('both-shops-order');
+    assert.equal((await create('both-shops-order')).duplicate,true);
+    const notices=f.sqlite.prepare("SELECT recipient_user_id AS recipient FROM notification_messages WHERE related_id=? AND audience_role='seller' AND channel='in_app' ORDER BY recipient_user_id").all(both.id);
+    assert.deepEqual(notices.map(n=>n.recipient),['seller-user-1','seller-user-2']);
+    for(const id of ['1','2']){
+      const shop='seller-'+id;
+      const entry=(await listComplaintsForSeller(db,shop)).find(row=>row.id===both.id);
+      assert.ok(entry);
+      assert.equal(entry.sellerResponse,null);
+      const input={complaintId:both.id,sellerId:shop,actorId:'seller-user-'+id,
+        response:'Private reply from '+shop,requestId:'answer-for-shop-'+id,now:now+Number(id)};
+      await respondToComplaintAsSeller(db,input);
+      await respondToComplaintAsSeller(db,input);
+    }
+    const first=await getSellerComplaintDetail(db,both.id,'seller-1');
+    assert.equal(first?.sellerResponse,'Private reply from seller-1');
+    assert.doesNotMatch(JSON.stringify(first),/Private reply from seller-2/);
+    assert.equal((await getSellerComplaintDetail(db,both.id,'seller-2'))?.sellerResponse,'Private reply from seller-2');
+    assert.equal(await getSellerComplaintDetail(db,both.id,'unrelated'),null);
+  }finally{await f.dispose();}
 });
 
 void test('complaint assignment, customer reply, seller isolation, escalation, and resolution', async () => {
@@ -4642,6 +4675,16 @@ void test('R014 filters recorded audit fields without exposing private snapshots
     );
     assert.equal(rows.length, 1);
     assert.equal(rows[0].id, 'audit-filter');
+    assert.equal(rows[0].ownOrder,0);
+    assert.equal(rows[0].ownShop,0);
+    await db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,next_json,created_at)
+      VALUES ('own-filter','admin-1','company.account.evidence_viewed','company_bank_account','workspace',?,?)`)
+      .bind(JSON.stringify({ownOrder:true,ownShop:true,private:'secret'}),time+1).run();
+    const recorded=await listBusinessActivity(db,{role:'super_admin'},{q:'proof for the company bank'});
+    assert.equal(recorded.length,1);
+    assert.equal(recorded[0].ownOrder,1);
+    assert.equal(recorded[0].ownShop,1);
+    assert.doesNotMatch(JSON.stringify(recorded),/private|secret/);
     assert.ok(!JSON.stringify(rows).includes('private'));
     assert.equal(
       (
@@ -6080,9 +6123,9 @@ function beforeAuditBatch(db: D1Database, interleave: () => Promise<unknown>): D
 void test('F02 standard delivery refunds preserve actual cancelled original allocation and prior reservations',async()=>{
  const f=await databaseFixture(),db=f.database as unknown as D1Database;try{
   const shares=await prepareLegacyCancelledDeliveryOrder(db),first=await auditReturn(db),second=await auditReturn(db,'item-3');
-  await assert.rejects(reviewReturnAsAdmin(db,auditReview(first.id,'audit-over-refund',60000)),/exact attributable original delivery/);
+  await assert.rejects(reviewReturnAsAdmin(db,auditReview(first.id,'audit-over-refund',60000)),/delivery charge/);
   await reviewReturnAsAdmin(db,auditReview(first.id,'audit-valid-refund',shares.get('item-1')!));
-  await assert.rejects(reviewReturnAsAdmin(db,auditReview(second.id,'audit-prior-refund',40000)),/exact attributable original delivery/);
+  await assert.rejects(reviewReturnAsAdmin(db,auditReview(second.id,'audit-prior-refund',40000)),/delivery charge/);
   await reviewReturnAsAdmin(db,auditReview(second.id,'audit-remaining-refund',shares.get('item-3')!));
   assert.equal((await db.prepare("SELECT SUM(delivery_amount_paisa) n FROM refunds WHERE order_id='order-1'").first<{n:number}>())?.n,40000);
   assert.equal((await db.prepare("SELECT delivery_charge_paisa n FROM orders WHERE id='order-1'").first<{n:number}>())?.n,60000);
@@ -6530,17 +6573,24 @@ function auditHighDecision(id:string,approve=true) {
   return {returnRequestId:id,actorId:'super-1',approve,note:'SIMULATED independent high-value decision.',
     publicMessageEn:'Reviewed.',publicMessageNe:'Reviewed.',requestId:'audit-high-owner-checker',now};
 }
-void test('F04 high-value personal approval requires the original customer scope',async()=>{
+void test('F04 high-value personal decisions require Super Admin and record the actual customer scope',async()=>{
   const orderCustomers = { requester: null, owner: 'super-1', both: 'super-1', 'other-customer': 'super-2' };
   for(const [identity, customerId] of Object.entries(orderCustomers))for(const approve of [true,false]) {
     const f=await databaseFixture(),db=f.database as unknown as D1Database;
     try {
       await db.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES ('super-1','customer',?)").bind(now).run();
       const created=await auditHighValueCase(db,identity==='owner'?undefined:'super-1',customerId);
-      if (approve && identity!=='other-customer') {
-        await decideHighValueRefund(db,auditHighDecision(created.id));
+      if(identity==='both'){
+        await db.prepare("UPDATE user_roles SET role='admin' WHERE user_id='super-1' AND role='super_admin'").run();
+        await db.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES ('super-1',?,1,'super-2',?)").bind(JSON.stringify(['job.refunds']),now).run();
+      }else{
+        await decideHighValueRefund(db,auditHighDecision(created.id,approve));
         const refund=await db.prepare('SELECT status,high_value_approved_by AS checker FROM refunds WHERE return_request_id=?').bind(created.id).first();
-        assert.deepEqual({...refund},{status:'approved',checker:'super-1'});
+        assert.deepEqual({...refund},{status:approve?'approved':'rejected',checker:'super-1'});
+        const log=await db.prepare("SELECT next_json details FROM audit_logs WHERE request_id='audit-high-owner-checker'").first<{details:string}>();
+        const detail=JSON.parse(log!.details);
+        assert.equal(!!detail.ownOrder,customerId==='super-1');
+        assert.equal(!!detail.ownRequest,identity!=='owner');
         continue;
       }
       const beforeNotifications=(await db.prepare('SELECT COUNT(*) AS n FROM notification_messages').first<{n:number}>())!.n;
@@ -6583,7 +6633,7 @@ async function auditFailedDeliveryRefund(db:D1Database){
 void test('F02 failed refund retains its exact delivery entitlement through another lawful refund and fresh retry',async()=>{
  const f=await databaseFixture(),db=f.database as unknown as D1Database;try{
   const {a,b,shares,original}=await auditFailedDeliveryRefund(db);
-  await assert.rejects(reviewReturnAsAdmin(db,auditReview(b.id,'audit-steal-failed-entitlement',40000)),/exact attributable original delivery/);
+  await assert.rejects(reviewReturnAsAdmin(db,auditReview(b.id,'audit-steal-failed-entitlement',40000)),/delivery charge/);
   assert.equal((await db.prepare('SELECT status FROM refunds WHERE return_request_id=?').bind(a.id).first<{status:string}>())?.status,'failed');
   await reviewReturnAsAdmin(db,auditReview(b.id,'audit-own-delivery-b'));const other=await startLegacyReturnPacket(db,{caseId:b.id,actorId:'super-1'});await other.complete();
   const retry=await startLegacyReturnPacket(db,{caseId:a.id,actorId:'super-1'});assert.equal(retry.obligationId,original.obligationId);assert.notEqual(retry.packetId,original.packetId);await retry.complete();await retry.complete();
@@ -6745,8 +6795,27 @@ async function guestCodReconciliationFixture(){
 void test('T24 guest COD verified receipt reconciles without inventing a registered customer',async()=>{
  const f=await guestCodReconciliationFixture();try{assert.equal((await f.db.prepare("SELECT customer_id id FROM orders WHERE id='order-1'").first<{id:string|null}>())?.id,null);const result=await f.receipt.confirm();assert.deepEqual(await f.receipt.confirm(),result);assert.equal((await listParcels(f.db,'order-1')).find(p=>p.id===f.jobId)!.remittedPaisa,100);assert.equal((await f.db.prepare('SELECT SUM(amount_paisa) n FROM cod_company_receipt_allocations WHERE shipping_job_id=?').bind(f.jobId).first<{n:number}>())?.n,100);}finally{await f.dispose();}
 });
-void test('T24 registered customer cannot reconcile their own COD company receipt even as Super Admin',async()=>{
- const f=await guestCodReconciliationFixture();try{await f.db.prepare("UPDATE orders SET customer_id='super-1' WHERE id='order-1'").run();await assert.rejects(f.receipt.confirm(),/customer or seller interest/);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM cod_company_receipt_allocations').first<{n:number}>())?.n,0);}finally{await f.dispose();}
+void test('T24 a Super Admin reconciles a personal COD receipt once and records whose order it was',async()=>{
+ const f=await guestCodReconciliationFixture();
+ try{
+  await f.db.prepare("UPDATE orders SET customer_id='super-1' WHERE id='order-1'").run();
+  const result=await f.receipt.confirm();
+  assert.deepEqual(await f.receipt.confirm(),result);
+  const receipt=await f.db.prepare('SELECT COUNT(*) n,SUM(amount_paisa) paid FROM cod_company_receipt_allocations WHERE shipping_job_id=?').bind(f.jobId).first();
+  assert.deepEqual({...receipt},{n:1,paid:100});
+  const audit=await f.db.prepare("SELECT next_json details FROM audit_logs WHERE action='cod.company_receipt.reconciled' AND actor_id='super-1' AND subject_id=?").bind(f.jobId).first<{details:string}>();
+  assert.equal(JSON.parse(audit!.details).ownOrder,true);
+ }finally{await f.dispose();}
+});
+void test('T24 the cash job alone cannot reconcile a personal COD receipt',async()=>{
+ const f=await guestCodReconciliationFixture();
+ try{
+  await f.db.prepare("UPDATE orders SET customer_id='super-1' WHERE id='order-1'").run();
+  await f.db.prepare("UPDATE user_roles SET role='admin' WHERE user_id='super-1' AND role='super_admin'").run();
+  await f.db.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES ('super-1',?,1,'super-2',?)").bind(JSON.stringify(['job.cash']),now).run();
+  await assert.rejects(f.receipt.confirm(),/your own order or shop/);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM cod_company_receipt_allocations').first<{n:number}>())?.n,0);
+ }finally{await f.dispose();}
 });
 void test('T24 guest COD role loss or customer-source race at commit rolls all reconciliation effects back',async()=>{
  for(const race of ['role','owner']){const f=await guestCodReconciliationFixture();try{const before=(await listParcels(f.db,'order-1')).find(p=>p.id===f.jobId)!;const target=beforeAuditBatch(f.db,()=>race==='role'?f.db.prepare("DELETE FROM user_roles WHERE user_id='super-1' AND role='super_admin'").run():f.db.prepare("UPDATE orders SET customer_id='super-1' WHERE id='order-1'").run());await assert.rejects(f.receipt.confirm(target));assert.equal((await listParcels(f.db,'order-1')).find(p=>p.id===f.jobId)!.version,before.version);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM cod_company_receipt_allocations').first<{n:number}>())?.n,0);assert.equal((await f.db.prepare("SELECT COUNT(*) n FROM parcel_cash_records WHERE kind='remittance' AND status='pending'").first<{n:number}>())?.n,1);assert.equal((await f.db.prepare('SELECT revision FROM company_receipt_controls WHERE receipt_id=?').bind(f.receipt.receiptId).first<{revision:number}>())?.revision,0);}finally{await f.dispose();}}

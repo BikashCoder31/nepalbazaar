@@ -31,7 +31,7 @@ import {useProductScope} from '@/components/products/use-product-scope';
 type Review=Awaited<ReturnType<typeof getProductIntakeReview>>;
 
 const button='min-h-11 max-w-full rounded-lg border px-4 py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8232E] disabled:opacity-50';
-const yesNoFields=new Set<ProductDetailKey>(['fitDependent','activeDevice','warrantyOffered','madeToOrder','returnEligible']);
+const yesNoFields=new Set<ProductDetailKey>(['fitDependent','activeDevice','warrantyOffered','guaranteeOffered','exchangeEligible','madeToOrder','returnEligible']);
 
 // A new category rule may require a fact that was optional when the seller sent
 // this version. Show the same checks as publication, using only the shared copy.

@@ -1,3 +1,4 @@
+import {complaintShopGuard,complaintSellerSql} from '../../returns/complaint-sellers';
 import { guestReceiptMatchSql } from '../../orders/receipt-access';
 import { routeNewReviewTask } from '../../workflows/review-tasks';
 import {aftercareFollowup,publicAftercareFollowup,type PublicAftercareFollowup} from '../../returns/followup';
@@ -215,6 +216,7 @@ export async function createCustomerComplaint(
       ...(await caseBusinessNotificationStatements(database, {
         sourceType: 'complaint',
         sourceId: id,
+        wholeOrderId: options.orderItemId===null ? order.orderId : undefined,
         eventId: options.requestId,
         actorId: intake?.actorId??options.customerId,
         action: 'created',
@@ -291,6 +293,7 @@ export interface ComplaintEventRow {
 export interface ComplaintDetail extends ComplaintRow {
   staffFollowup?:Awaited<ReturnType<typeof aftercareFollowup>>;
   customerEmail?: string;
+  isOwnCase?: number;
   customerPhone?: string;
   sellerId?: string | null;
   events: readonly ComplaintEventRow[];
@@ -317,18 +320,21 @@ async function complaintEvents(
   database: D1Database,
   complaintId: string,
   privateAccess=true,
+  sellerId?: string,
 ): Promise<readonly ComplaintEventRow[]> {
   const result = await database
     .prepare(
       `SELECT id, from_status AS fromStatus, to_status AS toStatus, action,
         actor_type AS actorType, public_message_en AS publicMessageEn,
-        public_message_ne AS publicMessageNe, internal_note AS internalNote,
+        public_message_ne AS publicMessageNe, CASE WHEN ? = 1 OR (action='seller_responded' AND actor_type='seller'
+          AND actor_id=(SELECT user_id FROM seller_profiles WHERE id=?))
+          THEN internal_note END AS internalNote,
         created_at AS createdAt FROM complaint_events
        WHERE complaint_id = ? ORDER BY created_at ASC`,
     )
-    .bind(complaintId)
+    .bind(privateAccess ? 1 : 0, sellerId ?? null, complaintId)
     .all<ComplaintEventRow>();
-  return privateAccess?result.results:result.results.map(event=>({...event,internalNote:null}));
+  return result.results;
 }
 
 export async function listComplaintsForCustomerReceipt(
@@ -460,6 +466,18 @@ export async function addCustomerComplaintReply(
     );
 }
 
+// A shop must never see a reply written privately by a different seller.
+const shopCase=complaintSelect
+  .replace('FROM complaints INNER JOIN orders', 'FROM complaints LEFT JOIN orders')
+  .replace('orders.order_number AS orderNumber', "COALESCE(orders.order_number,'Not recorded') AS orderNumber")
+  .replace('complaints.seller_response AS sellerResponse',
+  `COALESCE((SELECT ce.internal_note FROM complaint_events ce WHERE ce.complaint_id=complaints.id
+    AND ce.actor_id=shop.user_id AND ce.actor_type='seller' AND ce.action='seller_responded'
+    ORDER BY ce.created_at DESC,ce.id DESC LIMIT 1),
+    CASE WHEN complaints.seller_id=shop.id AND complaints.seller_responded_by=shop.user_id
+      THEN complaints.seller_response END) AS sellerResponse`)
+  +` JOIN seller_profiles shop ON shop.id=? AND ${complaintSellerSql('complaints','shop')}`;
+
 export async function listComplaintsForSeller(
   database: D1Database,
   sellerId: string,
@@ -467,7 +485,7 @@ export async function listComplaintsForSeller(
 ): Promise<readonly ComplaintRow[]> {
   const result = await database
     .prepare(
-      `${complaintSelect} WHERE complaints.seller_id = ? ORDER BY complaints.updated_at DESC LIMIT ?`,
+      `${shopCase} ORDER BY complaints.updated_at DESC LIMIT ?`,
     )
     .bind(sellerId, limit)
     .all<ComplaintRow>();
@@ -481,12 +499,12 @@ export async function getSellerComplaintDetail(
 ): Promise<ComplaintDetail | null> {
   const row = await database
     .prepare(
-      `${complaintSelect} WHERE complaints.id = ? AND complaints.seller_id = ? LIMIT 1`,
+      `${shopCase} WHERE complaints.id = ? LIMIT 1`,
     )
-    .bind(complaintId, sellerId)
+    .bind(sellerId, complaintId)
     .first<ComplaintRow>();
   return row
-    ? { ...row, followup:await publicAftercareFollowup(database,'complaint',row.id),escalationReason:null,assignedTo:null,assignedName:null, events: await complaintEvents(database, row.id,false) }
+    ? { ...row, followup:await publicAftercareFollowup(database,'complaint',row.id),escalationReason:null,assignedTo:null,assignedName:null, events: await complaintEvents(database, row.id,false,sellerId) }
     : null;
 }
 
@@ -518,7 +536,7 @@ export async function respondToComplaintAsSeller(
       action: string; sellerId: string | null }>();
   if (duplicate) {
     if (duplicate.caseId !== options.complaintId || duplicate.actorId !== options.actorId ||
-        duplicate.sellerId !== options.sellerId || duplicate.action !== 'seller_responded' ||
+        (duplicate.sellerId!==null && duplicate.sellerId !== options.sellerId) || duplicate.action !== 'seller_responded' ||
         duplicate.response !== options.response)
       throw new ComplaintConflictError('This request was already used for a different response.');
     await assertCommerceFormReplay(database, { formId: 'seller.case-complaint-response',
@@ -528,7 +546,7 @@ export async function respondToComplaintAsSeller(
   }
   const current = await database
     .prepare(
-      `SELECT status FROM complaints WHERE id = ? AND seller_id = ? LIMIT 1`,
+      `SELECT status FROM complaints WHERE id = ? AND ${complaintShopGuard} LIMIT 1`,
     )
     .bind(options.complaintId, options.sellerId)
     .first<{ status: string }>();
@@ -538,19 +556,20 @@ export async function respondToComplaintAsSeller(
     current.status === 'closed'
   ) {
     throw new ComplaintConflictError(
-      'This complaint is not open for a seller response.',
+      'This complaint is closed. You can still read your replies.',
     );
   }
   const toStatus = current.status === 'open' ? 'investigating' : current.status;
+  const guardId = crypto.randomUUID();
   const results = await database.batch([
     database
       .prepare(
         `UPDATE complaints SET seller_response = ?, seller_responded_by = ?,
           seller_responded_at = ?, status = CASE WHEN status = 'open' THEN 'investigating' ELSE status END,
-          operation_request_id = ?, updated_at = ? WHERE id = ? AND seller_id = ?
-          AND seller_response IS NULL AND status NOT IN ('resolved', 'closed')
+          operation_request_id = ?, updated_at = ? WHERE id = ? AND ${complaintShopGuard}
+          AND status = ? AND status NOT IN ('resolved', 'closed')
           AND EXISTS(SELECT 1 FROM seller_profiles s JOIN users u ON u.id=s.user_id
-            WHERE s.id=complaints.seller_id AND s.user_id=? AND s.status='approved'
+            WHERE s.id=? AND s.user_id=? AND s.status='approved'
               AND u.status='active')`,
       )
       .bind(
@@ -561,6 +580,8 @@ export async function respondToComplaintAsSeller(
         options.now,
         options.complaintId,
         options.sellerId,
+        current.status,
+        options.sellerId,
         options.actorId,
       ),
     complaintUpdateEvent(database, {
@@ -570,10 +591,9 @@ export async function respondToComplaintAsSeller(
       publicMessageNe: 'जाँचका लागि विक्रेताको जवाफ प्राप्त भयो।',
       internalNote: options.response, requestId: options.requestId, now: options.now,
     }),
-    database.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM complaints
-      WHERE id=? AND operation_request_id=? AND seller_responded_by=?)
-      THEN 1 ELSE json_extract('invalid-seller-response','$') END`)
-      .bind(options.complaintId, options.requestId, options.actorId),
+    database.prepare(`INSERT INTO operation_transaction_guards(id,valid)
+      SELECT ?, CASE WHEN changes()=1 THEN 1 ELSE 0 END`).bind(guardId),
+    database.prepare('DELETE FROM operation_transaction_guards WHERE id=?').bind(guardId),
     ...(options.form ? [buildFormAnswerInsert(database, {
       formId: 'seller.case-complaint-response', requestId: options.requestId,
       versionId: options.form.versionId, subjectType: 'complaint',
@@ -606,10 +626,14 @@ export async function respondToComplaintAsSeller(
       action: 'seller_response',
       now: options.now,
     })),
-  ]);
+  ]).catch((error: unknown) => {
+    if (error instanceof Error && /operation_transaction_guards|valid\s*=\s*1/i.test(error.message))
+      throw new ComplaintConflictError('The complaint changed. Refresh it and check your replies.');
+    throw error;
+  });
   if ((results[0].meta.changes ?? 0) < 1)
     throw new ComplaintConflictError(
-      'This complaint already has a seller response or is closed.',
+      'The complaint changed. Refresh it and check your replies.',
     );
 }
 
@@ -629,19 +653,22 @@ export async function listComplaintsForOperations(
 export async function getOperationsComplaintDetail(
   database: D1Database,
   complaintId: string,
+  staffId?:string,
 ): Promise<ComplaintDetail | null> {
   const row = await database
     .prepare(
       `SELECT base.*, orders.customer_email AS customerEmail,
+        CASE WHEN orders.customer_id=? OR EXISTS(SELECT 1 FROM order_items i JOIN seller_profiles s ON s.id=i.seller_id WHERE i.order_id=orders.id AND s.user_id=?) THEN 1 ELSE 0 END AS isOwnCase,
         orders.customer_phone AS customerPhone, complaints.seller_id AS sellerId
        FROM (${complaintSelect}) AS base
        INNER JOIN complaints ON complaints.id = base.id
        INNER JOIN orders ON orders.id = complaints.order_id
        WHERE base.id = ? LIMIT 1`,
     )
-    .bind(complaintId)
+    .bind(staffId??null,staffId??null,complaintId)
     .first<
       ComplaintRow & {
+        isOwnCase:number;
         customerEmail: string;
         customerPhone: string;
         sellerId: string | null;
@@ -681,7 +708,7 @@ export async function updateComplaintAsAdmin(
   if (options.form && options.form.answers.formId !== 'staff.complaint-case-action')
     throw new ComplaintConflictError('Complaint form context is invalid.');
   const authority = await staffMutationGuard(database, options.actorId,
-    'support.manage', ComplaintConflictError, options.actorRole);
+    'case.manage', ComplaintConflictError, options.actorRole);
   const catalogDigest = await digestFormRequest({ caseId: options.complaintId,
     actorId: options.actorId, actorRole: options.actorRole, action: options.action,
     note: options.note, publicMessageEn: options.publicMessageEn,
@@ -709,9 +736,13 @@ export async function updateComplaintAsAdmin(
     }
   }
   const current = await database
-    .prepare(`SELECT status FROM complaints WHERE id = ? LIMIT 1`)
-    .bind(options.complaintId)
-    .first<{ status: string }>();
+    .prepare(`SELECT c.status, c.order_id AS orderId, CASE WHEN o.customer_id=? THEN 1 ELSE 0 END AS ownOrder,
+      EXISTS(SELECT 1 FROM order_items i JOIN seller_profiles s ON s.id=i.seller_id WHERE i.order_id=c.order_id AND s.user_id=?) AS ownShop
+      FROM complaints c JOIN orders o ON o.id=c.order_id WHERE c.id=? LIMIT 1`)
+    .bind(options.actorId,options.actorId,options.complaintId)
+    .first<{ status: string; orderId:string; ownOrder:number; ownShop:number }>();
+  if(current && authority.role!=='super_admin' && (current.ownShop || current.ownOrder))
+    throw new ComplaintConflictError('Ask a Super Admin to handle a complaint about your own shop or order.');
   if (!current) throw new ComplaintConflictError('Complaint not found.');
   let toStatus: string;
   let assignedTo: string | null = null;
@@ -832,6 +863,7 @@ export async function updateComplaintAsAdmin(
         options.note,
         JSON.stringify({ status: current.status }),
         JSON.stringify({ status: toStatus, assignedTo, escalatedTo,
+          ...(current.ownShop?{ownShop:true}:{}), ...(current.ownOrder?{ownOrder:true}:{}),
           ...(catalogDigest ? { catalogDigest } : {}) }),
         options.requestId,
         options.now,
@@ -848,7 +880,11 @@ export async function updateComplaintAsAdmin(
       subjectId: options.complaintId, actorId: options.actorId, answers: options.form.answers,
       now: options.now })] : []),
     ...(authority?.statements ?? []),
-    database.prepare(`SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM complaints c JOIN orders o ON o.id=c.order_id WHERE c.id=? AND o.customer_id=?) AND NOT EXISTS(SELECT 1 FROM complaints c JOIN order_items i ON i.order_id=c.order_id JOIN seller_profiles s ON s.id=i.seller_id WHERE c.id=? AND s.user_id=?) THEN 1 ELSE json_extract('personally-conflicted-complaint-operator','$') END`).bind(options.complaintId,options.actorId,options.complaintId,options.actorId),
+    database.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM complaints c JOIN orders o ON o.id=c.order_id
+      WHERE c.id=? AND c.order_id=? AND CASE WHEN o.customer_id=? THEN 1 ELSE 0 END=?
+        AND EXISTS(SELECT 1 FROM order_items i JOIN seller_profiles s ON s.id=i.seller_id WHERE i.order_id=c.order_id AND s.user_id=?)=?)
+      THEN 1 ELSE json_extract('personally-conflicted-complaint-operator','$') END`)
+      .bind(options.complaintId,current.orderId,options.actorId,Number(current.ownOrder),options.actorId,Number(current.ownShop)),
     ...(await caseBusinessNotificationStatements(database, {
       sourceType: 'complaint',
       sourceId: options.complaintId,

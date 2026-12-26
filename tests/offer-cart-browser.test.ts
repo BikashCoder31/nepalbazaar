@@ -23,7 +23,9 @@ void test('mounted exact choices update price/photo, survive lost responses, and
   const page=await launched.newPage({viewport:{width:1280,height:900}}),errors:string[]=[],writes:{method:string;body:Record<string,unknown>}[]=[],sharp=sharpImport as SharpConstructor;let loseAdd=true,losePatch=true,loseDelete=true;let displayMode:'actual'|'replacement'|'empty'|'held'='actual';
   const photos=await Promise.all(['#dac8b1','#7ea6a0','#6d7f98'].map(background=>sharp({create:{width:120,height:120,channels:3,background}}).png().toBuffer()));page.on('pageerror',(error:Error)=>errors.push(error.message));
   await page.route('**/*',async(route:Route)=>{const request=route.request(),url=new URL(request.url());try{assert.equal(url.origin,'http://localhost:3018');if(url.pathname==='/fixture-product'){const product=await getPublishedProductBySlug(f.db,f.slug);if(product?.offerSet&&displayMode==='replacement')product.offerSet={...product.offerSet,offers:product.offerSet.offers.map(offer=>offer.id==='large'?{...offer,id:'replacement-large',sku:'REPLACEMENT-FIXTURE'}:offer)};if(product?.offerSet&&displayMode==='held')product.offerSet={...product.offerSet,orderable:false,offers:product.offerSet.offers.map(offer=>({...offer,orderable:false,available:0}))};if(product?.offerSet&&displayMode==='empty')product.offerSet={...product.offerSet,offers:[],orderable:false,display:{pricePaisa:null,maximumPricePaisa:null,from:false,compareAtPricePaisa:null}};return route.fulfill({contentType:'application/json',body:JSON.stringify(product)});}if(url.pathname.startsWith('/api/product-media/'))return route.fulfill({contentType:'image/png',body:photos[url.pathname.includes('medium-photo')?1:url.pathname.includes('large-photo')?2:0]});if(url.pathname==='/api/cart'){const method=request.method() as 'GET'|'POST'|'PATCH'|'DELETE',body=request.postData();if(body)writes.push({method,body:JSON.parse(body)});const response=await api[method](new Request(request.url(),{method,headers:request.headers(),...(body?{body}:{})}));if(response.ok&&(method==='POST'&&loseAdd||method==='PATCH'&&losePatch||method==='DELETE'&&loseDelete)){if(method==='POST')loseAdd=false;if(method==='PATCH')losePatch=false;if(method==='DELETE')loseDelete=false;return route.abort();}return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});}if(url.pathname==='/fixture.js')return route.fulfill({contentType:'application/javascript',body:source.outputFiles[0].text});if(url.pathname==='/fixture.css')return route.fulfill({contentType:'text/css',body:css.css});if(url.pathname==='/favicon.ico')return route.fulfill({status:204,body:''});return route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script src="/fixture.js"></script>'});}catch(error){errors.push(String(error));await route.fulfill({status:500,body:'Isolated fixture error'});}});
-  await page.goto('http://localhost:3018/products/'+f.slug);const choice=page.getByLabel('Size',{exact:true}),pack=page.getByLabel('Pack size',{exact:true});await choice.waitFor();assert.equal(await choice.inputValue(),'');assert.equal(await page.getByRole('button',{name:'Add to cart',exact:true}).isDisabled(),true);assert.match(await page.locator('[data-public-offer-price]').textContent(),/From.*800/);
+  await page.goto('http://localhost:3018/products/'+f.slug);const choice=page.getByLabel('Size',{exact:true}),pack=page.getByLabel('Pack size',{exact:true});await choice.waitFor();assert.equal(await choice.inputValue(),'');await page.getByRole('button',{name:'Add to cart',exact:true}).click();
+  assert.equal(await page.getByRole('group',{name:'Colour',exact:true}).locator('button:focus').count(),1);
+  assert.equal(writes.length,0);assert.match(await page.locator('[data-public-offer-price]').textContent(),/From.*800/);
   const colour=page.getByRole('group',{name:'Colour',exact:true});
   await colour.getByRole('button',{name:'Brick Red',exact:true}).click();
   assert.equal(await choice.inputValue(), 'large', 'Only the orderable size is selected');
@@ -47,7 +49,9 @@ void test('mounted exact choices update price/photo, survive lost responses, and
   assert.equal(await choice.inputValue(),'medium');
   assert.equal(await colour.getByRole('button',{name:/Brick Red/}).getAttribute('aria-pressed'),'false');
   assert.deepEqual(await pack.locator('optgroup[label="Available with your choices"] option').allTextContents(),['Pack of 2']);
-  assert.equal(await page.getByRole('button',{name:'Add to cart',exact:true}).isDisabled(),true);
+  await page.getByRole('button',{name:'Add to cart',exact:true}).click();
+  assert.equal(await page.getByRole('group',{name:'Colour',exact:true}).locator('button:focus').count(),1);
+  assert.equal(writes.length,0);
 
   await colour.getByRole('button',{name:'Indigo',exact:true}).click();
   assert.equal(await choice.inputValue(),'medium');
@@ -116,6 +120,8 @@ void test('mounted exact choices update price/photo, survive lost responses, and
   assert.equal(await page.getByText('2 available for this option',{exact:true}).count(),0);
   assert.match(await page.locator('[data-public-offer-price]').textContent(),/1,000/);
   await page.goto('http://localhost:3018/review?seller');
+  await colour.waitFor();
+  assert.doesNotMatch(await colour.getAttribute('class') ?? '', /focus-within:outline/);
   await choice.selectOption('large');
   await colour.getByRole('button',{name:'Brick Red',exact:true}).click();
   await pack.selectOption('single');

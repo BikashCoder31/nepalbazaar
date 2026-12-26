@@ -14,7 +14,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const bindings = env as unknown as { DB?: D1Database; MEDIA?: R2Bucket };
     const db = requireDatabase(bindings);
     if (!sellerDispatchPhotoReadEnabled(db)) return json({ error: 'Dispatch photo not found.' }, 404);
-    const staff = await requireStaffApi('support.manage');
+    const staff = await requireStaffApi('case.manage');
     if (hasActorIntentMismatch(request, staff.id)) return json({ error: 'Evidence access changed.' }, 403);
     const { id: caseId, photoId } = await context.params;
     const photo = await getSellerDispatchPhotoForCase(db, caseId, photoId, staff.id);
@@ -23,7 +23,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     }
     const object = await requireMediaBucket(bindings).get(photo.objectKey);
     if (!object) return json({ error: 'Dispatch photo not found.' }, 404);
-    const current = await requireStaffApi('support.manage');
+    const current = await requireStaffApi('case.manage');
     if (current.id !== staff.id || hasActorIntentMismatch(request, current.id)) {
       return json({ error: 'Evidence access changed.' }, 403);
     }

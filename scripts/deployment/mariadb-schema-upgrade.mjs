@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, fsyncSync, lstatSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { convergenceColumns, upgradeCheckpoints } from './mariadb-upgrade-checkpoints.mjs';
 import { pricingSchemaFindings, pricingSchemaReportSql, pricingSchemaSql, registeredPricingMigrations } from '../../lib/operations/pricing-schema-readiness.mjs';
 
@@ -44,7 +44,7 @@ export function migrationSteps(manifest, phase) {
   requireThat(phase === 'owner', 'Use core, owner or pricing for --phase');
   const ownerCount = manifest.ownerAppliedMigrations.length;
   const fonepay = manifest.ownerAppliedMigrations[9];
-  requireThat(ownerCount === 9 || ((ownerCount >= 10 && ownerCount <= 16) &&
+  requireThat(ownerCount === 9 || ((ownerCount >= 10 && ownerCount <= 17) &&
     fonepay.path === 'deployment/babal/mariadb-fonepay-checkout.sql' &&
     fonepay.d1?.path === 'drizzle/0173_fonepay_checkout.sql' && fonepay.requiresWriterPause === true),
   'Unexpected owner manifest length or Fonepay migration');
@@ -78,11 +78,17 @@ export function migrationSteps(manifest, phase) {
       company.d1?.path === 'drizzle/0179_company_sale_permits.sql' && company.requiresWriterPause === true,
     'Unexpected owner migration 0179 or writer-pause requirement');
   }
-  if (ownerCount === 16) {
+  if (ownerCount >= 16) {
     const replacement = manifest.ownerAppliedMigrations[15];
     requireThat(replacement.path === 'deployment/babal/mariadb-company-sale-replacement.sql' &&
       replacement.d1?.path === 'drizzle/0180_company_sale_replacement.sql' && replacement.requiresWriterPause === true,
     'Unexpected owner migration 0180 or writer-pause requirement');
+  }
+  if (ownerCount === 17) {
+    const reviews = manifest.ownerAppliedMigrations[16];
+    requireThat(reviews.path === 'deployment/babal/mariadb-single-super-admin-reviews.sql' &&
+      reviews.d1?.path === 'drizzle/0181_single_super_admin_reviews.sql' && reviews.requiresWriterPause === true,
+    'Unexpected owner migration 0181 or writer-pause requirement');
   }
   return manifest.ownerAppliedMigrations.map((entry, index) => {
     // 0176 only adjusts D1 expression depth and has no MariaDB companion.
@@ -248,7 +254,7 @@ function identity(client, database) {
   return target;
 }
 
-function inspectSchema(client, database, absentTriggers = []) {
+function schemaCatalog(client, database, absentTriggers = []) {
   const target = identity(client, database);
   const rows = readOnTarget(client, target, catalogSql).split('\n').sort();
   const definitions = rows.map(row => JSON.parse(Buffer.from(row, 'hex').toString('utf8')));
@@ -260,7 +266,12 @@ function inspectSchema(client, database, absentTriggers = []) {
   requireThat(absentTriggers.length === 0 ||
     !definitions.some(row => row[0] === 'trigger' && absentTriggers.includes(row[1])),
     'The four new staging 0175 triggers must be absent from both starting catalogs');
-  return { target, schema: sha256(rows.join('\n')) };
+  return { target, schema: sha256(rows.join('\n')), definitions };
+}
+
+function inspectSchema(client, database, absentTriggers = []) {
+  const { target, schema } = schemaCatalog(client, database, absentTriggers);
+  return { target, schema };
 }
 
 function readOnTarget(client, target, sql) {
@@ -384,6 +395,7 @@ function assertStagingSchemaReport(output, phase, inventory, migration) {
   requireThat(phase === 'before' || phase === 'after', message);
   const expected = new Set(['core', 'pricing',
     ...Array.from({ length: Number(migration) - 163 }, (_, i) => String(164 + i).padStart(4, '0'))]);
+  expected.delete('0176'); // D1-only. No corresponding MariaDB migration.
   const scopes = new Set();
   const summaries = new Map();
   const missingDetails = new Set();
@@ -510,7 +522,186 @@ WHERE TRIGGER_SCHEMA=DATABASE() AND ACTION_STATEMENT IS NOT NULL AND TRIGGER_NAM
     'Staging 0174 requires all original replacement trigger definitions to be visible');
 }
 
+// Staging already has the entire 0180 package. Pin that package and the one
+// reviewed addition instead of replaying the earlier owner phases.
+const prior0181Release = 'hastabazaar-release-ci-51460074049-1';
+const prior0181Sha = '6e51f03d2f0cab4ee3588c102cc1b3ad40824cb9aefa4c2ca85741c190dfda87';
+const sql0181Sha = 'cac7669fcbd3fa8f5ea52b8a239839c9ad1f5814f4f9b7e93a4474bdbed2e9fd';
+const entry0181Sha = 'aa2f0a31203f65679a593c1965fc5409ecb67fe6e0b8e1698729244446a28cbb';
+const originalChecks = new Map([
+  ['managed_supply_records', 'decided_byisnullordecided_by<>created_by'],
+  ['seller_route_transition_applications', 'reviewed_byisnullorreviewed_by<>requested_by'],
+]);
+const added0181Triggers = [...originalChecks.keys()].flatMap(table => [table + '_own_insert', table + '_own_update']);
+const refundUpdateOrder = [
+  'refunds_promo_offset_immutable', 'refunds_single_sa_update',
+  'refund_execution_packet_required', 'priced_return_original_no_rewrite',
+];
+
+export function assertStaging0181Pins({ target, manifest, approval, previous }) {
+  const prior = approval.prior;
+  const migration = manifest.ownerAppliedMigrations.at(-1);
+  requireThat(['staging', 'rehearsal'].includes(target) && approval.environment === target &&
+    approval.writersPaused === true && approval.phase === 'owner-staging-0181' &&
+    approval.release === manifest.release && manifest.release !== prior0181Release &&
+    hex.test(approval.target) && hex.test(approval.before) &&
+    prior?.release === prior0181Release && prior.manifestSha256 === prior0181Sha &&
+    hex.test(prior.target) && (target === 'rehearsal' || prior.target === approval.target) &&
+    prior.after === approval.before, 'Staging 0181 needs the exact paused 0180 baseline and target');
+  const unchanged = { ...manifest, release: prior0181Release,
+    ownerAppliedMigrations: manifest.ownerAppliedMigrations.slice(0, -1) };
+  requireThat(previous.release === prior0181Release && isDeepStrictEqual(previous, unchanged) &&
+    migration.sha256 === sql0181Sha && sha256(JSON.stringify(migration)) === entry0181Sha,
+  'Staging 0181 must only append the pinned review migration to the verified 0180 package');
+}
+
+// Each check is identified by its table and expression. MariaDB generates
+// different names for unnamed constraints on different installations.
+export function staging0181Catalog(definitions, step, phase) {
+  const before = phase === 'before';
+  requireThat(before || phase === 'after', 'Invalid 0181 catalog phase');
+  const found = new Set();
+  const triggers = new Set();
+  const preserved = [];
+  const shapes = step.requiredTriggerShapes;
+  for (const row of definitions) {
+    const [kind, name, table, timing, event, , body] = row;
+    if (kind === 'check' && originalChecks.has(name) &&
+      timing.toLowerCase().replaceAll(/[\x60 ()]/g, '') === originalChecks.get(name)) {
+      requireThat(before && !found.has(name), 'Unexpected or duplicate original CHECK at 0181');
+      found.add(name);
+      continue;
+    }
+    if (kind === 'trigger' && Object.hasOwn(shapes, name)) {
+      const shape = shapes[name];
+      requireThat(!triggers.has(name) && shape.table === table && shape.event === event &&
+        shape.timing === timing && typeof body === 'string' &&
+        (body.replaceAll('\r\n', '\n') === step.requiredExactTriggerDefinitions[name].replaceAll('\r\n', '\n')) !== before &&
+        (!before || !added0181Triggers.includes(name)), 'Unexpected or partially applied trigger at 0181');
+      triggers.add(name);
+      continue;
+    }
+    // CREATE OR REPLACE can renumber sibling triggers. Keep their relative order.
+    preserved.push(row);
+  }
+  requireThat(found.size === (before ? 2 : 0) && triggers.size === (before ? 39 : 43),
+    'Staging 0181 requires both original CHECKs and 39 previous triggers before, then no original CHECKs and 43 triggers');
+  // Pricing pins the last guard at position four. The other three must also
+  // keep their order when the two reviewed refund triggers are replaced.
+  const refunds = definitions.filter(row => row[0] === 'trigger' && row[2] === 'refunds' &&
+    row[3] === 'BEFORE' && row[4] === 'UPDATE').sort((a, b) => a[5] - b[5]);
+  requireThat(refunds.length === refundUpdateOrder.length &&
+    refunds.every((row, i) => row[1] === refundUpdateOrder[i] && row[5] === i + 1),
+  'Staging 0181 requires unchanged refund and pricing trigger order');
+  const siblings = new Map();
+  for (const row of preserved) {
+    if (row[0] !== 'trigger') continue;
+    const group = JSON.stringify(row.slice(2, 5));
+    if (!siblings.has(group)) siblings.set(group, []);
+    siblings.get(group).push(row);
+  }
+  const order = new Map();
+  for (const group of siblings.values()) {
+    group.sort((a, b) => a[5] - b[5]).forEach((row, i) => order.set(row, i));
+  }
+  return sha256(preserved.map(row => JSON.stringify(order.has(row) ? row.toSpliced(5, 1, order.get(row)) : row)).sort().join('\n'));
+}
+
+// Compare a multiset of row hashes, including duplicates, binary values,
+// generated columns and NULLs. No row values leave the database.
+export function staging0181Data(client, target, definitions) {
+  const tables = new Map();
+  const quote = name => {
+    requireThat(/^[a-zA-Z0-9_]{1,64}$/.test(name), 'Unsupported table or column name at 0181');
+    return '\x60' + name + '\x60';
+  };
+  for (const [kind, name, type] of definitions) {
+    if (kind === 'table' && type === 'BASE TABLE') tables.set(name, []);
+  }
+  for (const [kind, table, column] of definitions) {
+    if (kind === 'column' && tables.has(table)) tables.get(table).push(column);
+  }
+  requireThat(tables.size > 0, '0181 found no base tables');
+  const queries = [];
+  for (const [table, columns] of tables) {
+    requireThat(columns.length > 0, '0181 found a table without visible columns');
+    const values = columns.sort().map(name => {
+      const column = quote(name);
+      return "IF(" + column + " IS NULL,'-',SHA2(CAST(" + column + ' AS BINARY),256))';
+    });
+    queries.push("SELECT '" + table + "',COUNT(*) FROM " + quote(table) + ';\n' +
+      'SELECT SHA2(CONCAT(' + values.join(',') + '),256) FROM ' + quote(table) + ';');
+  }
+  const lines = readOnTarget(client, target, queries.join('\n')).split('\n');
+  const hashes = [];
+  let position = 0;
+  let rows = 0;
+  for (const name of tables.keys()) {
+    const [table, count, ...extra] = (lines[position++] ?? '').split('\t');
+    const end = position + Number(count);
+    requireThat(table === name && !extra.length && /^(0|[1-9]\d*)$/.test(count) && end <= lines.length,
+      'Incomplete table counts at 0181');
+    const digests = lines.slice(position, end);
+    requireThat(digests.every(value => hex.test(value)), 'Incomplete row hashes at 0181');
+    hashes.push([name, digests.length, sha256(digests.sort().join('\n'))]);
+    rows += digests.length;
+    position = end;
+  }
+  requireThat(position === lines.length, 'Unexpected row hashes at 0181');
+  return { tables: tables.size, rows, sha256: sha256(JSON.stringify(hashes)) };
+}
+
+function staging0181Inputs({ values, target, database, file, manifest, approval, step, maintenance }) {
+  requireThat(isAbsolute(values['prior-package-root'] ?? ''), 'Use the verified prior package root for 0181');
+  const priorFile = join(values['prior-package-root'], manifestPath);
+  const previous = JSON.parse(verifiedSql(readFileSync(priorFile), prior0181Sha, 'prior 0180 manifest'));
+  assertStaging0181Pins({ target, manifest, approval, previous });
+  const reviewer = makeClient(values['read-only-credentials'], target, database);
+  const priorReport = schemaReport(priorFile, true);
+  const report = schemaReport(file, true);
+  verifiedSql(readFileSync(priorFile), prior0181Sha, 'prior 0180 manifest');
+  verifiedSql(readFileSync(file), approval.manifestSha256, '0181 manifest');
+  const inspect = (phase, expected) => {
+    const catalog = schemaCatalog(maintenance, database);
+    const independent = inspectSchema(reviewer, database);
+    requireThat(catalog.target === approval.target && independent.target === approval.target &&
+      catalog.schema === independent.schema && (!expected || catalog.schema === expected),
+    'Staging 0181 requires both catalogs to match the approved fingerprint');
+    const preserved = staging0181Catalog(catalog.definitions, step, phase);
+    const current = phase === 'before' ? priorReport : report;
+    assertStagingSchemaReport(readOnTarget(reviewer, approval.target, current.sql), 'after', current.inventory,
+      phase === 'before' ? '0180' : '0181');
+    return { preserved, definitions: catalog.definitions };
+  };
+  return { reviewer,
+    capture() {
+      const { preserved, definitions } = inspect('before', approval.before);
+      return { preserved, data: staging0181Data(maintenance, approval.target, definitions) };
+    },
+    verify(original) {
+      const { preserved, definitions } = inspect('after', approval.after?.['0181']);
+      requireThat(preserved === original.preserved, 'Unrelated schema change detected at 0181');
+      const data = staging0181Data(maintenance, approval.target, definitions);
+      requireThat(isDeepStrictEqual(data, original.data), 'Retained rows differ at 0181');
+      return data;
+    },
+  };
+}
+
+// Recheck under a connection-scoped lock. A second attempt cannot replay the
+// SQL even if it finished its previous read before the first attempt began.
+function guard0181Session() {
+  const checks = [...originalChecks].map(([table, expression]) =>
+    "(SELECT COUNT(*) FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='" + table +
+    "' AND REPLACE(REPLACE(REPLACE(REPLACE(LOWER(CHECK_CLAUSE),CHAR(96),''),' ',''),'(',''),')','')='" + expression + "')<>1");
+  return "DELIMITER $$\nBEGIN NOT ATOMIC\n IF NOT (GET_LOCK(CONCAT('hb0181-',DATABASE()),0) <=> 1) OR " +
+    checks.join(' OR ') + " OR EXISTS(SELECT 1 FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() " +
+    "AND TRIGGER_NAME IN ('" + added0181Triggers.join("','") + "')) THEN\n" +
+    "  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='staging_0181_not_at_original_baseline';\n END IF;\nEND$$\nDELIMITER ;\n";
+}
+
 function stagingContinuationInputs({ values, target, database, release, file, manifest, approval, step, maintenance }) {
+  if (step.id === '0181') return staging0181Inputs({ values, target, database, file, manifest, approval, step, maintenance });
   const through = Number(step.id) - 1;
   const message = 'Staging ' + step.id + ' needs reviewed prior journal hashes, target and releases';
   const prior = approval.prior;
@@ -550,18 +741,25 @@ function stagingContinuationInputs({ values, target, database, release, file, ma
 
 function run() {
   const args = process.argv.slice(2);
-  const staging = args.find(arg => /^apply-staging-017[345]$/.test(arg));
-  const stagingOptions = staging ? ['owner-journal', 'pricing-journal', 'read-only-credentials'] : [];
+  const commandPattern = /^apply-staging-(017[345]|0181)$/;
+  const staging = args.find(arg => commandPattern.test(arg));
+  const stagingOptions = staging?.endsWith('0181') ? ['prior-package-root', 'read-only-credentials'] :
+    staging ? ['owner-journal', 'pricing-journal', 'read-only-credentials'] : [];
   if (staging?.endsWith('0174') || staging?.endsWith('0175')) stagingOptions.push('owner-0173-journal');
   if (staging?.endsWith('0175')) stagingOptions.push('owner-0174-journal');
-  const { values, positionals: [command, ...extra] } = parseArgs({
-    allowPositionals: true,
+  const { values, tokens, positionals: [command, ...extra] } = parseArgs({
+    allowPositionals: true, tokens: true,
     options: Object.fromEntries(['target', 'database', 'credentials', 'package-root', 'manifest-sha256', 'owner-root', 'phase',
       'approval', 'backup-receipt', 'journal', 'core-journal', ...stagingOptions].map(name => [name, { type: 'string' }])),
   });
-  const stagingId = /^apply-staging-(017[345])$/.exec(command)?.[1];
+  const stagingId = commandPattern.exec(command)?.[1];
+  if (stagingId === '0181') {
+    const options = tokens.filter(token => token.kind === 'option').map(token => token.name);
+    requireThat(options.length === new Set(options).size && !options.includes('core-journal'),
+      'Use each staging 0181 option once and the verified prior package instead of a core journal');
+  }
   requireThat(!extra.length && (stagingId || ['report', 'fingerprint', 'apply'].includes(command)),
-    'Use report, fingerprint, apply, apply-staging-0173, apply-staging-0174 or apply-staging-0175');
+    'Use report, fingerprint, apply, apply-staging-0173, apply-staging-0174, apply-staging-0175 or apply-staging-0181');
   const { target, credentials } = values;
   const phase = stagingId ? 'owner-staging-' + stagingId : values.phase;
   if (stagingId) requireThat(['staging', 'rehearsal'].includes(target) && values.phase === undefined &&
@@ -607,6 +805,8 @@ function run() {
   'Staging 0173 requires the reviewed owner SQL pin');
   if (stagingId) requireThat(selectedSteps.length === 1 && selectedSteps[0].id === stagingId,
     'Staging continuation requires its reviewed owner SQL pin');
+  if (stagingId === '0181') requireThat(selectedSteps[0].sha256 === sql0181Sha,
+    'Staging 0181 requires the reviewed owner SQL pin');
   if (!stagingId && target === 'staging' && phase === 'owner') requireThat(Number(phaseSteps.at(-1).id) < 174,
     'Use the matching guarded staging owner continuation for this package');
   const steps = selectedSteps.map(step => {
@@ -660,10 +860,12 @@ function run() {
       execute: (step, expectedTarget) => {
         const start = step.checkpoint ? 'START TRANSACTION READ ONLY;\n' : '';
         const end = step.checkpoint ? '\nROLLBACK;\n' : '';
-        client(Buffer.concat([Buffer.from(start + guardSession(expectedTarget)), Buffer.from(step.sql),
+        const continuation = stagingId === '0181' ? guard0181Session() : '';
+        client(Buffer.concat([Buffer.from(start + guardSession(expectedTarget) + continuation), Buffer.from(step.sql),
           Buffer.from(end)]), step.id);
       },
-      capture: step => step.id === '139a' ? convergenceData(client, approval.target)
+      capture: step => stagingId === '0181' ? guard.capture()
+        : step.id === '139a' ? convergenceData(client, approval.target)
         : step.id === '0175' ? manualTransferData(client, approval.target) : undefined,
       verify: (step, originalValues) => {
         if (step.id === '0175') {
@@ -674,7 +876,11 @@ SELECT COUNT(*) FROM manual_payment_windows WHERE strict_cutoff_at IS NOT NULL;`
           '0175 history, deadlines, money totals or initial row counts differ');
           record({ event: 'data-check', id: step.id, mismatches: 0 });
         }
-        if (guard) {
+        if (stagingId === '0181') {
+          const data = guard.verify(originalValues);
+          record({ event: 'data-check', id: step.id, mismatches: 0, ...data });
+          record({ event: 'schema-check', id: step.id, mismatches: 0 });
+        } else if (guard) {
           if (step.id === '0173') verifyStaging0173Result(guard.reviewer, approval.target, guard.report);
           else assertStagingSchemaReport(readOnTarget(guard.reviewer, approval.target, guard.report.sql),
             'after', guard.report.inventory, step.id);

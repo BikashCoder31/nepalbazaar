@@ -1,6 +1,7 @@
-import {noProtectedHoldSql,verifiedIdentitySql} from '../sellers/protected-change-policy';
+import {catalogueClock} from '../products/catalogue-clock';
+import {protectedGuard,noProtectedHoldSql,verifiedIdentitySql} from '../sellers/protected-change-policy';
 import {bankVerificationReviewerSql} from '../sellers/bank-verification-reviewer';
-import {recoveryPayoutReadySql} from './recovery-payout-policy';
+import {recoveryPayoutChecks,recoveryPayoutReadySql} from './recovery-payout-policy';
 import {payoutRegistrationBlocker} from './payout-registration-readiness';
 
 function payoutRequestBeneficiarySource(db: D1Database, now: number) {
@@ -9,14 +10,18 @@ function payoutRequestBeneficiarySource(db: D1Database, now: number) {
     JOIN seller_documents d ON d.id=b.document_id AND d.seller_id=s.id
     WHERE s.id=? AND s.status='approved' AND substr(s.payout_account_reference,1,12)='BENEFICIARY:'
     AND b.identity_revision=r.identity_revision AND ${bankVerificationReviewerSql(db,'b','s.user_id')}
-    AND d.status='verified' AND (d.valid_until IS NULL OR d.valid_until>${now})`;
+    AND d.status='verified' AND (d.valid_until IS NULL OR d.valid_until>${catalogueClock(now)})`;
 }
 
-export function payoutRequestReadySql(db: D1Database, now: number) {
-  return `EXISTS(SELECT 1 ${payoutRequestBeneficiarySource(db,now)}
-    AND ${verifiedIdentitySql('s.id', now)}
-    AND ${noProtectedHoldSql('s.id', 'payouts')}
-    AND ${recoveryPayoutReadySql('s.id', 'registered')})`;
+// Each check runs in the original write batch, under the same seller lock.
+// D1 limits nesting per statement even when the inner checks return no rows.
+export function payoutRequestGuards(db: D1Database, sellerId: string, now: number) {
+  return [
+    `EXISTS(SELECT 1 ${payoutRequestBeneficiarySource(db,now)})`,
+    verifiedIdentitySql('?',now),
+    noProtectedHoldSql('?', 'payouts'),
+    ...recoveryPayoutChecks('?', 'registered'),
+  ].flatMap(predicate => protectedGuard(db, predicate, [sellerId]));
 }
 
 export async function sellerPayoutRequestReadiness(db: D1Database, sellerId: string, now = Date.now()) {
@@ -34,7 +39,8 @@ export async function sellerPayoutRequestReadiness(db: D1Database, sellerId: str
   if (!bank || !bank.identityReady || !bank.noHold || !bank.recoveryReady) {
     return {
       ready: false, beneficiaryVersionId: null, maskedBeneficiary: null,
-      blocker: 'Review your verified beneficiary and current identity, and resolve any payout or recovery reconciliation hold before requesting available earnings.',
+      blocker: bank && !bank.noHold ? 'We are still checking your bank account.' :
+        !bank ? 'Check your bank details below.' : 'We need to check your documents before we can pay you.',
     };
   }
   const details = JSON.parse(bank.details);

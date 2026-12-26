@@ -68,7 +68,7 @@ export async function POST(
     ) {
       return json({ error: 'Select a valid review action.' }, 400);
     }
-    if (action === 'approve_fix_before_payout' && staff.role !== 'super_admin') {
+    if (action === 'approve_fix_before_payout' && staff.role !== 'super_admin'&&!staff.permissions?.includes('job.shops')) {
       return json({ error: 'Super Admin approval is required.' }, 403);
     }
     const registrationVersion = body.expectedRegistrationVersion;

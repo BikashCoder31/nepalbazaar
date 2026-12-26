@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -28,7 +28,9 @@ type Capture = {
 type Pending = { token: string; expiresAt: number };
 type ContactVerificationPanelProps={
   initialStatus?:Status|null;captureAvailable?:boolean;onStatusChange?:(status:Status|null)=>void;ownerKey?:string;contactPolicy?:CheckoutContactPolicy;
+  registrationReturn?: string;
   allowMissingPhone?: boolean;
+  saveOnContinue?: React.Ref<(phone: string) => Promise<Status | undefined>>;
   checkoutPath?: string;
 };
 export function ContactVerificationPanel(props:ContactVerificationPanelProps) {
@@ -40,7 +42,9 @@ function CurrentContactVerificationPanel({
   onStatusChange,
   ownerKey,
   contactPolicy = 'email_and_phone',
+  registrationReturn,
   allowMissingPhone = false,
+  saveOnContinue,
   checkoutPath = '/checkout',
 }: ContactVerificationPanelProps) {
   const router = useRouter();
@@ -177,10 +181,10 @@ function CurrentContactVerificationPanel({
       throw Error(result.error ?? 'Local capture is unavailable.');
     setCaptures(parseContactCaptures(result));
   }
-  async function act(channel: ContactChannel, action: 'request' | 'verify' | 'save-phone') {
+  async function act(channel: ContactChannel, action: 'request' | 'verify' | 'save-phone', phone = phoneDraft) {
     if (busyRef.current || !mounted.current) return;
     const savingPhone = action === 'save-phone';
-    const requestedPhone = savingPhone ? normalizeNepalMobile(phoneDraft) : null;
+    const requestedPhone = savingPhone ? normalizeNepalMobile(phone) : null;
     if (savingPhone && (!allowMissingPhone || !ownerKey || !status || status.phone)) return;
     if (savingPhone && !requestedPhone) {
       setPhoneError(true);
@@ -213,6 +217,7 @@ function CurrentContactVerificationPanel({
       const result = (await response.json()) as {
         error?: string;
         verified?: boolean;
+        choosePassword?: boolean;
         token?: string;
         expiresAt?: number;
         status?: Status;
@@ -220,6 +225,10 @@ function CurrentContactVerificationPanel({
       if (!current(version)) return;
       if (!response.ok)
         throw Error(result.error ?? 'Verification could not be completed.');
+      if (result.verified && result.choosePassword) {
+        window.location.assign('/choose-password?return_to='+encodeURIComponent(location.pathname+location.search));
+        return;
+      }
       if (savingPhone) {
         const saved = parseContactStatus(result.status, status && { ...status, phone: requestedPhone });
         const nextStatus = { ...saved, captureAvailable: status?.captureAvailable ?? captureAvailable };
@@ -227,7 +236,7 @@ function CurrentContactVerificationPanel({
         statusCallback.current?.(nextStatus);
         setPhoneDraft('');
         setMessage('Contact phone saved.');
-        return;
+        return nextStatus;
       }
       const requestResult =
         action === 'request' ? parseContactRequest(result) : null;
@@ -275,6 +284,10 @@ function CurrentContactVerificationPanel({
         setCodes((previous) => ({ ...previous, [channel]: '' }));
         setCaptures([]);
         setMessage(`${channel === 'email' ? 'Email' : 'Phone'} verified.`);
+        if (registrationReturn && checked.emailVerified) {
+          window.location.replace(registrationReturn);
+          return;
+        }
         router.refresh();
       }
       if (current(version) && (status?.captureAvailable || captureAvailable))
@@ -293,6 +306,16 @@ function CurrentContactVerificationPanel({
       }
     }
   }
+  useImperativeHandle(saveOnContinue, () => phone => act('phone','save-phone',phone));
+  const requested = useRef(false);
+  const requestCode = useRef(act);
+  useEffect(() => {requestCode.current = act;});
+  useEffect(() => {
+    if (!registrationReturn || loading || !status || unavailable || requested.current) return;
+    if (status.emailVerified) { window.location.replace(registrationReturn); return; }
+    requested.current = true;
+    void requestCode.current('email','request');
+  },[registrationReturn,loading,status,unavailable]);
   function refreshCaptures() {
     if (busyRef.current || !mounted.current) return;
     const version = ++generation.current;
@@ -344,6 +367,24 @@ function CurrentContactVerificationPanel({
       </section>
     );
   const local = status.captureAvailable || captureAvailable;
+  if (registrationReturn) return <div className="mt-5 space-y-4">
+    <p className="break-words">{pending.email ? 'We sent a six-digit code to ' : 'Your email is '}<strong>{status.email}</strong>.</p>
+    {pending.email && <form data-form-id="account.contact-code" className="space-y-4" onSubmit={e=>{e.preventDefault();if(codes.email.length===6)void act('email','verify');}}>
+      <label className="block font-medium" htmlFor="signup-code">Email code</label>
+      <Input id="signup-code" type="text" autoComplete="one-time-code" inputMode="numeric" required pattern="[0-9]{6}" maxLength={6}
+        aria-describedby="signup-help" value={codes.email} className="min-h-12 text-lg tracking-widest" onChange={e=>setCodes({...codes,email:e.target.value.replace(/\D/g,'').slice(0,6)})}/>
+      <p id="signup-help" className="text-sm">The code works for 10 minutes. Enter all six numbers to finish.</p>
+      <Button type="submit" className="min-h-12 w-full" disabled={!!busy || codes.email.length!==6}>{busy?'Checking…':'Finish'}</Button>
+    </form>}
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    <Button type="button" className="min-h-12 w-full" variant="outline" disabled={!!busy} onClick={()=>void act('email','request')}>
+      {busy && !pending.email ? 'Sending…' : pending.email?'Send a new code':'Send code'}
+    </Button>
+    {local && captures.map(c=><p key={c.channel} className="text-sm">Local test code <strong>{c.code}</strong></p>)}
+    <form data-form-id="identity.logout" method="post" action="/api/auth/logout?return_to=/login">
+      <button className="min-h-12 font-semibold underline">Sign out and use another email</button>
+    </form>
+  </div>;
   const channels: readonly ContactChannel[] = contactPolicy === 'email_only'
     ? ['email']
     : ['email', 'phone'];
@@ -353,7 +394,7 @@ function CurrentContactVerificationPanel({
       className="rounded-2xl border bg-card p-5 sm:p-7"
       aria-label="Contact verification"
     >
-      {showMissingPhone ? (
+      {showMissingPhone && !saveOnContinue ? (
         <div className="mb-5 space-y-2">
           <Label htmlFor="checkout-contact-mobile">Contact phone</Label>
           <div className="flex flex-wrap items-center gap-2">
@@ -369,6 +410,9 @@ function CurrentContactVerificationPanel({
             : <p id="checkout-contact-mobile-help" className="text-sm text-muted-foreground">Save a Nepal mobile number for delivery.</p>}
         </div>
       ) : null}
+      {saveOnContinue && status.emailVerified && showMissingPhone && contactPolicy==='email_only' ? (
+        <p className="text-sm">We’ll save your phone for delivery when you continue.</p>
+      ) : <>
       <h2 className="font-heading text-2xl">Verify your contact details</h2>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
         {contactPolicy === 'email_only'
@@ -377,10 +421,7 @@ function CurrentContactVerificationPanel({
       </p>
       {!status.emailVerified ? (
         <p className="mt-3 rounded-xl bg-secondary/60 p-3 text-sm leading-6">
-          Your first email verification signs out other existing sessions and
-          removes any password created before email ownership was proved. You
-          stay signed in here; use Forgot password to set a verified password
-          afterward.
+          Verifying your email signs out other sessions. If you signed up in a different session, we’ll ask you to choose a new password to keep your account safe.
         </p>
       ) : null}
       <div className="mt-5 grid gap-5 sm:grid-cols-2">
@@ -397,7 +438,7 @@ function CurrentContactVerificationPanel({
                 {channel === 'email'
                   ? status.email
                   : (status.phone ??
-                    (showMissingPhone ? 'Save your contact phone above.' : 'Add a Nepal mobile number to your profile.'))}
+                    (saveOnContinue ? 'Enter your phone above and continue.' : showMissingPhone ? 'Save your contact phone above.' : 'Add a Nepal mobile number to your profile.'))}
               </p>
               {verified ? (
                 <p className="text-sm font-semibold text-primary">Verified</p>
@@ -465,6 +506,7 @@ function CurrentContactVerificationPanel({
           ? 'Changing your email requires verification again.'
           : 'Changing a contact requires verification again.'}
       </p>
+      </>}
       {message ? (
         <output className="mt-3 block text-sm text-primary">{message}</output>
       ) : null}

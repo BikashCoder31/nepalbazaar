@@ -12,7 +12,7 @@ import { CustomerWallet } from '@/components/account/account-sections';
 import { RewardsPanel } from '@/components/account/rewards-panel';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'My Rewards | Hastabazaar' };
+export const metadata = { title: 'My Rewards' };
 
 // The server request clock is used only by the read-only repository projection.
 function readRewards(database: D1Database, customer: CustomerUser) {

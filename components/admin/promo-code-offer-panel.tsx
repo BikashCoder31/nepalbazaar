@@ -25,11 +25,13 @@ function positiveAmount(value: string, parse: (input: string) => number) {
 export function PromoCodeOfferPanel({
   actorId,
   role,
+  canManageOffers,
   averageSubtotalPaisa,
   defaultCommissionBps,
 }: {
   actorId: string;
-  role: 'super_admin';
+  role: 'super_admin'|'admin';
+  canManageOffers?:boolean;
   averageSubtotalPaisa: number | null;
   defaultCommissionBps?: number;
 }) {
@@ -98,7 +100,7 @@ export function PromoCodeOfferPanel({
     return (
       <PromoCodeManager
         actorId={actorId}
-        role={role}
+        role={role} canManageOffers={canManageOffers}
         initialPage={emptyPage}
         defaultCommissionBps={defaultCommissionBps}
         draftStart={{

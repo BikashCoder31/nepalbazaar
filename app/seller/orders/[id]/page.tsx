@@ -11,3 +11,5 @@ export default async function SellerOrderPage({ params }: { params: Promise<{ id
   const db = requireDatabase(env as unknown as { DB?: D1Database });
   return SellerOrderDetail({ id, seller, db });
 }
+
+export const metadata = { title: 'Order details · Seller Studio' };

@@ -7,7 +7,7 @@ import * as recovery from '../lib/payments/seller-recovery';
 import * as fixed from '../lib/managed-commerce/fixed-supply';
 import {recoverRecoveryCommand} from '../lib/payments/recovery-commands';
 
-for(const interest of ['retained_customer','current_customer','current_seller'] as const)void test(`${interest} cannot review or replay a recovery even with Super Admin authority`,async()=>{
+for(const interest of ['retained_customer','current_customer','current_seller'] as const)void test(`${interest} can review personal recovery only with active Super Admin authority`,async()=>{
  const f=await approvedSellerRecoveryFixture();try{
   assert.ok(f.sqlite.prepare('PRAGMA database_list').all().every(row=>row.file===''));
   if(interest==='retained_customer')f.sqlite.prepare('UPDATE orders SET customer_id=? WHERE id=?').run('foreign',f.orderId);
@@ -15,8 +15,12 @@ for(const interest of ['retained_customer','current_customer','current_seller'] 
   else f.sqlite.prepare("UPDATE seller_profiles SET user_id='reviewer' WHERE id='registered'").run();
   const actor=interest==='retained_customer'?'customer':'reviewer';
   if(actor==='customer')f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES('customer','super_admin',1)").run();
+  assert.equal((await recovery.getSellerRecoveryReview(f.db,actor,f.recoveryId)).case.id,f.recoveryId);
+  if(actor==='reviewer')assert.ok(await recoverRecoveryCommand(f.db,actor,'approved-fixture-decision','staff'));
+  f.sqlite.prepare("UPDATE user_roles SET role='admin' WHERE user_id=? AND role='super_admin'").run(actor);
+  f.sqlite.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES(?,?,1,?,1) ON CONFLICT(user_id) DO UPDATE SET permissions_json=excluded.permissions_json").run(actor,JSON.stringify(['job.payouts']),actor);
   await assert.rejects(recovery.getSellerRecoveryReview(f.db,actor,f.recoveryId),/personal interest/i);
-  if(actor==='reviewer')await assert.rejects(recoverRecoveryCommand(f.db,actor,'approved-fixture-decision','staff'),/personal interest/i);
+  if(actor==='reviewer')await assert.rejects(recoverRecoveryCommand(f.db,actor,'approved-fixture-decision','staff'),/personal interest|permission/i);
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM seller_recovery_allocations').get()!.n,0);
  }finally{f.dispose();}
 });

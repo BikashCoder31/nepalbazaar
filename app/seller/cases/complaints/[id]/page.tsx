@@ -45,7 +45,8 @@ export default async function SellerComplaintCasePage({
     authorizeFormAnswerRead(db, { id: seller.userId, role: 'seller' }, answer)));
   const answers = history.answers.filter((_, index) => allowed[index]);
   const done = ['closed', 'resolved'].includes(item.status);
-  const canReply = !item.sellerResponse && !done;
+  const needsReply = !item.sellerResponse || item.followup?.waitingFor === 'seller';
+  const replies = item.events.filter(event => event.action === 'seller_responded' && event.internalNote);
   return (
     <div>
       <Link
@@ -64,8 +65,8 @@ export default async function SellerComplaintCasePage({
           </p>
         </div>
         <div className="space-y-1">
-          <WhoseTurn status={done ? 'done' : canReply ? 'your-turn' : 'with-hastabazaar'} />
-          <p className="text-xs capitalize text-muted-foreground">{item.status.replaceAll('_', ' ')}</p>
+          <WhoseTurn status={done ? 'done' : needsReply ? 'your-turn' : 'with-hastabazaar'} />
+          <p className="text-sm capitalize text-muted-foreground">{item.status.replaceAll('_', ' ')}</p>
         </div>
       </div>
       <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -82,20 +83,15 @@ export default async function SellerComplaintCasePage({
         <aside className="rounded-2xl border bg-card p-6">
           <h2 className="font-heading text-2xl">Your response</h2>
           <div className="mt-5">
-            {item.sellerResponse ? (
-              <p className="mb-4 whitespace-pre-wrap rounded-xl bg-secondary/60 p-4 text-base leading-7">
-                <strong className="block">Your recorded response</strong>
-                {item.sellerResponse}
+            {replies.map(reply => (
+              <p key={reply.id} className="mb-4 whitespace-pre-wrap break-words rounded-xl bg-secondary/60 p-4 text-base leading-7">
+                <strong className="block">Your reply</strong>
+                {reply.internalNote}
               </p>
-            ) : null}
-            <SellerCaseResponseForm
-              kind="complaint"
-              id={item.id}
-              disabled={
-                Boolean(item.sellerResponse) ||
-                ['resolved', 'closed'].includes(item.status)
-              }
-            />
+            ))}
+            {!replies.length && item.sellerResponse && <p className="mb-4">{item.sellerResponse}</p>}
+            {done ? <p>This complaint is closed. You can still read your replies.</p> :
+              <SellerCaseResponseForm kind="complaint" id={item.id} disabled={false} />}
           </div>
         </aside>
       </div>
@@ -114,3 +110,5 @@ export default async function SellerComplaintCasePage({
     </div>
   );
 }
+
+export const metadata = { title: 'Complaint details · Seller Studio' };

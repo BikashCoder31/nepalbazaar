@@ -196,8 +196,8 @@ void test('invitation records one contextual snapshot with exact actor, role and
 void test('the sole active Super Admin can invite another Super Admin', async () => {
   const { sqlite, database } = fixture('staff.staff-invitation');
   try {
-    sqlite.exec("DELETE FROM user_roles WHERE user_id='sa2'");
-    const options = { email: 'additional-super@example.test', role: 'super_admin' as const,
+    sqlite.exec("DELETE FROM user_roles WHERE user_id='sa2'; CREATE TABLE IF NOT EXISTS user_credentials(user_id TEXT PRIMARY KEY,password_hash TEXT,password_salt TEXT); INSERT INTO user_credentials(user_id,password_hash,password_salt) VALUES('sa1','test-hash','test-salt');");
+    const options = { passwordProof:{hash:'test-hash',salt:'test-salt'}, email: 'additional-super@example.test', role: 'super_admin' as const,
       invitedBy: 'sa1', now: 100, requestId: 'solo-super-invite',
       form: answer('staff.staff-invitation', 'solo-super-invite') };
     const invitation = await createStaffInvitation(database, options);

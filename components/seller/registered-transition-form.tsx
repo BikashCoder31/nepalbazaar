@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { sellerTaskTimestamp } from '@/lib/seller/task-presentation';
 import { useEffect,useState,useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -102,7 +103,7 @@ export function RegisteredTransitionForm({sellerId,ownerId}:{sellerId:string;own
       {pending?<p className="text-sm">A recorded request is pending. Its original fields and form version are retained. Reselect the original uploads if needed. Current seller terms may have changed; check history before starting again.</p>:null}
       <button type="submit" disabled={busy||Boolean(error)||!loaded||!pending&&!catalog.canSubmit} className="rounded-md border px-4 py-2 disabled:opacity-50">{busy?'Checking request…':pending?'Retry original transition request':correction?'Send corrected transition for review':'Submit transition for review'}</button>
     </form>:null}
-    {pending?<button type="button" disabled={busy} className="text-sm underline" onClick={()=>{if(!window.confirm('Check transition history first. The previous request may already have succeeded. Clearing this local retry record does not cancel it. Continue?'))return;sessionStorage.removeItem(storageKey);setPending(null);setReload(value=>value+1);}}>Check history, then start a new transition attempt</button>:null}
+    {pending?<button type="button" disabled={busy} className="text-sm underline" onClick={async ()=>{if(!(await askBeforeChange('Check transition history first. The previous request may already have succeeded. Clearing this local retry record does not cancel it. Continue?')))return;sessionStorage.removeItem(storageKey);setPending(null);setReload(value=>value+1);}}>Check history, then start a new transition attempt</button>:null}
     {loaded&&canStart&&!config?<p role="alert">{catalog.message||'The transition form is loading.'} <button type="button" onClick={catalog.refresh} className="underline">Reload form</button></p>:null}
     {message?<output className="block text-sm">{message}</output>:null}
   </section>;

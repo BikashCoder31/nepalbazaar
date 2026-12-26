@@ -1,4 +1,4 @@
-import { staffReadGuard } from '@/lib/db/repositories/staff-mutation-guard';
+import { sellerJobGuard } from '@/lib/staff/seller-job';
 import type { SellerApplicationDetail } from '@/lib/db/repositories/seller-applications';
 import { publicCatalogueInventory } from '@/lib/products/public-catalogue-query';
 import { readSellerOrders, recordPageSize } from './seller-record-data';
@@ -19,8 +19,7 @@ type Address = {
 // No drafts, private bank data, file keys or other sellers’ order lines enter this projection.
 export async function readOverviewData(db: D1Database, seller: SellerApplicationDetail, actorId: string,
   query: { productsPage?: string; ordersPage?: string }, cancellationSchema: boolean | Promise<boolean>) {
-  if (seller.userId === actorId) throw new Error('A different Super Admin must check this seller.');
-  const authorize = () => staffReadGuard(db, actorId, ['seller.application.review'], Error, 'super_admin');
+  const authorize = () => sellerJobGuard(db,actorId,seller.id,['job.shops','job.seller_details'],Error);
   await authorize();
   const productPage = pageNumber(query.productsPage);
   const orderPage = pageNumber(query.ordersPage);

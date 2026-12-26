@@ -7,14 +7,14 @@ import { getProductPublicationReview, reviewProductPublication } from '../lib/pr
 import { saveProductWorkspace, submitProductIntake } from '../lib/products/intake-workspace';
 import { productPublicationFixture } from './helpers/product-publication-fixture';
 import { companyStoreMakerFixture } from './helpers/company-store-maker-fixture';
-import { readAdminSidebarCounts } from '../components/admin/admin-review-data';
+import { readAdminJobs, readAdminSidebarCounts } from '../components/admin/admin-review-data';
 import { getAdminWorkSummary } from '../lib/db/repositories/admin-workspace';
 import {
   getAdminDashboardStats, getSellerRegistryCounts, listSellerApplicationsForReview,
   listSellerRegistry, reviewSellerApplication,
 } from '../lib/db/repositories/seller-applications';
 
-void test('approval for activation clears the seller badge and review filters without activating the maker', async () => {
+void test('approval for activation leaves an opening job until the shop can sell', async () => {
   const f = await companyStoreMakerFixture();
   try {
     const staff = { id: 'reviewer', role: 'super_admin' } as const;
@@ -22,7 +22,12 @@ void test('approval for activation clears the seller badge and review filters wi
       const desk = await readSellerDesk(f.db, staff.id, f.now + 10);
       const applications = desk.items.filter(row => row.group === 'applications');
       assert.equal(applications.length, expected);
-      assert.equal((await readAdminSidebarCounts(f.db, staff)).sellers?.value, expected);
+      const {today} = await readAdminJobs(f.db,staff,'/admin',{});
+      const counts = await readAdminSidebarCounts(f.db,staff);
+      const open = today.rows.filter(job=>job.state!=='done');
+      assert.equal(counts.today?.value,open.length);
+      assert.equal(counts.sellers?.value,open.filter(job=>job.section==='Sellers').length);
+      assert.equal(open.filter(job=>job.type==='Applications'||job.type==='Open shop').length,expected);
       assert.equal((await getAdminWorkSummary(f.db, staff.role, undefined, staff.id)).sellers, expected);
       const stats = await getAdminDashboardStats(f.db);
       assert.equal(stats.submittedSellers + stats.sellersUnderReview, expected);
@@ -39,7 +44,10 @@ void test('approval for activation clears the seller badge and review filters wi
     await reviewSellerApplication(f.db, { ...review, action: 'start_review', requestId: 'desk-start', now: f.now + 1 });
     await check(1);
     await reviewSellerApplication(f.db, { ...review, action: 'approve_for_activation', requestId: 'desk-approved', now: f.now + 2 });
-    await check(0);
+    await check(1);
+    const today = await readTodaySources({db:f.db,actor:staff,now:f.now+3,returnTo:'/admin',
+      tasks:await listReviewTasks(f.db,staff.id),financeDecisions:[]});
+    assert.ok(today.rows.some(row=>row.title.startsWith('Open ') && row.context));
     const counts = await getSellerRegistryCounts(f.db);
     assert.equal(counts.approved, 1);
     assert.equal(counts.underReview, 0);
@@ -144,4 +152,23 @@ void test('registered seller re-uploads, product assistance and original payout 
     assert.ok(!after.items.some(row => row.sourceId==='replacement'));
     assert.equal(after.doneToday,desk.doneToday+1);
   } finally { f.dispose(); }
+});
+
+void test('only an active Super Admin can see their own prepared payment in the seller desk', async () => {
+  const f=await productPublicationFixture();
+  try {
+    const owner='registered-owner';
+    f.sqlite.prepare(`INSERT INTO payouts(id,seller_id,payout_number,status,amount_paisa,destination_reference,
+      prepared_by,scheduled_for,created_at,updated_at) VALUES('personal','registered','OWN','prepared',1000,'FIXTURE','delegate',?,?,?)`)
+      .run(f.now,f.now,f.now);
+    const role=f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,?,1)");
+    role.run(owner,'super_admin');
+    const read=()=>readSellerDesk(f.db,owner,f.now+100);
+    assert.equal((await read()).items.filter(row=>row.id==='payout_candidate:personal').length,1);
+    f.sqlite.prepare("UPDATE users SET status='disabled' WHERE id=?").run(owner);
+    await assert.rejects(read);
+    f.sqlite.prepare("UPDATE users SET status='active' WHERE id=?").run(owner);
+    f.sqlite.prepare("UPDATE user_roles SET role='admin' WHERE user_id=? AND role='super_admin'").run(owner);
+    await assert.rejects(read);
+  } finally {f.dispose();}
 });

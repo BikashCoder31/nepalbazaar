@@ -75,6 +75,8 @@ function readLowStock(db: D1Database, sellerId: string) {
     .bind(sellerId).all<{ id: string; quantity: number; offerManaged: number; pendingCounts: number }>();
 }
 
+export const metadata = { title: 'Seller Today' };
+
 export default async function SellerDashboardPage() {
   const seller = await requireSellerCenterPage('/seller');
   const db = requireDatabase(env as unknown as { DB?: D1Database });
@@ -125,6 +127,7 @@ export default async function SellerDashboardPage() {
     await assertSellerWorkspaceViewer(db, seller.userId, seller.sellerId, seller.authSubject);
     return <div className="space-y-6">
       <SellerGettingStarted model={onboarding} agreementId={agreementId} bankStatus={readiness?.bankStatus ?? null} payoutFixes={payoutFixes} canSell={checklist.canSell}
+        missingProfile={checklist.groups.find(group=>group.id==='shop')?.items.filter(item=>item.status==='missing').map(item=>item.label)}
         date={localDay.format(now)} tradingName={seller.tradingName} agreement={termsForm ?? <>
           {termsAccepted ? <p className="flex items-start gap-2 text-sm text-[#465573]">
             <Check className="mt-0.5 size-4 shrink-0 text-[#236548]" aria-hidden="true" />

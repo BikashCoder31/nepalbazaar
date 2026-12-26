@@ -133,13 +133,14 @@ export async function POST(request: Request): Promise<Response> {
     WHERE token_hash=? AND code_hash=? AND consumed_at IS NULL AND expires_at>? AND attempts<5
       AND EXISTS(SELECT 1 FROM users WHERE users.id=email_login_challenges.user_id AND users.status='active')`)
     .bind(now, challenge.tokenHash, challenge.codeHash, now);
+  let choosePassword = false;
   let session: string;
   try {
     session = await createHostedSessionForUser(
       database,
       challenge.userId,
       now,
-      { mailbox: true },
+      { mailbox: true, onPasswordRemoved: () => { choosePassword = true; } },
       linkedAnswer,
       claim,
       buildIdentityVersionGuard(
@@ -173,7 +174,7 @@ export async function POST(request: Request): Promise<Response> {
     Location: await securitySignInDestination(
       database,
       challenge.userId,
-      returnTo,
+      choosePassword ? '/choose-password?return_to=' + encodeURIComponent(returnTo) : returnTo,
     ),
     'Cache-Control': 'no-store',
   });

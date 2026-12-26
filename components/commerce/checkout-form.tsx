@@ -1,10 +1,12 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { checkoutPath } from '@/lib/cart/checkout-scope';
 import {ACTOR_INTENT_HEADER} from '@/lib/http/actor-intent';
 import {canonicalKey} from '@/lib/forms/field-keys';
 import { SellerDisclosure } from './seller-disclosure';
 import { CustomerServiceFeeBreakdown } from './customer-service-fee-breakdown';
 
+import { FieldLine } from '@/components/ui/field';
 import { FormGuide } from '@/components/forms/form-guide';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -200,7 +202,7 @@ function ScopedCheckoutForm({
     paymentCapabilities.manual_bank ? 'manual_bank' : paymentCapabilities.fonepay ? 'fonepay' : 'cod');
   const bankLabel = paymentCapabilities.bankQr ? 'Manual bank QR or transfer' : 'Manual bank transfer';
   const placeOrderLabel = paymentCapabilities.deliveryTest && !paymentCapabilities.fonepay ? 'Order unavailable' :
-    paymentMethod === 'fonepay' ? 'Continue to Fonepay' : paymentMethod === 'manual_bank' ? 'Place bank-transfer order' : 'Place COD order';
+    paymentMethod === 'fonepay' ? 'Continue to Fonepay' : 'Place order';
   const [useWallet, setUseWallet] = useState(false);
   const [promoQuote, setPromoQuote] = useState<CheckoutPromoQuote | null>(null);
   const [promoPendingFor, setPromoPendingFor] = useState<{subtotalPaisa:number;pending:boolean}|null>(null);
@@ -230,6 +232,9 @@ function ScopedCheckoutForm({
   const accountPhone = currentContacts ? currentContacts.phone : originalPhone;
   const phoneForOrder = accountPhone === originalPhone ? customerPhone ?? '' : accountPhone ?? '';
   const missingAccountPhone = Boolean(customerId) && !accountPhone;
+  const savePhone = useRef<((phone: string) => Promise<ContactVerificationStatus | undefined>) | null>(null);
+  const [savingPhone, setSavingPhone] = useState(false);
+  const [buyerPhone, setBuyerPhone] = useState('');
   const contactsVerified=Boolean(accountPhone)&&
     normalizeNepalMobile(currentContacts?.phone ?? '') === accountPhone &&
     currentContacts?.emailVerified===true&&
@@ -258,7 +263,7 @@ function ScopedCheckoutForm({
     CustomerAddressRow | undefined
   >(initialAddress);
   const [deliveryFor, setDeliveryFor] = useState<'self' | 'other'>('self');
-  const [recipient, setRecipient] = useState({ name: initialAddress?.recipientName ?? customerDisplayName ?? '', phone: initialAddress?.phone ?? customerPhone ?? '' });
+  const [recipient, setRecipient] = useState({ name: initialAddress?.recipientName ?? customerDisplayName ?? '', phone: missingAccountPhone ? '' : initialAddress?.phone ?? customerPhone ?? '' });
   const [activeStep, setActiveStep] = useState<CheckoutStepNumber>(1);
   const [completedThrough, setCompletedThrough] = useState(0);
   const [addressSummary, setAddressSummary] = useState('');
@@ -287,11 +292,25 @@ function ScopedCheckoutForm({
     setActiveStep(step);
   }
 
-  function completeStep(step: 1 | 2 | 3) {
+  async function completeStep(step: 1 | 2) {
     const form = checkoutFormRef.current;
     if (!form) return;
     const problem = firstCheckoutIssue(form, step, province);
     if (problem) return setIssue(problem);
+    if (step === 1 && missingAccountPhone && currentContacts && !retainedAttempt) {
+      const self = deliveryFor === 'self';
+      const phone = normalizeNepalMobile(self ? recipient.phone : buyerPhone);
+      if (!phone) return setIssue({id:self?'recipientPhone':'buyerPhone',label:'Your phone',message:'Enter your Nepal mobile number.'});
+      if (savingPhone || !isCurrentScope()) return;
+      setSavingPhone(true);
+      try {
+        const next = await savePhone.current?.(phone);
+        if (!next || !isCurrentScope() || !next.emailVerified || (contactPolicy !== 'email_only' && !next.phoneVerified)) {
+          focusCheckoutField(form,'checkout-contact');
+          return;
+        }
+      } finally { setSavingPhone(false); }
+    }
     if (step === 2) {
       const values = new FormData(form);
       const municipality = values.get('municipality');
@@ -305,9 +324,8 @@ function ScopedCheckoutForm({
           return typeof value === 'string' && value ? [value] : [];
         }).join(' · '));
     }
-    if (step === 3 && !delivery && !retainedAttempt) return;
     setCompletedThrough(previous => Math.max(previous, step));
-    showStep(step === 1 ? 2 : step === 2 ? 3 : 4);
+    showStep(step === 1 ? 2 : 4);
   }
   const [recipientEmail, setRecipientEmail] = useState('');
   // Keep these legacy controls available only when reconstructing a retained request.
@@ -647,10 +665,10 @@ function ScopedCheckoutForm({
       : `1 parcel · ${money(delivery.chargePaisa)} delivery`
     : undefined;
   const card = 'rounded-2xl border border-[#e3d6c3] bg-[#fdfaf5]';
-  const continueButton = 'min-h-11 rounded-lg bg-[#14213d] px-5 text-white hover:bg-[#24436c]';
+  const continueButton = 'min-h-12 rounded-lg bg-[#a8232e] px-5 text-white hover:bg-[#8d1b25]';
   const contactAction = !customerId ? 'Sign in to verify your details'
     : !currentContacts ? 'Check your contact details'
-    : missingAccountPhone ? 'Save your contact phone'
+    : missingAccountPhone ? 'Enter your phone and continue'
     : !currentContacts.emailVerified ? 'Verify your email' : 'Verify your phone';
   const fixLink = 'inline-flex min-h-11 items-center text-left font-semibold text-[#a8232e] underline underline-offset-2';
   const contactGuide = !contactsVerified ? (
@@ -671,7 +689,7 @@ function ScopedCheckoutForm({
     <form ref={checkoutFormRef} data-form-id="commerce.checkout" noValidate
       onSubmit={event => void submit(event, Date.now)}
       onInput={event => { if (issue?.id === (event.target as HTMLElement).id) setIssue(null); }}
-      className="customer-form min-w-0 text-[#14213d] max-md:[&_button[data-slot=button]]:min-h-11 [&_:focus]:scroll-mt-40 [&_[role=checkbox]:focus]:outline-2 [&_[role=checkbox]:focus]:outline-offset-2">
+      className="work-screen customer-form min-w-0 text-[#14213d] max-md:[&_button[data-slot=button]]:min-h-11 [&_:focus]:scroll-mt-40 [&_[role=checkbox]:focus]:outline-2 [&_[role=checkbox]:focus]:outline-offset-2">
       <FormGuide formId="commerce.checkout" />
       {choice && <section aria-label="Buy now" className="mb-5 rounded-xl border border-[#e3d6c3] bg-white px-4 py-3 text-sm lg:mr-[36%]">
         <h2 className="wrap-anywhere text-base font-semibold">
@@ -712,7 +730,7 @@ function ScopedCheckoutForm({
                 </label>
               ))}
             </fieldset>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="field-pair grid gap-x-4 gap-y-2 sm:grid-cols-2">
               <Field id="recipientName" label="Recipient name" autoComplete="name" value={recipient.name} required
                 onChange={event => setRecipient(previous => ({ ...previous, name: event.target.value }))} />
               <Field id="recipientPhone" label="Recipient phone" type="tel" autoComplete="tel" placeholder="98XXXXXXXX"
@@ -735,7 +753,10 @@ function ScopedCheckoutForm({
               ) : null}
               <div className={contactsVerified && customerEmail ? 'hidden' : 'grid gap-4 sm:grid-cols-2'}>
                 <Field id="customerEmail" label="Order email" type="email" autoComplete="email" defaultValue={customerEmail} readOnly={Boolean(customerEmail)} required />
-                {missingAccountPhone ? <input type="hidden" name="customerPhone" value="" /> : <div className="space-y-2">
+                {missingAccountPhone || (deliveryFor==='self' && accountPhone) ? <>
+                  <input type="hidden" name="customerPhone" value={phoneForOrder} />
+                  {missingAccountPhone && deliveryFor==='other' && <Field id="buyerPhone" label="Your phone" required type="tel" autoComplete="tel" value={buyerPhone} onChange={e=>setBuyerPhone(e.target.value)} />}
+                </> : <div className="space-y-2">
                   <Field key={phoneForOrder} id="customerPhone" label="Contact phone" type="tel" autoComplete="tel" placeholder="98XXXXXXXX" defaultValue={phoneForOrder}
                     readOnly={Boolean(customerEmail)} aria-describedby="checkout-contact-phone-help" required />
                   <p id="checkout-contact-phone-help" className="text-xs leading-relaxed text-[#465573]">
@@ -748,7 +769,7 @@ function ScopedCheckoutForm({
                 className="mt-3 [&_[data-contact-action]:focus]:outline-2 [&_[data-contact-action]:focus]:outline-offset-2 [&_[data-contact-action]:focus]:outline-[#a8232e]">
                 <ContactVerificationPanel key={`${customerId ?? 'guest'}:${customerEmail ?? ''}:${customerPhone ?? ''}:${contactReload}`}
                   checkoutPath={checkoutPath('/checkout', buyNow)}
-                  ownerKey={customerId} initialStatus={contactStatus} allowMissingPhone contactPolicy={contactPolicy}
+                  ownerKey={customerId} initialStatus={contactStatus} allowMissingPhone saveOnContinue={savePhone} contactPolicy={contactPolicy}
                   onStatusChange={status => {
                     setCurrentContacts(status);
                     const phone = status?.phone;
@@ -756,9 +777,9 @@ function ScopedCheckoutForm({
                   }} />
               </div>
             </div>
-            {contactGuide}
+            {!missingAccountPhone && contactGuide}
             {activeStep === 1 && fieldGuide}
-            <Button type="button" className={continueButton} onClick={() => completeStep(1)}>Continue <ArrowRight className="size-4" aria-hidden="true" /></Button>
+            <Button type="button" className={continueButton} disabled={savingPhone} onClick={() => void completeStep(1)}>{savingPhone ? 'Saving…' : 'Continue'} <ArrowRight className="size-4" aria-hidden="true" /></Button>
           </CheckoutStep>
           <CheckoutStep number={2} title="Where should it go?" active={activeStep === 2} complete={completedThrough >= 2}
             summary={addressSummary} onChange={() => showStep(2)}>
@@ -935,8 +956,9 @@ function ScopedCheckoutForm({
               <a href={companyPublicContacts.whatsappUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#a8232e] underline underline-offset-2">Get address help on WhatsApp</a>
             </div>
           </CheckoutStep>
-          <CheckoutStep number={3} title="Delivery" active={activeStep === 3} complete={completedThrough >= 3}
-            summary={deliverySummary} onChange={() => showStep(3)}>
+          <CheckoutStep number={4} displayNumber={3} title="Payment" active={activeStep === 4} complete={false} onChange={() => showStep(4)}>
+            <details key={currentNcmQuote?.error ? 'error' : 'charge'} open={!delivery && !retainedAttempt}>
+              <summary className="flex min-h-12 cursor-pointer items-center font-semibold">{deliverySummary || 'Delivery charge'}</summary>
             <p className="text-sm leading-relaxed text-[#465573]">{explainShopDelivery(parcels.length)}</p>
             {delivery ? (
               <div className="min-w-0 divide-y divide-[#e3d6c3] rounded-xl border border-[#e3d6c3] bg-white">
@@ -989,9 +1011,7 @@ function ScopedCheckoutForm({
             {delivery ? <p className="text-xs leading-relaxed text-[#465573]">{ncmQuotesEnabled
               ? 'Nepal Can Move sets the fee for each route. We’ll check the prices again when you place your order. Arrival dates are estimates.'
               : DELIVERY_ESTIMATE_NOTICE}</p> : null}
-            <Button type="button" className={continueButton} disabled={!delivery && !retainedAttempt} onClick={() => completeStep(3)}>Continue to payment <ArrowRight className="size-4" aria-hidden="true" /></Button>
-          </CheckoutStep>
-          <CheckoutStep number={4} title="Payment" active={activeStep === 4} complete={false} onChange={() => showStep(4)}>
+            </details>
             {!recoveryOnly ? (
               <div className="space-y-3">
                 {paymentCapabilities.cod ? (
@@ -1162,7 +1182,7 @@ function ScopedCheckoutForm({
             {cart.hasUnavailableItems || !paymentCapabilities[paymentMethod] || total === null
               ? <Link className={fixLink} href={reviewPath}>{choice ? 'Review this choice before paying' : 'Review your cart before paying'}</Link>
               : currentNcmQuote?.error
-                ? <button type="button" className={fixLink} onClick={() => showStep(3)}>Check delivery options</button>
+                ? <button type="button" className={fixLink} onClick={() => showStep(2,'municipality')}>Check delivery address</button>
               : !quoteChanged && ((!delivery && !ncmQuoteRequest) || (paymentMethod === 'fonepay' && fonepayOutOfRange))
                 ? <button type="button" className={fixLink} onClick={() => showStep(2, 'municipality')}>Check your delivery address and fee</button>
                 : promoPending ? <p>Checking your discount…</p> : null}
@@ -1185,8 +1205,8 @@ function ScopedCheckoutForm({
         </div> : null}
         {retainedAttempt || legacyAttempt || error ? <div className="mt-6 border-t pt-4">
           <p className="text-sm">Starting over won’t cancel an order you already placed.</p>
-          <Button type="button" variant="outline" className="mt-3 w-full"  disabled={submitting} onClick={() => {
-          if (!window.confirm("Have you checked your orders? Starting over does not cancel the first order. You could end up with two orders. Continue?")) return;
+          <Button type="button" variant="outline" className="mt-3 w-full"  disabled={submitting} onClick={async () => {
+          if (!(await askBeforeChange("Have you checked your orders? Starting over does not cancel the first order. You could end up with two orders. Continue?"))) return;
           setLegacyAcknowledged(true); clearCheckoutRetry(checkoutAttemptKey); freshAttempts.current.clear(); checkoutIntent.current = null; setAttemptRevision(value=>value+1); setError(""); setQuoteChanged(false); published.refresh();
         }}>Start a different order</Button></div> : null}
         <p className="mt-3 text-center text-xs leading-5 text-muted-foreground">
@@ -1218,7 +1238,7 @@ function ScopedCheckoutForm({
                             </span>
                             <div className="min-w-0 wrap-anywhere">
                               <span>{item.nameEn}{item.quantity > 1 ? ` × ${item.quantity}` : ''}</span>
-                              {item.selectedOffer ? <span className="block text-xs text-muted-foreground">{item.selectedOffer.selection.map(option => `${option.name}: ${option.value}`).join(' / ')} · {item.selectedOffer.unitsPerOffer} {item.selectedOffer.baseUnit} per offer · {item.selectedOffer.sku}</span> : null}
+                              {item.selectedOffer ? <span className="block text-xs text-muted-foreground">{item.selectedOffer.selection.map(option => `${option.name}: ${option.value}`).join(' / ')}{item.selectedOffer.unitsPerOffer > 1 ? ' · '+item.selectedOffer.unitsPerOffer+' '+item.selectedOffer.baseUnit+(item.selectedOffer.baseUnit === 'piece' ? 's' : '') : ''}</span> : null}
                               <SellerDisclosure companyOwned={item.companyOwned} managed={item.participationRoute === 'managed_maker'} supplierName={item.makerName ?? item.tradingName} legalSellerName={item.legalSellerName} />
                             </div>
                             <strong className="text-right">{item.pricePaisa === null ? 'Review price' : money(item.pricePaisa * item.quantity)}</strong>
@@ -1269,15 +1289,12 @@ function Field({
 }: { id: string; label: string } & React.ComponentProps<typeof Input>) {
   const issue = useContext(CheckoutIssue);
   const error = issue?.id === id ? issue : null;
-  return (
-    <div className="space-y-2">
-      <FieldLabel htmlFor={id} required={required}>{label}</FieldLabel>
-      <Input id={id} name={id} className="h-11 text-base" required={required} {...props}
-        aria-invalid={error ? true : props['aria-invalid']}
-        aria-describedby={[props['aria-describedby'], error && id + '-error'].filter(Boolean).join(' ') || undefined} />
-      {error ? <FieldError issue={error} /> : null}
-    </div>
-  );
+  const optional = !required && !/\(optional\)/i.test(label);
+  return <FieldLine id={id} label={optional ? label + ' (optional)' : label} error={error?.message}>
+    {control => <Input name={id} className="h-12 text-base" required={required} {...props} {...control}
+      aria-invalid={control['aria-invalid'] || props['aria-invalid']}
+      aria-describedby={[props['aria-describedby'], control['aria-describedby']].filter(Boolean).join(' ') || undefined} />}
+  </FieldLine>;
 }
 
 function FieldError({issue}: {issue: FieldIssue}) {
@@ -1288,7 +1305,7 @@ function FieldLabel({ htmlFor, required, children }: { htmlFor: string; required
   const alreadyOptional = typeof children === 'string' && /\(optional\)/i.test(children);
   return <Label htmlFor={htmlFor}>
     {children}
-    {required ? <><span aria-hidden="true"> *</span><span className="text-xs text-muted-foreground">(required)</span></>
+    {required ? null
       : !alreadyOptional ? <span className="text-xs text-muted-foreground">(optional)</span> : null}
   </Label>;
 }
@@ -1321,7 +1338,7 @@ function CheckoutPromoControl({ buyNow, subtotalPaisa, referralCode, onQuote, on
     throw new Error('The promo quote could not be verified. Review your cart and try again.');
    const nextQuote=decoded;
    if(quote&&(quote.revision!==nextQuote.revision||quote.discountPaisa!==nextQuote.discountPaisa||quote.quoteIntent!==nextQuote.quoteIntent)&&
-    !window.confirm('Promo terms changed. Apply the newly quoted discount of '+money(nextQuote.discountPaisa)+'?')){
+    !(await askBeforeChange('Promo terms changed. Apply the newly quoted discount of '+money(nextQuote.discountPaisa)+'?'))){
      setQuote(null);onQuote(null);setMessage('Changed promo terms were not accepted. Apply again to review them.');return;}
    setQuote(nextQuote);onQuote(nextQuote);setCode(normalized);setMessage('Applied '+normalized+' · '+nextQuote.label);
   }catch(reason){if(token===generation.current){setQuote(null);onQuote(null);setMessage(reason instanceof Error?reason.message:'Promo could not be quoted.');}}
@@ -1332,7 +1349,7 @@ function CheckoutPromoControl({ buyNow, subtotalPaisa, referralCode, onQuote, on
   <Input id="promo-code" autoComplete="off" maxLength={32} value={code} disabled={disabled}
    onChange={event=>{generation.current++;setCode(event.target.value);setQuote(null);onQuote(null);setLoading(false);onPending(false);setMessage('');}}/>
   <div className="flex flex-wrap gap-2"><Button type="button" onClick={()=>void apply()} disabled={disabled||!code.trim()||!published.canSubmit}>Apply promo</Button>
-   <Button type="button" variant="outline" onClick={remove} disabled={disabled||!code}>Remove promo</Button></div>
+   {code && <Button type="button" variant="outline" onClick={remove} disabled={disabled}>Remove promo</Button>}</div>
   {loading?<output data-promo-loading>Checking promo…</output>:null}
   {message?<p role={quote?'status':'alert'} className="text-sm">{message}</p>:null}
   {published.message?<p role="alert">{published.message}<Button type="button" onClick={published.refresh}>Refresh promo form</Button></p>:null}

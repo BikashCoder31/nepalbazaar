@@ -452,8 +452,8 @@ void test('twelve guarded reset branches refresh only the stale real catalog, pr
           true,
           target.mode + ': real stale catalog freezes submission',
         );
-        page.once('dialog', (dialog) => void dialog.dismiss());
         await reset.click();
+        await page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click();
         assert.equal(
           reads,
           1,
@@ -467,8 +467,8 @@ void test('twelve guarded reset branches refresh only the stale real catalog, pr
         );
         assert.deepEqual(await fieldValues(form), preserved);
         hold = true;
-        page.once('dialog', (dialog) => void dialog.accept());
         await reset.click();
+        await page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
         await page.waitForTimeout(60);
         assert.equal(
           reads,

@@ -130,3 +130,5 @@ export default async function SellerAnalyticsPage() {
     </div>
   );
 }
+
+export const metadata = { title: 'Analytics · Seller Studio' };

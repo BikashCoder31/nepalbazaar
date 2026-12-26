@@ -55,7 +55,8 @@ void test('Finance corrects the legacy fixed unpaid component after the separate
  await form.getByLabel('Evidence-based decision and reason').fill('FICTIONAL-PRIVATE-BROWSER-UNPAID-REASON: new original evidence overturns the charge already taken from unpaid earnings.');
  await form.getByLabel('Original unpaid correction explained to the seller').fill('Your original unpaid charge is removed and restored to your payable balance.');
  await form.getByRole('button',{name:'Correct original unpaid responsibility',exact:true}).click();
- await page.getByRole('button',{name:'Check saved outcome',exact:true}).waitFor();
+ // The button appears disabled before the first request finishes. Wait for the lost reply.
+ await page.getByRole('button',{name:'Check saved outcome',exact:true,disabled:false}).waitFor();
  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM seller_recovery_unpaid_corrections').get()!.n,1);
  await page.getByRole('button',{name:'Check saved outcome',exact:true}).click();await form.waitFor({state:'detached'});
  assert.equal(posts,1);

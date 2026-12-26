@@ -135,6 +135,17 @@ void test('a genuinely public-ready registered seller resumes the exact approved
     await assert.rejects(addOfferCartLine(f.db,'registered-blocked-cart',{...choice,requestId:'during-identity-hold'},now+2));
     await withdrawProtectedChange(f.db,{caseId,actorId:'registered-owner',expectedVersion:0,reason:'The existing original evidence remains correct; withdraw the proposed correction',requestId:'registered-withdraw',now:now+3});
     const release={caseId,actorId:'reviewer',expectedVersion:1,expectedIdentityRevision:bank.identityRevision,expectedBankRevision:bank.bankRevision,release:true,capabilities:['new_orders'] as const,currentEvidenceValidConfirmed:true,bankOwnershipConfirmed:false,evidenceReference:'FIX-REGISTERED-VALID-IDENTITY',reason:'Inspect the current verified identity, accepted terms and actually approved offer before restoring orders',requestId:'registered-orders-release',now:now+4};
+    const panCase=await requestDocumentChange(f.db,{sellerId:'registered',documentId:'public-fixture-pan_certificate',
+      actorId:'registered-owner',reason:'Check the business paper separately from the owner ID',
+      commandId:'registered-pan-change',now:now+3});
+    await withdrawProtectedChange(f.db,{caseId:panCase,actorId:'registered-owner',expectedVersion:0,
+      reason:'The business paper is still correct and the original remains valid',
+      requestId:'registered-pan-withdraw',now:now+3});
+    const panRelease={...release,caseId:panCase,requestId:'registered-pan-release'};
+    await disposeProtectedHolds(f.db,panRelease);
+    await disposeProtectedHolds(f.db,panRelease);
+    assert.equal((await protectedCapabilityState(f.db,'registered')).newOrdersHeld,true);
+    await assert.rejects(addOfferCartLine(f.db,'still-held-cart',{...choice,requestId:'after-first-release'},now+4));
     f.setBeforeBatch(()=>{f.sqlite.prepare("UPDATE products SET status='draft' WHERE id=?").run(f.productId);});
     await assert.rejects(disposeProtectedHolds(f.db,release));
     assert.equal((await protectedCapabilityState(f.db,'registered')).newOrdersHeld,true);

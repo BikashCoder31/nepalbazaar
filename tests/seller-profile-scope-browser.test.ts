@@ -1,4 +1,4 @@
-import type {Route as BrowserRoute,Dialog as BrowserDialog,Response as BrowserResponse} from 'playwright-core';
+import type {Route as BrowserRoute,Response as BrowserResponse} from 'playwright-core';
 import './helpers/seller-registration-runtime';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -32,7 +32,8 @@ void test('actual private workshop preserves original saved outcomes and curtain
     // Prove the real original receipt before explicitly using the legacy reset control,
     // so the missing UI does not mask the remaining retry/authority assertions.
     const proven=await f.api.GET(new Request(origin+'/api/seller/profile?sellerId=registered&requestId='+encodeURIComponent(originalRef),{headers:{'X-Hastabazaar-Actor':'registered-owner'}}));assert.equal(proven.status,200);assert.equal((await proven.json()as{status:string}).status,'recorded');
-    page.once('dialog',(dialog:BrowserDialog)=>dialog.accept());await page.getByRole('button',{name:'Start a new seller profile attempt',exact:true}).click();
+    await page.getByRole('button',{name:'Start a new seller profile attempt',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Start new attempt'}).click();
    }
    await municipality.fill('PRIVATE SECOND ORIGINAL WORKSHOP');const customBefore=page.locator('[name="custom.source_context"]');if(await customBefore.count())await customBefore.fill('Synthetic current contract answer');
    lose=true;await page.getByRole('button',{name:'Save private workshop location',exact:true}).click();await page.getByText(/couldn.t connect/).waitFor();if(await municipality.isEnabled())await municipality.fill('PRIVATE CHANGED AFTER LOST RESPONSE');

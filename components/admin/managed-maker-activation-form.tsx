@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import type { ManagedMakerCompanyAccount } from '@/lib/configuration/types';
 import type { AcceptedManagedTerms } from '@/lib/managed-commerce/accepted-terms';
@@ -94,7 +95,7 @@ export function ManagedMakerActivationForm({ sellerId, companyAccount, acceptedT
     {!catalog.canSubmit ? <output aria-live="polite" className="block">{catalog.message || 'Form configuration is loading.'}</output> : null}
     {attemptPresent ? <p>A prior activation may have succeeded. Retry only identical details, or check the seller record before starting a new attempt.</p> : null}
     {attemptPresent ? <Button type="button" variant="outline" disabled={busy}
-      onClick={() => { if (window.confirm('This activation may already have succeeded. Check the seller record first. Start a new request reference?')) {
+      onClick={async () => { if ((await askBeforeChange('This activation may already have succeeded. Check the seller record first. Start a new request reference?'))) {
         clearSessionAttempt(attemptKey); setAttemptRevision((revision) => revision + 1); fingerprint.current = null; setMessage('');
         if (catalog.status === 'stale') catalog.refresh();
       } }}>Start a new attempt</Button> : null}

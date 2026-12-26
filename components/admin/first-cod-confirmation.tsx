@@ -12,6 +12,26 @@ export function FirstCodConfirmation({ orderId, actorId, compact = false }: { or
   const router = useRouter();
   const inputId = useId();
   const titleId = useId();
+  const missed = useRef<string | null>(null);
+  const [callResult, setCallResult] = useState('');
+  async function noAnswer() {
+    if (pending) return;
+    setPending(true);
+    setCallResult('');
+    missed.current ??= crypto.randomUUID();
+    try {
+      const response = await fetch('/api/admin/orders/'+encodeURIComponent(orderId)+'/first-cod-confirmation',{
+        method:'POST',headers:{'content-type':'application/json',...(actorId?{[ACTOR_INTENT_HEADER]:actorId}:{})},
+        body:JSON.stringify({action:'no_answer',requestId:missed.current}),
+      });
+      const result=await response.json() as {ok?:boolean;error?:string};
+      if(!response.ok || !result.ok) throw new Error(result.error || 'We couldn’t save this call. Try again.');
+      missed.current=null;
+      setCallResult('Call saved. The order will wait until you reach the customer.');
+      router.refresh();
+    } catch (error) {setCallResult(error instanceof Error?error.message:'We couldn’t save this call. Try again.');}
+    finally {setPending(false);}
+  }
   const [open, setOpen] = useState(false);
   const attempt = useRef<{ requestId: string; reason: string } | null>(null);
   const [reason, setReason] = useState('');
@@ -101,14 +121,18 @@ export function FirstCodConfirmation({ orderId, actorId, compact = false }: { or
       </form>
   );
   if (compact) return (
+    <>
     <Dialog open={open} onOpenChange={next => { if (!pending) setOpen(next); }}>
-      <DialogTrigger render={<Button className="min-h-11 whitespace-normal" />}>Confirmed by phone</DialogTrigger>
+      <DialogTrigger render={<Button disabled={pending} className="min-h-12 whitespace-normal" />}>Customer said yes</DialogTrigger>
       <DialogContent showCloseButton={false}>
         <DialogTitle>Record phone confirmation</DialogTitle>
         <DialogDescription>Confirm that the customer wants this order before the seller starts preparing it.</DialogDescription>
         {form}
       </DialogContent>
     </Dialog>
+    <Button type="button" variant="outline" className="min-h-12" disabled={pending} onClick={noAnswer}>No answer</Button>
+    {callResult && <output className="text-sm">{callResult}</output>}
+    </>
   );
   return (
     <section className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-6" aria-labelledby={titleId}>

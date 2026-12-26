@@ -1,3 +1,5 @@
+import { helpDestination } from '../staff/help';
+import { accountCreated } from './account-history';
 import { recordStaffAuthorizationOutcome } from '@/lib/operations/authorization-audit';
 import {staffInvitationAcceptanceStatements} from '@/lib/operations/staff-invitation-grants';
 import { hasMailboxProof } from './mailbox-verification';
@@ -219,6 +221,7 @@ async function acceptMatchingInvitation(
           ) VALUES (?, ?, ?, NULL, ?, 'en-NP', 'active', ?, ?)`,
         )
         .bind(userId, identity.userId, email, displayName, now, now),
+      accountCreated(database,userId,now),
       database
         .prepare(
           `INSERT INTO user_roles (user_id, role, assigned_by, assigned_at)
@@ -268,6 +271,10 @@ export async function requireStaffPage(
 
   const allowed = permission === undefined ? [] : typeof permission === 'string' ? [permission] : permission;
   if (!staff || (permission !== undefined && !allowed.some(right => can(staff, right)))) {
+    if(staff?.role==='admin'&&returnTo.startsWith('/admin/')){
+      const job=returnTo.split(/[?#]/)[0];
+      if(helpDestination(job))redirect('/staff-access-denied?'+new URLSearchParams({job,staff:staff.id}).toString());
+    }
     redirect('/staff-access-denied');
   }
   // Invitation acceptance can promote an identity during this request. Run the

@@ -582,24 +582,24 @@ void test('explicit reset is required for changed intent and persistence is boun
       'requestId',
     ]);
     assert.equal(JSON.stringify(intent).includes('owner-a'), false);
-    h.page.once('dialog', (dialog) => void dialog.dismiss());
     await h.page
       .getByRole('button', {
         name: 'Start a new exchange attempt',
         exact: true,
       })
       .click();
+    await h.page.getByRole('dialog').getByRole('button',{name:'Go back',exact:true}).click();
     assert.equal(
       await h.page.getByLabel('Points to exchange').getAttribute('readonly'),
       '',
     );
-    h.page.once('dialog', (dialog) => void dialog.accept());
     await h.page
       .getByRole('button', {
         name: 'Start a new exchange attempt',
         exact: true,
       })
       .click();
+    await h.page.getByRole('dialog').getByRole('button',{name:'Start new attempt',exact:true}).click();
     await review(h, '200');
     await confirm(h);
     await h.page.getByRole('alert').waitFor();

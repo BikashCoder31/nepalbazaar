@@ -1,6 +1,6 @@
+import {sellerJobGuard} from '../staff/seller-job';
 import { getFormAnswerById } from '../db/repositories/form-answers';
 import type { SellerApplicationDetail } from '../db/repositories/seller-applications';
-import { staffMutationGuard } from '../db/repositories/staff-mutation-guard';
 import { registrationAnswerSource } from './seller-requested-changes';
 import { registrationAddressIssue } from '../sellers/registration-address';
 import { sellerNotificationEmail } from '../sellers/registration-email';
@@ -21,7 +21,7 @@ function pinLabel(value: string) {
 // Only project explicitly reviewed fields. Never send raw form JSON, file keys,
 // agreement context tokens or the seller's private draft to the browser.
 export async function readSellerApplicationSubmission(db: D1Database, application: SellerApplicationDetail, actorId: string, now: number) {
-  const checkAccess = () => staffMutationGuard(db,actorId,'seller.application.review',Error,'super_admin');
+  const checkAccess = () => sellerJobGuard(db,actorId,application.id,['job.shops'],Error);
   await checkAccess();
   const row = await db.prepare(`SELECT u.email AS accountEmail,r.version,r.updated_at AS updatedAt,r.answers_json AS answers,
       r.documents_json AS documents,r.review_ready AS ready

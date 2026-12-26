@@ -1,3 +1,4 @@
+import {StaffRoleChange} from './staff-role-change';
 import Link from 'next/link';
 import { ShieldCheck } from 'lucide-react';
 import { AccountRecoveryAssistance } from '@/components/admin/account-recovery-assistance';
@@ -102,6 +103,8 @@ export function TeamPeople({
                   ) : editableIds.has(person.id) ? (
                     <Link href={changeHref} aria-label={'Change access for ' + person.displayName} className="inline-flex min-h-11 items-center justify-self-start rounded-md px-2 text-sm font-semibold hover:bg-muted lg:justify-self-end">Change access</Link>
                   ) : <span />}
+                  {!isSelf&&person.accountStatus==='active'&&(person.staffRole==='admin'||person.staffRole==='super_admin')?
+                    <StaffRoleChange key={person.staffRole} actorId={actorId} userId={person.id} name={person.displayName} version={person.grantVersion} role={person.staffRole}/>:null}
                 </li>
               );
             })}

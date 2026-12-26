@@ -18,19 +18,24 @@ void test('private storefront preview projects the exact owner draft and the sub
     { ...matrix.offers[0], selection: { size: 'small' } },
     { ...matrix.offers[0], id: 'large', price: '950', selection: { size: 'large' }, mediaId: 'large-photo' },
   ];
-  const f = await productPublicationFixture('', undefined, true, matrix, ['large-photo']);
+  const f = await productPublicationFixture('', undefined, true, matrix, ['large-photo'], {
+    guaranteeOffered: 'yes', guaranteeDuration: '30 days', guaranteePromise: 'Replace any cracked handle',
+    warrantyOffered: 'no', warrantyTerms: 'Private unused claim instructions',
+  });
   try {
     const draftId = f.attached.id;
     const caseId = f.sent.caseId;
     f.sqlite.exec("UPDATE users SET auth_subject='seller-sign-in' WHERE id='registered-owner'; UPDATE users SET auth_subject='reviewer-sign-in' WHERE id='reviewer'; UPDATE staff_permission_profiles SET permissions_json='[\"product.publish\"]' WHERE user_id='delegate'");
     const later = await saveProductWorkspace(f.db, { ...f.ctx, requestId: 'preview-private-edit', expectedRevision: String(f.attached.revision), now: f.now + 4 }, {
-      ...f.input, answers: { ...f.input.answers, nameEn: 'Updated private title' },
+      ...f.input, answers: { ...f.input.answers, nameEn: 'Updated private title', guaranteeOffered: 'no' },
     });
     const current = await readProductPreview(f.db, 'seller-sign-in', draftId, 'draft');
     assert.ok(current);
     assert.equal(current.versionId, later.versionId);
     assert.equal(current.product.nameEn, 'Updated private title');
     assert.equal(current.product.preparationDays, 2);
+    assert.equal(current.product.offerSet?.details?.guaranteeOffered, 'no');
+    assert.doesNotMatch(JSON.stringify(current.product), /Private unused claim instructions|Replace any cracked handle/);
     assert.deepEqual(current.product.media.map(photo => photo.id), ['photo', 'large-photo']);
     assert.equal(current.product.offerSet?.display.pricePaisa, 80000);
     assert.equal(current.product.offerSet?.display.maximumPricePaisa, 95000);
@@ -43,6 +48,8 @@ void test('private storefront preview projects the exact owner draft and the sub
     assert.ok(submitted);
     assert.equal(submitted.versionId, f.sent.versionId);
     assert.equal(submitted.product.nameEn, 'Fictional new cup');
+    assert.equal(submitted.product.offerSet?.details?.guaranteePromise, 'Replace any cracked handle');
+    assert.doesNotMatch(JSON.stringify(submitted.product), /Private unused claim instructions/);
     assert.equal(submitted.product.descriptionEn, 'One unused ceramic cup.');
     assert.equal(await readProductPreview(f.db, 'reviewer-sign-in', draftId, 'draft'), null);
     assert.equal(await readProductPreview(f.db, 'maker-user', draftId, 'draft'), null);

@@ -15,3 +15,5 @@ export default async function RecoveryQueuePage({searchParams}:{searchParams?:Pr
   canReviewRefunds={can(actor,'refund.approve.standard')||can(actor,'refund.view')} canOpenOrder={can(actor,'order.manage')}
   canVerifyIncoming={can(actor,'payment.receipt.verify')}/>;
 }
+
+export const metadata = { title: 'Money to collect · Admin' };

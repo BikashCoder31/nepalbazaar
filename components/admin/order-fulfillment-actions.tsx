@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { packedWeightRange, parsePackedWeightKg } from '@/lib/shipping/packed-weight';
 import { FormGuide } from '@/components/forms/form-guide';
 import { Ban, CircleCheckBig, Send } from 'lucide-react';
@@ -31,7 +32,7 @@ import type { AdminFulfillmentAction, SellerFulfillmentAction } from '@/lib/db/r
 type FulfillmentAction = AdminFulfillmentAction | SellerFulfillmentAction;
 
 const fulfillmentBaseKeys = ['action', 'note', 'trackingCode', 'requestId', 'formVersion', 'codNotConfirmed', 'cause'];
-const unconfirmedCodLabel = 'Cancel order — customer did not confirm';
+const unconfirmedCodLabel = 'Cancel order';
 
 const definitions = {
   start_packing: {label:'Start company packing',title:'Start packing these company-store items?',description:'This records when packing starts. The parcel stays here until it is ready.',icon:Send,variant:'default'},
@@ -168,8 +169,8 @@ export function AdminOrderFulfillmentActions({ orderId, status, initialTrackingC
               {attemptPresent ? (
                 <div className="my-3 space-y-2 text-sm">
                   <p>A prior fulfilment action may have succeeded. Check this order before starting another attempt.</p>
-                  <Button type="button" variant="outline" disabled={pending} onClick={() => {
-                    if (!window.confirm('A prior fulfilment action may already have succeeded. Check the order first. Starting a new attempt may duplicate it. Continue?')) return;
+                  <Button type="button" variant="outline" disabled={pending} onClick={async () => {
+                    if (!(await askBeforeChange('A prior fulfilment action may already have succeeded. Check the order first. Starting a new attempt may duplicate it. Continue?'))) return;
                     clearSessionAttempt(keyFor(selected));
                     setAttemptPresent(false);
                     setError('');

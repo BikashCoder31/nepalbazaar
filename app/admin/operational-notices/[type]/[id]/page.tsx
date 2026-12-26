@@ -11,3 +11,5 @@ export default async function OperationalNoticePage({params}:{params:Promise<{ty
  if(!destination)notFound();
  redirect(destination);
 }
+
+export const metadata = { title: 'Business update · Admin' };

@@ -151,6 +151,7 @@ export async function createStaffInvitation(
     role: StaffRole;
     permissions?:unknown;
     invitedBy: string;
+    passwordProof?:{hash:string;salt:string};
     actorAuthSubject?: string|null;
     now: number;
     requestId?: string;
@@ -159,6 +160,10 @@ export async function createStaffInvitation(
 ): Promise<{ id: string; expiresAt: number; duplicate: boolean }> {
   const email = options.email.trim().toLowerCase();
   const authority=await invitationAuthority(database,{actorId:options.invitedBy,actorAuthSubject:options.actorAuthSubject});
+  if(options.role==='super_admin'){
+    const {grantGuard}=await import('../../staff/role-change');
+    authority.statements.push(...grantGuard(database,options.invitedBy,options.passwordProof));
+  }
   let permissions;try{permissions=options.role==='admin'?validateAdminPermissions(options.permissions):[];}catch{throw new StaffInvitationConflictError('Select the exact work access for this new invitation.');}
   const inputDigest=await digestFormRequest({email,role:options.role,permissions,form:options.form??null});
   if (options.form) {

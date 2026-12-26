@@ -1,3 +1,4 @@
+import {pendingCodCallsSql} from '../../orders/first-cod-review';
 import { sellerApplicationFromSql, sellerAwaitingReviewSql } from '../../admin/queue-filters';
 import { can, type Permission } from '@/lib/marketplace/permissions';
 import type { StaffRole } from '@/lib/auth/staff';
@@ -35,9 +36,10 @@ export async function getAdminWorkSummary(
     ${reviewSellers ? `(SELECT COUNT(*) ${sellerApplicationFromSql} WHERE ${sellerAwaitingReviewSql}
       ${excludedOwner ? 'AND seller_profiles.user_id <> ?' : ''})` : '0'} AS sellers,
     ${products?.sql ?? '0'} AS products,
-    ${allowed('order.manage') ? "(SELECT COUNT(DISTINCT order_id) FROM order_items WHERE fulfillment_status = 'ready_for_pickup')" : '0'} AS readyOrders,
-    ${allowed('support.manage') ? "(SELECT COUNT(*) FROM return_requests WHERE status IN ('requested', 'under_investigation', 'needs_customer_changes', 'pending_high_value_approval', 'approved', 'in_transit', 'received'))" : '0'} AS returns,
-    ${allowed('support.manage') ? "(SELECT COUNT(*) FROM complaints WHERE status IN ('open', 'assigned', 'investigating', 'waiting_customer', 'escalated'))" : '0'} AS complaints,
+    ${allowed('order.manage') ?  `(SELECT COUNT(*) FROM (SELECT order_id FROM order_items WHERE fulfillment_status='ready_for_pickup'
+      UNION SELECT o.id ${pendingCodCallsSql}) orders_needing_work)` : '0'} AS readyOrders,
+    ${allowed('case.manage') ? "(SELECT COUNT(*) FROM return_requests WHERE status IN ('requested', 'under_investigation', 'needs_customer_changes', 'pending_high_value_approval', 'approved', 'in_transit', 'received'))" : '0'} AS returns,
+    ${allowed('case.manage') ? "(SELECT COUNT(*) FROM complaints WHERE status IN ('open', 'assigned', 'investigating', 'waiting_customer', 'escalated'))" : '0'} AS complaints,
     ${allowed('payout.prepare') ? "(SELECT COUNT(*) FROM payout_requests WHERE status = 'submitted')" : '0'} AS payoutRequests
   `);
   const bindings = [...(excludedOwner ? [excludedOwner] : []), ...(products?.bindings ?? [])];

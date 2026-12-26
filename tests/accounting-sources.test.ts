@@ -455,6 +455,7 @@ void test('Accounting sums exact large signed amounts and fails closed on a non-
       bad.metrics.find((m) => m.key === 'cod_collected')?.status,
       'unavailable',
     );
+    assert.ok(bad.metrics.some(metric => metric.status === 'available'), 'one malformed amount cannot hide unrelated figures');
     assert.ok(bad.issues.some((i) => i.code === 'source_unavailable'));
   } finally {
     f.dispose();

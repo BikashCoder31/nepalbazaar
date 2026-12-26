@@ -138,7 +138,6 @@ export async function applySellerRestriction(
     options.actorId,
     'seller.suspend',
     SellerGovernanceConflictError,
-    'super_admin',
   );
   if (!['active', 'suspended', 'disabled'].includes(options.mode))
     throw new SellerGovernanceConflictError('Choose a supported seller restriction.');
@@ -199,8 +198,8 @@ export async function applySellerRestriction(
     .bind(options.sellerId)
     .first<{ userId: string }>();
   if (!seller) throw new SellerGovernanceConflictError('Seller not found.');
-  if (seller.userId === options.actorId)
-    throw new SellerGovernanceConflictError('A Super Admin cannot restrict their own seller role.');
+  if (seller.userId === options.actorId && authority.role!=='super_admin')
+    throw new SellerGovernanceConflictError('Ask a Super Admin to check your own shop.');
   const current = await getCurrentSellerRestriction(database, options.sellerId);
   const fromMode = restrictionIsActive(current, options.now) ? current!.mode : 'active';
   const nextVersion = (current?.version ?? 0) + 1;
@@ -221,6 +220,7 @@ export async function applySellerRestriction(
   try {
     await database.batch([
       ...authority.statements,
+      ...operationGuard(database,'EXISTS(SELECT 1 FROM seller_profiles WHERE HEX(id)=HEX(?) AND HEX(user_id)=HEX(?))',[options.sellerId,seller.userId]),
       ...currentGuard,
       database
         .prepare('UPDATE seller_profiles SET updated_at=updated_at WHERE id=?')
@@ -241,7 +241,7 @@ export async function applySellerRestriction(
         crypto.randomUUID(), options.actorId, options.sellerId, reason,
         JSON.stringify({ mode: fromMode, version: current?.version ?? 0 }),
         JSON.stringify({ mode: options.mode, suspendedUntil, obligationMode: options.obligationMode,
-          version: nextVersion, ...(catalogDigest ? { catalogDigest } : {}) }),
+          version: nextVersion, ...(seller.userId===options.actorId?{ownShop:true}:{}), ...(catalogDigest ? { catalogDigest } : {}) }),
         `${options.requestId}:audit`, options.now,
       ),
       ...(options.form ? [buildFormAnswerInsert(database, { formId: 'staff.seller-governance',
@@ -275,6 +275,17 @@ export async function applySellerRestriction(
   return saved;
 }
 
+export async function sellerOpenBalances(database:D1Database,sellerId:string) {
+  return database.prepare(
+    `SELECT
+      (SELECT COUNT(*) FROM order_items WHERE seller_id=? AND fulfillment_status NOT IN ('delivered','cancelled')) AS openOrderItems,
+      (SELECT COUNT(*) FROM return_requests r JOIN order_items i ON i.id=r.order_item_id WHERE i.seller_id=? AND r.status NOT IN ('resolved','rejected')) AS openReturns,
+      (SELECT COUNT(*) FROM complaints WHERE seller_id=? AND status NOT IN ('resolved','closed','rejected')) AS openComplaints,
+      (SELECT COUNT(*) FROM payouts WHERE seller_id=? AND status NOT IN ('paid','rejected','reversed')) AS openPayouts,
+      COALESCE((SELECT SUM(amount_paisa) FROM seller_ledger_entries WHERE seller_id=?),0) AS ledgerBalancePaisa`,
+  ).bind(sellerId, sellerId, sellerId, sellerId, sellerId).first<{openOrderItems:number;openReturns:number;openComplaints:number;openPayouts:number;ledgerBalancePaisa:number}>();
+}
+
 export async function getCurrentSellerRestriction(
   database: D1Database,
   sellerId: string,
@@ -298,14 +309,7 @@ export async function runSellerDeletionPreflight(
   if (seller.userId === options.actorId) throw new SellerGovernanceConflictError('A Super Admin cannot run deletion against their own seller role.');
   const existing = await database.prepare('SELECT status,outstanding_json AS outstandingJson,retention_categories_json AS retentionJson FROM seller_deletion_preflights WHERE request_id=?').bind(options.requestId).first<{status:string;outstandingJson:string;retentionJson:string}>();
   if (existing) return { status: existing.status, outstanding: JSON.parse(existing.outstandingJson), retentionCategories: JSON.parse(existing.retentionJson) };
-  const outstanding = await database.prepare(
-    `SELECT
-      (SELECT COUNT(*) FROM order_items WHERE seller_id=? AND fulfillment_status NOT IN ('delivered','cancelled')) AS openOrderItems,
-      (SELECT COUNT(*) FROM return_requests r JOIN order_items i ON i.id=r.order_item_id WHERE i.seller_id=? AND r.status NOT IN ('resolved','rejected')) AS openReturns,
-      (SELECT COUNT(*) FROM complaints WHERE seller_id=? AND status NOT IN ('resolved','closed','rejected')) AS openComplaints,
-      (SELECT COUNT(*) FROM payouts WHERE seller_id=? AND status NOT IN ('paid','rejected','reversed')) AS openPayouts,
-      COALESCE((SELECT SUM(amount_paisa) FROM seller_ledger_entries WHERE seller_id=?),0) AS ledgerBalancePaisa`,
-  ).bind(options.sellerId, options.sellerId, options.sellerId, options.sellerId, options.sellerId).first<{openOrderItems:number;openReturns:number;openComplaints:number;openPayouts:number;ledgerBalancePaisa:number}>();
+  const outstanding = await sellerOpenBalances(database,options.sellerId);
   const snapshot = outstanding ?? { openOrderItems: 0, openReturns: 0, openComplaints: 0, openPayouts: 0, ledgerBalancePaisa: 0 };
   const blocked = snapshot.openOrderItems > 0 || snapshot.openReturns > 0 || snapshot.openComplaints > 0 || snapshot.openPayouts > 0 || snapshot.ledgerBalancePaisa !== 0;
   const status = blocked ? 'blocked' : 'awaiting_retention_policy';

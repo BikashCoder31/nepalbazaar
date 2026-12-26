@@ -628,3 +628,25 @@ void test('MariaDB additive guard source preserves holds and character-count evi
   assert.match(source, /CHAR_LENGTH\(NEW\.request_id\)/);
   assert.doesNotMatch(source, /(?<!CHAR_)LENGTH\(TRIM\(NEW\.reason\)\)/i);
 });
+
+void test('a first cash order at NPR 5,000 is one visible call in Today and the menu', async()=>{
+ const f=await fixture(true);
+ try {
+  const {readTodayCodConfirmations}=await import('../components/admin/overview-today-data');
+  const {getAdminWorkSummary}=await import('../lib/db/repositories/admin-workspace');
+  await f.place('first-call',500000);
+  await f.item('first-item','first-call');
+  const calls=()=>readTodayCodConfirmations(f.db,'/admin');
+  assert.equal((await calls())[0]?.title,'Call Fictional to confirm order first-call');
+  assert.equal((await getAdminWorkSummary(f.db,'super_admin')).readyOrders,1);
+  const {recordMissedCodCall}=await import('../lib/orders/first-cod-review');
+  const missed={orderId:'first-call',actorId:'super',requestId:'missed-first-call',now:100};
+  await recordMissedCodCall(f.db,missed);
+  await recordMissedCodCall(f.db,missed);
+  assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='order.cod_no_answer'").get()?.n,1);
+  assert.match((await calls())[0].context,/No answer/);
+  await f.confirmFirstCodReview(f.db,{orderId:'first-call',actorId:'super',reason:'The buyer confirmed this order by phone.',now:101,requestId:'confirmed-first-call'});
+  assert.equal((await calls()).length,0);
+  assert.equal((await getAdminWorkSummary(f.db,'super_admin')).readyOrders,0);
+ } finally { f.dispose(); }
+});

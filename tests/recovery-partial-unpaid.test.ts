@@ -1,3 +1,4 @@
+import {closePaidTestReturn} from './helpers/close-paid-test-return';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {unpaidManagedRefundFixture,completeManagedRecoveryRefund} from './helpers/managed-recovery-fixture';
@@ -46,6 +47,7 @@ for(const model of ['registered','managed'] as const)void test(`${model} overtur
   assert.equal(model==='registered'?Number(Object.values(f.sqlite.prepare(recovery.registeredRecoveryEarningsSql()).get(source.sellerId,Date.now())!)[0]):(await readModelRecoveryEarnings(f.db,source,Date.now())).amount,0);
   const accountVersionId='payoutSources'in f?f.payoutSources.accountVersionId:f.accountVersionId,env=f.environment?{environment:f.environment}:{},funding=await getRefundFundingAvailability(f.db,accountVersionId);
   await recordRefundFundingStatement(f.db,f.ctx('partial-restoration-funds',String(funding.revision)),{accountVersionId,statementIdentity:'FICTIONAL-PARTIAL-RESTORED-CAPITAL',asOf:Date.now(),cashPaisa:250000,restrictedPaisa:50000,evidenceReference:'FICTIONAL-PARTIAL-RESTORED-FUNDS',restrictionsReference:'FICTIONAL-PARTIAL-RESTORED-RESERVES',availableFundsConfirmed:true,reason:'Independently verify fictional company funds before paying both restored original portions.'});
+  if(model==='registered')await closePaidTestReturn(f,'partial-refund');
   const payoutId='context'in f?await prepareManagedPayout(f.db,{...f.context,requestId:'partial-restoration-payout'}):(await prepareSellerPayout(f.db,{sellerId:source.sellerId,actorId:'reviewer',actorRole:'super_admin',note:'Prepare the single native entitlement restored by the original unpaid and collected corrections.',requestId:'partial-restoration-payout',now:Date.now()})).id;
   const packet=await transfers.preparePayoutTransfer(f.db,f.ctx('partial-restoration-packet'),{model,payoutId,accountVersionId,...env,reason:'Prepare the current restored original entitlement without creating another recovery or reusing its receipt.'});
   await transfers.approvePayoutTransfer(f.db,f.ctx('partial-restoration-approved','0'),{packetId:packet.id,...env,reason:'Approve the exact original restored entitlement and its currently verified beneficiary.'});

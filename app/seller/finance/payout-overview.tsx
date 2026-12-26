@@ -63,6 +63,7 @@ export function WhereMoneyIs({ summary, overview }: { summary: SellerFinanceSumm
   ];
   return <section className={financePanel} aria-labelledby="money-status">
     <h2 id="money-status" className="font-bold">Where the rest of your money is</h2>
+    {summary.returnHoldPaisa && summary.returnHoldPaisa > 0 ? <p className="text-sm">{sellerMoney(summary.returnHoldPaisa)} is waiting because the buyer asked to return this item.</p> : null}
     <dl className="grid min-w-0 gap-x-4 gap-y-4 xl:grid-cols-4">
       {buckets.map(({ label, amount, icon: Icon, note, highlight }) => <div key={label} className="min-w-0 space-y-1.5 border-t border-[#E4DACA] pt-3 first:border-t-0 first:pt-0 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-4 xl:first:border-0 xl:first:pt-0 xl:first:pl-0">
         <dt className={`flex items-start gap-2 text-sm ${highlight ? 'font-semibold text-[#236548]' : 'text-[#46536F]'}`}><Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{label}</dt>

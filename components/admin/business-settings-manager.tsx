@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import Link from 'next/link';
 import { PriceAdditionsEditor, priceAdditionSummary, PriceChanges } from './price-additions-editor';
 import type { PriceAdditions } from '@/lib/products/price-additions';
@@ -407,7 +408,7 @@ function BusinessSettingsManagerScope({
     (item) => item.status === 'published' && (item.effectiveFrom ?? 0) > asOf,
   );
 
-  function selectKey(key: BusinessSettingKey) {
+  async function selectKey(key: BusinessSettingKey) {
     if (busy) return;
     const scrollToEditor = () => {
       if (!businessPage || window.matchMedia('(min-width: 1024px)').matches) return;
@@ -423,7 +424,7 @@ function BusinessSettingsManagerScope({
       ? Array.from(new FormData(formRef.current)).some(([name, value]) => name.startsWith('custom.') && value !== '')
       : false;
     const dirty = JSON.stringify(editorValue) !== JSON.stringify(editorValueFor(selected.effective.value)) || reason.trim() !== '' || effectiveFrom !== '' || customAnswersChanged;
-    if (dirty && !window.confirm('You have unsaved setting changes. Discard them and open another setting?')) return;
+    if (dirty && !(await askBeforeChange('You have unsaved setting changes. Discard them and open another setting?'))) return;
     const destination=new URL(window.location.href);destination.searchParams.set('setting',key);if(destination.pathname==='/admin/programs')destination.hash='program-settings';window.history.replaceState(null,'',destination.pathname+destination.search+destination.hash);
     setEffectiveFrom('');
     setStartLater(false);
@@ -781,8 +782,8 @@ function BusinessSettingsManagerScope({
               {!catalog.canSubmit ? <output aria-live="polite" className="block text-sm">{catalog.message || 'Loading form configuration…'}</output> : null}
               {message || busy ? <output aria-live="polite" role={hasError ? 'alert' : 'status'} className="block text-sm font-medium">{busy ? 'Saving setting…' : message}</output> : null}
               {failedAttemptKey ? <Button type="button" variant="outline" className="min-h-11"
-                onClick={() => {
-                  if (!window.confirm('This attempt may already have succeeded. Check the latest history before starting a new attempt, which could duplicate the action. Continue?')) return;
+                onClick={async () => {
+                  if (!(await askBeforeChange('This attempt may already have succeeded. Check the latest history before starting a new attempt, which could duplicate the action. Continue?'))) return;
                   clearSessionAttempt(failedAttemptKey);
                   if (catalog.status === 'stale') catalog.refresh();
                   setFailedAttemptKey(null);
@@ -957,8 +958,8 @@ function BusinessSettingsManagerScope({
               <output aria-live="polite" role={hasError ? 'alert' : 'status'} className="block text-sm font-medium">{busy ? 'Saving setting…' : message}</output>
             ) : null}
             {failedAttemptKey ? <Button type="button" variant="outline" disabled={busy}
-              onClick={() => {
-                if (!window.confirm('This attempt may already have succeeded. Check the latest history before starting a new attempt, which could duplicate the action. Continue?')) return;
+              onClick={async () => {
+                if (!(await askBeforeChange('This attempt may already have succeeded. Check the latest history before starting a new attempt, which could duplicate the action. Continue?'))) return;
               clearSessionAttempt(failedAttemptKey);
               if (catalog.status === 'stale') catalog.refresh();
                 setFailedAttemptKey(null);

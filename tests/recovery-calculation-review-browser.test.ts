@@ -53,7 +53,8 @@ void test('owner requests a zero-balance statement review and Finance answers wi
  assert.equal(await form.getByLabel('Amount to review (NPR)').count(),0);
  await form.getByLabel('Explain what needs review').fill('Please explain how my original unpaid earnings covered the deduction when no repayment is due.');
  await form.getByRole('button',{name:'Request review of the calculation',exact:true}).click();
- await page.getByRole('button',{name:'Check saved outcome',exact:true}).waitFor();
+ // The button appears disabled before the first request finishes. Wait for the lost reply.
+ await page.getByRole('button',{name:'Check saved outcome',exact:true,disabled:false}).waitFor();
  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM seller_recovery_calculation_reviews').get()!.n,1);
  await page.getByRole('button',{name:'Check saved outcome',exact:true}).click();await form.waitFor({state:'detached'});
  await page.getByText('Pending Finance review',{exact:false}).waitFor();assert.equal(posts,1);

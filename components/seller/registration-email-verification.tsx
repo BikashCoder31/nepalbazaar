@@ -33,9 +33,13 @@ export function RegistrationEmailVerification({ accountId, email, alreadyVerifie
         headers: { 'Content-Type': 'application/json', [ACTOR_INTENT_HEADER]: accountId },
         body: JSON.stringify(action === 'request' ? { action, email } : { action, email, token: pending?.token, code }),
       });
-      const result = await response.json() as { verified?: boolean; token?: string; capturedCode?: string; error?: string };
+      const result = await response.json() as { verified?: boolean; choosePassword?:boolean; token?: string; capturedCode?: string; error?: string };
       if (!isCurrent()) return;
       if (!response.ok) throw new Error(result.error ?? 'Email verification is unavailable. Try again.');
+      if (result.verified && result.choosePassword) {
+        window.location.assign('/choose-password?return_to='+encodeURIComponent(location.pathname+location.search));
+        return;
+      }
       if (result.verified === true) {
         setVerified(true);
         onVerified?.(email);

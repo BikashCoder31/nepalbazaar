@@ -1,3 +1,4 @@
+import {logDatabaseFailure} from '@/lib/db/safe-error';
 import { readBoundedJsonObject } from '@/lib/http/form-json-body';
 import { env } from 'cloudflare:workers';
 import { requireSellerApi, SellerAuthorizationError } from '@/lib/auth/seller';
@@ -54,8 +55,9 @@ export async function POST(request: Request) {
     if (error instanceof FormValidationError) return Response.json({ error: error.message, fieldId: error.fieldId }, { status: 400 });
     if (error instanceof BodyTooLargeError) return Response.json({ error: error.message }, { status: 413 });
     if (error instanceof SyntaxError) return Response.json({ error: 'Invalid payout request.' }, { status: 400 });
+    logDatabaseFailure('seller.payout.request',error);
     return Response.json(
-      { error: 'Payout request could not be submitted.' },
+      { error: 'We couldn’t send your request. Check your payment history before trying again.' },
       { status: 500 },
     );
   }

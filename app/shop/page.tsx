@@ -232,6 +232,8 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
                 {!collection ? <h1 className="wrap-break-word font-heading text-3xl font-semibold tracking-tight sm:text-[2rem]">
                   {query ? `“${query}” · ${total} ${total === 1 ? 'result' : 'results'}` : [categoryPage?.nameEn, occasionTitle].filter(Boolean).join(' · ') || 'Shop all'}
                 </h1> : null}
+                {query && products[0]?.hasDirectMatch === 0 ?
+                  <output className="mt-2 block text-base">No exact match. Here are the closest products.</output> : null}
                 {(!query || collection) && !queryError ? <p className="text-sm text-[#46536f]">{total} {total === 1 ? 'product' : 'products'}</p> : null}
               </div>
               <ShopSort entries={filterEntries(params, ['sort'])} value={sort} {...sortField} />

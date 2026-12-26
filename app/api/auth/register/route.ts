@@ -1,3 +1,4 @@
+import { accountCreated } from '@/lib/auth/account-history';
 import { passwordConfirmationError } from '@/lib/auth/password-confirmation';
 import { formText } from '@/lib/http/bounded-body';
 import { readIdentityFormBody } from '@/lib/auth/identity-form-body';
@@ -22,6 +23,8 @@ import { assertNoIdentitySecrets, buildIdentityVersionGuard, identityVersionChan
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function redirectToRegister(request: Request, returnTo: string, error: string) {
+  if (request.headers.get('accept') === 'application/json')
+    return Response.json({error},{status:422,headers:{'Cache-Control':'no-store'}});
   const location = new URL('/register', request.url);
   location.searchParams.set('return_to', returnTo);
   location.searchParams.set('error', error);
@@ -85,6 +88,7 @@ export async function POST(request: Request): Promise<Response> {
            VALUES (?, ?, ?, NULL, ?, 'en-NP', 'active', ?, ?)`,
         )
         .bind(userId, authSubject, email, displayName, now, now),
+      accountCreated(database,userId,now),
       database
         .prepare(
           `INSERT INTO user_credentials (user_id, password_hash, password_salt, password_version, created_at, updated_at)
@@ -114,11 +118,14 @@ export async function POST(request: Request): Promise<Response> {
     throw error;
   }
 
-  const token = await createHostedSessionForUser(database, userId, now, { passwordHash: passwordData.hash });
+  const token = await createHostedSessionForUser(database, userId, now, { passwordHash: passwordData.hash, registration: true });
+  const next = '/register?verify=1&return_to=' + encodeURIComponent(returnTo);
+  if (request.headers.get('accept') === 'application/json')
+    return Response.json({next},{headers:{'Set-Cookie':hostedSessionCookie(token),'Cache-Control':'no-store'}});
   return new Response(null, {
     status: 303,
     headers: {
-      Location: returnTo,
+      Location: next,
       'Set-Cookie': hostedSessionCookie(token),
       'Cache-Control': 'no-store',
     },

@@ -11,7 +11,8 @@ const id=(value:unknown):value is string=>typeof value==='string'&&value.length>
 const actions={record_bank:'receipt.recorded',allocate:'receipt.allocated',match_fonepay:'fonepay.matched',review_claim:'claim.reviewed',release:'fulfillment.released',close_expired:'window.closed',place_replacement:'replacement.placed',record_reversal:'receipt.reversed',reconcile_cod:'cod.reconciled',record_cash:'cash.received',triage_exception:'exception.triaged'} as const;
 async function audience(db:D1Database,actorId:string,reference:IncomingReference){
  if(reference.action==='triage_exception'){const grants=await Promise.allSettled([staffMutationGuard(db,actorId,'payment.receipt.verify',OutcomeAuthorityError),staffMutationGuard(db,actorId,'order.manage',OutcomeAuthorityError)]);if(grants.every(grant=>grant.status==='rejected'))throw new OutcomeAuthorityError('Current incoming review access is required.');return;}
- await staffMutationGuard(db,actorId,reference.action==='release'?'order.manage':'payment.receipt.verify',OutcomeAuthorityError,['record_cash','record_reversal','reconcile_cod','close_expired','place_replacement'].includes(reference.action)?'super_admin':undefined);
+ if(reference.action==='reconcile_cod'){await staffMutationGuard(db,actorId,'job.cash',OutcomeAuthorityError);return;}
+ await staffMutationGuard(db,actorId,reference.action==='release'?'order.manage':'payment.receipt.verify',OutcomeAuthorityError,['record_cash','record_reversal','close_expired','place_replacement'].includes(reference.action)?'super_admin':undefined);
 }
 async function key(actorId:string,requestId:string){const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([actorId,requestId]))));return Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('');}
 async function scope(db:D1Database,reference:IncomingReference):Promise<{permission:Permission;role?:'super_admin'}>{
@@ -26,7 +27,9 @@ async function scope(db:D1Database,reference:IncomingReference):Promise<{permiss
   const row=await db.prepare('SELECT kind FROM manual_payment_exceptions WHERE id=? AND HEX(id)=HEX(?)').bind(sourceId,sourceId).first<{kind:string}>();if(!row)throw unavailable();
   return{permission:row.kind==='fulfillment_release'?'order.manage':'payment.receipt.verify'};
  }
- if(!exists)throw unavailable();return{permission:action==='release'?'order.manage':'payment.receipt.verify',...action==='record_reversal'||action==='reconcile_cod'||(action==='close_expired'||action==='place_replacement')?{role:'super_admin' as const}:{}};
+ if(!exists)throw unavailable();
+ if(action==='reconcile_cod')return{permission:'job.cash'};
+ return{permission:action==='release'?'order.manage':'payment.receipt.verify',...action==='record_reversal'||(action==='close_expired'||action==='place_replacement')?{role:'super_admin' as const}:{}};
 }
 /** Own immutable command facts only. This never grants current funding/party eligibility or performs an operation. */
 export async function readIncomingCommandOutcome(db:D1Database,actorId:string,input:unknown):Promise<IncomingOutcome|null>{

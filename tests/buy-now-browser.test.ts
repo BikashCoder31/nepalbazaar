@@ -132,7 +132,7 @@ void test('Buy now returns from sign-in, prices only one shop and recovers an in
   assert.deepEqual(f.requests, ['POKHARA']);
   await page.getByRole('checkbox').last().check();
   const lost = page.waitForEvent('requestfailed', req => req.url() === origin + checkoutPath('/api/checkout', buyNow));
-  await page.getByRole('button', { name: 'Place COD order' }).click();
+  await page.getByRole('button', { name: 'Place order' }).click();
   await lost;
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.reload();

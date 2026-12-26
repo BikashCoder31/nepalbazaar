@@ -28,6 +28,8 @@ function Backups({ evidence, observedAt, href }: { evidence: BackupEvidence; obs
   const stale = completedAt == null || observedAt - completedAt > threeDays;
   return <section aria-labelledby="system-backups-heading" className={card}>
     <h2 id="system-backups-heading" className="font-bold">Backups</h2>
+    {available && completedAt == null && <p>No backup has been recorded. Save the database and photos, record when the backup finished, then test it on a separate copy.</p>}
+    {!available && <p role="alert">We couldn’t check the backup records. Try again.</p>}
     <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,auto)] gap-x-4 gap-y-2 text-sm">
       <dt className="text-[#46536f]">Last backup</dt>
       <dd className={stale ? 'text-[#80520a]' : ''}>{completedAt == null ? unavailable : <>

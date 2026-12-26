@@ -58,21 +58,41 @@ export const reviewMessages = {
   applicantReceived: 'Seller application submitted',
   staffApplication: 'Review a new seller application',
   staffDocumentReplacement: 'A seller re-uploaded a document',
-  sellerDocumentReplacement: 'We received your replacement document',
+  sellerDocumentReplacement: 'We received your changes',
+  productChanges: 'We received your changes',
   newSellerOrder: 'New order to prepare',
   oldSellerOrder: 'Your order preparation is late',
   staffBankClaim: 'Check a bank transfer claim',
   staffPayoutRequest: 'Review a seller payout request',
 } as const;
 
-export const caseSubjects: Readonly<Record<string, string>> = {
+type CaseAction = import('../db/repositories/returns').AdminReturnReviewAction
+  | import('../db/repositories/returns').ReturnOperationsAction
+  | import('../db/repositories/complaints').ComplaintAdminAction
+  | `handling_${import('../returns/handling').HandlingAction}`
+  | 'created' | 'customer_response' | 'seller_response' | 'high_value_decision' | 'owned_followup';
+
+export const caseSubjects: Readonly<Record<CaseAction, string>> = {
+  owned_followup: 'next step updated',
+  handling_instructions: 'How to send your item back',
+  handling_arrange: 'We arranged your return',
+  handling_handoff: 'Your return is on its way',
+  handling_receive: 'We received your returned item',
+  handling_inspect: 'We are checking your returned item',
+  handling_waive_return: 'You can keep the item',
+  handling_sufficient_evidence: 'We have enough information to review your return',
+  handling_prepare_replacement: 'We are getting your replacement ready',
+  handling_dispatch_replacement: 'Your replacement is on its way',
+  handling_deliver_replacement: 'Your replacement was delivered',
+  handling_cancel_replacement: 'Your replacement was cancelled',
+  handling_lost_replacement: 'Your replacement was lost on the way',
   created: 'received',
   customer_response: 'customer replied',
   seller_response: 'seller replied',
   request_changes: 'more details needed',
   request_customer: 'more details needed',
   reject: 'declined',
-  approve: 'review decision ready',
+  approve: 'approved',
   high_value_decision: 'refund decision ready',
   mark_in_transit: 'on the way back',
   mark_received: 'parcel received',
@@ -91,7 +111,11 @@ export const caseSubjects: Readonly<Record<string, string>> = {
 };
 
 export function caseMessageSubject(source: 'return_request' | 'complaint', action: string) {
-  return (source === 'return_request' ? 'Return request' : 'Complaint') + ' · ' + (caseSubjects[action] ?? 'review decision ready');
+  if (!Object.hasOwn(caseSubjects, action))
+    return source === 'return_request' ? 'Update on your return' : 'Update on your complaint';
+  const subject = caseSubjects[action as CaseAction];
+  if (action.startsWith('handling_')) return subject;
+  return (source === 'return_request' ? 'Return request' : 'Complaint') + ' · ' + subject;
 }
 
 export const messageEventCatalog: readonly MessageEvent[] = [
@@ -136,11 +160,11 @@ export const messageEventCatalog: readonly MessageEvent[] = [
   notification('business.seller.document.review', 'Fix requested with note', 'Please fix your {document}', ['seller', 'super_admin'], { overview: true }),
   notification('business.seller.document.review', 'Document review decision', 'Your {document} was verified / Your {document} was rejected', ['seller', 'super_admin']),
   notification('business.seller.document.review', 'Document re-uploaded', reviewMessages.staffDocumentReplacement, ['super_admin'], { overview: true }),
-  notification('business.seller.document.change', 'Protected document replacement', 'Replacement requested / Replacement approved / Replacement rejected / We received your replacement document', ['seller', 'super_admin']),
+  notification('business.seller.document.change', 'Protected document replacement', 'Replacement requested / Replacement approved / Replacement rejected / We received your changes', ['seller', 'super_admin']),
   notification('business.seller.checklist_request', 'Shop checklist request or reminder', 'Please update your {detail} / Please renew your {document} / Reminder: please update your {detail}', ['seller'], { overview: true }),
   notification('business.seller.document.expiring', 'Required document expires soon', 'Your {document} expires on {date}', ['seller'], { overview: true }),
   notification('business.seller.payout_fix_ready', 'Earnings waiting while a fix is open', 'Your earnings are ready · Fix before your first payout', ['seller'], { overview: true }),
-  notification('business.product.submitted', 'Product submitted', 'Product submitted / Product review needed', ['seller', 'super_admin']),
+  notification('business.product.submitted', 'Product submitted', 'Product submitted / We received your changes / Product review needed', ['seller', 'super_admin']),
   notification('business.product.result', 'Product decision', 'Product approved / Product published / Product needs changes / Product rejected', ['seller', 'super_admin'], { overview: true }),
   notification('business.payout.requested', 'Payout requested', 'Payout request received', ['seller'], { overview: true }),
   notification('business.payout.requested', 'Payout request to review', reviewMessages.staffPayoutRequest, ['super_admin'], { overview: true }),
@@ -150,7 +174,7 @@ export const messageEventCatalog: readonly MessageEvent[] = [
   notification('business.finance.payout', 'Payout transfer steps', '{Payout step} / Payout sent', ['seller', 'super_admin']),
   notification('business.seller.restriction', 'Selling restriction', 'Your seller access is active / temporarily suspended / disabled', ['seller'], { overview: true }),
   notification('business.system.email_health', 'Email sender problem or recovery', 'Email delivery needs attention / Email delivery recovered', ['super_admin'], { overview: true }),
-  notification('business.seller.protected_change', 'Identity or bank evidence', 'Identity or bank change: {step} / We received your replacement document', ['seller', 'super_admin']),
+  notification('business.seller.protected_change', 'Identity or bank evidence', 'Identity or bank change: {step} / We received your changes', ['seller', 'super_admin']),
   notification('business.seller.public_profile', 'Public profile decision', 'Public profile: {state}', ['seller', 'super_admin']),
   notification('business.seller.profile_correction', 'Profile correction', 'Profile correction: {state}', ['seller', 'super_admin']),
   notification('business.seller.support_contact', 'Public support contacts', 'Public customer-support contacts updated', ['super_admin']),

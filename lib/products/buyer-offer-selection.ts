@@ -122,7 +122,8 @@ export function selectionSummary(set: PublicOfferSet | null | undefined, selecti
     else if (!matchesChoice.some(offer => offer.orderable)) guidance = 'Unavailable. Try another choice.';
     else if (next) guidance = 'Choose ' + next.label.toLowerCase() + ' to continue.';
   }
-  return { selected, display, guidance, missing };
+  const nextAxis = !missing && set?.orderable && matchesChoice.some(row => row.orderable) ? next : undefined;
+  return { selected, display, guidance, missing, nextAxis };
 }
 
 export function optionChoices(set: PublicOfferSet, axis: OfferAxis, choices: Choices, showStock: boolean) {

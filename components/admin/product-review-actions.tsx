@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
@@ -140,7 +141,7 @@ export function ProductReviewActions({ productId, status, desk, canUnpublish = f
       {catalog.message ? <p role="alert" className="text-sm text-destructive">{catalog.message}</p> : null}
       {attemptPresent ? <p className="text-xs text-muted-foreground">A prior product decision may have succeeded. Retry only identical details, or check its status before starting a new attempt.</p> : null}
       {attemptPresent ? <Button type="button" variant="outline" disabled={pending}
-        onClick={() => { if (window.confirm('A product decision may already have succeeded. Check its status first. Start a new request reference?')) {
+        onClick={async () => { if ((await askBeforeChange('A product decision may already have succeeded. Check its status first. Start a new request reference?'))) {
           clearSessionAttempt(attemptKey); setAttemptRevision((revision) => revision + 1); fingerprint.current = null; setError('');
           if (catalog.status === 'stale') catalog.refresh();
         } }}>Start a new attempt</Button> : null}

@@ -1,3 +1,4 @@
+import { mailboxClaimStatements } from './mailbox-verification';
 import {
   createEmailOtpChallenge,
   checkEmailOtpChallenge,
@@ -13,7 +14,7 @@ export type CheckoutContactPolicy = 'email_and_phone' | 'email_only';
 export function resolveCheckoutContactPolicy(value: string | undefined): CheckoutContactPolicy {
   return value === 'email_only' ? 'email_only' : 'email_and_phone';
 }
-export type ContactActor = { userId: string; authSubject: string; sessionHash?: string | null; localFixture?: boolean };
+export type ContactActor = { userId: string; authSubject: string; sessionHash?: string | null; registrationSession?: boolean; localFixture?: boolean };
 export class ContactVerificationError extends Error {
   constructor(
     message: string,
@@ -293,7 +294,7 @@ export async function verifyContactVerification(
   code: string,
   now = Date.now(),
   sellerEmail?: string,
-): Promise<{ sessionToken?: string }> {
+): Promise<{ sessionToken?: string; choosePassword?: boolean }> {
   const current = await account(db, actor);
   const boundary = sessionGuards(db, actor, current, now);
   const selectedContact = contactForVerification(current, channel, sellerEmail);
@@ -345,11 +346,18 @@ export async function verifyContactVerification(
   );
   try {
     if (channel === 'email' && selectedContact === current.email) {
+      if (actor.registrationSession && actor.sessionHash && actor.authSubject === 'password:' + actor.userId && !current.emailVerified) {
+        const [lock, ...proof] = mailboxClaimStatements(db, actor.userId, now, actor.sessionHash);
+        await db.batch([lock, ...boundary, claim, checked, ...proof,
+          db.prepare('DELETE FROM local_contact_captures WHERE token_hash=?').bind(tokenHash)]);
+        return {};
+      }
+      let choosePassword = false;
       const sessionToken = await createHostedSessionForUser(
         db,
         actor.userId,
         now,
-        { mailbox: true },
+        { mailbox: true, contactRotation: true, onPasswordRemoved: () => { choosePassword = true; } },
         db
           .prepare('DELETE FROM local_contact_captures WHERE token_hash=?')
           .bind(tokenHash),
@@ -360,7 +368,7 @@ export async function verifyContactVerification(
           )
           .bind(actor.userId, actor.authSubject, record.snapshot)],
       );
-      return { sessionToken };
+      return { sessionToken, ...(choosePassword ? {choosePassword:true} : {}) };
     }
     await db.batch([
       db

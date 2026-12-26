@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
-import type { Dialog, Route } from 'playwright';
+import type { Route } from 'playwright';
 import { checkLockedRegistration, continuePackagedRegistration } from '../scripts/testing/registration-browser-fixture.mjs';
 import { stubFixtureLink } from './helpers/browser-fixture-link';
 import { parseDraftAnswers, type DraftSave, type SellerDraft } from '../lib/sellers/draft-contract';
@@ -92,7 +92,8 @@ void test('seller registration requires the selected email and province, and res
     assert.equal(await province.locator('option').filter({ hasText: 'Select province' }).isDisabled(), true);
     assert.equal(await nav.getByRole('button', { name: /Documents/ }).isDisabled(), true);
     assert.equal(await next.isDisabled(), true);
-    await page.getByLabel('Full pickup address', { exact: true }).press('Enter');
+    assert.equal(await page.getByLabel('Full pickup address', { exact: true }).isVisible(),false);
+    await page.getByLabel('Municipality', { exact: true }).press('Enter');
     assert.equal(await heading.isVisible(), true);
 
     await page.getByRole('button', { name: 'Send code', exact: true }).click();
@@ -106,6 +107,7 @@ void test('seller registration requires the selected email and province, and res
     await page.getByText('Email verified for seller updates.', { exact: true }).waitFor();
     assert.equal(await next.isDisabled(), true);
     const address = 'Fictional Tole, Ward 4, near the sample hall, Kathmandu, Bagmati, Nepal';
+    await page.getByRole('button',{name:'Use a different pickup address'}).click();
     await page.getByLabel('Full pickup address', { exact: true }).fill(address);
     const mapStyles = await readFile('components/delivery/map.css', 'utf8');
     const fixtureStyles = `${mapStyles}
@@ -178,6 +180,9 @@ void test('seller registration requires the selected email and province, and res
     await editableMap.press('ArrowRight');
     await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.deepEqual(JSON.parse(await storedPin.inputValue()), position, 'cancel keeps the confirmed pin');
+    const sameAddress = page.getByLabel('Returns come back to the same address');
+    assert.equal(await sameAddress.isChecked(),true);
+    await sameAddress.uncheck();
     const returnMap = page.getByRole('region', { name: 'Return map pin (optional)' });
     const returnAddress = page.getByLabel('Full return address', { exact: true });
     const storedReturnPin = page.locator('input[name="returnMapPin"]');
@@ -185,6 +190,7 @@ void test('seller registration requires the selected email and province, and res
     const returnSuggestions = returnMap.getByRole('region', { name: 'Suggested return address' });
     const returnPosition = { latitude: 28.2103, longitude: 83.9914, accuracy: 15 };
     assert.equal(await next.isEnabled(), true, 'a separate return pin stays optional');
+    assert.equal(await storedReturnPin.inputValue(),'');
     await returnAddress.fill('Fictional Lane, Pokhara, Kaski, Gandaki, Nepal');
     const tileCount = pickupTiles.length;
     await returnMap.getByRole('button', { name: 'Add return pin', exact: true }).click({ timeout: 3000 });
@@ -238,19 +244,17 @@ void test('seller registration requires the selected email and province, and res
     assert.equal(await district.getByRole('option', { name: 'Kathmandu', exact: true }).count(), 1);
     assert.deepEqual(JSON.parse(await storedReturnPin.inputValue()), returnPosition);
     assert.equal(await returnAddress.inputValue(), 'Sample Lane, Pokhara, Kaski, Gandaki');
-    const sameAddress = page.getByLabel('Returns come back to the same address');
-    page.once('dialog', (dialog: Dialog) => dialog.dismiss());
     await sameAddress.click();
+    const confirmAddress=page.getByRole('dialog',{name:'Use one address?'});
+    await confirmAddress.getByRole('button',{name:'Go back'}).click();
     assert.equal(await sameAddress.isChecked(), false);
     assert.equal(await returnAddress.inputValue(), 'Sample Lane, Pokhara, Kaski, Gandaki');
     assert.deepEqual(JSON.parse(await storedReturnPin.inputValue()), returnPosition);
-    let choice = '';
-    page.once('dialog', (dialog: Dialog) => {
-      choice = dialog.message();
-      return dialog.accept();
-    });
-    await sameAddress.check();
-    assert.ok(choice.includes(address));
+    await sameAddress.click();
+    assert.ok((await confirmAddress.innerText()).includes(address));
+    await confirmAddress.getByRole('button',{name:'Use one address'}).click();
+    await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
+    assert.equal(await sameAddress.isChecked(),true);
     assert.equal(await page.getByRole('region', { name: 'Return map pin (optional)' }).count(), 0);
     await next.click();
     await page.getByRole('heading', { name: 'Documents', exact: true }).waitFor();

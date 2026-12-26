@@ -594,15 +594,58 @@ export async function reviseAndResubmitProduct(
     throw new ProductRevisionConflictError('This product status cannot be edited.');
   }
   const removedMediaIds = [...new Set(options.removedMediaIds ?? [])];
-  const previousOrigin = await database.prepare(`SELECT country_of_origin AS country, origin_evidence_status AS status,
-    origin_evidence_reference AS reference FROM products WHERE id = ? AND seller_id = ? LIMIT 1`)
-    .bind(options.productId, options.sellerId).first<{country:string;status:string;reference:string|null}>();
+  // Use the existing pre-save read. Keep private values out of the notice and the audit summary.
+  const before = await database.prepare(`SELECT country_of_origin AS country, origin_evidence_status AS status,
+    origin_evidence_reference AS reference, category_id, name_en, name_ne, description_en, description_ne, price_paisa,
+    compare_at_price_paisa, inventory_quantity, dimensions, materials, origin_story, size, colour,
+    variations, specifications, care_instructions, safety_information, return_conditions, return_eligible,
+    warranty, made_to_order, preparation_days, manufactured_at, expires_at, licence_reference
+    FROM products WHERE id = ? AND seller_id = ? LIMIT 1`)
+    .bind(options.productId, options.sellerId).first<{country:string;status:string;reference:string|null} & Record<string,unknown>>();
+  const previousOrigin=before?{country:before.country,status:before.status,reference:before.reference}:null;
   const originProvided = options.input.originDeclarationProvided ?? options.input.countryOfOrigin !== undefined;
   const countryOfOrigin = originProvided ? options.input.countryOfOrigin?.trim() ?? '' : previousOrigin?.country ?? '';
   const originEvidenceReference = originProvided ? options.input.originEvidenceReference ?? null : previousOrigin?.reference ?? null;
   const originEvidenceStatus = !originProvided ? previousOrigin?.status ?? 'unverified'
     : previousOrigin?.status === 'verified' && previousOrigin.country === countryOfOrigin && previousOrigin.reference === originEvidenceReference
       ? 'verified' : countryOfOrigin ? 'seller_declared' : 'unverified';
+  const changes=new Set<string>();
+  if(before && expectedStatus!=='draft'){
+    const item=options.input;
+    const check=(label:string,previous:unknown,next:unknown)=>{
+      const value=(field:unknown)=>typeof field==='number'||typeof field==='bigint'?String(field):field??'';
+      if(value(previous)!==value(next)) changes.add(label);
+    };
+    check('category',before.category_id,item.categoryId);
+    check('name',before.name_en,item.nameEn);
+    check('description',before.description_en,item.descriptionEn);
+    if(item.nameNe!==undefined) check('name',before.name_ne,item.nameNe);
+    if(item.descriptionNe!==undefined) check('description',before.description_ne,item.descriptionNe);
+    check('price',before.price_paisa,item.pricePaisa);
+    check('price',before.compare_at_price_paisa,item.compareAtPricePaisa);
+    check('stock',before.inventory_quantity,item.inventoryQuantity);
+    check('dimensions',before.dimensions,item.dimensions);
+    check('origin',before.country,countryOfOrigin);
+    check('origin',before.reference,originEvidenceReference);
+    check('materials',before.materials,item.materials.join(', '));
+    check('story',before.origin_story,item.originStory);
+    check('size',before.size,item.size);
+    check('colour',before.colour,item.colour);
+    check('options',before.variations,item.variations);
+    check('details',before.specifications,item.specifications);
+    check('care',before.care_instructions,item.careInstructions);
+    check('safety',before.safety_information,item.safetyInformation);
+    check('returns',before.return_conditions,item.returnConditions);
+    check('returns',before.return_eligible,Number(item.returnEligible));
+    check('warranty',before.warranty,item.warranty);
+    check('preparation',before.made_to_order,Number(item.madeToOrder));
+    check('preparation',before.preparation_days,item.preparationDays);
+    check('dates',before.manufactured_at,item.manufacturedAt);
+    check('dates',before.expires_at,item.expiresAt);
+    check('licence',before.licence_reference,item.licenceReference);
+    if(removedMediaIds.length||options.images.length)changes.add('photos or video');
+  }
+  const productChanges=expectedStatus==='draft'?undefined:[...changes];
   const statements: D1PreparedStatement[] = [
     database
       .prepare(
@@ -682,7 +725,7 @@ export async function reviseAndResubmitProduct(
         options.actorId,
         options.productId,
         JSON.stringify({ status: expectedStatus, origin: previousOrigin }),
-        JSON.stringify({ status: 'submitted', identityPreserved: true,
+        JSON.stringify({ status: 'submitted', identityPreserved: true, productChanges,
           ...(catalogDigest ? { catalogDigest } : {}) }),
         options.form?.requestId ?? mutationId,
         options.now,
@@ -783,7 +826,7 @@ export async function reviseAndResubmitProduct(
   }
 
   if (options.workspaceMode === 'maker') statements.push(...makerProductGuards(database, options));
-  statements.push(...await businessNotificationStatements(database,{eventId:mutationId,sourceType:'product',sourceId:options.productId,status:'submitted',reviewRequestId:mutationId,actorId:options.actorId,now:options.now,kind:'submitted'}));
+  statements.push(...await businessNotificationStatements(database,{eventId:mutationId,sourceType:'product',productChanges,sourceId:options.productId,status:'submitted',reviewRequestId:mutationId,actorId:options.actorId,now:options.now,kind:'submitted'}));
   if (options.form) statements.push(
     database.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM products WHERE id=? AND seller_id=? AND review_request_id=?)
       THEN 1 ELSE json_extract('invalid', '$') END`).bind(options.productId, options.sellerId, mutationId),
@@ -1436,6 +1479,7 @@ export async function reviewProduct(
 }
 
 export interface PublicProductRow extends Partial<PublicSellingIdentity>,PublicOfferProductFields {
+  hasDirectMatch?: number;
   matchedColour?: { id: string; label: string };
   purchasable: boolean;
   sku?: string;
@@ -1777,6 +1821,7 @@ function escapeLike(value: string): string {
 export async function listHomepageProductControls(
   database: D1Database,
   filters: {
+    excludeOwner?: string;
     query?: string;
     visibility?: 'all' | 'visible' | 'hidden';
     page?: number;
@@ -1799,6 +1844,7 @@ export async function listHomepageProductControls(
     'NOT EXISTS (SELECT 1 FROM product_deletions WHERE product_deletions.product_id = products.id)',
   ];
   const bindings: unknown[] = [];
+  if (filters.excludeOwner) { conditions.push('seller_profiles.user_id <> ?'); bindings.push(filters.excludeOwner); }
   if (visibility === 'visible')
     conditions.push('COALESCE(homepage_product_controls.is_hidden, 0) = 0');
   if (visibility === 'hidden')
@@ -1873,21 +1919,19 @@ export async function setHomepageProductVisibility(
   if (!options.requestId || options.requestId.length > 191)
     throw new HomepageVisibilityConflictError('Homepage control request is invalid.');
 
-  const actor = await database
-    .prepare(
-      `SELECT 1 FROM users
+  const authority = options.form ? await staffMutationGuard(database, options.actorId,
+    'job.catalog', HomepageVisibilityConflictError) : null;
+  const staffRole = authority?.role ?? 'super_admin';
+  const assigned = staffRole === 'admin';
+  // Older internal callers without a configured form still require Super Admin.
+  if (!authority && !await database.prepare(`SELECT 1 FROM users
        INNER JOIN user_roles ON user_roles.user_id = users.id
        WHERE users.id = ? AND users.status = 'active'
-         AND user_roles.role = 'super_admin' LIMIT 1`,
-    )
-    .bind(options.actorId)
-    .first();
-  if (!actor)
-    throw new HomepageVisibilityConflictError(
-      'Only an active Super Admin can control homepage visibility.',
-    );
-  const authority = options.form ? await staffMutationGuard(database, options.actorId,
-    'admin.invite', HomepageVisibilityConflictError, 'super_admin') : null;
+         AND user_roles.role = 'super_admin' LIMIT 1`).bind(options.actorId).first())
+    throw new HomepageVisibilityConflictError('Only an active Super Admin can control homepage visibility.');
+  const independent = assigned ? ` AND EXISTS (SELECT 1 FROM seller_profiles hp_owner
+    WHERE hp_owner.id = products.seller_id AND hp_owner.user_id <> ?)` : '';
+  const ownerValues = assigned ? [options.actorId] : [];
   const catalogDigest = options.form ? await digestFormRequest({ productId: options.productId,
     actorId: options.actorId, hidden: options.hidden, expectedVersion: options.expectedVersion,
     reason, versionId: options.form.versionId, answers: options.form.answers }) : null;
@@ -1900,13 +1944,13 @@ export async function setHomepageProductVisibility(
        FROM products
        LEFT JOIN homepage_product_controls
          ON homepage_product_controls.product_id = products.id
-       WHERE products.id = ? AND products.status = 'published'
+       WHERE products.id = ? AND products.status = 'published'${independent}
          AND NOT EXISTS (
            SELECT 1 FROM product_deletions
            WHERE product_deletions.product_id = products.id
          ) LIMIT 1`,
     )
-    .bind(options.productId)
+    .bind(options.productId,...ownerValues)
     .first<{ id: string; hidden: number; version: number; lastRequestId: string | null }>();
   if (!current) throw new HomepageVisibilityConflictError('Product not found.');
   if (current.lastRequestId === options.requestId) {
@@ -1943,7 +1987,7 @@ export async function setHomepageProductVisibility(
           last_request_id, created_at, updated_at
         ) SELECT ?, ?, ?, 1, ?, ?, ?, ?
         WHERE EXISTS (
-          SELECT 1 FROM products WHERE products.id = ? AND products.status = 'published'
+          SELECT 1 FROM products WHERE products.id = ? AND products.status = 'published'${independent}
             AND NOT EXISTS (
               SELECT 1 FROM product_deletions
               WHERE product_deletions.product_id = products.id
@@ -1952,29 +1996,29 @@ export async function setHomepageProductVisibility(
           SELECT 1 FROM users
           INNER JOIN user_roles ON user_roles.user_id = users.id
           WHERE users.id = ? AND users.status = 'active'
-            AND user_roles.role = 'super_admin'
+            AND user_roles.role = ?
         ) AND NOT EXISTS (
           SELECT 1 FROM homepage_product_controls WHERE product_id = ?
         )`,
       ).bind(options.productId, options.hidden ? 1 : 0, reason,
         options.actorId, options.requestId, options.now, options.now,
-        options.productId, options.actorId, options.productId)
+        options.productId, ...ownerValues, options.actorId, staffRole, options.productId)
     : database.prepare(
         `UPDATE homepage_product_controls
          SET is_hidden = ?, reason = ?, version = version + 1,
            updated_by = ?, last_request_id = ?, updated_at = ?
          WHERE product_id = ? AND version = ?
-           AND EXISTS(SELECT 1 FROM products WHERE id=? AND status='published'
+           AND EXISTS(SELECT 1 FROM products WHERE id=? AND status='published'${independent}
              AND NOT EXISTS(SELECT 1 FROM product_deletions WHERE product_id=products.id))
            AND EXISTS (
              SELECT 1 FROM users
              INNER JOIN user_roles ON user_roles.user_id = users.id
              WHERE users.id = ? AND users.status = 'active'
-               AND user_roles.role = 'super_admin'
+               AND user_roles.role = ?
            )`,
       ).bind(options.hidden ? 1 : 0, reason, options.actorId,
         options.requestId, options.now, options.productId, current.version,
-        options.productId, options.actorId);
+        options.productId, ...ownerValues, options.actorId, staffRole);
   const statements: D1PreparedStatement[] = [
     mutation,
     ...(options.form ? productActionGuard(database, `EXISTS(SELECT 1 FROM homepage_product_controls control
@@ -2154,6 +2198,7 @@ async function publishedResults(
   const selection = withTotal
     ? `, ranked_products AS (
         SELECT products.id, ${colour} AS colourId, COUNT(*) OVER () AS total,
+          ${search.query ? `MAX(CASE WHEN ${search.exact} THEN 1 ELSE 0 END) OVER ()` : '1'} AS hasDirectMatch,
           ROW_NUMBER() OVER (ORDER BY ${order}) AS rowNumber ${source}
       ), selected_products AS (
         SELECT * FROM ranked_products
@@ -2165,7 +2210,7 @@ async function publishedResults(
     : [...bindings, ...orderValues, limit, offset];
   const result = await database
     .prepare(`${withClause}${selection}
-      SELECT ${withTotal ? 'selected_products.total, selected_products.colourId' : `${colour} AS colourId`},
+      SELECT ${withTotal ? 'selected_products.total, selected_products.hasDirectMatch, selected_products.colourId' : `${colour} AS colourId`},
         ${publicSellingIdentityColumns(catalogue.now)}, ${publicOfferQueryColumns(catalogue)},
         products.id, products.slug, products.name_en AS nameEn,
         products.seller_id AS sellerId,

@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import Link from 'next/link';
 import {useEffect,useState} from 'react';
@@ -34,5 +35,5 @@ export function ExceptionWorkForm({work,jobs,owners,finance}:{work?:ExceptionWor
  {catalog.config?<ConfiguredFields config={catalog.config} baseKeys={exceptionBaseKeys}/>:null}
  {!catalog.canSubmit?<p role="alert" className="text-sm text-destructive">{catalog.message||'Loading form configuration…'}</p>:null}
  {error?<p role="alert" className="text-sm text-destructive">{error}</p>:null}<button disabled={busy||!catalog.canSubmit} className="rounded bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">{busy?'Saving…':work?'Save follow-up':'Report exception follow-up'}</button>
- {retryPending?<div className="space-y-2 text-sm"><p>A previous save may have succeeded. Check this follow-up before starting another attempt.</p><button type="button" disabled={busy} className="rounded border px-3 py-2" onClick={()=>{if(!window.confirm('Starting a new attempt may duplicate a prior successful action. Check the follow-up first. Continue?'))return;clearSessionAttempt(attemptKey);setRetryPending(false);setError('');if(catalog.status==='stale')catalog.refresh();}}>Start a new attempt</button></div>:null}</form>;
+ {retryPending?<div className="space-y-2 text-sm"><p>A previous save may have succeeded. Check this follow-up before starting another attempt.</p><button type="button" disabled={busy} className="rounded border px-3 py-2" onClick={async ()=>{if(!(await askBeforeChange('Starting a new attempt may duplicate a prior successful action. Check the follow-up first. Continue?')))return;clearSessionAttempt(attemptKey);setRetryPending(false);setError('');if(catalog.status==='stale')catalog.refresh();}}>Start a new attempt</button></div>:null}</form>;
 }

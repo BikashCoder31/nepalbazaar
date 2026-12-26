@@ -15,11 +15,7 @@ export async function openCheckoutAddress(page: CheckoutSurface) {
 export async function openCheckoutPayment(page: CheckoutSurface) {
   const payment = page.locator('[data-checkout-fields="4"]');
   if (await payment.isVisible()) return;
-  const delivery = page.locator('[data-checkout-fields="3"]');
-  if (!await delivery.isVisible()) {
-    await openCheckoutAddress(page);
-    await page.locator('[data-checkout-fields="2"]').getByRole('button', { name: 'Continue', exact: true }).click();
-  }
-  await delivery.getByRole('button', { name: 'Continue to payment', exact: true }).click();
+  await openCheckoutAddress(page);
+  await page.locator('[data-checkout-fields="2"]').getByRole('button', { name: 'Continue', exact: true }).click();
   await payment.waitFor();
 }

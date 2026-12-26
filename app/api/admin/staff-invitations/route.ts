@@ -1,3 +1,5 @@
+import {confirmGrant,RoleChangeError} from '@/lib/staff/role-change';
+import {notifyStaffAccess} from '@/lib/email/staff-access';
 import { env } from 'cloudflare:workers';
 
 import {
@@ -61,7 +63,7 @@ export async function POST(request: Request): Promise<Response> {
     const staff = await requireStaffIntentApi(request,'admin.invite');
     if (staff.role !== 'super_admin') return fail({ error: 'Only a Super Admin can invite staff.' }, 403);
     let body: {
-      email?: unknown; role?: unknown; permissions?:unknown;requestId?: unknown; formVersion?: unknown; customAnswers?: unknown;
+      email?: unknown; role?: unknown; password?:unknown; permissions?:unknown;requestId?: unknown; formVersion?: unknown; customAnswers?: unknown;
     };
     try { body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readBoundedBody(request, 256 * 1024))); }
     catch (error) { if (error instanceof BodyTooLargeError) throw error;
@@ -83,6 +85,9 @@ export async function POST(request: Request): Promise<Response> {
     catch{return fail({error:'Select the exact work access for this invitation.'},400);}
 
     const db = requireDatabase(env as unknown as { DB?: D1Database });
+    let passwordProof;
+    try { if(role==='super_admin')passwordProof=await confirmGrant(db,request,staff.id,body.password); }
+    catch(error){if(error instanceof RoleChangeError)return fail({error:error.message},422);throw error;}
     const configured = await validateSellerFormSubmission(db, 'staff.staff-invitation',
       body.formVersion, body.customAnswers, body.requestId);
     validatedVersionId = configured.versionId;
@@ -93,7 +98,7 @@ export async function POST(request: Request): Promise<Response> {
         email,
         role: role as StaffRole,
         permissions,
-        invitedBy: staff.id,
+        invitedBy: staff.id, passwordProof,
         actorAuthSubject: staff.authSubject,
         now: Date.now(),
         requestId: body.requestId,
@@ -115,6 +120,10 @@ export async function POST(request: Request): Promise<Response> {
     } catch {
       emailStatus = 'unconfirmed';
     }
+    let staffNotified=true;
+    if(!invitation.duplicate&&outcome.status==='pending'){
+      staffNotified=await notifyStaffAccess(db,env,email,role==='admin'?'invited as Admin':'invited as Super Admin',true);
+    }
     const confirmed=await requireStaffIntentApi(request,'admin.invite',staff.id);
     if(confirmed.authSubject!==staff.authSubject)throw new StaffAuthorizationError('Refresh the current staff workspace.',403);
     const current=await readStaffInvitationOutcome(db,{actorId:staff.id,actorAuthSubject:staff.authSubject,requestId:body.requestId,now:Date.now()});
@@ -128,7 +137,7 @@ export async function POST(request: Request): Promise<Response> {
           captured: 'Invitation saved. The test inbox caught the email. No email went out.',
           unconfirmed: 'Invitation saved. We could not confirm the email was sent. Ask them to sign in at /admin with the invited address.',
           skipped: 'This invitation was already saved. No second email was sent.',
-        }[emailStatus],
+        }[emailStatus]+(staffNotified?'':' We could not confirm all staff notices.'),
         // Acceptance by the sender cannot prove arrival in an inbox.
         emailStatus, emailDelivered: false, emailAttempted: emailStatus !== 'skipped',
       },

@@ -41,7 +41,7 @@ void test('payout request replay rechecks current ownership and cannot return an
 void test('a normal request cannot bypass an unverified beneficiary or a current payout hold',async()=>{
  const f=await fixture(false);try{
  const input={sellerId:'registered',actorId:'registered-owner',note:'',requestId:'unverified-request',now:Date.now()};
- await assert.rejects(requestSellerPayout(f.db,input),/verified|identity|hold/i);
+ await assert.rejects(requestSellerPayout(f.db,input),/Check your bank details below/);
  assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM payout_requests WHERE created_request_id='unverified-request'").get()!.n,0);
  }finally{f.dispose();}
 });
@@ -52,7 +52,7 @@ void test('an existing payout hold blocks a new request while exact saved reques
  f.sqlite.exec("INSERT INTO seller_capability_holds(id,case_id,seller_id,capability,reason,created_at) SELECT 'request-held',case_id,seller_id,'payouts','Explicit fictional retained bank hold',1 FROM seller_beneficiary_versions WHERE seller_id='registered'");
  assert.equal(await requestSellerPayout(f.db,input),id);
  f.sqlite.prepare("UPDATE payout_requests SET status='rejected' WHERE id=?").run(id);
- await assert.rejects(requestSellerPayout(f.db,{...input,requestId:'after-request-hold'}),/hold|verified/i);
+ await assert.rejects(requestSellerPayout(f.db,{...input,requestId:'after-request-hold'}),/We are still checking your bank account/);
  }finally{f.dispose();}
 });
 

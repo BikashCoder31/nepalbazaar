@@ -7,7 +7,7 @@ import type {PayoutModel} from './payout-transfer-types';
 /** Native aggregate balances must not silently collect an unresolved recovery.
  * This gates only the affected seller/model payout, never orders or seller access.
  */
-export function recoveryPayoutReadySql(seller:string,model:PayoutModel,recordKind?:'live'){
+export function recoveryPayoutChecks(seller:string,model:PayoutModel,recordKind?:'live'){
  if(!/^(?:\?|[a-z_]+\.[a-z_]+)$/.test(seller)||!['registered','managed','fixed'].includes(model))throw new Error('Invalid recovery payout source.');
  if(recordKind!==undefined&&(recordKind!=='live'||model!=='managed'))throw new Error('Invalid original live recovery scope.');
  const liveCase=recordKind==='live'?`AND EXISTS(SELECT 1 FROM managed_commercial_snapshots live_case WHERE live_case.order_item_id=json_extract(recovery.original_source_json,'$.orderItemId') AND live_case.seller_id=recovery.seller_id AND live_case.record_kind='live' AND live_case.live_activation_decision_id IS NOT NULL AND live_case.live_clearance_id IS NOT NULL AND live_case.live_financial_scope_id IS NOT NULL)`:'';
@@ -36,5 +36,9 @@ export function recoveryPayoutReadySql(seller:string,model:PayoutModel,recordKin
    AND (SELECT COALESCE(SUM(p.amount_paisa),0) FROM managed_supplier_payments p WHERE p.obligation_id=o.id AND p.status='paid')
     +(SELECT COALESCE(SUM(x.amount_paisa),0) FROM managed_supplier_adjustments x WHERE x.obligation_id=o.id)>o.original_amount_paisa
    AND NOT EXISTS(SELECT 1 FROM seller_recovery_cases mapped WHERE mapped.source_kind='supplier_adjustment' AND mapped.source_id=a.id))`;
- return `(${unresolved} AND ${unmapped})`;
+ return [unresolved,unmapped];
+}
+
+export function recoveryPayoutReadySql(seller:string,model:PayoutModel,recordKind?:'live'){
+ return '('+recoveryPayoutChecks(seller,model,recordKind).join(' AND ')+')';
 }

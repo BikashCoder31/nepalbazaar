@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdtemp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, mkdir, readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -19,7 +19,7 @@ void test('local source recovery can never satisfy a CI artifact gate',()=>{
 });
 
 void test('native recovery authenticates exact SQL, application, private media and metadata before extraction succeeds',async()=>{
- const root=await mkdtemp(join(tmpdir(),'hasta-native-package-'));
+ const root=await mkdtemp(join(await realpath(tmpdir()),'hasta-native-package-'));
  try{
   const source=join(root,'source'),target=join(root,'target');await mkdir(source);await mkdir(target);
   const contents={'database.sql':Buffer.from('CREATE TABLE fixture (value text);\n'),'release/artifact.tar.gz':Buffer.from('artifact'),'media/private/evidence.bin':Buffer.from([0,255,128,1]),'media/private/evidence.bin.metadata.json':Buffer.from('{"httpMetadata":{"contentType":"application/octet-stream"}}')};
@@ -39,7 +39,7 @@ void test('native recovery authenticates exact SQL, application, private media a
 });
 
 void test('native recovery refuses unknown files, source drift and fabricated artifact provenance',async()=>{
- const root=await mkdtemp(join(tmpdir(),'hasta-native-package-'));
+ const root=await mkdtemp(join(await realpath(tmpdir()),'hasta-native-package-'));
  try{
   await mkdir(join(root,'source','release'),{recursive:true});await writeFile(join(root,'source','database.sql'),'fixture');await writeFile(join(root,'source','release','artifact.tar.gz'),'different artifact');
   await assert.rejects(createNativeRecoveryBundle({source:join(root,'source'),output:join(root,'snapshot.hzn'),provenance,passphrase:phrase}),/artifact/);

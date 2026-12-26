@@ -11,7 +11,7 @@ export interface IncomingParcelFocus{parcelId:string;remittanceId?:string;}
 
 /** Pending rider reports from the same COD records as the manual workspace. */
 export async function readRiderCashToCount(db:D1Database,actorId:string){
- const authority=await staffMutationGuard(db,actorId,'payment.receipt.verify',FinanceAccessError,'super_admin');
+ const authority=await staffMutationGuard(db,actorId,'job.cash',FinanceAccessError);
  const rows=(await db.prepare(`SELECT c.id,c.shipping_job_id AS jobId,c.rider_user_id AS riderId,
    c.amount_paisa AS amountPaisa,c.created_at AS createdAt,o.id AS orderId,o.order_number AS orderNumber
    FROM parcel_cash_records c JOIN shipping_parcels p ON p.shipping_job_id=c.shipping_job_id
@@ -24,7 +24,7 @@ export async function readRiderCashToCount(db:D1Database,actorId:string){
 }
 
 export async function readCourierCashDue(db: D1Database, actorId: string) {
-  await staffMutationGuard(db, actorId, 'payment.receipt.verify', FinanceAccessError, 'super_admin');
+  await staffMutationGuard(db, actorId, 'job.cash', FinanceAccessError);
   const { results } = await db.prepare(`SELECT j.id AS jobId, o.id AS orderId,
     o.order_number AS orderNumber, p.courier_name AS courierName,
     b.remaining_paisa AS amountPaisa, j.updated_at AS updatedAt
@@ -143,6 +143,7 @@ async function readOutstandingCourierParcels(db: D1Database, actorId: string) {
 export async function readCourierCashWorkspace(db: D1Database, actorId: string) {
   const cashView = ['payment.receipt.verify', 'cod.view'] as const;
   const authority = await staffReadGuard(db, actorId, cashView, FinanceAccessError);
+  const canRecord=authority.role==='super_admin'||!!authority.permissions?.includes('job.cash');
   const nowStatement = db.prepare(`SELECT ${checkoutCommitClock(db)} AS now`);
   const totalsStatement = db.prepare(`
     WITH courier_parcels AS (
@@ -182,11 +183,11 @@ export async function readCourierCashWorkspace(db: D1Database, actorId: string) 
     totalsStatement.first<CourierCashTotals>(),
     readOutstandingCourierParcels(db, actorId),
     differencesStatement.all<CourierCashDifference>(),
-    authority.role === 'super_admin' ? readManualWorkspaceReceipts(db, actorId, true) : [],
-    authority.role === 'super_admin' ? db.prepare(
+    canRecord ? readManualWorkspaceReceipts(db, actorId, authority.role==='super_admin') : [],
+    canRecord ? db.prepare(
       'SELECT receipt_id AS id FROM company_receipt_conflicts WHERE user_id=?',
     ).bind(actorId).all<{ id: string }>() : null,
-    authority.role === 'super_admin' ? db.prepare(`
+    canRecord ? db.prepare(`
       WITH courier AS (
         SELECT j.id, j.order_id AS orderId, o.order_number AS orderNumber
         ${deliveredCourierParcels}
@@ -217,8 +218,8 @@ export async function readCourierCashWorkspace(db: D1Database, actorId: string) 
     ORDER BY c.created_at,c.id`).bind(...parcelIds).all<{
       id: string; jobId: string; evidenceReference: string; remainingPaisa: number;
     }>()).results : [];
-  await staffReadGuard(db, actorId, cashView, FinanceAccessError,
-    authority.role === 'super_admin' ? 'super_admin' : undefined);
+  if(canRecord)await staffMutationGuard(db,actorId,'job.cash',FinanceAccessError);
+  else await staffReadGuard(db,actorId,cashView,FinanceAccessError);
   const blockedReceipts = new Set(receiptConflicts?.results.map(receipt => receipt.id));
   const receipts = allReceipts
     .filter(r => r.kind === 'bank_credit' && r.currency === 'NPR' && r.status === 'verified'

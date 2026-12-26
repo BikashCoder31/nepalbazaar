@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -152,7 +153,7 @@ export function PrivacyActions({
           </Button>
           {exportError ? <p role="alert" className="mt-2 text-sm text-destructive">{exportError}</p> : null}
           {exportDone ? <output aria-live="polite" className="mt-2 block text-sm">File prepared. Check your downloads. The request is still open.</output> : null}
-          {exportRetry && !exportPending?<div className="mt-3 space-y-2 text-sm"><p>You may already have this file. Check your downloads before trying again.</p><Button size="workspace" type="button" variant="workspace-outline" disabled={exportPending} onClick={()=>{if(!window.confirm('You may already have this private file. Start a new download attempt?'))return;clearSessionAttempt(exportKey);setExportRetry(false);setExportError('');}}>Start a new download attempt</Button></div>:null}
+          {exportRetry && !exportPending?<div className="mt-3 space-y-2 text-sm"><p>You may already have this file. Check your downloads before trying again.</p><Button size="workspace" type="button" variant="workspace-outline" disabled={exportPending} onClick={async ()=>{if(!(await askBeforeChange('You may already have this private file. Start a new download attempt?')))return;clearSessionAttempt(exportKey);setExportRetry(false);setExportError('');}}>Start a new download attempt</Button></div>:null}
         </div>
       ) : null}
       {status === 'approved' && assignedToCurrentStaff && requestType === 'deletion' && canDecide ? (
@@ -160,7 +161,7 @@ export function PrivacyActions({
           <p className="text-sm text-muted-foreground">Check which records you must keep. You can only delete saved profile answers that are free of legal holds. Seller, delivery, order and case records stay in place.</p>
           <Button size="workspace" type="button" variant="workspace-destructive" disabled={pending} onClick={() => setEraseConfirm(true)}>Delete profile answers</Button>
           {eraseDone ? <output aria-live="polite" className="mt-2 block text-sm">The deletion step is done. Other records are unchanged. The request is still open.</output> : null}
-          {eraseRetry && !pending?<div className="mt-3 space-y-2 text-sm"><p>The answers may already be gone. Check the history before trying again.</p><Button size="workspace" type="button" variant="workspace-outline" disabled={pending} onClick={()=>{if(!window.confirm('This may repeat a deletion. Have you checked the request history?'))return;clearSessionAttempt(eraseKey);setEraseRetry(false);setError('');}}>Start a new deletion attempt</Button></div>:null}
+          {eraseRetry && !pending?<div className="mt-3 space-y-2 text-sm"><p>The answers may already be gone. Check the history before trying again.</p><Button size="workspace" type="button" variant="workspace-outline" disabled={pending} onClick={async ()=>{if(!(await askBeforeChange('This may repeat a deletion. Have you checked the request history?')))return;clearSessionAttempt(eraseKey);setEraseRetry(false);setError('');}}>Start a new deletion attempt</Button></div>:null}
         </div>
       ) : null}
       <form
@@ -263,7 +264,7 @@ export function PrivacyActions({
       {done ? (
         <output aria-live="polite" className="block mt-3 text-sm">Decision saved.</output>
       ) : null}
-      {decisionRetry && !pending && !Object.keys(fieldErrors).length?<div className="mt-3 space-y-2 text-sm"><p>Your earlier decision may be saved. Check the history before trying again.</p><Button size="workspace" type="button" variant="workspace-outline" disabled={pending} onClick={()=>{if(!window.confirm('This may save your decision twice. Have you checked the request history?'))return;clearSessionAttempt(decisionKey);setDecisionRetry(false);setError('');if(catalog.status==='stale')catalog.refresh();}}>Start a new decision attempt</Button></div>:null}
+      {decisionRetry && !pending && !Object.keys(fieldErrors).length?<div className="mt-3 space-y-2 text-sm"><p>Your earlier decision may be saved. Check the history before trying again.</p><Button size="workspace" type="button" variant="workspace-outline" disabled={pending} onClick={async ()=>{if(!(await askBeforeChange('This may save your decision twice. Have you checked the request history?')))return;clearSessionAttempt(decisionKey);setDecisionRetry(false);setError('');if(catalog.status==='stale')catalog.refresh();}}>Start a new decision attempt</Button></div>:null}
       <ConfirmOperation workspace
         open={confirm}
         onOpenChange={setConfirm}

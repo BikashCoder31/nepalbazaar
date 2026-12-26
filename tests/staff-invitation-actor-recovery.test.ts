@@ -108,10 +108,12 @@ void test('actual staff invitation and permission routes reject another eligible
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='staff.invitation.created' AND request_id='lost-native-ack'").get()!.n,1);
    }finally{state.db=f.db;}
   });
+  f.sqlite.exec("CREATE TABLE IF NOT EXISTS user_credentials(user_id TEXT PRIMARY KEY,password_hash TEXT,password_salt TEXT); INSERT INTO user_credentials(user_id,password_hash,password_salt) VALUES('reviewer','test-hash','test-salt');");
+  const passwordProof={hash:'test-hash',salt:'test-salt'};
   await t.test('wrong intended actor cannot accept a different verified identity invitation during authorization',async()=>{
    f.sqlite.exec("DELETE FROM user_roles WHERE user_id='foreign' AND role='super_admin'");
    const {createStaffInvitation}=await import('../lib/db/repositories/staff');
-   const invitation=await createStaffInvitation(f.db,{email:'foreign@local.hastabazaar.test',role:'super_admin',invitedBy:'reviewer',now:f.now});
+   const invitation=await createStaffInvitation(f.db,{email:'foreign@local.hastabazaar.test',role:'super_admin',passwordProof,invitedBy:'reviewer',now:f.now});
    const response=await collection.POST(request('/api/admin/staff-invitations','reviewer'));
    assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM user_roles WHERE user_id='foreign' AND role='super_admin'").get()!.n,0,'reject-only intent must precede invitation acceptance');
    assert.equal(f.sqlite.prepare('SELECT status FROM staff_invitations WHERE id=?').get(invitation.id)!.status,'pending');
@@ -119,7 +121,7 @@ void test('actual staff invitation and permission routes reject another eligible
   });
   await t.test('wrong intended actor cannot create a user for a new invited identity',async()=>{
    const {createStaffInvitation}=await import('../lib/db/repositories/staff');
-   const invitation=await createStaffInvitation(f.db,{email:'new-identity@local.hastabazaar.test',role:'super_admin',invitedBy:'reviewer',now:f.now});
+   const invitation=await createStaffInvitation(f.db,{email:'new-identity@local.hastabazaar.test',role:'super_admin',passwordProof,invitedBy:'reviewer',now:f.now});
    const before=f.sqlite.prepare('SELECT COUNT(*) n FROM users').get()!.n;state.subject='new-external-identity';state.email='new-identity@local.hastabazaar.test';
    const response=await collection.POST(request('/api/admin/staff-invitations','reviewer'));
    assert.equal(response.status,403,await response.text());assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM users').get()!.n,before);

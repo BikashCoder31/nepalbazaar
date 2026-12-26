@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import Link from 'next/link';
 
@@ -48,8 +49,8 @@ export function ShippingConsole({
     })), 0);
     return () => window.clearTimeout(timeout);
   }, [actionFormId, jobs]);
-  function resetAttempt(key: string, kind: 'request' | 'action') {
-    if (!window.confirm(`A previous shipping ${kind} may already have succeeded. Check its answer history first. Starting a new attempt can create a duplicate ${kind} record. Start a new attempt anyway?`)) return;
+  async function resetAttempt(key: string, kind: 'request' | 'action') {
+    if (!(await askBeforeChange(`A previous shipping ${kind} may already have succeeded. Check its answer history first. Starting a new attempt can create a duplicate ${kind} record. Start a new attempt anyway?`))) return;
     try { sessionStorage.removeItem(key); }
     catch { setError('Browser session storage is unavailable. Please enable it before submitting.'); return; }
     setPendingAttempts((current) => ({ ...current, [key]: false }));
