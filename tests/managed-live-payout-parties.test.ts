@@ -7,14 +7,20 @@ import {readLiveManagedFinance,recoverLiveManagedFinanceAction,runLiveManagedFin
 import * as transfers from '../lib/payments/payout-transfers';
 
 const update=readFileSync('drizzle/0181_single_super_admin_reviews.sql','utf8');
-const partyChecks=update.slice(update.indexOf('DROP TRIGGER managed_live_allocation_original_parties;'),update.indexOf('DROP TRIGGER refund_execution_packet_required;'));
+const partyChecks=update.slice(update.indexOf('DROP TRIGGER registered_actual_execution_packet;'),update.indexOf('DROP TRIGGER refund_execution_packet_required;'));
 const payoutPolicyMigration=readFileSync(new URL('../drizzle/0174_single_super_admin_conflict_decisions.sql',import.meta.url),'utf8')+partyChecks;
 
-void test('the actual managed seller who is Super Admin can approve their own exact payout', async () => {
+for(const staff of [false,true])void test(staff
+ ? 'the assigned Pay sellers Admin prepares, approves and records payment for an unrelated maker'
+ : 'the actual managed seller who is Super Admin can approve their own exact payout', async () => {
  const f=await deliveredLiveFinancialFixture();try{
  f.sqlite.exec(payoutPolicyMigration);
- const actorId=f.ownerId;
- f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(actorId);
+ const actorId=staff?'maker-pay-admin':f.ownerId;
+ if(staff){
+  f.sqlite.prepare("INSERT INTO users(id,email,display_name,status,created_at,updated_at) VALUES(?,'maker-pay-admin@local.hastabazaar.test','Fictional Admin','active',1,1)").run(actorId);
+  f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'admin',1)").run(actorId);
+  f.sqlite.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES(?,?,1,'reviewer',1)").run(actorId,JSON.stringify(['job.payouts']));
+ }else f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(actorId);
  const {preview}=await readLiveManagedFinance(f.db,actorId,f.sellerId,Date.now());
  const ctx=(id:string,revision:string|null=null)=>({...f.ctx(id,revision),actorId});
  const requestId='own-live-native';

@@ -3,7 +3,7 @@ import {refundPacketFixture} from './refund-funding-fixture';
 import {sellerBankState,submitSellerBankDetails,reviewSellerBankDetails} from '../../lib/sellers/bank-details';
 import {prepareSellerPayout} from '../../lib/db/repositories/payouts';
 /** Fresh memory-only actual-money facts; all people/banks are fictional. */
-export async function payoutTransferFixture(){const f=await refundPacketFixture();try{
+export async function payoutTransferFixture(options:{prepareAsStaff?:boolean}={}){const f=await refundPacketFixture();try{
  assert.ok(f.sqlite.prepare('PRAGMA database_list').all().every(row=>row.file===''));
  f.sqlite.exec(`INSERT INTO users(id,email,display_name,status,created_at,updated_at) VALUES('payout-owner','payout-owner@local.hastabazaar.test','Fictional registered owner','active',1,1);
  INSERT INTO user_roles(user_id,role,assigned_at) VALUES('payout-owner','seller',1);
@@ -14,6 +14,11 @@ export async function payoutTransferFixture(){const f=await refundPacketFixture(
  const state=await sellerBankState(f.db,'payout-seller');
  await submitSellerBankDetails(f.db,{sellerId:'payout-seller',actorId:'payout-owner',revision:state.revision,now:Date.now(),details:{payoutBeneficiary:'Fictional Registered Owner',bankName:'Fictional Bank',bankBranch:'Fictional branch',bankAccountNumber:'TEST-PAYOUT-001'},document:{id:'payout-bank-proof',kind:'bank_verification',objectKey:'private/seller-documents/payout-seller/payout-bank-proof',originalName:'bank.png',mimeType:'image/png',sizeBytes:20}});
  const pending=await sellerBankState(f.db,'payout-seller');await reviewSellerBankDetails(f.db,{sellerId:'payout-seller',actorId:'reviewer',revision:pending.revision,reference:'FICTIONAL-INDEPENDENT-BANK-OWNERSHIP',reason:'Reviewed the original fictional identity and actual beneficiary ownership.',ownershipBasis:'same_person',identityEvidenceConfirmed:true,releaseBankHold:true,commandId:'payout-bank-verification',now:Date.now()});
- const payout=await prepareSellerPayout(f.db,{sellerId:'payout-seller',actorId:'reviewer',actorRole:'super_admin',note:'Prepare all original eligible registered earnings for manual payout.',requestId:'native-payout-prepared',now:Date.now()});
+ if(options.prepareAsStaff){
+  f.sqlite.exec("INSERT INTO users(id,email,display_name,status,created_at,updated_at) VALUES('pay-staff','pay@local.hastabazaar.test','Fictional Admin','active',1,1)");
+  f.sqlite.exec("INSERT INTO user_roles(user_id,role,assigned_at) VALUES('pay-staff','admin',1)");
+  f.sqlite.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES('pay-staff',?,1,'reviewer',1)").run(JSON.stringify(['job.payouts']));
+ }
+ const payout=await prepareSellerPayout(f.db,{sellerId:'payout-seller',actorId:options.prepareAsStaff?'pay-staff':'reviewer',actorRole:options.prepareAsStaff?'admin':'super_admin',note:'Prepare all original eligible registered earnings for manual payout.',requestId:'native-payout-prepared',now:Date.now()});
  return {...f,payoutId:payout.id,sellerId:'payout-seller'};
  }catch(error){f.dispose();throw error;}}
