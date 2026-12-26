@@ -3,6 +3,7 @@ import type {Permission} from '../marketplace/permissions';
 import {livePayoutPartySql,liveSnapshotPartySql} from '../managed-commerce/live-financial-party-sql';
 import {responseScopeContains} from '../orders/response-sql';
 import {operationalNotificationRequestId} from './event-catalog';
+import { managedNoticeReadiness } from './managed-notice-readiness';
 import {fundingStatementBankReversalFreshSql} from '../payments/funding-bank-reversal-freshness';
 import {liveInvoicePartySql} from '../managed-commerce/live-financial-party-sql';
 import {currentRefundBankSubmissionSql,currentRefundDelaySql} from '../payments/refund-current-progress';
@@ -120,7 +121,7 @@ export async function isCurrentFinancialNotice(db:D1Database,notice:CurrentOpera
  const state=await db.prepare('SELECT current_event_id eventId,current_status status FROM operational_notice_states WHERE family=? AND source_id=?').bind(kind,notice.relatedId).first<{eventId:string;status:string}>();if(!state)return false;
  if(kind==='seller.live_clearance'){
   const source=await db.prepare('SELECT seller_id sellerId FROM managed_live_clearances WHERE id=?').bind(notice.relatedId).first<{sellerId:string}>();if(!source)return false;
-  const current=await(await import('../managed-commerce/live-readiness')).readManagedLiveEligibility(db,source.sellerId,now);
+  const current=await(await managedNoticeReadiness()).readManagedLiveEligibility(db,source.sellerId,now);
   if(state.status==='recorded'&&(current.clearance?.id!==notice.relatedId||!current.readyForActivation))return false;
   if(state.status==='revoked'&&current.clearance&&current.clearance.id!==notice.relatedId&&current.readyForActivation)return false;
  }
