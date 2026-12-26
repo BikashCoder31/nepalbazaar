@@ -368,7 +368,7 @@ export async function submitDocumentReplacement(db: D1Database, input: {
     db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,reason,next_json,created_at)
       VALUES(?,?,'seller.document.replacement_submitted','seller_document_change_request',?,'Permitted replacement submitted for fresh verification',?,?)`)
       .bind(crypto.randomUUID(), input.actorId, input.requestId, JSON.stringify({ sellerId: input.sellerId, documentId: document.id }), input.now),
-    ...await operationalBusinessNotificationStatements(db,{kind:'seller.document.change',sourceId:input.requestId,eventId,actorId:input.actorId,now:input.now,status:'replacement_submitted'}),
+    ...await operationalBusinessNotificationStatements(db,{kind:'seller.document.change',sourceId:input.requestId,eventId,actorId:input.actorId,now:input.now,status:'replacement_submitted',replacementName:payoutFixDocumentNames[document.kind].en}),
     db.prepare('DELETE FROM operation_transaction_guards WHERE id=?').bind(guard),
   ], document.id);
 }
@@ -393,7 +393,7 @@ export async function submitUnverifiedDocumentCorrection(db:D1Database,input:{se
     db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,reason,next_json,created_at)
       VALUES(?,?,'seller.document.correction_submitted','seller_document',?,'Owner supplied a correction to unverified evidence',?,?)`)
       .bind(eventId,input.actorId,document.id,JSON.stringify({sellerId:input.sellerId,previousDocumentId:input.documentId}),input.now),
-    ...await operationalBusinessNotificationStatements(db,{kind:'seller.document.review',sourceId:document.id,eventId,actorId:input.actorId,now:input.now,status:'replacement_submitted'}),
+    ...await operationalBusinessNotificationStatements(db,{kind:'seller.document.review',sourceId:document.id,eventId,actorId:input.actorId,now:input.now,status:'replacement_submitted',replacementName:payoutFixDocumentNames[document.kind].en}),
     db.prepare('DELETE FROM operation_transaction_guards WHERE id=?').bind(guard),
   ],document.id);
   await routeNewReviewTask(db,{sourceType:'seller_document',sourceId:document.id},input.now);

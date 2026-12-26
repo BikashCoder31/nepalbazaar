@@ -13,7 +13,7 @@ export async function managedLiveAuthority(db:D1Database,actorId:string,sellerId
  const authority=await staffMutationGuard(db,actorId,'seller.application.review',ManagedLiveAuthorityError,'super_admin');
  const predicate=managedLivePartyPredicate();
  const values=[sellerId,actorId,sellerId,actorId,sellerId,actorId,sellerId,actorId];
- if(!await db.prepare('SELECT 1 WHERE '+predicate).bind(...values).first())throw new ManagedLiveError('An eligible Super Admin without a current or retained personal seller interest must review this live commercial action.',403);
+ if(!await db.prepare('SELECT 1 WHERE '+predicate).bind(...values).first())throw new ManagedLiveError('A Super Admin needs to check the shop and the saved owner details.',403);
  return [...authority.statements,...paymentGuard(db,predicate,values)];
 }
 export async function managedLiveCommand(db:D1Database,ctx:CommandContext,action:string,sellerId:string,payload:unknown){

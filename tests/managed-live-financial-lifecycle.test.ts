@@ -45,12 +45,14 @@ void test('actual live original checkout, company fulfillment, customer payment 
  assert.ok(credit.id);assert.deepEqual(f.sqlite.prepare('SELECT * FROM managed_invoice_groups WHERE id=?').get(invoice.id),originalInvoice);
  assert.equal(f.sqlite.prepare('SELECT status FROM refunds WHERE id=?').get(refunded.refundId)!.status,'paid');
  assert.equal(f.sqlite.prepare("SELECT SUM(amount_paisa) n FROM managed_settlement_entries WHERE entitlement_id=? AND type='refund_adjustment'").get(f.entitlementId)!.n,-69000);
- f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(f.buyerId);
+ f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'admin',1)").run(f.buyerId);
+ f.sqlite.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES(?,'[\"job.payouts\"]',1,'reviewer',1)").run(f.buyerId);
  f.sqlite.prepare('UPDATE orders SET customer_id=? WHERE id=?').run(f.ownerId,f.orderId);
  await assert.rejects(()=>openSellerRecovery(f.db,{...f.ctx('original-buyer-cannot-open-recovery'),actorId:f.buyerId},{kind:'refund',id:refunded.refundId,reason:'The retained original customer must remain independent before the first owned case opens.'}),e=>e instanceof Error&&'status' in e&&e.status===403);
  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM seller_recovery_cases').get()!.n,0);
  f.sqlite.prepare('UPDATE orders SET customer_id=? WHERE id=?').run(f.buyerId,f.orderId);
- const recovery=await openSellerRecovery(f.db,f.ctx('actual-live-refund-owned-case'),{kind:'refund',id:refunded.refundId,reason:'Own the original actual post-payment maker exposure without inventing a new charge or conditioning the customer refund.'});assert.ok(recovery.id);
+ f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(f.buyerId);
+ const recovery=await openSellerRecovery(f.db,{...f.ctx('actual-live-refund-owned-case'),actorId:f.buyerId},{kind:'refund',id:refunded.refundId,reason:'Own the original actual post-payment maker exposure without inventing a new charge or conditioning the customer refund.'});assert.ok(recovery.id);
  const refundSummary=(await getSellerEarnings(f.db,f.sellerId)).managed!.summary;assert.equal(refundSummary.paidPaisa,69000);assert.equal(refundSummary.payablePaisa,0);assert.equal(refundSummary.refundOffsetPaisa,-refundSummary.balancePaisa);assert.equal(refundSummary.calculatedPaisa,69000);
  assert.equal((await getLiveManagedPayoutPreview(f.db,f.sellerId,Date.now())).amountPaisa,0);
  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM company_outgoing_bank_identities').get()!.n,2);

@@ -1,5 +1,5 @@
 import {getFormAnswerById,type StoredFormAnswer} from '../db/repositories/form-answers';
-import {defaultAdminPermissions,validateAdminPermissions,type Permission} from '../marketplace/permissions';
+import {can,defaultAdminPermissions,validateAdminPermissions,type Permission} from '../marketplace/permissions';
 import {commandReceipt} from '../workflows/contracts';
 import {digestFormRequest} from './client-submission';
 import type {FormAnswerViewer} from './access';
@@ -27,10 +27,12 @@ export async function careOperationalAnswerGrant(db:D1Database,viewer:FormAnswer
  const staff=await db.prepare(`SELECT u.id,u.status,r.role,p.user_id AS profileId,p.permissions_json AS profile
   FROM users u JOIN user_roles r ON r.user_id=u.id LEFT JOIN staff_permission_profiles p ON p.user_id=u.id
   WHERE u.id=? AND r.role=?`).bind(viewer.id,viewer.role).first<{id:string;status:string;role:string;profileId:string|null;profile:string|null}>();
- if(!staff||staff.id!==viewer.id||staff.status!=='active'||staff.role!==viewer.role||physical&&parent.action==='waive_return'&&staff.role!=='super_admin')return false;
+ if(!staff||staff.id!==viewer.id||staff.status!=='active'||staff.role!==viewer.role)return false;
  if(staff.role!=='super_admin'){
   let permissions:Permission[];try{permissions=staff.profileId===null?[...defaultAdminPermissions]:validateAdminPermissions(JSON.parse(staff.profile??'null'));}catch{return false;}
-  if(!(returned?['refund.approve.standard','order.manage','support.manage']:['support.manage']).some(permission=>permissions.includes(permission as Permission)))return false;
+  const actor={role:'admin' as const,permissions};
+  if(physical && parent.action==='waive_return' && !can(actor,'job.returns'))return false;
+  if(!can(actor,'case.manage') && !(returned&&(can(actor,'refund.approve.standard')||can(actor,'order.manage'))))return false;
  }
  const stored=await getFormAnswerById(db,answer.id);
  if(!stored||stored.formId!==answer.formId||stored.subjectType!==answer.subjectType||stored.subjectId!==answer.subjectId||stored.actorId!==answer.actorId||stored.requestId!==answer.requestId)return false;

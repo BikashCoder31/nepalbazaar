@@ -527,7 +527,7 @@ import { caseBusinessNotificationStatements } from '../lib/operations/business-n
 function caseFixture() {
   const f = fixture();
   f.sqlite.exec(
-    "CREATE TABLE orders(id TEXT PRIMARY KEY,customer_id TEXT,customer_email TEXT,order_number TEXT);CREATE TABLE order_items(id TEXT PRIMARY KEY,order_id TEXT,seller_id TEXT,fulfillment_status TEXT,fulfillment_request_id TEXT);CREATE TABLE complaints(id TEXT PRIMARY KEY,order_id TEXT,seller_id TEXT,assigned_to TEXT,escalated_to TEXT,status TEXT,operation_request_id TEXT);CREATE TABLE return_requests(id TEXT PRIMARY KEY,order_item_id TEXT,reviewed_by TEXT,status TEXT,operation_request_id TEXT);CREATE TABLE refunds(return_request_id TEXT,status TEXT,approved_by TEXT);INSERT INTO orders VALUES ('order-1',NULL,'guest@example.test','HB-123');INSERT INTO order_items VALUES ('item-1','order-1','seller-1','ready_for_pickup','ready-1');INSERT INTO complaints VALUES ('case-1','order-1','seller-1',NULL,NULL,'open','case-created');INSERT INTO return_requests VALUES ('return-1','item-1','admin','pending_high_value_approval','return-approved');INSERT INTO refunds VALUES ('return-1','pending_high_value_approval','admin')",
+    "CREATE TABLE orders(id TEXT PRIMARY KEY,customer_id TEXT,customer_email TEXT,order_number TEXT);CREATE TABLE order_items(id TEXT PRIMARY KEY,order_id TEXT,seller_id TEXT,fulfillment_status TEXT,fulfillment_request_id TEXT);CREATE TABLE complaints(id TEXT PRIMARY KEY,order_id TEXT,order_item_id TEXT,seller_id TEXT,assigned_to TEXT,escalated_to TEXT,status TEXT,operation_request_id TEXT);CREATE TABLE return_requests(id TEXT PRIMARY KEY,order_item_id TEXT,reviewed_by TEXT,status TEXT,operation_request_id TEXT);CREATE TABLE refunds(return_request_id TEXT,status TEXT,approved_by TEXT);INSERT INTO orders VALUES ('order-1',NULL,'guest@example.test','HB-123');INSERT INTO order_items VALUES ('item-1','order-1','seller-1','ready_for_pickup','ready-1');INSERT INTO complaints VALUES ('case-1','order-1','item-1','seller-1',NULL,NULL,'open','case-created');INSERT INTO return_requests VALUES ('return-1','item-1','admin','pending_high_value_approval','return-approved');INSERT INTO refunds VALUES ('return-1','pending_high_value_approval','admin')",
   );
   f.sqlite.exec("ALTER TABLE order_items ADD COLUMN commission_rule_version TEXT");
   return f;
@@ -620,17 +620,18 @@ void test('case events are idempotent, guest email only, assigned staff scoped, 
   }
 });
 
-void test('resolved assigned cases still send one current actor-self Super Admin oversight outcome', async () => {
+void test('resolved cases update the customer and seller once without asking staff to repeat finished work', async () => {
   const { sqlite, db } = caseFixture();
   try {
     sqlite.exec("UPDATE complaints SET status='resolved',assigned_to='admin',operation_request_id='case-resolved' WHERE id='case-1'");
     const event = { sourceType: 'complaint' as const, sourceId: 'case-1', eventId: 'case-resolved', actorId: 'sa', action: 'resolved', now: 100 };
     await db.batch(await caseBusinessNotificationStatements(db, event));
     await db.batch(await caseBusinessNotificationStatements(db, event));
-    assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM notification_messages WHERE recipient_user_id='sa'").get()?.n, 2);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM notification_messages WHERE audience_role='staff'").get()?.n, 0);
     const sent: string[] = [];
-    assert.equal((await deliverBusinessEmails(db, { send: async message => { sent.push(message.to); } }, 'https://example.test', { now: 200 })).accepted, 3);
-    assert.ok(sent.includes('sa@example.test'));
+    assert.equal((await deliverBusinessEmails(db, { send: async message => { sent.push(message.to); } }, 'https://example.test', { now: 200 })).accepted, 2);
+    assert.ok(sent.includes('guest@example.test'));
+    assert.ok(!sent.includes('sa@example.test'));
     assert.ok(!sent.includes('admin@example.test'), 'completed cases do not ask ordinary assignees to review again');
   } finally { sqlite.close(); }
 });

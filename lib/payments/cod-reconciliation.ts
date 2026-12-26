@@ -15,7 +15,7 @@ export async function reconcileCodReceipt(db:D1Database,context:CommandContext,i
  const authority=await staffMutationGuard(db,context.actorId,'job.cash',CodAuthorityError),cmd=await paymentCommand(db,context,'cod.reconciled',text(input.jobId,1,160),input,authority.statements);if(cmd.receipt.replayed)return cmd.receipt.result as {id:string;jobId:string};
  const evidence=text(input.evidenceReference,8,120),reason=text(input.reason,10,1000);if(!Number.isSafeInteger(input.amountPaisa)||input.amountPaisa<0||!Array.isArray(input.deductions)||input.deductions.length>20||new Set(input.deductions.map(d=>d.courierCostId)).size!==input.deductions.length)throw new ManualPaymentError('Use exact cash and distinct evidenced cost allocations.',400);
  let deductions=0;for(const d of input.deductions){text(d.courierCostId,1,160);text(d.termsEvidence,8,500);if(!Number.isSafeInteger(d.amountPaisa)||d.amountPaisa<=0)throw new ManualPaymentError('Each deduction must be a positive exact amount.',400);deductions+=d.amountPaisa;}if(!Number.isSafeInteger(deductions+input.amountPaisa)||deductions+input.amountPaisa<=0)throw new ManualPaymentError('Record actual cash or an independently authorized documented deduction.',400);
- const parcel=await db.prepare("SELECT j.order_id AS orderId,p.version,p.method,p.rider_user_id AS riderId,o.customer_id AS customerId,s.user_id AS sellerOwner,o.payment_mode AS paymentMode,p.collected_paisa AS collected,p.remitted_paisa AS reported FROM shipping_parcels p JOIN shipping_jobs j ON j.id=p.shipping_job_id JOIN orders o ON o.id=j.order_id JOIN seller_profiles s ON s.id=j.seller_id WHERE p.shipping_job_id=?").bind(input.jobId).first<{orderId:string;version:number;method:string|null;riderId:string|null;customerId:string;sellerOwner:string;paymentMode:string;collected:number;reported:number}>();
+ const parcel=await db.prepare("SELECT j.order_id AS orderId,j.seller_id AS sellerId,p.version,p.method,p.rider_user_id AS riderId,o.customer_id AS customerId,s.user_id AS sellerOwner,o.payment_mode AS paymentMode,p.collected_paisa AS collected,p.remitted_paisa AS reported FROM shipping_parcels p JOIN shipping_jobs j ON j.id=p.shipping_job_id JOIN orders o ON o.id=j.order_id JOIN seller_profiles s ON s.id=j.seller_id WHERE p.shipping_job_id=?").bind(input.jobId).first<{orderId:string;sellerId:string;version:number;method:string|null;riderId:string|null;customerId:string|null;sellerOwner:string;paymentMode:string;collected:number;reported:number}>();
  if (!parcel || parcel.paymentMode !== 'cod' || context.expectedRevision !== String(parcel.version))
   throw new ManualPaymentError('Refresh the original COD parcel and its collection history.');
  if (authority.role!=='super_admin' && (parcel.customerId === context.actorId || parcel.sellerOwner === context.actorId))
@@ -37,8 +37,10 @@ export async function reconcileCodReceipt(db:D1Database,context:CommandContext,i
   ...paymentGuard(db, `EXISTS(SELECT 1 FROM shipping_parcels p JOIN shipping_jobs j ON j.id=p.shipping_job_id
     JOIN orders o ON o.id=j.order_id JOIN seller_profiles s ON s.id=j.seller_id
     WHERE p.shipping_job_id=? AND p.version=? AND COALESCE(HEX(p.rider_user_id),'')=COALESCE(HEX(?),'')
+      AND j.order_id=? AND j.seller_id=? AND HEX(s.user_id)=HEX(?)
+      AND COALESCE(HEX(o.customer_id),'')=COALESCE(HEX(?),'')
       AND (?=1 OR ((o.customer_id IS NULL OR o.customer_id<>?) AND s.user_id<>?)) AND o.payment_mode='cod')`,
-   [input.jobId, parcel.version, parcel.riderId, Number(authority.role==='super_admin'), context.actorId, context.actorId]),
+   [input.jobId, parcel.version, parcel.riderId, parcel.orderId, parcel.sellerId, parcel.sellerOwner, parcel.customerId, Number(authority.role==='super_admin'), context.actorId, context.actorId]),
   db.prepare('UPDATE shipping_parcels SET version=version+1,operation_request_id=? WHERE shipping_job_id=? AND version=?')
    .bind(context.requestId, input.jobId, parcel.version),
   ...paymentGuard(db, 'changes()=1'),

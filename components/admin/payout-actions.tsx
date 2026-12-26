@@ -106,7 +106,7 @@ export function PreparePayoutButton({
           <DialogDescription>
             The displayed eligible balance is {amount}. The server rechecks the
             available balance when saving. Preparation reserves entries; it does
-            not send money. {directApproval ? 'Your payout is approved when saved. Payment recording remains a separate action.' : 'Super Admin approval is required.'}
+            not send money. {directApproval ? 'Your payout is approved when saved. Payment recording remains a separate action.' : 'Someone with the Pay sellers job or a Super Admin must approve it.'}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -269,7 +269,7 @@ export function PayoutWorkflowActions({
       <p className="rounded-xl bg-muted/60 p-4 text-sm leading-6 text-muted-foreground">
         {status === 'paid' || status === 'rejected' || status === 'reversed'
             ? 'This payout has no further actions at this stage. Its history remains available below.'
-            : 'Bank instructions and actual outcomes are handled in Payout transfers by an eligible Super Admin.'}
+            : 'Open Payout transfers to check the bank details and record the result. This needs the Pay sellers job or a Super Admin.'}
       </p>
       <Link href={`/admin/staff-form-history?kind=${canApprove || canProcess ? 'payout-action' : 'payout-preparation'}&id=${encodeURIComponent(payoutId)}`} className="block text-sm underline">View payout form history</Link>
       </div>

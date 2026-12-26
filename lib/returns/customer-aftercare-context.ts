@@ -2,6 +2,7 @@ import { guestReceiptMatchSql } from '../orders/receipt-access';
 import { currentProductMediaOrder, currentProductMediaSql } from '@/lib/products/publication-media';
 import { getCustomerComplaintDetail } from '@/lib/db/repositories/complaints';
 import { getCustomerReturnDetail } from '@/lib/db/repositories/returns';
+import { exchangePreview, exchangeTextFunction, type ExchangePreview } from './exchanges';
 import { itemDeliverySql } from './item-delivery';
 import { parseReturnPolicySnapshot } from './validation';
 
@@ -28,7 +29,7 @@ export interface CustomerRequestPhoto {
 export interface CustomerAftercareContext {
   paymentMode: string;
   policy: { generalDays: number; sealedDays: number; changeOfMindEnabled: boolean } | null;
-  items: readonly { id: string; deliveredAt: number | null; photoId: string | null }[];
+  items: readonly { id: string; deliveredAt: number | null; photoId: string | null; exchange?: ExchangePreview | null }[];
   events: readonly CustomerRequestEvent[];
   photos: readonly CustomerRequestPhoto[];
 }
@@ -48,12 +49,14 @@ export async function readCustomerAftercareContext(db: D1Database, scope: {
 
   const [items, events, photos] = await Promise.all([
     db.prepare(`SELECT order_items.id, ${itemDeliverySql()} AS deliveredAt,
+      EXISTS(SELECT 1 FROM order_item_offer_snapshots snap WHERE snap.order_item_id=order_items.id
+        AND ${exchangeTextFunction(db)}(snap.snapshot_json,'$.promises.exchangeEligible')='yes') AS exchangeOffered,
       (SELECT product_media.id FROM product_media JOIN products ON products.id = product_media.product_id
         WHERE product_media.product_id = order_items.product_id AND products.status = 'published'
         AND product_media.mime_type LIKE 'image/%' AND ${currentProductMediaSql('product_media')}
         ORDER BY ${currentProductMediaOrder('product_media')}, product_media.id LIMIT 1) AS photoId
       FROM order_items JOIN orders ON orders.id = order_items.order_id WHERE ${orderScope}`)
-      .bind(...binding).all<CustomerAftercareContext['items'][number]>(),
+      .bind(...binding).all<CustomerAftercareContext['items'][number] & {exchangeOffered:number}>(),
     db.prepare(`SELECT e.id AS id, e.return_request_id AS caseId, 'return' AS kind, e.action,
       e.actor_type AS actorType, e.to_status AS toStatus, e.public_message_en AS message, e.created_at AS createdAt
       FROM return_request_events e JOIN return_requests r ON r.id = e.return_request_id
@@ -81,7 +84,14 @@ export async function readCustomerAftercareContext(db: D1Database, scope: {
       // Old or incomplete receipts still support case entry without an invented deadline.
     }
   }
-  return { paymentMode: order.paymentMode, policy, items: items.results, events: events.results, photos: photos.results };
+  const now = Date.now();
+  const result = [];
+  for (const {exchangeOffered, ...item} of items.results) {
+    if (policy?.changeOfMindEnabled && exchangeOffered && item.deliveredAt)
+      item.exchange = await exchangePreview(db,item.id,item.deliveredAt,now);
+    result.push(item);
+  }
+  return { paymentMode: order.paymentMode, policy, items: result, events: events.results, photos: photos.results };
 }
 
 export interface CustomerRequestIndexRow {

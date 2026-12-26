@@ -16,11 +16,11 @@ export const dynamic = 'force-dynamic';
 export default async function ProductAvailabilityPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const actor = await requireStaffPage('/admin/products/' + encodeURIComponent(id) + '/availability', 'product.review');
-  if (actor.role !== 'super_admin') notFound();
+  if (actor.role !== 'super_admin' && !actor.permissions?.includes('job.products')) notFound();
   const db = requireDatabase(env as unknown as { DB?: D1Database });
   const initial = await getProductAvailability(db, actor.id, id, undefined, true);
   if (initial.owner) notFound();
-  const weight = await readAdminPackedWeight(db, actor.id, id);
+  const weight = actor.role === 'super_admin' ? await readAdminPackedWeight(db, actor.id, id) : null;
   let maxGrams: number | null = null;
   if (weight) {
     try {
@@ -34,7 +34,7 @@ export default async function ProductAvailabilityPage({ params }: { params: Prom
     <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-8">
       <AdminPageTitle><h1 className="text-3xl font-semibold">Product availability</h1></AdminPageTitle>
       <ProductScopeBoundary workspace="staff" actorId={actor.id} key={JSON.stringify([actor.id, id])}>
-        {!weight ? (
+        {actor.role !== 'super_admin' ? null : !weight ? (
           <p role="alert" className="rounded-xl border p-4">
             You can change the weight once the product is published and all changes have been reviewed.
             If it is already published and no review is pending, ask the site team to check weight tracking.

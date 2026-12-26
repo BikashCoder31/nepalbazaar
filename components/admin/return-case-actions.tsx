@@ -1,4 +1,5 @@
 'use client';
+import {StaffHelp} from './staff-help';
 import { askBeforeChange } from '@/components/ui/ask-before-change';
 import {ACTOR_INTENT_HEADER} from '@/lib/http/actor-intent';
 
@@ -29,11 +30,15 @@ type Props = {
   deliveryEntitlement?:{kind:string;amountPaisa:number|null};
   pricingEntitlement?: ReturnCaseDetail['pricingEntitlement'];
   canApproveStandard?: boolean;
+  canApproveLarge?: boolean;
+  ownCase?: boolean;
   companyOwned?: boolean;
   variationCheck?: { sellerResponded: boolean };
   handling?: { inspected: number; waived: number; restocked: number; deliveredReference?: string | null; delivered: boolean } | null;
   canManageParcels?: boolean;
   changeOfMind?: boolean;
+  exchangeLabel?: string | null;
+  exchangeNeedsResolution?: boolean;
 };
 
 const variationQuestions = [
@@ -95,7 +100,7 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
   ].includes(props.status);
   const highValue =
     props.status === 'pending_high_value_approval' &&
-    props.role === 'super_admin';
+    !props.ownCase && (props.role === 'super_admin' || props.canApproveLarge);
   const operations = props.canApproveStandard ? availableOperations(
     props.status,
     props.outcome,
@@ -144,6 +149,7 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
   const decisionEffect = action==='request_changes' ? 'The customer will see your question. The return stays open.'
     : action==='reject' ? 'The customer will see your reason. This closes the request without a refund.'
     : outcome==='refund'? 'Saving records your refund decision. A Super Admin may need to approve it. No money is sent here.'
+    : outcome==='replacement' && props.exchangeLabel ? 'Approval sets aside ' + props.quantity + ' × ' + props.exchangeLabel + '. Staff then confirm the delivery date and send the exchange.'
     : outcome==='replacement'? 'The customer will see the decision. Staff still need to reserve and send the replacement.'
     : outcome==='return_to_origin'? 'Staff must record the return and check the item before closing this case.'
     : 'Choose an outcome and check who is responsible.';
@@ -246,10 +252,13 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
     return <div className="space-y-2 text-sm leading-6">
       <h2 className="text-lg font-bold">{closed?'Return closed':'Next step'}</h2>
       <p>{closed ? 'You can still check the messages and saved answers.'
-        : props.status==='pending_high_value_approval' ? 'A Super Admin must review this refund before it can go ahead.'
+        : props.ownCase ? 'Ask a Super Admin to check your own shop, order or return.'
+        : props.status==='pending_high_value_approval' ? 'A Super Admin or a staff member with the Refunds job can check this amount.'
         : !props.canApproveStandard ? 'Ask a staff member with refund approval access to review the request.'
         : props.outcome==='refund' ? 'Check the refund record before making any payment. Staff must also record what happened to each item.'
         : 'Staff who manage orders need to record the next return step.'}</p>
+      {!closed && props.role==='admin' && (props.ownCase||!props.canApproveStandard||props.status==='pending_high_value_approval') ?
+        <StaffHelp key={props.id} actorId={props.actorId} job={{path:'/admin/cases/returns/'+props.id}} />:null}
       {!closed && props.canManageParcels ? <a href="#return-handling" className="inline-flex min-h-11 items-center font-semibold underline">Go to the return steps</a>:null}
     </div>;
   }
@@ -285,7 +294,7 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
           </div>
         </div>
         <div className="grid gap-2">
-          {differentFromListing || normalVariation ? (
+          {differentFromListing || (normalVariation && !props.exchangeNeedsResolution) ? (
             <Button type="button" className="min-h-11 whitespace-normal bg-[#A8232E] text-center text-white hover:bg-[#8e1d28]"
               aria-controls={decisionFormId} disabled={pending || Boolean(failedAttemptKey)}
               onClick={() => openDecision(differentFromListing ? 'refund' : 'close')}>
@@ -321,10 +330,13 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
               className="min-h-11 min-w-0 w-full rounded-lg border bg-background px-3 text-sm"
             >
               <option value="request_changes">Ask the customer a question</option>
-              <option value="reject">Decline the request</option>
+              {!props.exchangeNeedsResolution && <option value="reject">Decline the request</option>}
               <option value="approve">Approve the return</option>
             </select>
           </Field>
+          {props.exchangeNeedsResolution && <p className="text-sm text-muted-foreground">
+            The customer handed over the original or the replacement was lost. Review the exchange or a refund with the customer.
+          </p>}
           {action === 'approve' ? (
             <>
               <Field label="Outcome">
@@ -416,7 +428,7 @@ function ScopedReturnCaseActions(props:Props&{isCurrent:()=>boolean}){
       ) : null}
       {highValue ? (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-          As Super Admin, check the amount and proof. Approval lets staff prepare the refund. No money is sent here.
+          Check the amount and proof. Approval lets staff prepare the refund. No money is sent here.
         </div>
       ) : null}
       {missingHistory ? <div className="space-y-2 rounded-lg bg-muted p-3 text-sm">

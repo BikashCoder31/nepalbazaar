@@ -1,3 +1,4 @@
+import {staffMutationGuard} from '../db/repositories/staff-mutation-guard';
 import {commandReceipt,type CommandContext} from '../workflows/contracts';
 import {operationalBusinessNotificationStatements} from '../operations/business-notifications';
 import {offerAuthority,offerGuard,offerReason,OfferError,confirmProductRead} from './offer-support';
@@ -9,7 +10,11 @@ const columns='c.id,c.product_id AS productId,c.kind,c.public_version_id AS publ
 const read=(db:D1Database,id:string)=>db.prepare(`SELECT ${columns} FROM product_priority_cases c JOIN products p ON p.id=c.product_id JOIN seller_profiles s ON s.id=p.seller_id JOIN review_tasks t ON t.source_type='product_priority' AND t.source_id=c.id AND t.source_revision=c.id WHERE c.id=?`).bind(id).first<Concern>();
 async function access(db:D1Database,actorId:string,productId:string,staffOnly=false){const owner=await db.prepare('SELECT s.user_id AS id FROM products p JOIN seller_profiles s ON s.id=p.seller_id WHERE p.id=?').bind(productId).first<{id:string}>();if(!owner)throw new OfferError('This product concern is unavailable.',404);const staff=staffOnly||owner.id!==actorId;return {staff,ownerId:owner.id,statements:await offerAuthority(db,actorId,productId,staff)};}
 async function eligible(db:D1Database,id:string|null,productId:string){if(!id)return false;try{await offerAuthority(db,id,productId,true);return true;}catch(error){if(error instanceof OfferError)return false;throw error;}}
-async function availabilityAccess(db:D1Database,actorId:string,staff:boolean){return !staff||!!await db.prepare("SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id WHERE u.id=? AND u.status='active' AND r.role='super_admin'").bind(actorId).first();}
+async function availabilityAccess(db:D1Database,actorId:string,staff:boolean){
+ if(!staff)return true;
+ try{await staffMutationGuard(db,actorId,'job.products',OfferError);return true;}
+ catch(error){if(error instanceof OfferError)return false;throw error;}
+}
 const caseGuard=(db:D1Database,row:Concern)=>offerGuard(db,"EXISTS(SELECT 1 FROM product_priority_cases WHERE id=? AND revision=? AND last_event_id=? AND state<>'resolved') AND EXISTS(SELECT 1 FROM review_tasks WHERE id=? AND revision=?)",[row.id,row.revision,row.lastEventId,row.taskId,row.taskRevision]);
 function event(db:D1Database,ctx:CommandContext,id:string,caseId:string,productId:string,revision:number,kind:string,detail:unknown){return db.prepare('INSERT INTO product_priority_events(id,case_id,product_id,revision,kind,actor_id,detail_json,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(id,caseId,productId,revision,kind,ctx.actorId,JSON.stringify(detail),ctx.now);}
 async function commit(db:D1Database,ctx:CommandContext,eventInfo:{action:string;subjectType:string;subjectId:string},input:unknown,statements:D1PreparedStatement[],result:{id:string;revision:number;state:State}){const receipt=await commandReceipt(db,ctx,eventInfo,input);if(receipt.replayed)return receipt.result as typeof result;try{await db.batch([...statements,receipt.insert(result)]);}catch(error){const recovered=await commandReceipt(db,ctx,eventInfo,input);if(recovered.replayed)return recovered.result as typeof result;throw new OfferError(/constraint|guard|priority_|conflict/i.test(String(error))?'The report, assignment or current authority changed. Keep the note and compare the current case.':'The concern outcome is uncertain. Retry this exact request.',/constraint|guard|priority_|conflict/i.test(String(error))?409:503);}return result;}

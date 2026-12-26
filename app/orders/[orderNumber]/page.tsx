@@ -1,3 +1,4 @@
+import { ProductPromiseSummary } from '@/components/catalog/product-promises';
 import {OrderOfferDetails} from '@/components/commerce/order-offer-details';
 import { customerCodSchemaAvailable, getFirstCodReview } from '@/lib/orders/first-cod-review';
 import { listCustomerCancellationAnswers } from '@/lib/forms/cancellation-history';
@@ -246,6 +247,15 @@ export default async function OrderReceiptPage({
     : bankReview ? 'Checking your payment' : recorded;
   const canOpenFonepay = isFonepay && ownedOrder && checkoutFonepay(database,customer?.userId,true)?.buyerId === customer?.userId;
   const itemDetails = new Map(receipt.items.map(item => [item.id, item]));
+  function savedPromises(item: OrderReceipt['items'][number]) {
+    const terms = item.offerSnapshot?.promises;
+    if (!terms || !aftercare?.policy) return null;
+    return <details className="mt-1 text-sm">
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold underline underline-offset-4">Promises when you ordered</summary>
+      <ProductPromiseSummary terms={terms} returnable={Boolean(item.returnEligible)}
+        days={aftercare.policy.generalDays} enabled={aftercare.policy.changeOfMindEnabled}/>
+    </details>;
+  }
   const refundAccess = Boolean(ownedOrder || (!customer && token && receiptOrder?.customerId === null));
 
   return (
@@ -307,6 +317,7 @@ export default async function OrderReceiptPage({
                             <p className="font-bold">{item.name}</p>
                             <p className="text-sm text-[#655848]">Qty {item.quantity}{saved ? ` · ${formatPaisaExact(saved.lineTotalPaisa)}` : ''}{item.status === 'cancelled' ? ' · Cancelled' : ''}</p>
                             {saved ? <OrderOfferDetails offer={saved.offerSnapshot} /> : null}
+                            {saved ? savedPromises(saved) : null}
                             {saved ? <p className="text-xs text-[#655848]">
                               {saved.makerName ? `Supplied by ${saved.makerName} · ${saved.legalSellerName
                                 ? `Sold and invoiced by ${saved.legalSellerName}`
@@ -314,7 +325,8 @@ export default async function OrderReceiptPage({
                                 : `Sold by ${saved.sellerName} through Hastabazaar`}
                             </p> : null}
                           </div>
-                          <Link href={`${base}?helpItem=${encodeURIComponent(item.id)}#order-help`} className={textLink}>{parcel.status === 'delivery_failed' ? 'Problem with delivery?' : 'Get help'}</Link>
+                          <Link href={`${base}?helpItem=${encodeURIComponent(item.id)}#order-help`} className={textLink}>{parcel.status === 'delivery_failed' ? 'Problem with delivery?' :
+                            aftercare?.items.find(row => row.id === item.id)?.exchange ? 'Exchange or get help' : 'Get help'}</Link>
                         </li>
                       );
                     })}
@@ -328,7 +340,7 @@ export default async function OrderReceiptPage({
             {!parcels.length ? (
               <section className={panel} aria-label="Saved items">
                 <h2 className="text-lg font-bold">Items in this order</h2>
-                {receipt.items.map(item => <p key={item.id}>{item.productName} · Qty {item.quantity} · {formatPaisaExact(item.lineTotalPaisa)}</p>)}
+                {receipt.items.map(item => <div key={item.id}><p>{item.productName} · Qty {item.quantity} · {formatPaisaExact(item.lineTotalPaisa)}</p>{savedPromises(item)}</div>)}
               </section>
             ) : null}
             <OrderHistory placedAt={receipt.placedAt} parcels={parcels} shipping={shippingHistory?.results ?? []} questions={questions} />

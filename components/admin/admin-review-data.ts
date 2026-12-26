@@ -27,10 +27,8 @@ export function countTodayJobs(rows: readonly TodayTask[]): AdminNavigationCount
   return counts;
 }
 
-// React's request cache shares one authorized snapshot between layout and page.
-// Only primitive identity, navigation and environment values cross the cache boundary.
-const readJobs = cache(async (db:D1Database, id:string, role:AdminStaffAccess['role'], returnTo:string,
-  runtimeEnvironment?:string, nodeEnvironment?:string, appOrigin?:string) => {
+async function readJobs (db:D1Database, id:string, role:AdminStaffAccess['role'], returnTo:string,
+  runtimeEnvironment?:string, nodeEnvironment?:string, appOrigin?:string) {
   const reader = await staffMutationGuard(db, id, 'account.self.manage', ReviewTaskConflict, role);
   const actor = {id, role:reader.role, permissions:reader.permissions};
   const now = Date.now();
@@ -43,16 +41,29 @@ const readJobs = cache(async (db:D1Database, id:string, role:AdminStaffAccess['r
   const today = await readTodaySources({db,actor,now,returnTo,tasks:workItems,financeDecisions:finance?.recentDecisions ?? []});
   await db.batch(reader.statements);
   return {now,stats,reviewTasks,finance,workItems,today};
-});
+}
+
+// The layout and page may render in separate React cache scopes. Use the identity
+// of this request's Headers object, never a header value or a reusable session ID.
+// Both callers authenticate first. Another request always performs a fresh read.
+const snapshots = new WeakMap<Headers, {
+  db:D1Database; key:string; jobs:ReturnType<typeof readJobs>;
+}>();
 
 type Bindings = { HASTABAZAAR_RUNTIME_ENV?:string; NODE_ENV?:string; APP_ORIGIN?:string };
-export function readAdminJobs(db:D1Database,staff:AdminStaffAccess & {id:string},returnTo:string,bindings:Bindings) {
-  return readJobs(db,staff.id,staff.role,returnTo,bindings.HASTABAZAAR_RUNTIME_ENV,bindings.NODE_ENV,bindings.APP_ORIGIN);
+export function readAdminJobs(db:D1Database,staff:AdminStaffAccess & {id:string},returnTo:string,bindings:Bindings,request?:Headers) {
+  const args = [staff.id,staff.role,returnTo,bindings.HASTABAZAAR_RUNTIME_ENV,bindings.NODE_ENV,bindings.APP_ORIGIN] as const;
+  const key = JSON.stringify([...args,staff.permissions]);
+  const previous = request && snapshots.get(request);
+  if (previous?.db === db && previous.key === key) return previous.jobs;
+  const jobs = readJobs(db,...args);
+  if (request) snapshots.set(request,{db,key,jobs});
+  return jobs;
 }
 
 export async function readAdminSidebarCounts(database: D1Database, staff: AdminStaffAccess & { id: string },
-  returnTo='/admin', bindings:Bindings={}): Promise<AdminNavigationCounts> {
-  const {today,finance,reviewTasks} = await readAdminJobs(database,staff,returnTo,bindings);
+  returnTo='/admin', bindings:Bindings={}, request?:Headers): Promise<AdminNavigationCounts> {
+  const {today,finance,reviewTasks} = await readAdminJobs(database,staff,returnTo,bindings,request);
   const counts = countTodayJobs(today.rows);
   if(today.bankTransfers != null) counts.bankTransfers=today.bankTransfers;
   if (reviewTasks === null) return {};

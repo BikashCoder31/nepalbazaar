@@ -6,6 +6,8 @@ import {readFile,writeFile} from 'node:fs/promises';
 import postcss from 'postcss';
 import tailwind from '@tailwindcss/postcss';
 import {resolve} from 'node:path';
+import {STAFF_JOBS} from '../lib/staff/access';
+import {staffMutationGuard} from '../lib/db/repositories/staff-mutation-guard';
 import {completeVersionFixture} from './helpers/complete-version-fixture';
 import {stubFixtureLink} from './helpers/browser-fixture-link';
 import type {Route,Page,Response as BrowserResponse} from 'playwright-core';
@@ -38,13 +40,19 @@ void test('actual staff permission UI rejects a retired actor intent before curr
 type NativePermissionApi=typeof import('../app/api/admin/staff-permissions/route');
 type PermissionScene={page:Page;f:Awaited<ReturnType<typeof completeVersionFixture>>;api:NativePermissionApi;bodies:string[];actors:(string|undefined)[];gets:URL[];distort:(steps:('lost'|'conflict'|'malformed')[])=>void;hold:()=>{committed:Promise<void>;release:()=>void};refresh:()=>Promise<void>};
 function record(raw:string){const value:unknown=JSON.parse(raw);assert.ok(value&&typeof value==='object'&&!Array.isArray(value));return value as Record<string,unknown>;}
-async function scene(run:(scene:PermissionScene)=>Promise<void>){
+async function scene(run:(scene:PermissionScene)=>Promise<void>,jobAccounts=false){
  const f=await completeVersionFixture(Date.now()-60000);state.db=f.db;state.actor='reviewer';assert.ok(f.sqlite.prepare('PRAGMA database_list').all().every(row=>row.file===''));
  f.sqlite.exec("INSERT INTO user_roles(user_id,role,assigned_at) VALUES('foreign','super_admin',1);INSERT INTO users(id,auth_subject,email,display_name,status,created_at,updated_at) VALUES('second-staff','second-staff','second@local.hastabazaar.test','Fictional second staff','active',1,1);INSERT INTO user_roles(user_id,role,assigned_at) VALUES('second-staff','admin',1);INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES('second-staff','[\"support.manage\"]',1,'reviewer',1)");
  for(const formId of ['staff.staff-permission-1','staff.staff-permission-2'])f.sqlite.prepare(`INSERT INTO form_config_versions(id,form_id,version,status,config_json,reason,created_by,created_at,updated_by,updated_at,published_by,published_at,last_request_id) VALUES(?,?,1,'published',?,'Retained fictional publication','reviewer',1,'reviewer',1,'reviewer',?,?)`).run(formId+'-scene',formId,JSON.stringify({formId,fields:[{id:'staff_note',key:'staff_note',label:'Access context',type:'short_text',required:false,order:0,status:'active'}]}),f.now,formId+'-scene');
  try{
   const api=await import('../app/api/admin/staff-permissions/route'),forms=await import('../app/api/forms/[formId]/route'),repo=await import('../lib/db/repositories/staff-permissions'),origin='http://localhost:3018';
-  const boot=async()=>({actorId:state.actor,members:await Promise.all(['delegate','second-staff'].map(async userId=>({...await repo.getStaffPermissionProfile(f.db,userId),displayName:'Fictional '+userId,email:userId+'@local.hastabazaar.test'}))),...await repo.listStaffPermissionChanges(f.db)});
+  const members=jobAccounts?STAFF_JOBS.map((_,index)=>'single-job-'+index):['delegate','second-staff'];
+  if(jobAccounts)for(const id of members){
+    f.sqlite.prepare("INSERT INTO users(id,auth_subject,email,display_name,status,created_at,updated_at) VALUES(?,?,?,?,'active',1,1)").run(id,id,id+'@local.hastabazaar.test',id);
+    f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'admin',1)").run(id);
+    f.sqlite.prepare("INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES(?,'[]',1,'reviewer',1)").run(id);
+  }
+  const boot=async()=>({actorId:state.actor,members:await Promise.all(members.map(async userId=>({...await repo.getStaffPermissionProfile(f.db,userId),displayName:'Fictional '+userId,email:userId+'@local.hastabazaar.test'}))),...await repo.listStaffPermissionChanges(f.db)});
   const code=(await build({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`import React,{useState,useEffect}from'react';import{createRoot}from'react-dom/client';import{StaffPermissionManager}from'./components/admin/staff-permission-manager';import{TeamScopeBoundary}from'./components/admin/team-scope-boundary';function App(){const[props,setProps]=useState(window.__PERMISSION_BOOT__);useEffect(()=>{const refresh=async()=>{window.__PERMISSION_REFRESH_COUNT__=(window.__PERMISSION_REFRESH_COUNT__??0)+1;const response=await fetch('/fixture-props');setProps(await response.json())};window.addEventListener('fixture-refresh',refresh);return()=>window.removeEventListener('fixture-refresh',refresh)},[]);return <TeamScopeBoundary key={props.actorId}><p>Private staff governance workspace</p><StaffPermissionManager {...props}/></TeamScopeBoundary>}createRoot(document.getElementById('root')).render(<App/>);`},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'framework-only',setup(b){stubFixtureLink(b);b.onResolve({filter:/^next\/navigation$/},()=>({path:'navigation',namespace:'fixture'}));b.onLoad({filter:/.*/,namespace:'fixture'},()=>({loader:'js',contents:"export function useRouter(){return{refresh(){window.dispatchEvent(new Event('fixture-refresh'))}}}"}));}}]})).outputFiles[0].text;
   const scoped=(await readFile(resolve('app/globals.css'),'utf8')).replace(/@import ['"]tailwindcss['"];/,'@import "tailwindcss" source(none);\n@source "../app";\n@source "../components";\n@source "../hooks";\n@source "../lib";');assert.ok(scoped.includes('source(none)'));const css=(await postcss([tailwind({base:process.cwd(),optimize:false})]).process(scoped,{from:resolve('app/globals.css')})).css;
   const{chromium}=await import(process.env.PLAYWRIGHT_MODULE??'playwright');const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH??'C:/Program Files/Google/Chrome/Application/chrome.exe'});
@@ -67,3 +75,29 @@ void test('native legacy permission approval and rejection preserve proposal ver
  f.sqlite.prepare(`INSERT INTO staff_permission_requests(id,user_id,permissions_json,expected_version,reason,proposed_by,proposed_at,status) VALUES('retained-approval','second-staff','["order.manage"]',1,'Retained original approval source.','reviewer',?,'pending')`).run(f.now-1000);await refresh();let decision=page.locator('form[data-form-id="staff.staff-permission-2"]');await decision.getByLabel('Decision reason',{exact:true}).fill('Approve the original retained work request.');await decision.getByLabel('Access context').fill('Original private legacy decision context.');distort(['lost','conflict']);await decision.getByRole('button',{name:'Approve',exact:true}).click();await page.getByRole('button',{name:'Approve access changes',exact:true}).click();await page.getByText('Fictional committed reply lost.',{exact:true}).waitFor();const wire=bodies[0],original=record(wire);assert.equal(original.requestId,'retained-approval');const originalDecisionNonce=original.formRequestId;assert.ok(typeof originalDecisionNonce==='string');assert.notEqual(original.formRequestId,original.requestId);await page.getByRole('button',{name:'Retry exact staff access action',exact:true}).click();await page.getByText('Fictional later conflict.',{exact:true}).waitFor();assert.deepEqual(bodies,[wire,wire]);await page.reload();assert.equal(await page.locator('form[data-form-id="staff.staff-permission-2"]').count(),0);await page.getByRole('button',{name:'Check original staff access action',exact:true}).click();await page.getByText(/The original staff access action is recorded/).first().waitFor();assert.equal(gets.at(-1)?.searchParams.get('action'),'approve');assert.equal(gets.at(-1)?.searchParams.get('requestId'),original.formRequestId);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM form_answer_sets WHERE request_id=?').get(originalDecisionNonce)!.n,1);assert.equal(f.sqlite.prepare("SELECT version FROM staff_permission_profiles WHERE user_id='second-staff'").get()!.version,2);assert.equal(bodies.length,2);
  f.sqlite.prepare(`INSERT INTO staff_permission_requests(id,user_id,permissions_json,expected_version,reason,proposed_by,proposed_at,status) VALUES('retained-rejection','delegate','[]',1,'Retained original rejection source.','reviewer',?,'pending')`).run(f.now);await refresh();decision=page.locator('form[data-form-id="staff.staff-permission-2"]');await decision.getByLabel('Decision reason',{exact:true}).fill('Reject the original retained work request.');await decision.getByRole('button',{name:'Reject',exact:true}).click();await page.getByRole('button',{name:'Reject access changes',exact:true}).click();await page.getByText(/The original staff access action is recorded/).first().waitFor();const rejected=record(bodies.at(-1)!);assert.equal(rejected.requestId,'retained-rejection');assert.equal(typeof rejected.formRequestId,'string');assert.notEqual(rejected.formRequestId,rejected.requestId);assert.equal(f.sqlite.prepare("SELECT status FROM staff_permission_requests WHERE id='retained-rejection'").get()!.status,'rejected');assert.equal(f.sqlite.prepare("SELECT version FROM staff_permission_profiles WHERE user_id='delegate'").get()!.version,1);await page.waitForFunction(()=>sessionStorage.length===0);
 }));
+
+void test('each job can be given on its own in the staff screen and the other eleven are refused immediately',{timeout:150000},async()=>scene(async({page,f})=>{
+  for(const [index,job] of STAFF_JOBS.entries()){
+    const id='single-job-'+index;
+    const width=[390,820,1180,1366,1440][index%5];
+    await page.setViewportSize({width,height:844});
+    await page.locator('#permission-admin').selectOption(id);
+    const chosen=page.getByRole('checkbox',{name:job.label,exact:true});
+    await chosen.check();
+    const response=page.waitForResponse(r=>r.url().endsWith('/api/admin/staff-permissions')&&r.request().method()==='POST');
+    await save(page,'Only this job is needed. '+job.label);
+    const result=await response;
+    assert.equal(result.status(),201,job.label);
+    const actor=await staffMutationGuard(f.db,id,job.permission,Error);
+    assert.deepEqual(actor.permissions,[job.permission]);
+    await f.db.batch(actor.statements);
+    for(const other of STAFF_JOBS){
+      if(other!==job)await assert.rejects(staffMutationGuard(f.db,id,other.permission,Error),/permission/);
+    }
+    await page.reload();
+    await page.locator('#permission-admin').selectOption(id);
+    await chosen.waitFor();
+    assert.equal(await chosen.isChecked(),true);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,job.label);
+  }
+},true));

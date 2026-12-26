@@ -1,3 +1,4 @@
+import { publicProfileFieldSql } from '../sellers/public-profile-sql';
 export type AdminQueueFilters = Readonly<{ q?: string; status?: string }>;
 export const sellerQueueStatuses = [
   'draft',
@@ -79,6 +80,7 @@ export function sellerQueueWhere(filters: AdminQueueFilters) {
   }
   if (normalized.q) {
     const fields = [
+      publicProfileFieldSql('publicName'),
       'seller_profiles.trading_name',
       'seller_profiles.legal_name',
       'seller_profiles.application_reference',

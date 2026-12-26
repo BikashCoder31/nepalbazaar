@@ -89,7 +89,7 @@ export function ParcelControls({
         setMessage('The response could not be verified. Retry with the same request.');
         return { response, code: result?.code, confirmed: false };
       }
-      setMessage('Parcel record updated.');
+      setMessage(body.action === 'deliver' ? 'Parcel marked as delivered.' : 'Parcel record updated.');
       router.refresh();
       return { response, code: result.code, confirmed: true };
     } catch (e) {
@@ -268,6 +268,7 @@ function ParcelForm({
     : p.status === 'delivered' ? '' : 'assign',
   );
   const reportPayment = action === 'propose_remittance';
+  const recordingDelivery = action === 'deliver' && p.status === 'dispatched' && p.method === 'courier';
   const fingerprint = useRef<string | null>(null);
   const attemptKey = sessionAttemptKey('staff.parcel-control', p.id);
   const [, setAttemptRevision] = useState(0);
@@ -450,16 +451,21 @@ function ParcelForm({
         </>
       ) : null}
       <label className="sm:col-span-2" htmlFor={field('note')}>
-        Operational note <span aria-hidden="true">*</span>
-        <span className="block text-xs text-muted-foreground">Write what happened in at least 8 characters.</span>
+        {recordingDelivery ? 'Delivery note' : 'Operational note'} <span aria-hidden="true">*</span>
         <textarea
-          className="mt-1 block w-full rounded border p-2"
+          className="mt-1 block w-full rounded border p-2 text-base"
           name="note"
           id={field('note')}
+          aria-describedby={field('note-help')}
           minLength={8}
           maxLength={500}
           required
         />
+        <span id={field('note-help')} className="mt-1 block text-sm text-muted-foreground">
+          {recordingDelivery
+            ? 'Write how the courier confirmed the customer received this parcel. Use at least 8 characters. If it is still on the way, leave it with the courier.'
+            : 'Write what happened in at least 8 characters.'}
+        </span>
       </label>
       {catalog.config ? <div className="sm:col-span-2"><ConfiguredFields config={catalog.config} baseKeys={BASE_KEYS} /></div> : null}
       {!catalog.canSubmit ? <output aria-live="polite" className="sm:col-span-2 text-sm">{catalog.message || 'Form configuration is loading.'}</output> : null}
@@ -472,9 +478,9 @@ function ParcelForm({
       {localError ? <p role="alert" className="sm:col-span-2 text-sm text-destructive">{localError}</p> : null}
       <button
         disabled={busy || !action || !catalog.canSubmit || (!attemptPresent && ((action === 'collect' && cashLeft <= 0) || (reportPayment && (checkCorrection || withCourier <= 0))))}
-        className="min-h-11 rounded-lg bg-primary p-3 text-primary-foreground"
+        className="min-h-12 rounded-lg bg-primary p-3 text-primary-foreground"
       >
-        Save parcel action
+        {busy ? 'Saving…' : recordingDelivery ? 'Mark parcel as delivered' : 'Save parcel action'}
       </button>
     </form>
   );

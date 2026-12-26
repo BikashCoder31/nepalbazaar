@@ -98,8 +98,10 @@ void test('account reference control-character rejection preserves the exact ori
  for(const value of ['',{},null,undefined,'a'.repeat(192)])assert.throws(()=>api.accountCommandReference({action:'profile.update',sourceId:value,requestId:'request-0001'}));
 });
 void test('offer draft scalar guard retains bounded text and rejects objects without coercion',async()=>{
- const api=await route('lib/products/offer-contracts.ts',{}),matrix={axes:[],offers:[{id:'offer',selection:{},price:'123',compareAt:'',sku:'A',mediaId:null,stockFamilyKey:'A',baseUnit:'piece',unitsPerOffer:'1',included:true,browseOnly:false,stockIntent:'2'}]};
+ const weight=await route('lib/shipping/packed-weight.ts',{});
+ const api=await route('lib/products/offer-contracts.ts',{'../shipping/packed-weight':weight}),matrix={axes:[],offers:[{id:'offer',selection:{},price:'123',compareAt:'',sku:'A',mediaId:null,stockFamilyKey:'A',baseUnit:'piece',unitsPerOffer:'1',included:true,browseOnly:false,stockIntent:'2'}]};
  assert.deepEqual(api.retainOfferMatrix(matrix),matrix);
+ assert.throws(()=>api.retainOfferMatrix({...matrix,offers:[{...matrix.offers[0],packedWeightGrams:'250'}]}),/weight/i);
  for(const key of ['price','compareAt','sku','stockFamilyKey','baseUnit','unitsPerOffer','stockIntent']){
   for(const value of [{},['text'],123,'a'.repeat(201)])assert.throws(()=>api.retainOfferMatrix({...matrix,offers:[{...matrix.offers[0],[key]:value}]}),/supported bounded public offer fields/);
  }

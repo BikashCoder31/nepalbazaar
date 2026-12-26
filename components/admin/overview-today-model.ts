@@ -21,6 +21,7 @@ export type TodayTask = {
   href: string;
   action: string;
   codConfirmationOrderId?: string;
+  helpRequestId?: string;
   reminder?: {sellerId:string; itemId:string; note:string; remind:boolean};
   photo?: string;
 };

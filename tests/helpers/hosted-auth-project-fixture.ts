@@ -1,11 +1,13 @@
-import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /** Run the unchanged module-relative recovery guards in an owned temporary project. */
 export async function hostedAuthProjectFixture() {
-  const project = await mkdtemp(join(tmpdir(), 'hastabazaar-hosted-auth-fixture-'));
+  // Node resolves the imported helper to /private/var on macOS, even when
+  // TMPDIR starts with /var. Build both recovery paths from the same root.
+  const project = await mkdtemp(join(await realpath(tmpdir()), 'hastabazaar-hosted-auth-fixture-'));
   try {
     for (const path of [
       'scripts/staging/hosted-auth-readiness.mjs',

@@ -10,9 +10,10 @@ function failure(error:unknown){if(error instanceof CategoryContractError||error
 export async function GET(request:Request){try{await requireStaffApi('catalog.manage');const id=new URL(request.url).searchParams.get('categoryId');if(!id||id.length>160)return reply({error:'Choose the category to inspect.'},400);return reply(await getCategoryContractWorkspace(requireDatabase(env as unknown as {DB?:D1Database}),id));}catch(error){return failure(error);}}
 export async function POST(request:Request){
  if(!isTrustedMutationRequest(request))return reply({error:'Cross-site requests are not allowed.'},403);
- try{const actor=await requireStaffApi('catalog.manage');if(actor.role!=='super_admin')return reply({error:'A current Super Admin must review category requirements.'},403);
+ try{const actor=await requireStaffApi('catalog.manage');if(actor.role!=='super_admin'&&!actor.permissions?.includes('job.catalog'))return reply({error:'Ask a Super Admin or a colleague who manages categories.'},403);
   const body=await readBoundedJsonObject(request);
   if(body.action==='apply_basic'){
+    if(actor.role!=='super_admin')return reply({error:'Ask a Super Admin to change checks for all categories.'},403);
     const {categoryIds,reason,requestId}=body;
     if(Object.keys(body).some(key=>!['action','categoryIds','reason','requestId'].includes(key))||
       !Array.isArray(categoryIds)||typeof reason!=='string'||typeof requestId!=='string'||!/^[A-Za-z0-9_-]{8,160}$/.test(requestId))

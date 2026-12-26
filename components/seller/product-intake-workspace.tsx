@@ -10,6 +10,7 @@ import { initialStockPlan, offerMoney, offerPackedWeightGrams, type OfferDraft, 
 import { productPreviewPath } from '@/lib/products/preview-path';
 import { sellerDate, sellerMoney } from '@/lib/seller/presentation';
 import { phaseOneMarketplacePolicy } from '@/lib/marketplace/policy';
+import { ProductPromises } from './product-promises';
 import { ProductReviewReadiness, productReadinessIssues, readinessChecks } from './product-review-readiness';
 import { firstProductStep, flaggedPhotoNumber, groupProductStepIssues, guidedOfferControlId, isPendingCategoryPolicy, productSteps, requiredGuidedProductFields, stepForProductField } from '@/lib/products/guided-product-steps';
 import { categoryProductDescriptionExample, generalProductDescriptionExample } from '@/lib/products/description-examples';
@@ -367,7 +368,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
    const offerControl=offerId&&guidedOfferControlId(offerId,field==='packedWeightGrams'?field:stockField?'stockIntent'
     :priceField?(field==='compareAtPrice'?'compareAt':'price')
     :packField||(option&&isPackSize(option))?'unitsPerOffer':option?`option-${option.id}`:'card');
-   const control=field?document.getElementById(offerControl||controls[field]||'intake-'+field):null;
+   const control=field?document.getElementById(offerControl||controls[field]||'intake-'+field)??document.getElementById('studio-'+field):null;
    const disclosure=control?.closest('details');
    if(disclosure)disclosure.open=true;
    const target=control??(next===4?document.getElementById('product-check-title'):guidedHeading.current);
@@ -588,7 +589,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   {guided&&listingAiEnabled&&<ListingAiAssistant editor={editor} actorId={actor} categories={categories}
     coverId={attachedPhotos[0]??null} disabled={sent||operating||!!pendingAction||!!editor.comparison}/>}
   <div className="grid gap-4 sm:grid-cols-2"><label className="grid gap-2 text-sm sm:col-span-2"><span>{nameDisplay?.label??'Product name'}{guided&&<ProductFieldStatus required/>}</span><input id="intake-nameEn" aria-label={nameDisplay?.label??'Product name'} aria-required={guided||undefined} placeholder={guided?'e.g. '+examples.name:nameDisplay?.placeholder} className={inputClass+' placeholder:text-muted-foreground'} value={typeof draft.answers.nameEn==='string'?draft.answers.nameEn:''} maxLength={guided?80:12000} onChange={event=>updateAnswer('nameEn',event.target.value)}/>{guided?<span className="text-xs text-[#46536F]">{(draft.answers.nameEn??'').length} / 80</span>:null}</label>
-  <label className="grid gap-2 text-sm">
+  <label className="grid gap-2 text-sm sm:col-span-2">
    <span>Category{guided&&<ProductFieldStatus required/>}</span>
    <select id="intake-categoryId" aria-label="Category" aria-required={guided||undefined}
     aria-describedby={guided&&categoryModel.status==='unmapped'?'category-setup-note':undefined}
@@ -602,8 +603,8 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
     {categories.map(item=><option key={item.id} value={item.id}>{item.nameEn}</option>)}
    </select>
   </label>
-  {studio?<div className="grid gap-2 text-sm">
-    <label htmlFor="studio-returnEligible">Return eligibility{guided&&<ProductFieldStatus required/>}</label>
+  {guided?<ProductPromises answers={draft.answers} matrix={draft.offers} required={requiredFields} update={updateAnswer}/>:studio?<div className="grid gap-2 text-sm">
+    <label htmlFor="studio-returnEligible">Return eligibility</label>
     <select id="studio-returnEligible" aria-label="Return eligibility" aria-required={guided||undefined} className={inputClass} value={detailText(draft.answers,'returnEligible')} onChange={event=>updateAnswer('returnEligible',event.target.value)}>
       <option value="" disabled>Select return eligibility</option><option value="yes">Returnable</option><option value="no">Not returnable</option>
     </select>

@@ -22,10 +22,11 @@ function label(row:StoryRow) {
 
 // Read original event dates and actors. Never infer a missing actor from today's assignment.
 export async function orderStory(db:D1Database,id:string,history:readonly OrderTimelineEvent[],superAdmin:boolean) {
+  const parcelVisibility = superAdmin ? '' : "AND (p.method IS NULL OR p.method<>'own_rider') AND p.rider_user_id IS NULL";
   const sources=[
     `SELECT e.id,'parcel' AS kind,e.action,e.actor_id AS actorId,e.created_at AS createdAt,NULL AS note
       FROM parcel_operation_events e JOIN shipping_parcels p ON p.shipping_job_id=e.shipping_job_id
-      WHERE e.order_id=? ${superAdmin?'':"AND (p.method IS NULL OR p.method<>'own_rider') AND p.rider_user_id IS NULL"}`,
+      WHERE e.order_id=? ${parcelVisibility}`,
     `SELECT a.id,'audit',a.action,a.actor_id,a.created_at,NULL FROM audit_logs a
       WHERE a.subject_type='order' AND a.subject_id=? AND a.action NOT LIKE 'parcel.%'
       AND a.action NOT IN ('form.core_answers','order.preparation.command','order.native-action')
@@ -41,6 +42,12 @@ export async function orderStory(db:D1Database,id:string,history:readonly OrderT
     `SELECT e.id,'email',e.status,NULL,COALESCE(e.sent_at,e.created_at),e.order_status FROM order_email_jobs e WHERE e.order_id=?`,
     `SELECT m.id,'message',m.status,NULL,COALESCE(m.sent_at,m.created_at),NULL FROM notification_messages m
       WHERE m.related_type='order' AND m.related_id=? AND m.audience_role='customer' AND m.channel='in_app'`,
+    // A bank match is saved against the shipping job, separately from the courier's report.
+    // Read only the event, staff member and time. The bank evidence stays in Payments.
+    `SELECT a.id,'audit',a.action,a.actor_id,a.created_at,NULL FROM shipping_jobs j
+      JOIN shipping_parcels p ON p.shipping_job_id=j.id
+      JOIN audit_logs a ON a.subject_type='shipping_job' AND a.subject_id=j.id
+      WHERE j.order_id=? AND a.action='cod.company_receipt.reconciled' ${parcelVisibility}`,
   ];
   // Local D1 accepts at most five terms per compound SELECT. Keep both reads bounded.
   const reads:D1PreparedStatement[]=[];

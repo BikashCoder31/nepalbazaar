@@ -51,7 +51,8 @@ export default async function HomepageProductControlsPage({
 }: {
   searchParams: Promise<{ q?: string; visibility?: string; page?: string }>;
 }) {
-  const actor=await requireStaffPage('/admin/homepage', 'business_settings.view');
+  const actor=await requireStaffPage('/admin/homepage', 'job.catalog');
+  const settings = actor.role === 'super_admin';
   const params = await searchParams;
   const query = params.q?.trim().slice(0, 100) ?? '';
   const visibility = ['visible', 'hidden'].includes(params.visibility ?? '')
@@ -77,26 +78,28 @@ export default async function HomepageProductControlsPage({
       query,
       visibility,
       page,
-      pageSize: 30,
+      pageSize: 10,
+      excludeOwner: settings ? undefined : actor.id,
     }),
-    getEffectiveBusinessSetting(database, 'homepage_hero_slides', asOf),
-    listBusinessSettingHistory(database, 'homepage_hero_slides'),
-    listHomepageHeroMediaForAdmin(database),
-    getEffectiveBusinessSetting(database, 'homepage_occasion_slides', asOf),
-    listBusinessSettingHistory(database, 'homepage_occasion_slides'),
+    settings ? getEffectiveBusinessSetting(database, 'homepage_hero_slides', asOf) : null,
+    settings ? listBusinessSettingHistory(database, 'homepage_hero_slides') : [],
+    settings ? listHomepageHeroMediaForAdmin(database) : [],
+    settings ? getEffectiveBusinessSetting(database, 'homepage_occasion_slides', asOf) : null,
+    settings ? listBusinessSettingHistory(database, 'homepage_occasion_slides') : [],
     loadQueryPresentationConfig(database, 'staff.homepage-filter'),
-    listActiveCategories(database),
-    listActiveOccasions(database),
+    settings ? listActiveCategories(database) : [],
+    settings ? listActiveOccasions(database) : [],
   ]);
   const searchField = queryFieldPresentation('staff.homepage-filter', filterPresentation.config, 'q', {
     label: 'Search products', placeholder: 'Search product, SKU, or seller' });
   const visibilityField = queryFieldPresentation('staff.homepage-filter', filterPresentation.config, 'visibility', { label: 'Homepage visibility' });
   const pageCount = Math.max(1, Math.ceil(result.total / result.pageSize));
-  const currentActor=await requireStaffPage('/admin/homepage','business_settings.view');
-  if(currentActor.id!==actor.id)redirect(pageHref(page,query,visibility));
+  const currentActor=await requireStaffPage('/admin/homepage','job.catalog');
+  if(currentActor.id!==actor.id || currentActor.role!==actor.role)redirect(pageHref(page,query,visibility));
 
   return (
     <HomepageAccessBoundary actorId={actor.id}><div className="space-y-7">
+      {settings && hero && occasionSlides ? <>
       <HomepageHeroManager
         actorId={actor.id}
         initialSlides={hero.value}
@@ -125,6 +128,7 @@ export default async function HomepageProductControlsPage({
         asOf={asOf}
       />
 
+      </> : <p className="text-sm">A Super Admin handles the banners and products from your own shop.</p>}
       <div id="homepage-products" className="scroll-mt-24 border-t pt-8">
         <h2 className="mt-2 font-heading text-4xl tracking-tight">
           Homepage products

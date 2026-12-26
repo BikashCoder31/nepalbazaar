@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {registerHooks} from 'node:module';
 import {createElement} from 'react';
-import {renderToStaticMarkup} from 'react-dom/server';
+import {renderToStaticMarkup,renderToReadableStream} from 'react-dom/server';
+async function renderStaffPage(element:React.ReactNode){
+ const stream=await renderToReadableStream(element);
+ await stream.allReady;
+ return (await new Response(stream).text()).replaceAll('<!-- -->','');
+}
 import {readyMaker} from './helpers/company-store-lifecycle-fixture';
 import {companyStoreMakerFixture} from './helpers/company-store-maker-fixture';
 import {listReviewTasks} from '../lib/workflows/review-tasks';
@@ -17,19 +22,19 @@ void test('eligible Super Admin detail and directory share capability states and
   f.sqlite.prepare(`INSERT INTO product_intake_drafts(id,owner_id,seller_id,revision,answers_json,created_at,updated_at)
     VALUES('private-unsubmitted-draft','maker-user','maker',1,'{}',1,1)`).run();
   const detail=await import('../app/admin/sellers/[id]/page');
-  const html=renderToStaticMarkup(await detail.default({params:Promise.resolve({id:'maker'}),searchParams:Promise.resolve({returnTo:'/admin/sellers?reviewView=waiting&reviewQ=Fictional'})}));
+  const html=await renderStaffPage(await detail.default({params:Promise.resolve({id:'maker'}),searchParams:Promise.resolve({returnTo:'/admin/sellers?reviewView=waiting&reviewQ=Fictional'})}));
   assert.match(html,/Shared review queue/);assert.match(html,/Product submission/);assert.match(html,/reviewView=waiting/);assert.match(html,/approved for activation/);
   assert.match(html, /Seller onboarding checklist/);
   assert.match(html, /Next step:[^<]*Publish the first product/);
   assert.match(html, /href="\/admin\/products\/cup[^"]*"[^>]*>Open publication review/);
   assert.doesNotMatch(html, /private-unsubmitted-draft|Continue saved draft/);
   const directory=await import('../app/admin/sellers/page');
-  const rows=renderToStaticMarkup(await directory.default({searchParams:Promise.resolve({workspace:'directory'})}));
+  const rows=await renderStaffPage(await directory.default({searchParams:Promise.resolve({workspace:'directory'})}));
   assert.match(rows,/Submission: <!-- -->available|Submission: available/);assert.match(rows,/New orders: <!-- -->held|New orders: held/);assert.match(rows,/returnTo=/);
   assert.match(rows, /Approved for activation/);
   assert.equal((await listProductsForReview(f.db,1,false,'maker')).length,1);assert.equal((await listProductsForReview(f.db,1,false,'absent-seller')).length,0);
   f.sqlite.prepare("UPDATE products SET status='draft' WHERE id='cup'").run();
-  const waiting = renderToStaticMarkup(await detail.default({params:Promise.resolve({id:'maker'})}));
+  const waiting = await renderStaffPage(await detail.default({params:Promise.resolve({id:'maker'})}));
   assert.match(waiting, /Next step:[^<]*Seller sends the first product for review/);
   assert.match(waiting, /Who acts: <strong>Seller<\/strong>/);
   assert.doesNotMatch(waiting, /private-unsubmitted-draft|Continue saved draft|Open product review/);
@@ -55,7 +60,7 @@ void test('seller document tasks lead to the exact private review with a safe wa
     assert.ok(task);
     const sellerList = await import('../app/admin/sellers/page');
     const documentPage = await import('../app/admin/seller-documents/[id]/review/page');
-    const html = renderToStaticMarkup(await sellerList.default({searchParams: Promise.resolve({reviewType: 'seller_document'})}));
+    const html = await renderStaffPage(await sellerList.default({searchParams: Promise.resolve({reviewType: 'seller_document'})}));
     const ref = encodeURIComponent(task.sourceId);
     const link = html.match(/href="(\/admin\/seller-documents\/[^"]+)"/)?.[1];
     assert.ok(link);
@@ -67,7 +72,7 @@ void test('seller document tasks lead to the exact private review with a safe wa
     assert.match(html, /View shop/);
     assert.doesNotMatch(html, /PRIVATE-GOVERNMENT-IDENTITY-QA-ONLY/);
     const args = {params: Promise.resolve({id: task.sourceId}), searchParams: Promise.resolve({returnTo})};
-    const review = renderToStaticMarkup(await documentPage.default(args));
+    const review = await renderStaffPage(await documentPage.default(args));
     assert.ok(review.includes('href="/api/admin/seller-documents/' + ref + '"'));
     assert.ok(review.includes('href="' + returnTo.replaceAll('&', '&amp;') + '"'));
     assert.match(review, /Next eligible task/);
@@ -99,7 +104,7 @@ void test('Seller Operations can open a managed seller operational workspace wit
    INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at) VALUES('seller-ops','["seller.application.review"]',0,'reviewer',1);`);
   globalThis.readinessTestDb=f.db;globalThis.readinessStaff={id:'seller-ops',role:'admin'};
   const page=await import('../app/admin/sellers/[id]/page');
-  const html=renderToStaticMarkup(await page.default({params:Promise.resolve({id:'maker'})}));
+  const html=await renderStaffPage(await page.default({params:Promise.resolve({id:'maker'})}));
   assert.match(html,/Operational summary/);assert.match(html,/Seller readiness/);assert.match(html,/Public profile review/);
   assert.doesNotMatch(html,/PRIVATE-GOVERNMENT-IDENTITY-QA-ONLY|Submitted bank details|Record profile decision|Verify document/);
  }finally{f.dispose();}
@@ -147,7 +152,7 @@ void test('an older profile correction opens at the right shop and reaches the s
       return true;
     });
     const shop = await import('../app/admin/sellers/[id]/page');
-    const html = renderToStaticMarkup(await shop.default({params: Promise.resolve({id: f.sellerId}),
+    const html = await renderStaffPage(await shop.default({params: Promise.resolve({id: f.sellerId}),
       searchParams: Promise.resolve({returnTo, correction: id})}));
     assert.ok(html.includes('id="shop-correction-' + id + '"'));
     assert.match(html, /With the requested changes/);

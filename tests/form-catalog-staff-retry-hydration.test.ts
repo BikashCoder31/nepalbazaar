@@ -99,11 +99,11 @@ void test('retained staff attempts hydrate server markup without mismatch and pr
         await page.getByRole('button',{name:'Start a new attempt',exact:true}).waitFor();
         const errors=await page.evaluate(()=> (window as unknown as {hydrationErrors:string[]}).hydrationErrors);
         assert.deepEqual(errors,[],mode+' must hydrate existing server markup without React #418');
-        page.once('dialog',(dialog:{dismiss():Promise<void>})=>void dialog.dismiss());
         await page.getByRole('button',{name:'Start a new attempt',exact:true}).press('Enter');
+        await page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click();
         assert.equal(await page.evaluate((key:string)=>sessionStorage.getItem(key),key),'11111111-1111-4111-8111-111111111111');
-        page.once('dialog',(dialog:{accept():Promise<void>})=>void dialog.accept());
         await page.getByRole('button',{name:'Start a new attempt',exact:true}).press('Enter');
+        await page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
         await page.getByRole('button',{name:'Start a new attempt',exact:true}).waitFor({state:'detached'});
         assert.equal(await page.evaluate((key:string)=>sessionStorage.getItem(key),key),null);
         if(mode!=='homepage'){

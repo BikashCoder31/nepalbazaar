@@ -23,6 +23,7 @@ export const permissions = [
   'catalog.manage',
   'order.manage',
   'support.manage',
+  'case.manage',
   'refund.view',
   'refund.approve.standard',
   'refund.approve.high_value',
@@ -52,7 +53,7 @@ export type Permission = (typeof permissions)[number];
 
 export const jobPermissions: Record<StaffJob, readonly Permission[]> = {
   'job.orders':['order.manage'],
-  'job.returns':['refund.approve.standard'],
+  'job.returns':['case.manage','refund.approve.standard'],
   'job.support':['support.manage'],
   'job.products':['product.review','product.publish'],
   'job.shops':['seller.application.review','seller.suspend'],
@@ -132,10 +133,13 @@ export function validateAdminPermissions(value: unknown): Permission[] {
 }
 
 export function effectivePermissions(subject: PermissionSubject): readonly Permission[] {
-  if (subject.role !== 'admin' || subject.permissions === undefined) return rolePermissions[subject.role];
+  if (subject.role !== 'admin') return rolePermissions[subject.role];
+  // Existing support access includes cases. New support-only jobs handle messages.
+  if(subject.permissions===undefined)return [...adminPermissions,'case.manage'];
   const explicit=configurableAdminPermissions.filter(item=>subject.permissions!.includes(item));
   const jobs=jobGrants.filter(job=>explicit.includes(job));
-  return [...new Set([...customerPermissions,...explicit,...jobs.flatMap(job=>jobPermissions[job])])];
+  const legacy:Permission[] = explicit.includes('support.manage') ? ['case.manage'] : [];
+  return [...new Set([...customerPermissions,...explicit,...legacy,...jobs.flatMap(job=>jobPermissions[job])])];
 }
 
 export function can(subject: MarketplaceRole | PermissionSubject, permission: Permission): boolean {

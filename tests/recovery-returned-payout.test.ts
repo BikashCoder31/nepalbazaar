@@ -1,3 +1,4 @@
+import {checkPersonalRecovery} from './helpers/personal-recovery';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {returnedPayoutRecoveryFixture} from './helpers/returned-payout-recovery-fixture';
@@ -26,8 +27,7 @@ for(const model of ['registered','managed','fixed'] as const)void test(`${model}
 void test('returned-payout decisions require the current source, explicit confirmation and independent current authority',async()=>{
  const f=await returnedPayoutRecoveryFixture('registered');try{
   const body={sourceFormId:'system.recovery-finance',action:'payout_return',requestId:'protected-returned-payout',expectedRevision:'2',input:f.input};
-  f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(f.review.source.ownerId);
-  await assert.rejects(runRecoveryCommand(f.db,f.review.source.ownerId,body,'staff'),/personal|independent/i);
+  await checkPersonalRecovery(f.sqlite,f.review.source.ownerId,body);
   await assert.rejects(runRecoveryCommand(f.db,'reviewer',{...body,input:{...body.input,originalPayoutReturnConfirmed:false}},'staff'),/current protected/i);
   await assert.rejects(runRecoveryCommand(f.db,'reviewer',{...body,input:{...body.input,payoutId:'unrelated-original-payout'}},'staff'),/original payout/i);
   const earlier=await recordBankReceipt(f.db,f.ctx('before-original-paid-credit'),{accountVersionId:f.accountVersionId,transactionIdentity:'FICTIONAL-CREDIT-BEFORE-ORIGINAL-PAYOUT',bankAt:f.original.bankAt-1,amountMinor:1000,currency:'NPR',payerReference:'Fictional original seller',payerUserId:f.review.source.ownerId,evidenceReference:'FICTIONAL-EARLIER-BANK-CREDIT',completedCreditConfirmed:true,conflictUserIds:[],reason:'Verify a different earlier actual credit without claiming it returned a later outgoing transfer.'});

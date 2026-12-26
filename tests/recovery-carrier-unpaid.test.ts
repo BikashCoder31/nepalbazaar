@@ -1,3 +1,4 @@
+import {checkPersonalRecovery} from './helpers/personal-recovery';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {carrierUnpaidFixture} from './helpers/carrier-unpaid-fixture';
@@ -35,8 +36,7 @@ void test('original unpaid carrier decisions and saved outcomes retain current i
  const f=await carrierUnpaidFixture('registered');try{
   const {runRecoveryCommand,recoverRecoveryCommand}=await import('../lib/payments/recovery-commands');
   const body={sourceFormId:'system.recovery-finance',action:'carrier_unpaid',requestId:'carrier-unpaid-authority',expectedRevision:String(f.review.case.revision),input:f.input};
-  f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(f.review.source.ownerId);
-  await assert.rejects(runRecoveryCommand(f.db,f.review.source.ownerId,body,'staff'),/personal|independent/i);
+  await checkPersonalRecovery(f.sqlite,f.review.source.ownerId,body);
   await assert.rejects(runRecoveryCommand(f.db,'reviewer',{...body,input:{...f.input,originalUnpaidCostConfirmed:false}},'staff'),/protected recovery form/i);
   const result=await runRecoveryCommand(f.db,'reviewer',body,'staff');assert.deepEqual(await recoverRecoveryCommand(f.db,'reviewer',body.requestId,'staff'),result);
   f.sqlite.prepare("DELETE FROM user_roles WHERE user_id='reviewer' AND role='super_admin'").run();

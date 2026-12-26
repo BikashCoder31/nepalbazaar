@@ -28,6 +28,16 @@ export function localInvoiceDatabase(connection: D1Database, bindings: Bindings)
   return view;
 }
 
+const localReadViews = new WeakSet<D1Database>();
+
+// Request-local read caches wrap an already checked connection. Carry its
+// numbering mode only to the new view, never to the underlying connection.
+export function invoiceAwareReadView(source: D1Database, handler: ProxyHandler<D1Database>) {
+  const view = new Proxy(source, handler);
+  if (usesLocalInvoiceNumbers(source)) localReadViews.add(view);
+  return view;
+}
+
 export function usesLocalInvoiceNumbers(db: D1Database) {
-  return originals.has(db);
+  return originals.has(db) || localReadViews.has(db);
 }

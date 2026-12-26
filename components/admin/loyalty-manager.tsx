@@ -569,9 +569,10 @@ function AuthorizedLoyaltyManager({
         action !== 'draft' &&
         !(await askBeforeChange(
           action === 'publish'
-            ? 'Publish the saved immutable draft? A future start keeps current rules until its Nepal-time start. Publishing does not include unsaved edits.'
-            :action==='cancel_schedule'?'Cancel the scheduled change? Current rules will keep their existing pause, dates and limits. Existing points remain redeemable.'
-            : 'Pause new daily earning? Existing points remain redeemable.',
+            ? 'Only the saved rules will be published. Any later edits stay out. If you chose a future date, the current rules stay in place until then, in Nepal time.'
+            :action==='cancel_schedule'?'The planned change will stop. Current rules stay as they are. Customers can still use their points.'
+            : 'Customers will stop earning new points until you turn this back on. They can still use their points.',
+          action==='publish'?'Publish draft':action==='cancel_schedule'?'Cancel scheduled change':'Pause earning',
         ))
       )
         return;

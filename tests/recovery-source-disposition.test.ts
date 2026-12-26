@@ -1,3 +1,4 @@
+import {closePaidTestReturn} from './helpers/close-paid-test-return';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {approvedSellerRecoveryFixture} from './helpers/seller-recovery-fixture';
@@ -39,6 +40,7 @@ void test('a later actual payout does not count already settled native refund de
  assert.ok(native&&native.asOf>funding.asOf);
  await recordRefundFundingStatement(f.db,fundingCtx,{accountVersionId:f.accountVersionId,statementIdentity:'FICTIONAL-CURRENT-RECEIVED-REPAYMENT-FUNDS',asOf:native.asOf,cashPaisa:f.originalPaidPaisa,restrictedPaisa:0,evidenceReference:'FICTIONAL-CURRENT-CLEARED-REPAYMENT-STATEMENT',restrictionsReference:'FICTIONAL-CURRENT-REPAYMENT-FUNDS-EXCLUSIONS',availableFundsConfirmed:true,reason:'Independently verify the actual cleared repayment funds and current exclusions before any later payout.'});
  f.sqlite.prepare("INSERT INTO seller_ledger_entries(id,seller_id,type,amount_paisa,available_at,description,created_at) VALUES('later-actual-earning','registered','sale',500,1,'Fictional later eligible earnings',1)").run();
+ await closePaidTestReturn(f,'source-disposition');
  const payout=await prepareSellerPayout(f.db,{sellerId:'registered',actorId:'reviewer',actorRole:'super_admin',note:'Pay only the later actual earnings after the original recovery was fully settled.',requestId:'disposition-later-payout',now:Date.now()});
  const packet=await transfers.preparePayoutTransfer(f.db,f.ctx('disposition-later-packet'),{model:'registered',payoutId:payout.id,accountVersionId:f.accountVersionId,reason:'Bind the exact later native payout and its independently verified source.'});
  await transfers.approvePayoutTransfer(f.db,f.ctx('disposition-later-approve','0'),{packetId:packet.id,reason:'One eligible Super Admin verifies the later original earnings and company funding.'});

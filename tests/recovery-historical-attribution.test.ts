@@ -1,3 +1,4 @@
+import {checkPersonalRecovery} from './helpers/personal-recovery';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {sellerRecoveryFixture} from './helpers/seller-recovery-fixture';
@@ -67,8 +68,7 @@ void test('registered historical review uses protected commands, current indepen
  const body={sourceFormId:'system.recovery-finance',action:'history',requestId:'registered-historical-reviewed',expectedRevision:'0',input:{caseId:opened.id,reviewDigest:view.reviewDigest,candidate,amountPaisa:f.originalPaidPaisa,evidenceReference:'FICTIONAL-PRIVATE-ORIGINAL-HISTORY-PROOF',reason:'FICTIONAL-PRIVATE-HISTORICAL-REASON: verify the original bank, native deduction and exact case allocation.',publicMessage:'Your original payout deduction is confirmed. There is no remaining balance.'}};
  for(const bad of [{...body,input:{...body.input,amountPaisa:'100'}},{...body,input:{...body.input,candidate:{...candidate,actorId:'reviewer'}}},{...body,input:{...body.input,environment:{kind:'production'}}}])assert.throws(()=>parseRecoveryCommand(bad,'staff'));
  assert.throws(()=>parseRecoveryCommand(body,'seller'));
- f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES('registered-owner','super_admin',1)").run();
- await assert.rejects(runRecoveryCommand(f.db,'registered-owner',body,'staff'),/interest|independent/i);
+  await checkPersonalRecovery(f.sqlite,'registered-owner',body);
  const ledger=f.sqlite.prepare('SELECT COUNT(*) n FROM seller_ledger_entries').get()!.n;
  const result=await runRecoveryCommand(f.db,'reviewer',body,'staff');assert.deepEqual(await recoverRecoveryCommand(f.db,'reviewer',body.requestId,'staff'),result);
  assert.deepEqual(await runRecoveryCommand(f.db,'reviewer',body,'staff'),result);

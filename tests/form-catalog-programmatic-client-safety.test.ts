@@ -137,11 +137,11 @@ for(const mode of ['order','review','reply','return','high-value','operations','
       status=409;responseBody={error:'Form changed',code:'stale_version'};await submit();
       assert.equal(await page.evaluate(()=>(window as Window & {__staleCalls?:number}).__staleCalls??0),1);
       assert.equal(await form.getByRole('button',{name:button,exact:true}).isDisabled(),true);
-      page.once('dialog',(dialog:{dismiss():Promise<void>})=>{void dialog.dismiss()});
       await form.getByRole('button',{name:mode==='complaint'?'Load the new form':/Start a new.*attempt/}).click();
+      await page.locator('dialog[aria-labelledby="confirm-change-title"]').getByRole('button', {name:'Go back',exact:true}).click();
       assert.equal(await page.evaluate((id:string)=>Object.values(sessionStorage).includes(id),firstId),true);
-      page.once('dialog',(dialog:{accept():Promise<void>})=>{void dialog.accept()});
       await form.getByRole('button',{name:mode==='complaint'?'Load the new form':/Start a new.*attempt/}).click();
+      await page.locator('dialog[aria-labelledby="confirm-change-title"]').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
       status=200;responseBody={ok:true};await submit();
       const lastId=String(requests.at(-1)?.requestId??requests.at(-1)?.idempotencyKey);
       assert.notEqual(lastId,firstId);

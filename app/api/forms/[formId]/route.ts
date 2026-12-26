@@ -21,9 +21,13 @@ const missing = () => json({ error: 'Form not found.' }, 404);
 // A staff audience is not a blanket Admin grant. Entries here mirror the
 // corresponding page/action permission. Unlisted staff forms require Super Admin.
 const STAFF_FORM_PERMISSIONS: Readonly<Partial<Record<string, Permission|readonly Permission[]>>> = {
+  'commerce.gift-card-issue': 'job.offers',
+  'staff.activity-filter': 'job.reports',
   'staff.team-governance': 'account.self.manage',
   'staff.incident-review': 'system.incidents.manage',
   'staff.catalog': 'catalog.manage',
+  'staff.homepage-visibility': 'job.catalog',
+  'staff.homepage-filter': 'job.catalog',
   'staff.exception-work': 'order.manage',
   'staff.governance-rule-create': 'catalog.manage',
   'staff.governance-promotion-create': 'catalog.manage',
@@ -39,7 +43,7 @@ const STAFF_FORM_PERMISSIONS: Readonly<Partial<Record<string, Permission|readonl
   'staff.delivery-assignment': 'order.manage',
   'shipping.console-action-staff': 'order.manage',
   'staff.return-case-action': ['refund.approve.standard','order.manage','support.manage'],
-  'staff.complaint-case-action': 'support.manage',
+  'staff.complaint-case-action': ['support.manage','case.manage'],
   'staff.cancellation-review': 'order.manage',
   'staff.seller-review-action': 'seller.application.review',
   'staff.seller-registry-filter': 'seller.application.review',

@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { Gift, Plus, Star, Tag, Users } from 'lucide-react';
+import { AdminPageTitle } from '@/components/admin/page-help';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { PromoCodeOfferPanel } from '@/components/admin/promo-code-offer-panel';
@@ -157,7 +158,7 @@ export default async function OffersPage({
 
   return (
     <div className="grid min-w-0 gap-4">
-      <h1 className="section-title">Offers</h1>
+      <AdminPageTitle><h1 className="section-title">Offers</h1></AdminPageTitle>
       <nav
         aria-label="Offer status"
         className="flex min-w-0 flex-wrap items-center gap-2"

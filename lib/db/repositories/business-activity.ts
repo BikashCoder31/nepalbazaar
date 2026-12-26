@@ -19,6 +19,7 @@ export function auditFilters(input: Record<string,string|undefined>) {
 }
 export interface BusinessActivity {
  id:string; actorId:string|null; actorName:string|null; action:string; subjectType:string; subjectId:string; createdAt:number;
+ ownOrder?:number; ownShop?:number; ownRequest?:number;
  subjectName?:string|null; requestId?:string|null; related?:BusinessActivity[];
 }
 export const activityAreas={
@@ -49,7 +50,7 @@ export function groupActivity(events:BusinessActivity[]) {
  }
  return rows;
 }
-export async function listBusinessActivity(db:D1Database,staff:PermissionSubject,input:Record<string,string|undefined>):Promise<BusinessActivity[]> {
+export async function listBusinessActivity(db:D1Database,staff:PermissionSubject,input:Record<string,string|undefined>,pageSize:20|100=100):Promise<BusinessActivity[]> {
  if(!can(staff,'job.reports'))throw new Error('Ask a Super Admin for Reports and history.');
  const f=auditFilters(input);const where:string[]=[];const values:(string|number)[]=[];
  for(const [column,value] of [['a.action',f.action],['a.actor_id',f.actor],['a.subject_type',f.type],['a.subject_id',input.subject]] as const)if(value){where.push(column+' = ?');values.push(value);}
@@ -73,16 +74,19 @@ export async function listBusinessActivity(db:D1Database,staff:PermissionSubject
    where.push('('+parts.join(' OR ')+')');
  }
  const page=Number(input.page??1);
- const offset=Number.isSafeInteger(page)&&page>=1&&page<1e7?(page-1)*100:0;
+ const offset=Number.isSafeInteger(page)&&page>=1&&page<1e7?(page-1)*pageSize:0;
  const rows=await db.prepare(`SELECT a.id,a.actor_id AS actorId,u.display_name AS actorName,a.action,
    a.subject_type AS subjectType,a.subject_id AS subjectId,a.created_at AS createdAt,a.request_id AS requestId,
+   CASE WHEN JSON_VALID(a.next_json) THEN CASE WHEN JSON_EXTRACT(a.next_json,'$.ownOrder')=TRUE THEN 1 ELSE 0 END ELSE 0 END AS ownOrder,
+   CASE WHEN JSON_VALID(a.next_json) THEN CASE WHEN JSON_EXTRACT(a.next_json,'$.ownShop')=TRUE THEN 1 ELSE 0 END ELSE 0 END AS ownShop,
+   CASE WHEN JSON_VALID(a.next_json) THEN CASE WHEN JSON_EXTRACT(a.next_json,'$.ownRequest')=TRUE THEN 1 ELSE 0 END ELSE 0 END AS ownRequest,
    ${subject} AS subjectName FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id
    LEFT JOIN orders o ON a.subject_type IN ('order','order_action') AND o.id=a.subject_id
    LEFT JOIN seller_profiles s ON a.subject_type IN ('seller','seller_profile') AND s.id=a.subject_id
    LEFT JOIN products p ON a.subject_type='product' AND p.id=a.subject_id
    LEFT JOIN users customer ON a.subject_type='user' AND customer.id=a.subject_id
-   ${where.length?' WHERE '+where.join(' AND '):''} ORDER BY a.created_at DESC,a.id DESC LIMIT 100 OFFSET ?`)
-   .bind(...values,offset).all<BusinessActivity>();
+   ${where.length?' WHERE '+where.join(' AND '):''} ORDER BY a.created_at DESC,a.id DESC LIMIT ? OFFSET ?`)
+   .bind(...values,pageSize,offset).all<BusinessActivity>();
  return rows.results;
 }
 /** Exact source-emitted action/type pairs. Completion means the named step was recorded, never all related settlement. */
@@ -96,8 +100,8 @@ export const recordedActionMatrix:readonly {action:string;type:string;outcome:st
  {action:'seller.application.changes_requested',type:'seller',outcome:'Application revision requested',permissions:['seller.application.review'],completed:true},
  {action:'seller.application.approved',type:'seller',outcome:'Seller approval recorded',permissions:['seller.application.review'],completed:true},
  {action:'seller.application.rejected',type:'seller',outcome:'Seller rejection recorded',permissions:['seller.application.review'],completed:true},
- {action:'complaint.admin.resolve',type:'complaint',outcome:'Complaint resolution recorded',permissions:['support.manage'],completed:true},
- {action:'complaint.admin.close',type:'complaint',outcome:'Complaint closure recorded',permissions:['support.manage'],completed:true},
+ {action:'complaint.admin.resolve',type:'complaint',outcome:'Complaint resolution recorded',permissions:['case.manage'],completed:true},
+ {action:'complaint.admin.close',type:'complaint',outcome:'Complaint closure recorded',permissions:['case.manage'],completed:true},
  {action:'return.admin.reject',type:'return_request',outcome:'Return rejection recorded',permissions:['support.manage','refund.approve.standard'],completed:true},
  {action:'return.operations.resolve_replacement',type:'return_request',outcome:'Replacement resolution recorded',permissions:['support.manage','refund.approve.standard'],completed:true},
  {action:'return.operations.resolve_return_to_origin',type:'return_request',outcome:'Return-to-origin resolution recorded',permissions:['support.manage','refund.approve.standard'],completed:true},

@@ -18,19 +18,29 @@ export const dynamic = 'force-dynamic';
 const observedTime = () => Date.now();
 const noticeLimit = 100;
 
-export default async function StaffNotificationsPage({ searchParams }: { searchParams?: Promise<{ view?: string }> } = {}) {
+export default async function StaffNotificationsPage({ searchParams }: { searchParams?: Promise<{ view?: string; page?:string }> } = {}) {
   const staff = await requireStaffPage('/admin/notifications');
-  const view = (await searchParams)?.view;
+  const params=await searchParams;
+  const view = params?.view;
   const reminders = view === 'reminders';
   const payments = view === 'money-notices';
   const title = reminders ? 'Reminders' : payments ? 'Payment alerts' : 'All notifications';
   const database = requireDatabase(env as unknown as { DB?: D1Database });
   const items = await listNotifications(database, staff.id, noticeLimit + 1, 'staff').catch(() => null);
   const visible = (items ?? []).slice(0, noticeLimit).filter(item => canViewStaffNotification(staff, item.relatedType, item.requiredPermission));
-  const filtered = reminders ? visible.filter(item => item.relatedType === 'operational_reminder')
+  const matching = reminders ? visible.filter(item => item.relatedType === 'operational_reminder')
     : payments ? visible.filter(item => item.relatedType && Object.hasOwn(financialNoticeTypes, item.relatedType))
     : visible;
 
+  const size=8;
+  const pages=Math.max(1,Math.ceil(matching.length/size));
+  const page=Math.min(pages,Math.max(1,Number.parseInt(params?.page??'1',10)||1));
+  const filtered=matching.slice((page-1)*size,page*size);
+  function pageLink(number:number) {
+    const query=new URLSearchParams({page:String(number)});
+    if((reminders||payments)&&view)query.set('view',view);
+    return '/admin/notifications?'+query;
+  }
   const reviews: Record<string, { name: string | null; href: string }> = {};
   const submissions = filtered.filter(item => item.staffProductSubmission);
   if (submissions.length && can(staff, 'product.review')) {
@@ -77,7 +87,12 @@ export default async function StaffNotificationsPage({ searchParams }: { searchP
     </nav>
     {items && items.length > noticeLimit && <p className="text-sm">This view covers your latest {noticeLimit} work notifications.</p>}
     {incomplete && <output className="block text-sm">Some reminder times could not be loaded. Open the task to check its deadline.</output>}
-    {items ? <NotificationList key={title} workspace="staff" accountId={staff.id} initial={filtered}
+    {pages>1 && <nav aria-label="Notification pages" className="flex flex-wrap items-center gap-3">
+      {page>1&&<Link href={pageLink(page-1)} className="admin-button">Newer</Link>}
+      <span>Page {page} of {pages}</span>
+      {page<pages&&<Link href={pageLink(page+1)} className="admin-button">Older</Link>}
+    </nav>}
+    {items ? <NotificationList key={title+page} workspace="staff" accountId={staff.id} initial={filtered}
       staffView={{ observedAt: observedTime(), timings, reviews }} /> : <p role="alert">Couldn’t load your notifications. Refresh this page to try again.</p>}
   </div>;
 }

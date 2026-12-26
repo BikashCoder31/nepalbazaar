@@ -1,6 +1,6 @@
 // A native modal traps focus, supports Escape and keeps the underlying form mounted.
 let active=false;
-export function askBeforeChange(message:string):Promise<boolean>{
+export function askBeforeChange(message:string,actionLabel?:string):Promise<boolean>{
   if(active || typeof document==='undefined')return Promise.resolve(false);
   const dialog=document.createElement('dialog');
   if(typeof dialog.showModal!=='function')return Promise.resolve(false);
@@ -14,7 +14,7 @@ export function askBeforeChange(message:string):Promise<boolean>{
   const retry=/new (?:attempt|request)|already|prior |previous |retry|repeat|twice/i.test(message);
   const remove=/^remove /i.test(message);
   const discard=/leave|discard|without saving|unsaved/i.test(message);
-  title.textContent=remove?'Remove this item?':discard?'Leave without saving?':retry?'Start a new attempt?':'Check before you continue';
+  title.textContent=actionLabel?actionLabel+'?':remove?'Remove this item?':discard?'Leave without saving?':retry?'Start a new attempt?':'Check before you continue';
   title.id='confirm-change-title';
   title.className='font-heading text-2xl font-semibold';
   detail.textContent=message;
@@ -26,7 +26,7 @@ export function askBeforeChange(message:string):Promise<boolean>{
   cancel.type=proceed.type='button';
   cancel.textContent='Go back';
   cancel.autofocus=true;
-  proceed.textContent=remove?'Remove item':discard?'Leave without saving':retry?'Start new attempt':'Continue';
+  proceed.textContent=actionLabel?actionLabel:remove?'Remove item':discard?'Leave without saving':retry?'Start new attempt':'Continue';
   buttons.className='flex flex-wrap justify-end gap-3';
   const button='min-h-12 rounded-xl px-4 text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-2';
   cancel.className=button+' border border-[#817569]';

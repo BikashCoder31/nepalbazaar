@@ -49,7 +49,7 @@ void test('actual promo server page does not quote legacy relief and forwards un
                       : path.endsWith('/promo-codes')
                         ? 'export async function listPromoCampaigns(){return {campaigns:[],nextCursor:null}};export async function getPromoCampaign(){throw Error("Unexpected selected campaign")}'
                         : path.endsWith('/incentive-reporting')
-                          ? 'export async function getPromoAdminReport(){return {}}'
+                          ? 'export async function getPromoAdminReport(){return {window:{historyPage:1},historyCount:0}}'
                           : path.endsWith('/commission-rates')
                             ? 'export async function getCommissionRateState(){return {current:{basisPoints:1000}}}'
                             : path.endsWith('/fee-waivers')

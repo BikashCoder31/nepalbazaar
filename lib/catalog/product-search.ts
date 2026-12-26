@@ -79,7 +79,8 @@ function alternatives(raw: string) {
 export function productSearch(db: D1Database, raw = '') {
   const query = raw.trim().slice(0, 100).replace(/\s+/g, ' ').replace(/hand[ -]?bag/gi, 'handbag');
   const tokens = query.toLowerCase().replaceAll('-', ' ').split(/\s+/).filter(Boolean);
-  const choices = [...new Set(tokens)].flatMap((token, position) =>
+  const distinct = [...new Set(tokens)];
+  const choices = distinct.flatMap((token, position) =>
     alternatives(token).map((word, index) => ({position, word, direct: Number(!index || word + 's' === token || word + 'es' === token || word.replace(/y$/, 'ies') === token)})));
   const field = (sql: string) => `REPLACE(REPLACE(LOWER(COALESCE(${sql},'')),'hand bag','handbag'),'hand-bag','handbag')`;
   const pattern = '%' + escapeLike(query) + '%';
@@ -96,7 +97,11 @@ export function productSearch(db: D1Database, raw = '') {
   function matches(columns: string[], direct = false) {
     const tests = columns.map(column => `INSTR(${column},term.word)>0`);
     if (colours) tests.push('INSTR(LOWER(REPLACE(colour.label,\'-\',\' \')),term.word)>0');
-    return `(SELECT COUNT(DISTINCT term.idx) FROM search_terms term WHERE ${direct ? 'term.direct=1 AND ' : ''}(${tests.join(' OR ')}))
+    const matching = `FROM search_terms term WHERE ${direct ? 'term.direct=1 AND ' : ''}(${tests.join(' OR ')})`;
+    // Suggestions, page results and ranking all use this check. With just
+    // one word the first matching spelling is enough, even for a synonym.
+    if (distinct.length === 1) return `EXISTS(SELECT 1 ${matching})`;
+    return `(SELECT COUNT(DISTINCT term.idx) ${matching})
       = (SELECT COUNT(DISTINCT idx) FROM search_terms)`;
   }
   const titleRank = `CASE WHEN ${names.map(name => `${name}=LOWER(?)`).join(' OR ')} THEN 0

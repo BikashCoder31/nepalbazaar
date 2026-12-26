@@ -29,7 +29,7 @@ void test('reviewer preserves the exact approve-only decision across a lost ackn
    });
    await page.goto(origin);await page.addScriptTag({content:bundle.outputFiles[0].text});
    await page.getByRole('textbox',{name:'Reason shown to the seller',exact:true}).fill('Approve this exact reviewed proposal while leaving publication private.');
-   await page.getByRole('checkbox',{name:'I reviewed the current version, exact proposed fields and selected media. This action is justified.',exact:true}).check();
+   await page.getByRole('checkbox',{name:'I checked the current shop page, the changes and any photos.',exact:true}).check();
    await page.getByRole('button',{name:'Record profile decision',exact:true}).click();
    await page.getByText('Fictional lost review acknowledgement',{exact:true}).waitFor();
    assert.equal(await page.getByRole('textbox',{name:'Reason shown to the seller',exact:true}).isDisabled(),true);

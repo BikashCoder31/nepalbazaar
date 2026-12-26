@@ -1,3 +1,5 @@
+import {StaffHelp} from '@/components/admin/staff-help';
+import {helpDestination} from '@/lib/staff/help';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ShieldX } from 'lucide-react';
@@ -8,7 +10,9 @@ import { mediaObjectClass, mediaSizes } from '@/lib/media/responsive-media';
 
 export const dynamic = 'force-dynamic';
 
-export default async function StaffAccessDeniedPage() {
+export default async function StaffAccessDeniedPage({searchParams}:{searchParams?:Promise<{job?:string;staff?:string}>}={}) {
+  const params=await searchParams;
+  const job=typeof params?.job==='string'?helpDestination(params.job):null;
   const user = await getAuthenticatedUser();
 
   return (
@@ -47,6 +51,7 @@ export default async function StaffAccessDeniedPage() {
           Sellers use a separate dashboard and do not need a staff invitation.
           Seller applications are reviewed by the marketplace team.
         </p>
+        {user&&job&&typeof params?.staff==='string'?<StaffHelp key={job.href} actorId={params.staff} job={{path:job.href}}/>:null}
         <div className="mt-7 flex flex-wrap justify-center gap-3">
           {user ? (
             // oxlint-disable-next-line next/no-html-link-for-pages -- Authentication redirects need full document navigation.

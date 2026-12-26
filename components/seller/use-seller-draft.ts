@@ -1,5 +1,6 @@
 'use client';
 
+import { flushSync } from 'react-dom';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { draftFieldNames, draftFileNames, type DraftAnswers, type SellerDraft, type DraftSave } from '@/lib/sellers/draft-contract';
 import { registrationStructure, type RegistrationStructure } from '@/lib/sellers/registration-structure';
@@ -94,7 +95,9 @@ export function useSellerDraft(formRef: RefObject<HTMLFormElement | null>, accou
           return;
         }
         restoring.current = true;
-        latest.current.restoreRoute(routeValues(draft.answers));
+        // The registered route mounts extra fields. An animation frame can
+        // run before that render, leaving the saved PAN and business empty.
+        flushSync(() => latest.current.restoreRoute(routeValues(draft.answers)));
         requestAnimationFrame(() => {
           if (controller.signal.aborted || !currentScope.current() || stopped.current) return;
           if (formRef.current) restoreAnswers(formRef.current, draft.answers);
@@ -125,7 +128,7 @@ export function useSellerDraft(formRef: RefObject<HTMLFormElement | null>, accou
       if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => { void flush(); }, 1200); };
     if (!useSaved) { ready(); return; }
     restoring.current = true; removed.current.clear(); formRef.current.reset();
-    latest.current.restoreRoute(routeValues(draft.answers));
+    flushSync(() => latest.current.restoreRoute(routeValues(draft.answers)));
     requestAnimationFrame(() => { if (!currentScope.current() || stopped.current) return; if (formRef.current) restoreAnswers(formRef.current, draft.answers); restoring.current = false; ready(); });
   }
 

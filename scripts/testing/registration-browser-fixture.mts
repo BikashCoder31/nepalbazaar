@@ -294,7 +294,9 @@ export async function continuePackagedRegistration(page: Page, currentStep: numb
       await form.getByLabel('Province', { exact: true }).selectOption(registrationLocation.province);
       await form.getByLabel('District', { exact: true }).selectOption(registrationLocation.district);
       await form.getByLabel('Municipality', { exact: true }).fill(registrationLocation.municipality);
-      await form.getByLabel('Full pickup address', { exact: true }).fill(registrationLocation.pickupAddress);
+      const pickup=form.getByLabel('Full pickup address', {exact:true});
+      if(!await pickup.isVisible())await form.getByRole('button',{name:'Use a different pickup address'}).click();
+      await pickup.fill(registrationLocation.pickupAddress);
       await form.getByRole('checkbox', { name: 'Returns come back to the same address', exact: true }).check();
       assert.equal(await form.locator('[name="returnAddress"]').inputValue(), registrationLocation.returnAddress);
     }

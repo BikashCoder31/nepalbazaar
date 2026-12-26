@@ -1,3 +1,4 @@
+import { helpDestination } from '../staff/help';
 import { accountCreated } from './account-history';
 import { recordStaffAuthorizationOutcome } from '@/lib/operations/authorization-audit';
 import {staffInvitationAcceptanceStatements} from '@/lib/operations/staff-invitation-grants';
@@ -270,6 +271,10 @@ export async function requireStaffPage(
 
   const allowed = permission === undefined ? [] : typeof permission === 'string' ? [permission] : permission;
   if (!staff || (permission !== undefined && !allowed.some(right => can(staff, right)))) {
+    if(staff?.role==='admin'&&returnTo.startsWith('/admin/')){
+      const job=returnTo.split(/[?#]/)[0];
+      if(helpDestination(job))redirect('/staff-access-denied?'+new URLSearchParams({job,staff:staff.id}).toString());
+    }
     redirect('/staff-access-denied');
   }
   // Invitation acceptance can promote an identity during this request. Run the

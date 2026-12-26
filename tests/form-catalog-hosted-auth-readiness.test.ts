@@ -214,6 +214,7 @@ void test('prepared tables support unchanged real password/session validation an
     try {
       await prepareHostedAuthSchema(sqlite, path);
       sqlite.exec(`CREATE TABLE user_roles(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, role TEXT NOT NULL);
+        CREATE TABLE audit_logs(id TEXT PRIMARY KEY, actor_id TEXT, action TEXT, subject_type TEXT, subject_id TEXT, created_at INTEGER);
         INSERT INTO user_roles VALUES('fictional','customer');`);
       const password = `SIMULATED-${randomUUID()}`;
       const record = await passwordRecord(password);
@@ -222,11 +223,14 @@ void test('prepared tables support unchanged real password/session validation an
       sqlite.prepare('INSERT INTO user_credentials VALUES(?,?,?,1,1,1)').run('fictional', record.hash, record.salt);
       const db = adapter(sqlite);
       const token = await createHostedSessionForUser(db, 'fictional', 10, { passwordHash: record.hash });
+      const signIns=()=>sqlite.prepare("SELECT COUNT(*) n FROM audit_logs WHERE actor_id='fictional' AND subject_id=actor_id AND action='account.signed_in'").get()?.n;
+      assert.equal(signIns(),1);
       const headers = new Headers({ cookie: `hastabazaar_session=${token}` });
       assert.equal((await getHostedIdentity(db, headers, 11))?.userId, 'password:fictional');
       assert.equal(await getHostedIdentity(db, new Headers({ cookie: 'hastabazaar_session=wrong-token' }), 11), null);
       assert.equal(await getHostedIdentity(db, headers, 10 + 31 * 24 * 60 * 60_000), null);
       await assert.rejects(() => createHostedSessionForUser(db, 'fictional', 12, { passwordHash: 'wrong-hash' }));
+      assert.equal(signIns(),1,'Failed sign-in must not create a success entry');
       assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM user_sessions').get()?.n, 1);
       sqlite.prepare("UPDATE users SET status='suspended' WHERE id='fictional'").run();
       assert.equal(await getHostedIdentity(db, headers, 13), null);

@@ -431,7 +431,8 @@ class FixtureDatabase {
   prepare(sql: string) {
     let values: SQLInputValue[] = [];
     const statement =
-      sql.includes('form_config_versions') || sql.includes('form_answer_sets') || sql.includes('audit_logs') || sql.startsWith('SELECT u.id,r.role,p.permissions_json AS profile FROM users u') || sql.startsWith('SELECT auth_subject subject FROM users WHERE')
+      sql.includes('form_config_versions') || sql.includes('form_answer_sets') || sql.includes('audit_logs') || sql.startsWith('SELECT u.id,r.role,p.permissions_json AS profile FROM users u') || sql.startsWith('SELECT auth_subject subject FROM users WHERE') ||
+      sql.startsWith('SELECT users.auth_subject subject,profile.permissions_json profile')
         ? this.sqlite.prepare(sql)
         : null;
     const result = {

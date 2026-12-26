@@ -21,7 +21,15 @@ export async function activateManagedMakerLive(db:D1Database,ctx:CommandContext,
  if(current.enabled)throw new ManagedLiveError('This exact current live scope is already enabled; review its retained activation outcome.');
  const decision=prepareManagedLiveActivationDecision(db,ctx,{...input,reason},current);
  const notices=await operationalBusinessNotificationStatements(db,{kind:'seller.live_activation',sourceId:decision.id,eventId:ctx.requestId,actorId:ctx.actorId,now:ctx.now,detail:'Your managed-maker activation decision was recorded. Open Seller Studio to review current order acceptance, evidence and any next action.'});
- return command.commit([...decision.statements,...notices],decision.result);
+ try{
+  return await command.commit([...decision.statements,...notices],decision.result);
+ }catch(error){
+  if(error instanceof ManagedLiveError)throw error;
+  // The same person can approve, but their decision still applies only to the reviewed shop and owner.
+  const latest=await evaluateManagedLiveEligibility(db,input.sellerId,ctx.now);
+  if(latest.sourceDigest!==current.sourceDigest)throw new ManagedLiveError('The shop details changed. Check them again before opening the shop.');
+  throw error;
+ }
 }
 
 export type ManagedLiveActivationReview=Awaited<ReturnType<typeof getManagedLiveActivationReview>>;

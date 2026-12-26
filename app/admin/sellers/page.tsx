@@ -46,7 +46,7 @@ function normalizedPage(value: string | undefined): number {
 export default async function SellerRegistryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ seller?:string; page?: string; q?: string; status?: string; workspace?:string;liveActivation?:string;reviewType?:string;appPage?:string;appSort?:string }>;
+  searchParams: Promise<{ seller?:string; bank?:string; page?: string; q?: string; status?: string; workspace?:string;liveActivation?:string;reviewType?:string;appPage?:string;appSort?:string }>;
 }) {
   const staff=await requireStaffPage('/admin/sellers', 'seller.application.review');
   const database = requireDatabase(env as unknown as { DB?: D1Database });

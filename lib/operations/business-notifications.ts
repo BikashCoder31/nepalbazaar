@@ -38,6 +38,7 @@ export interface BusinessEvent {
   reviewRequestId?: string;
   actorId?: string;
   registrationIntake?: boolean;
+  productChanges?:readonly string[];
   registeredApproval?: boolean;
   payoutFixes?: ReadonlyArray<Pick<ApplicationDocumentProblem, 'kind' | 'note'>>;
   now: number;
@@ -75,6 +76,7 @@ export async function businessNotificationStatements(
   const registeredApproval = event.registeredApproval && event.kind === 'result'
     && event.sourceType === 'seller_application' && event.status === 'approved';
   const fixes = event.payoutFixes ?? [];
+  const changes=event.sourceType==='product' && event.kind==='submitted' ? event.productChanges : undefined;
   const sourcePredicate = participationOutcome
     ? 'EXISTS(SELECT 1 FROM seller_profiles source_seller INNER JOIN seller_participation_profiles source_participation ON source_participation.seller_id=source_seller.id WHERE source_seller.id=? AND source_participation.application_stage=?' +
       (event.reviewRequestId ? ' AND source_seller.review_request_id=?' : '') + ')'
@@ -164,9 +166,9 @@ export async function businessNotificationStatements(
     event.sourceType === 'product' ? 'seller' : 'customer',
     'owner',
     null,
-    event.sourceType === 'seller_application' && event.kind === 'submitted'
+    changes ? reviewMessages.productChanges : event.sourceType === 'seller_application' && event.kind === 'submitted'
       ? reviewMessages.applicantReceived : label + ' ' + outcome,
-    registrationApproval
+    changes ? 'We will check your product and let you know what happens next.' : registrationApproval
       ? (participationOutcome ? 'Your Managed Maker application was approved for activation.' : 'Your seller application was approved.') +
         ' You can submit products for review. Each listing requires separate approval before publication. From Application progress, open Registration & documents to check and complete any outstanding details. Use Finance to check bank and payout requirements.'
       : event.sourceType === 'seller_application' && event.status === 'needs_changes' && fixes.length
@@ -225,9 +227,10 @@ export async function businessNotificationStatements(
         'staff',
         candidate.id,
         event.kind === 'result' ? 'admin.invite' : permission,
-        event.kind === 'submitted'
+        changes ? 'Check the updated product' : event.kind === 'submitted'
           ? event.sourceType === 'seller_application' ? reviewMessages.staffApplication : label + ' review needed'
           : label + ' ' + outcome,
+        changes ? (changes.length?'The seller changed the following product details. '+changes.join(', ')+'.':'The seller sent the product for another review.') :
         event.kind === 'submitted' ? 'A ' +
           label.toLowerCase() +
           ' has been submitted. Review the authorized record and record your decision.' :
@@ -905,6 +908,7 @@ export interface OperationalBusinessEvent {
   now: number;
   status?: string;
   detail?:string;
+  replacementName?:string;
   correctionDocument?: { en:string;ne:string;bank:boolean;note:string };
   assignment?:import('./review-task-assignment-notices').ReviewTaskAssignmentEvidence;
   /** Native fee producer only; never accepted from a browser payload. */
@@ -1224,7 +1228,11 @@ export async function operationalBusinessNotificationStatements(
       }
     }
     if (sellerLate) notificationSubject = reviewMessages.oldSellerOrder;
-    const notificationBody = sellerLate
+    const notificationBody = e.status==='replacement_submitted' && notificationSubject===reviewMessages.staffDocumentReplacement
+      ? 'Check the new '+(e.replacementName??'document')+' the seller sent.'
+      : notificationSubject===reviewMessages.sellerDocumentReplacement
+      ? 'We will check your new '+(e.replacementName??'document')+' and tell you what happens next.'
+      : sellerLate
       ? 'Your order still needs a preparation response. Open the order to confirm progress or tell Hastabazaar about a delay.'
       : role === 'staff' && e.kind === 'account.status'
         ? 'An account status change was recorded. Open the authorized account workspace for the current state.' : body;

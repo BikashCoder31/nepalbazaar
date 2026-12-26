@@ -173,7 +173,7 @@ function ScopedCustomerAftercare({ orderNumber, orderStatus, items, returns, com
     </div> : null}
     {mode ? null : <div className="flex flex-wrap gap-3">
       {items.some(item => item.fulfillmentStatus === 'delivered' || (!item.fulfillmentStatus && orderStatus === 'delivered'))
-        ? <button ref={itemLauncher} type="button" className={aftercarePrimary} onClick={() => choose('item')}><RotateCcw className="size-4" aria-hidden="true"/> Return or replace an item</button> : null}
+        ? <button ref={itemLauncher} type="button" className={aftercarePrimary} onClick={() => choose('item')}><RotateCcw className="size-4" aria-hidden="true"/> {context?.items.some(item => item.exchange) ? 'Return, exchange or replace an item' : 'Return or replace an item'}</button> : null}
       <button ref={complaintLauncher} type="button" className={aftercareSecondary} onClick={() => choose('complaint')}><CircleAlert className="size-4" aria-hidden="true"/> Get help or raise a complaint</button>
     </div>}
   </section>;

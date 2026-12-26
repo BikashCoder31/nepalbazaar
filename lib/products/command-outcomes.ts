@@ -6,7 +6,7 @@ import {getProductAvailability} from './availability';
 import {getProductConcern,listProductConcerns} from './priority-concerns';
 import {inspectLegacyProduct} from './legacy-workspace';
 import {pricingSubjectAuthority} from './private-price-inputs';
-import {offerAuthority,offerGuard,OfferError,productReadGuardConflict} from './offer-support';
+import {offerAuthority,productStaffPartyGuards,offerGuard,OfferError,productReadGuardConflict} from './offer-support';
 import {staffMutationGuard} from '../db/repositories/staff-mutation-guard';
 import {intakeId} from './intake-http';
 
@@ -59,7 +59,10 @@ export async function readProductCommandOutcome(db:D1Database,actorId:string,nam
   await exactSource(db,'products',input.sourceId);const view=await getProductAvailability(db,actorId,input.sourceId,Date.now(),namespace==='admin');
   if(view.owner!==(namespace==='seller'))throw new OutcomeAuthorityError('Use the exact current owner or independent staff availability workspace.');
   if(view.owner)guards.push(...await offerAuthority(db,actorId,input.sourceId));
-  else{const authority=await staffMutationGuard(db,actorId,'product.review',OutcomeAuthorityError,'super_admin');guards.push(...authority.statements,...offerGuard(db,'NOT EXISTS(SELECT 1 FROM products p JOIN seller_profiles s ON s.id=p.seller_id WHERE p.id=? AND s.user_id=?)',[input.sourceId,actorId]));}
+  else{
+   const authority=await staffMutationGuard(db,actorId,'job.products',OutcomeAuthorityError);
+   guards.push(...authority.statements,...await productStaffPartyGuards(db,actorId,input.sourceId));
+  }
   matches=direct('product',input.sourceId,(namespace==='seller'?['confirm_starting_stock','owner_pause','owner_resume','owner_stop','owner_restore']:['staff_withdraw','staff_restore']).map(action=>'product.availability.'+action));
   if(!matches&&namespace==='seller'&&receipt?.action===expectedAction&&receipt.subjectType==='product_offer'&&['offer.stock.confirmed','offer.stock.pause','offer.stock.moved'].includes(receipt.action)){
    matches=!!await db.prepare('SELECT 1 FROM product_offer_identities WHERE id=? AND product_id=?').bind(receipt.subjectId,input.sourceId).first();

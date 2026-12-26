@@ -18,7 +18,9 @@ export async function getSellerActionCaseCounts(
     (SELECT COUNT(*) FROM return_requests r JOIN order_items i ON i.id=r.order_item_id
       WHERE i.seller_id=? AND r.status='requested' AND r.seller_response IS NULL) AS returns,
     (SELECT COUNT(*) FROM complaints c JOIN seller_profiles shop ON shop.id=? AND ${complaintSellerSql('c','shop')}
-      WHERE c.status NOT IN ('resolved','closed') AND NOT EXISTS(SELECT 1 FROM complaint_events ce
+      WHERE c.status NOT IN ('resolved','closed')
+        AND (c.seller_id IS NULL OR c.seller_response IS NULL)
+        AND NOT EXISTS(SELECT 1 FROM complaint_events ce
         WHERE ce.complaint_id=c.id AND ce.action='seller_responded' AND ce.actor_type='seller' AND ce.actor_id=shop.user_id)) AS complaints`)
     .bind(sellerId, sellerId)
     .first<{ returns: number; complaints: number }>();

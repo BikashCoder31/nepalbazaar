@@ -1,3 +1,5 @@
+import {checkPersonalRecovery} from './helpers/personal-recovery';
+import {closePaidTestReturn} from './helpers/close-paid-test-return';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {approvedSellerRecoveryFixture} from './helpers/seller-recovery-fixture';
@@ -59,6 +61,7 @@ for(const model of ['registered','managed','fixed'] as const)void test(`${model}
    await recordReturnHandling(f.db,f.ctx('carrier-original-physical-review',String(handling.revision)),{caseId,action:'waive_return',quantity:1,occurredAt:handling.now,publicMessage:'The physical return is waived after the documented original review.',privateNote:'The eligible reviewer checked the fictional no-return basis before closing original physical care.',evidenceReference:'FICTIONAL-CARRIER-ORIGINAL-PHYSICAL-REVIEW'});
    await advanceReturnAsAdmin(f.db,{returnRequestId:caseId,actorId:'reviewer',actorRole:'super_admin',action:'close_paid_refund',note:'The original actual refund and approved physical disposition are complete.',publicMessageEn:'Your original refund case is complete.',publicMessageNe:'Original refund complete.',requestId:'carrier-original-physical-complete',now:Date.now()});
   }
+  if(!('recordId'in f)&&!('context'in f))await closePaidTestReturn(f,'original-carrier-payout');
   const funding=await getRefundFundingAvailability(f.db,f.accountVersionId);
   const fundingContext=f.ctx('carrier-restored-funds',String(funding.revision));
   await recordRefundFundingStatement(f.db,fundingContext,{accountVersionId:f.accountVersionId,statementIdentity:'FICTIONAL-CARRIER-RESTORED-CAPITAL',asOf:fundingContext.now,cashPaisa:250000,restrictedPaisa:50000,evidenceReference:'FICTIONAL-CARRIER-RESTORED-FUNDS',restrictionsReference:'FICTIONAL-CARRIER-RESTORED-RESERVES',availableFundsConfirmed:true,reason:'Independently review fictional actual company funds before paying the restored seller money.'});
@@ -77,8 +80,7 @@ for(const model of ['registered','managed','fixed'] as const)void test(`${model}
 void test('carrier review rejects personal or seller-owned money and saved results require current independent authority',async()=>{
  const f=await carrierRecoveryFixture('registered');try{
   const body={sourceFormId:'system.recovery-finance',action:'carrier',requestId:'carrier-protected-decision',expectedRevision:'2',input:f.input};
-  f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(f.review.source.ownerId);
-  await assert.rejects(runRecoveryCommand(f.db,f.review.source.ownerId,body,'staff'),/personal|independent/i);
+  await checkPersonalRecovery(f.sqlite,f.review.source.ownerId,body);
   await assert.rejects(runRecoveryCommand(f.db,'reviewer',{...body,input:{...body.input,originalCostReimbursementConfirmed:false}},'staff'),/current protected/i);
   await assert.rejects(runRecoveryCommand(f.db,'reviewer',{...body,input:{...body.input,receiptId:f.sellerReceiptId,receiptRevision:1}},'staff'),/carrier credit|carrier reimbursement/i);
   const result=await runRecoveryCommand(f.db,'reviewer',body,'staff');assert.deepEqual(await recoverRecoveryCommand(f.db,'reviewer',body.requestId,'staff'),result);
