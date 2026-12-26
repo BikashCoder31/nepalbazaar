@@ -28,6 +28,7 @@ import { ProtectedChangeReviewWorkspace } from './protected-change-review-worksp
 import { ProductPublicationReview } from './product-publication-review';
 import { ProductReviewActions } from './product-review-actions';
 import { ProductIntakeReview } from './product-intake-review';
+import { payoutSellerActorSql } from '@/lib/payments/payout-actor-scope';
 import { PayoutRequestActions } from './payout-request-actions';
 import { ApprovePreparedPayoutButton } from './payout-actions';
 import { DeskProfileCorrection } from './public-profile-review';
@@ -79,8 +80,9 @@ async function documentDecision(db:D1Database,item:SellerDeskItem,actorId:string
 async function payoutDecision(db:D1Database,item:SellerDeskItem,actorId:string) {
   const now=new Date().getTime();
   const authority=await staffMutationGuard(db,actorId,'payout.approve',Error,'super_admin');
-  const independent=await db.prepare('SELECT 1 FROM seller_profiles WHERE id=? AND user_id<>?').bind(item.sellerId,actorId).first();
-  if(!independent)return <p>An independent reviewer must decide this seller’s payout.</p>;
+  const visible=await db.prepare(`SELECT 1 FROM seller_profiles WHERE id=? AND ${payoutSellerActorSql('user_id','?')}`)
+    .bind(item.sellerId,actorId,actorId).first();
+  if(!visible)return <p>This shop is unavailable for payment review.</p>;
   const hold=<><PayoutHoldButton/><p className="text-sm">Leaving this payout pending keeps it in the queue. A separate hold with a seller note is unavailable for this payout.</p></>;
   if(item.sourceType==='payout_request'){
     const request=await readPayoutRequestFinanceScope(db,actorId,item.sourceId);

@@ -125,7 +125,8 @@ import {
   getHostedIdentity,
   hostedSessionHash,
   readHostedSession,
-  hostedSessionCookie,
+  isRegistrationSession,
+  verifyPassword,
 } from '../lib/auth/hosted-session';
 import {
   requestContactVerification,
@@ -266,7 +267,7 @@ async function freshAccount(
     }),
   );
   assert.equal(response.status, 303, await response.text());
-  assert.equal(response.headers.get('Location'), '/auth/continue');
+  assert.equal(response.headers.get('Location'), '/register?verify=1&return_to=%2Fauth%2Fcontinue');
   const session = new Headers({
     cookie: response.headers.get('Set-Cookie')!.split(';')[0],
   });
@@ -276,6 +277,7 @@ async function freshAccount(
     userId: initial.accountId,
     authSubject: initial.userId,
     sessionHash: hostedSessionHash(session),
+    registrationSession: isRegistrationSession(session),
   };
   let code = '';
   const challenge = await requestContactVerification(
@@ -295,11 +297,13 @@ async function freshAccount(
     challenge.token,
     code,
   );
-  assert.ok(result.sessionToken);
-  assert.equal(await readHostedSession(db, session), null);
-  const refreshed = new Headers({
-    cookie: hostedSessionCookie(result.sessionToken).split(';')[0],
-  });
+  assert.equal(actor.registrationSession,true);
+  assert.equal(result.sessionToken,undefined);
+  assert.ok(!result.choosePassword);
+  const saved=await db.prepare('SELECT password_hash AS hash,password_salt AS salt FROM user_credentials WHERE user_id=?')
+    .bind(actor.userId).first<{hash:string;salt:string}>();
+  assert.ok(saved && await verifyPassword(password,saved.hash,saved.salt));
+  const refreshed = session;
   const verified = await readHostedSession(db, refreshed);
   assert.ok(verified?.mailboxVerified);
   const status = await saveMissingCheckoutPhone(

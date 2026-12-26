@@ -39,6 +39,15 @@ function delivery(bindings: AccountSecurityEmailBindings, email: string) {
     throw new Error('Local security mail requires a fictional recipient.');
   return bindings.EMAIL;
 }
+export async function notifyShopContactChange(bindings:AccountSecurityEmailBindings,addresses:string[]) {
+  const recipients=new Set(addresses.map(value=>value.trim().toLowerCase()).filter(Boolean));
+  const lines=['A staff member changed the contact email for your shop. Your sign-in email stayed the same.',
+    'If you did not ask for this change, contact Hastabazaar support right away.'];
+  const sent=await Promise.allSettled([...recipients].map(async to=>delivery(bindings,to).send({
+    to,subject:'Your shop contact email changed',text:lines.join('\n\n'),html:emailHtml(lines),
+  })));
+  return sent.length>0 && sent.every(entry=>entry.status==='fulfilled');
+}
 export async function sendFirstPasswordCode(
   bindings: AccountSecurityEmailBindings,
   address: string,
@@ -102,6 +111,10 @@ export async function sendAccountSecurityInvitation(
     ].join('\n'),
     html: emailHtml([explanation, expiry, privacy, unexpected], url.href),
   });
+}
+export async function sendStaffAccessNotice(bindings:AccountSecurityEmailBindings,to:string,description:string){
+  const lines=[description,'If this was unexpected, contact a Super Admin immediately.'];
+  await delivery(bindings,to).send({to,subject:'Hastabazaar staff access changed',text:lines.join('\n\n'),html:emailHtml(lines)});
 }
 export async function sendAccountSecurityNotice(
   bindings: AccountSecurityEmailBindings,

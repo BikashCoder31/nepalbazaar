@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import * as tar from 'tar';
 
 async function fixture(run: (root: string, source: string) => Promise<void>) {
-  const root = await mkdtemp(join(tmpdir(), 'staging-archive-'));
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'staging-archive-'));
   const source = join(root, 'source');
   await mkdir(source);
   try { await run(root, source); } finally { await rm(root, { recursive: true, force: true }); }

@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { checkoutPath } from '@/lib/cart/checkout-scope';
 import {ACTOR_INTENT_HEADER} from '@/lib/http/actor-intent';
 import {canonicalKey} from '@/lib/forms/field-keys';
@@ -1204,8 +1205,8 @@ function ScopedCheckoutForm({
         </div> : null}
         {retainedAttempt || legacyAttempt || error ? <div className="mt-6 border-t pt-4">
           <p className="text-sm">Starting over won’t cancel an order you already placed.</p>
-          <Button type="button" variant="outline" className="mt-3 w-full"  disabled={submitting} onClick={() => {
-          if (!window.confirm("Have you checked your orders? Starting over does not cancel the first order. You could end up with two orders. Continue?")) return;
+          <Button type="button" variant="outline" className="mt-3 w-full"  disabled={submitting} onClick={async () => {
+          if (!(await askBeforeChange("Have you checked your orders? Starting over does not cancel the first order. You could end up with two orders. Continue?"))) return;
           setLegacyAcknowledged(true); clearCheckoutRetry(checkoutAttemptKey); freshAttempts.current.clear(); checkoutIntent.current = null; setAttemptRevision(value=>value+1); setError(""); setQuoteChanged(false); published.refresh();
         }}>Start a different order</Button></div> : null}
         <p className="mt-3 text-center text-xs leading-5 text-muted-foreground">
@@ -1337,7 +1338,7 @@ function CheckoutPromoControl({ buyNow, subtotalPaisa, referralCode, onQuote, on
     throw new Error('The promo quote could not be verified. Review your cart and try again.');
    const nextQuote=decoded;
    if(quote&&(quote.revision!==nextQuote.revision||quote.discountPaisa!==nextQuote.discountPaisa||quote.quoteIntent!==nextQuote.quoteIntent)&&
-    !window.confirm('Promo terms changed. Apply the newly quoted discount of '+money(nextQuote.discountPaisa)+'?')){
+    !(await askBeforeChange('Promo terms changed. Apply the newly quoted discount of '+money(nextQuote.discountPaisa)+'?'))){
      setQuote(null);onQuote(null);setMessage('Changed promo terms were not accepted. Apply again to review them.');return;}
    setQuote(nextQuote);onQuote(nextQuote);setCode(normalized);setMessage('Applied '+normalized+' · '+nextQuote.label);
   }catch(reason){if(token===generation.current){setQuote(null);onQuote(null);setMessage(reason instanceof Error?reason.message:'Promo could not be quoted.');}}

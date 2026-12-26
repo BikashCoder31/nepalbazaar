@@ -67,6 +67,7 @@ const ownerAppliedMigrations = [
   'mariadb-shop-invoices.sql',
   'mariadb-company-sale-permits.sql',
   'mariadb-company-sale-replacement.sql',
+  'mariadb-single-super-admin-reviews.sql',
 ];
 
 // Omitting a maintained companion must fail even if the checked-in manifest
@@ -197,18 +198,39 @@ void test('historical release generation covers its maintained non-reset SQL inv
           company_sale_replacements: ['permit_id', 'original_order_id', 'approved_by', 'approved_at', 'evidence_reference', 'evidence_digest', 'request_id'],
           company_sale_lines: ['attempt'],
         },
+        {},
       ];
       for (const [index, entry] of entries.entries()) {
         assert.equal(entry.usage, 'owner-applied');
-        assert.equal(entry.requiresWriterPause, [0, 9, 10, 11, 12, 13, 14, 15].includes(index));
+        assert.equal(entry.requiresWriterPause, [0, 9, 10, 11, 12, 13, 14, 15, 16].includes(index));
         const slug = ownerAppliedMigrations[index].slice('mariadb-'.length).replaceAll('-', '_');
         assert.equal(entry.d1.path, 'drizzle/0' + (index >= 12 ? 165 + index : 164 + index) + '_' + slug);
         for (const { path, sha256 } of [entry, entry.d1]) {
           const bytes = await readFile(join(root, path));
           assert.equal(sha256, createHash('sha256').update(bytes).digest('hex'), path);
         }
-        assert.equal(Object.keys(entry.requiredChecks).length, [2, 1, 0, 2, 1, 1, 4, 6, 15, 2, 0, 2, 0, 2, 4, 3][index]);
+        assert.equal(Object.keys(entry.requiredChecks).length, [2, 1, 0, 2, 1, 1, 4, 6, 15, 2, 0, 2, 0, 2, 4, 3, 0][index]);
         assert.deepEqual(Object.keys(entry.requiredExactTriggerDefinitions), Object.keys(entry.requiredTriggerShapes));
+        if (entry.path === 'deployment/babal/mariadb-single-super-admin-reviews.sql') {
+          // The final three triggers share one DELIMITER block. MariaDB records
+          // each action separately, without the terminator or any later action.
+          const sql = await readFile(join(root, entry.path), 'utf8');
+          const triggers = sql.split(/^CREATE OR REPLACE TRIGGER /m).slice(1);
+          assert.equal(triggers.length, 43);
+          assert.equal(Object.keys(entry.requiredExactTriggerDefinitions).length, triggers.length);
+          for (const trigger of triggers) {
+            const name = trigger.split(' ')[0];
+            const start = trigger.indexOf('BEGIN');
+            const end = trigger.indexOf('END$$');
+            assert.ok(start > 0 && end > start, name);
+            if (name === 'refund_execution_packet_required')
+              assert.ok(trigger.slice(0, start).endsWith('FOR EACH ROW FOLLOWS refunds_single_sa_update '));
+            if (name === 'refunds_single_sa_update')
+              assert.ok(trigger.slice(0, start).endsWith('FOR EACH ROW PRECEDES refund_execution_packet_required '));
+            const expected = trigger.slice(start, end + 3);
+            assert.equal(entry.requiredExactTriggerDefinitions[name], expected, name);
+          }
+        }
         if (index === 0) {
           assert.deepEqual(entry.requiredChecks, {
             'first_cod_reviews.chk_first_cod_hold_source': "HEX(hold_source) IN (HEX('first_order'), HEX('customer_flag'))",
@@ -249,6 +271,43 @@ void test('historical release generation covers its maintained non-reset SQL inv
               'managed_live_packet_' + state + '_parties', { timing: 'BEFORE', event: 'UPDATE', table: 'payout_transfer_packets' },
             ])),
           });
+          continue;
+        }
+        if (index === 16) {
+          assert.equal(Object.keys(entry.requiredTriggerShapes).length, 43);
+          assert.ok(entry.requiredTriggerShapes.availability_event_source);
+          for(const [kind,table] of [['registered','payouts'],['managed','managed_payouts'],['fixed','managed_supplier_payments']]){
+            const key=kind+'_actual_execution_packet';
+            assert.deepEqual(entry.requiredTriggerShapes[key],{timing:'BEFORE',event:'UPDATE',table});
+            const rule=entry.requiredExactTriggerDefinitions[key];
+            for(const check of ['job.payouts','shop.user_id<>u.id','p.amount_paisa=NEW.amount_paisa','p.state=NEW.status','p.recorded_by']){
+              assert.ok(rule.includes(check),check);
+            }
+          }
+          assert.ok(entry.requiredExactTriggerDefinitions.registered_actual_execution_packet.includes('sale.customer_id=u.id'));
+          for (const name of ['payouts_single_sa_update', 'managed_payouts_single_sa_insert', 'managed_live_payout_independent_actor']) {
+            const sql = entry.requiredExactTriggerDefinitions[name];
+            for (const clause of ['job.payouts', 's.user_id<>u.id', "HEX(u.status)=HEX('active')"]) assert.ok(sql.includes(clause), name);
+          }
+          const approval = entry.requiredExactTriggerDefinitions.payouts_single_sa_update;
+          for (const clause of ["p.state='approved'", 'p.amount_paisa=NEW.amount_paisa', 'sale.customer_id=u.id'])
+            assert.ok(approval.includes(clause), clause);
+          for(const event of ['INSERT','UPDATE']){
+            const name='refunds_single_sa_'+event.toLowerCase();
+            assert.deepEqual(entry.requiredTriggerShapes[name],{timing:'BEFORE',event,table:'refunds'});
+            const sql=entry.requiredExactTriggerDefinitions[name];
+            assert.doesNotMatch(sql,/CREATE OR REPLACE TRIGGER|DELIMITER|\$\$/i);
+            for(const required of ['job.refunds','source_order.customer_id<>u.id','rr.requested_by=u.id','shop.user_id=u.id'])
+              assert.ok(sql.includes(required),required);
+          }
+          assert.deepEqual(entry.requiredTriggerShapes.refund_execution_packet_required, { timing:'BEFORE', event:'UPDATE', table:'refunds' });
+          const paymentRule=entry.requiredExactTriggerDefinitions.refund_execution_packet_required;
+          assert.match(paymentRule,/job\.refunds/);
+          assert.match(paymentRule,/transaction_identity_hash IS NOT NULL/);
+          assert.match(paymentRule,/o\.customer_id<>u\.id/);
+          assert.equal(entry.requiredTriggerShapes.managed_supply_records_own_insert.event, 'INSERT');
+          assert.equal(entry.requiredTriggerShapes.seller_route_transition_applications_own_update.event, 'UPDATE');
+          for(const sql of Object.values(entry.requiredExactTriggerDefinitions))assert.match(String(sql),/super_admin/);
           continue;
         }
         if (index === 15) {

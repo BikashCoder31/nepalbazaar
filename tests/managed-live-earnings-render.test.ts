@@ -16,11 +16,11 @@ void test('seller view names actual money and retains a separately labelled simu
   // Separate presentation input; the actual amount above comes from the real commerce journey.
   const history={...earnings.managed!.summary,payablePaisa:1234500,paidPaisa:2345600,balancePaisa:1234500};
   const html=renderToStaticMarkup(createElement(SellerEarningsSummary,{earnings:{...earnings,managed:{...earnings.managed!,simulationHistory:history}}}));
-  assert.match(html,/Actual sale-linked earnings/);assert.match(html,/Retained simulation history/);
+  assert.match(html,/Actual sale-linked earnings/);assert.match(html,/Retained examples · no money paid/);
   assert.match(html,/690\.00/);assert.match(html,/12,345\.00/);assert.match(html,/23,456\.00/);
   assert.match(html,/separate from actual earnings and payment eligibility/);
   const historical=renderToStaticMarkup(createElement(SellerEarningsSummary,{earnings:{...earnings,managed:{...earnings.managed!,recordKind:'simulation',simulationHistory:null}}}));
-  assert.match(historical,/Managed Maker simulation history/);assert.match(historical,/Simulated eligible amount/);assert.doesNotMatch(historical,/Actual sale-linked earnings/);
+  assert.match(historical,/Managed Maker examples · no money paid/);assert.match(historical,/Simulated eligible amount/);assert.doesNotMatch(historical,/Actual sale-linked earnings/);
  }finally{f.dispose();}
 });
 

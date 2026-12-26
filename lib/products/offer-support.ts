@@ -14,7 +14,7 @@ export async function offerAuthority(db:D1Database,actorId:string,productId:stri
  const owner=await db.prepare(`SELECT 1 WHERE ${offerOwnerSql}`).bind(productId,actorId).first();if(!review&&owner)return offerGuard(db,offerOwnerSql,[productId,actorId]);
  class PermissionError extends OfferError{constructor(message:string){super(message,403);}}
  const authority=await staffMutationGuard(db,actorId,'product.review',PermissionError);
- if(review){if(owner)throw new PermissionError('An independent permitted reviewer must review this offer candidate.');return [...authority.statements,...await productStaffPartyGuards(db,actorId,productId)];}
+ if(review){if(owner&&authority.role!=='super_admin')throw new PermissionError('An independent permitted reviewer must review this offer candidate.');return [...authority.statements,...await productStaffPartyGuards(db,actorId,productId)];}
  throw new PermissionError('This operation requires the current product owner.');
 }
 export const offerReason=(value:string)=>{if(!validOfferReason(value))throw new OfferError('Describe the actual stock or review reason.',400);return value.trim();};

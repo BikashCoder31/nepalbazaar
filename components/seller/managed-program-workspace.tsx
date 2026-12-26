@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -36,9 +37,9 @@ function ManagedProgramForms({workspace,sellerId}:WorkspaceProps){
   },0);
   return ()=>window.clearTimeout(timeout);
  },[supplyAttemptKey]);
- function resetAttempt(kind:'supply'){
+ async function resetAttempt(kind:'supply'){
   const attemptKey=supplyAttemptKey;
-  if(!window.confirm(`A previous managed ${kind} action may already have succeeded. Check its history first. Starting a new attempt can create a duplicate ${kind} record. Start a new attempt anyway?`))return;
+  if(!(await askBeforeChange(`A previous managed ${kind} action may already have succeeded. Check its history first. Starting a new attempt can create a duplicate ${kind} record. Start a new attempt anyway?`)))return;
   try{sessionStorage.removeItem(attemptKey);}
   catch{setMessage('Browser session storage is unavailable. Please enable it before submitting.');return;}
   setPendingSupply(false);

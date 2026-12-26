@@ -130,6 +130,7 @@ export async function POST(
         ...result,
         message: result.duplicate
           ? 'This request was already received.'
+          : parsed.input.exchange ? 'We received your exchange request. We’ll check the stock and let you know.'
           : 'Your return request has been received.',
       },
       result.duplicate ? 200 : 201,

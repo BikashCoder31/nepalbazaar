@@ -140,7 +140,7 @@ void test('MariaDB maker acceptance retains exact private ownership and replay',
 void test('MariaDB allocation history permits re-reservation and blocks double reservation or edits',{skip:!enabled},async()=>{
   await seedIncentiveInventory(db);await incentiveOrder(db,'allocation-order').run();await incentiveItem(db,'allocation-item','allocation-order').run();
   await db.prepare(`INSERT INTO managed_commercial_snapshots(id,order_item_id,seller_id,participation_route,commercial_model,legal_seller_reference,invoice_issuer_reference,payout_beneficiary_reference,agreement_version,agreement_language,product_value_paisa,eligible_base_paisa,platform_retention_bps,platform_retained_paisa,maker_entitlement_paisa,simulation_label,created_at)
-    VALUES('allocation-snapshot','allocation-item','seller','managed_maker','managed_sale_linked_v1','Fictional company','Fictional company','Fictional maker','fictional-v1','en',10000,10000,900,900,9100,'SIMULATED',1)`).run();
+    VALUES('allocation-snapshot','allocation-item','seller','managed_maker','managed_sale_linked_percentage_v1','Fictional company','Fictional company','Fictional maker','fictional-v1','en',10000,10000,900,900,9100,'SIMULATED',1)`).run();
   await db.prepare("INSERT INTO managed_entitlements(id,snapshot_id,seller_id,status,calculated_paisa,created_at,updated_at) VALUES('entitlement','allocation-snapshot','seller','earned',9100,1,1)").run();
   // The second payout models a paid record retained from before execution packets.
   await db.prepare(`INSERT INTO managed_payouts(id,seller_id,payout_number,amount_paisa,status,destination_reference,

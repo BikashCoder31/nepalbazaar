@@ -61,6 +61,7 @@ import {
   getPaidManualReleaseReview,
   ManualPaymentError,
 } from '@/lib/payments/manual-receipts';
+import {StaffHelp} from '@/components/admin/staff-help';
 import { requireStaffPage } from '@/lib/auth/staff';
 import { requireDatabase } from '@/lib/db/d1';
 import { getOperationsOrderDetail } from '@/lib/db/repositories/fulfillment';
@@ -420,13 +421,14 @@ export default async function AdminOrderPage({
       };
     if (order.status === 'dispatched')
       return {
-        title: 'Courier · deliver this order',
-        detail:
-          order.paymentMode === 'cod'
-            ? 'Record delivery and customer cash collection when confirmed.'
-            : 'Record delivery when the courier confirms receipt.',
-        label: 'Check delivery',
-        href: '#parcel-cash',
+        title: 'With courier · waiting for delivery',
+        detail: visibleParcels.some(parcel => parcel.method === 'own_rider' && parcel.status === 'dispatched')
+          ? 'Check the delivery agent’s proof before marking their parcel delivered.'
+          : order.paymentMode === 'cod'
+            ? 'Wait for the courier to confirm the customer received the parcel. Record any cash separately.'
+            : 'Mark the parcel delivered only after the courier confirms the customer received it.',
+        label: 'Record delivery',
+        href: '#courier',
       };
     const uncollected = visibleParcels
       .filter(parcel => parcel.status === 'delivered' && parcel.paymentMode === 'cod')
@@ -534,7 +536,10 @@ export default async function AdminOrderPage({
               {address.recipientName}
               {address.locality ? ' in ' + address.locality : ''} · {itemCount}{' '}
               {itemCount === 1 ? 'item' : 'items'}
-              {sellerNames.length ? ' from ' + sellerNames.join(', ') : ''}
+              {sellerNames.length ? ' from ' : ''}
+              {Array.from(sellerById,([sellerId,name],index)=><span key={sellerId}>{index?', ':''}
+                {can(staff,'job.seller_details') ? <Link className="underline" href={'/admin/sellers?seller='+encodeURIComponent(sellerId)}>{name}</Link> : name}
+              </span>)}
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -786,7 +791,7 @@ export default async function AdminOrderPage({
                         </li>
                       ))}
                     </ul>
-                  ) : <p className="mt-2 text-sm">Ask a Super Admin to check delivery details.</p>}
+                  ) : staff.role==='admin'?<StaffHelp key={id} actorId={staff.id} job={{path:'/admin/orders/'+id}} />:<p>Delivery details are unavailable.</p>}
                   <p className="mt-2 break-words text-sm text-muted-foreground">
                     Estimate: {order.estimatedMinDays}–{order.estimatedMaxDays}{' '}
                     days

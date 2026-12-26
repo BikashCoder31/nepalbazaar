@@ -18,3 +18,5 @@ export default async function ProductIntakeReviewPage({params,searchParams}:{par
   <ProductIntakeReview key={`${actor.id}:${work.id}`} initial={work} category={work.categoryModel} categories={categories} canSetCategoryRules={actor.role==='super_admin'&&can(actor,'catalog.manage')}/>
  </div>;
 }
+
+export const metadata = { title: 'Product help request · Admin' };

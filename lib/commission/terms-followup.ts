@@ -94,7 +94,7 @@ export async function recordFeeTermsContact(db:D1Database,ctx:CommandContext,inp
  if(input.note.trim().length<10||input.note.length>1000||input.nextAction.trim().length<5||input.nextAction.length>500||!Number.isSafeInteger(input.nextUpdateAt)||input.nextUpdateAt<=ctx.now||input.nextUpdateAt>ctx.now+7*FEE_DAY_MS||!['reached','unreachable','help_needed','declined','not_ready','technical_issue','support_path'].includes(input.outcome))throw new FeePolicyError('Record a truthful bounded outcome, next action and review within seven days.',400);
  const source={action:'commission.terms.'+input.action,subjectType:'commission_terms_case',subjectId:input.caseId},receipt=await commandReceipt(db,ctx,source,input);if(receipt.replayed)return receipt.result;
  const row=await db.prepare(`SELECT ${columns} FROM commission_terms_cases WHERE id=?`).bind(input.caseId).first<Case>();if(!row||ctx.expectedRevision!==String(row.revision)||await currentFeeCaseState(db,row.id,ctx.now)!=='open')throw new FeePolicyError('Review the current unresolved fee case.');
- const owner=await db.prepare("SELECT s.user_id AS id FROM seller_profiles s WHERE s.id=?").bind(row.sellerId).first<{id:string}>();if(owner?.id===ctx.actorId)throw new FeePolicyError('A personally conflicted actor cannot record this staff follow-up.',403);
+ const owner=await db.prepare("SELECT s.user_id AS id FROM seller_profiles s WHERE s.id=?").bind(row.sellerId).first<{id:string}>();if(authority.role!=='super_admin'&&owner?.id===ctx.actorId)throw new FeePolicyError('A personally conflicted actor cannot record this staff follow-up.',403);
  const eventId=crypto.randomUUID(),statements=[...authority.statements,...guard(db,"EXISTS(SELECT 1 FROM commission_terms_cases WHERE id=? AND revision=?) AND EXISTS(SELECT 1 FROM seller_profiles WHERE id=? AND user_id=? AND user_id<>?) AND EXISTS(SELECT 1 FROM business_setting_versions WHERE id=? AND status='published' AND (effective_until IS NULL OR effective_until>?))",[row.id,row.revision,row.sellerId,owner!.id,ctx.actorId,row.versionId,ctx.now]),eventInsert(db,row,eventId,`${row.id}:${ctx.requestId}`,input.action,ctx.now,ctx.now,input.action==='manual_resend',ctx.actorId,input),receipt.insert({id:eventId})];
  if(input.action==='contact'){statements.push(db.prepare('UPDATE commission_terms_cases SET last_contact_at=?,last_reply_at=CASE WHEN ?=\'unreachable\' THEN last_reply_at ELSE ? END WHERE id=?').bind(ctx.now,input.outcome,ctx.now,row.id));if(input.outcome!=='unreachable')statements.push(db.prepare('UPDATE commission_terms_email_controls SET last_personal_contact_at=?,revision=revision+1 WHERE seller_id=?').bind(ctx.now,row.sellerId));}
  if(input.action==='hold_review')statements.push(db.prepare('UPDATE commission_terms_cases SET hold_reviewed_at=? WHERE id=?').bind(ctx.now,row.id));
@@ -168,7 +168,7 @@ export async function getFeeTermsWorkspace(db:D1Database,actorId:string,now:numb
  const rows=(await db.prepare(`SELECT ${columns} FROM commission_terms_cases WHERE state<>'replaced' ORDER BY created_at,id`).all<Case>()).results;
  for(const row of rows){
   const seller=await db.prepare('SELECT user_id AS ownerId,trading_name AS name,status,updated_at AS updatedAt FROM seller_profiles WHERE id=?').bind(row.sellerId).first<{ownerId:string;name:string;status:string;updatedAt:number}>();
-  if(!seller||seller.ownerId===actorId)continue;
+  if(!seller||(authority.role!=='super_admin'&&seller.ownerId===actorId))continue;
   const state=await currentFeeCaseState(db,row.id,now);if(state==='replaced')continue;
   // The immutable offer key binds its original party. A changed current owner
   // cannot turn a retained personal case into an independent staff case.
@@ -181,13 +181,13 @@ export async function getFeeTermsWorkspace(db:D1Database,actorId:string,now:numb
   if(!sourceBound)throw new FeePolicyError('The original fee follow-up party/source could not be verified. Refresh the source before reading private history.',503);
   const history=(await db.prepare('SELECT kind,created_at AS createdAt,detail_json AS detailJson FROM commission_terms_events WHERE case_id=? ORDER BY created_at DESC,id DESC LIMIT 30').bind(row.id).all<{kind:string;createdAt:number;detailJson:string}>()).results;
   work.push({...row,state,sellerName:seller.name,history:history.map(event=>({...event,detail:JSON.parse(event.detailJson) as {note?:string;nextAction?:string;outcome?:string}})),...await feeCaseWork(db,row,now)});
-  statements.push(...guard(db,`EXISTS(SELECT 1 FROM commission_terms_cases c JOIN seller_profiles s ON s.id=c.seller_id WHERE c.id=? AND c.revision=? AND c.source_version_id=? AND c.offer_key=? AND c.state=? AND s.user_id=? AND s.user_id<>? AND s.trading_name=? AND s.status=? AND s.updated_at=?)`,[row.id,row.revision,row.versionId,row.offerKey,row.state,seller.ownerId,actorId,seller.name,seller.status,seller.updatedAt]));
+  statements.push(...guard(db,`EXISTS(SELECT 1 FROM commission_terms_cases c JOIN seller_profiles s ON s.id=c.seller_id WHERE c.id=? AND c.revision=? AND c.source_version_id=? AND c.offer_key=? AND c.state=? AND s.user_id=? AND (?=1 OR s.user_id<>?) AND s.trading_name=? AND s.status=? AND s.updated_at=?)`,[row.id,row.revision,row.versionId,row.offerKey,row.state,seller.ownerId,Number(authority.role==='super_admin'),actorId,seller.name,seller.status,seller.updatedAt]));
  }
  // Final native authority/source checks run after every asynchronous private read.
  await staffMutationGuard(db,actorId,'seller.application.review',FeeFollowupPermissionError);
  try{await db.batch(statements);}catch{
   await staffMutationGuard(db,actorId,'seller.application.review',FeeFollowupPermissionError);
-  for(const item of work)if(await db.prepare('SELECT 1 FROM seller_profiles WHERE id=? AND user_id=?').bind(item.sellerId,actorId).first())throw new FeeFollowupPermissionError('This private staff source is now personally related to the signed-in actor.');
+  for(const item of work)if(authority.role!=='super_admin'&&await db.prepare('SELECT 1 FROM seller_profiles WHERE id=? AND user_id=?').bind(item.sellerId,actorId).first())throw new FeeFollowupPermissionError('This private staff source is now personally related to the signed-in actor.');
   throw new FeePolicyError('The fee follow-up source changed during the read. Refresh the exact current source.',409);
  }
  return work;

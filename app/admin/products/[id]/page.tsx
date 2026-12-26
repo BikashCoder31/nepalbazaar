@@ -385,3 +385,5 @@ export default async function ProductReviewPage({
   );
 }
 
+
+export const metadata = { title: 'Product details · Admin' };

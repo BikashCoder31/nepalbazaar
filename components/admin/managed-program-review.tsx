@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -128,8 +129,8 @@ export function ManagedProgramReview({ sellerId, workspace, canReviewPaymentTran
     const key = managedAttemptKey(sellerId, id, parentId, action);
     return <>
       {!catalogs[id].canSubmit ? <p role="alert" className="text-sm text-destructive">{catalogs[id].message || 'Loading form configuration…'}</p> : null}
-      {retryKeys[key] ? <div className="space-y-2 text-xs text-muted-foreground"><p>A previous decision may have succeeded. Check the record before retrying. Changed details will use the same request reference and may conflict.</p><Button type="button" variant="outline" disabled={busy} onClick={() => {
-        if (!window.confirm('A prior managed-program action may already have succeeded. Check the record first. Starting a new attempt may duplicate it. Continue?')) return;
+      {retryKeys[key] ? <div className="space-y-2 text-xs text-muted-foreground"><p>A previous decision may have succeeded. Check the record before retrying. Changed details will use the same request reference and may conflict.</p><Button type="button" variant="outline" disabled={busy} onClick={async () => {
+        if (!(await askBeforeChange('A prior managed-program action may already have succeeded. Check the record first. Starting a new attempt may duplicate it. Continue?'))) return;
         clearSessionAttempt(key);
         setRetryKeys((current) => ({ ...current, [key]: false }));
         setMessage('');

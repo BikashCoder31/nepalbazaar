@@ -19,14 +19,8 @@ const panelClass = 'min-w-0 space-y-3 rounded-xl border border-[#E4DACA] p-3.5 s
 const modeClass = 'min-h-14 rounded-xl border border-[#E4DACA] px-3 py-2 text-left text-sm aria-pressed:border-[#14213D] aria-pressed:bg-[#F6F1E8]';
 const mutedClass = 'text-sm leading-relaxed text-[#46536F]';
 const fieldGrid = 'grid min-w-0 gap-3 @md:grid-cols-2';
-const yesNoFields = new Set<ProductDetailKey>(['fitDependent', 'activeDevice', 'warrantyOffered']);
-const multilineFields = new Set<ProductDetailKey>(['originStory', 'returnConditions', 'safetyInformation', 'warrantyTerms']);
-const warrantyDetails = [
-  ['warrantyProvider', 'Who gives the warranty'],
-  ['warrantyDuration', 'Warranty length'],
-  ['warrantyTerms', 'How to claim it'],
-] as const;
-
+const yesNoFields = new Set<ProductDetailKey>(['fitDependent', 'activeDevice']);
+const multilineFields = new Set<ProductDetailKey>(['originStory', 'returnConditions', 'safetyInformation']);
 type Props = {
   model: CategoryDetailModel;
   answers: ProductDetailAnswers;
@@ -90,8 +84,7 @@ export function GuidedProductDetails({
 
   useLayoutEffect(() => {
     if (!requestedField) return;
-    const input = document.getElementById('studio-' + requestedField.key)
-      ?? (warrantyDetails.some(([key]) => key === requestedField.key) ? document.getElementById('studio-warrantyOffered') : null);
+    const input = document.getElementById('studio-' + requestedField.key);
     if (!input) return;
     const disclosure = input.closest('details');
     if (disclosure) disclosure.open = true;
@@ -376,12 +369,6 @@ export function GuidedProductDetails({
       <div className={panelClass}><h4 className="font-bold">Power and safe use</h4>
         <div className={fieldGrid}>{field('power','Power, plug or battery')}{field('activeDevice','Is it an electronic device?')}{field('safetyInformation','Safe use')}</div>
       </div>
-      <section className={panelClass} aria-label="Warranty"><h4 className="font-bold">Warranty</h4>
-        <div className={fieldGrid}>
-          {field('warrantyOffered','Is a warranty offered?')}
-          {text('warrantyOffered') === 'yes' && warrantyDetails.map(([key, label]) => field(key, label))}
-        </div>
-      </section>
       <section className={panelClass} aria-label="Product dates"><h4 className="font-bold">Product dates</h4>
         <div className={fieldGrid}>
           {field('manufacturedAt','Made on')}{field('expiresAt','Use before')}

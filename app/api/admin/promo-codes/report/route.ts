@@ -48,8 +48,8 @@ function reportQuery(request: Request) {
 
 export async function GET(request: Request) {
   try {
-    const actor = await requireStaffApi('commercial_policy.manage');
-    if (actor.role !== 'super_admin') throw new IncentiveError('unauthorized');
+    const actor = await requireStaffApi('job.offers');
+    if (actor.role !== 'super_admin'&&!actor.permissions?.includes('job.offers')) throw new IncentiveError('unauthorized');
     const { filters, csv } = reportQuery(request);
     const report = await getPromoAdminReport(
       requireDatabase(env as unknown as { DB?: D1Database }),

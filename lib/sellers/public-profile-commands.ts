@@ -35,11 +35,11 @@ export async function ownerPublicProfileCommand(db:D1Database,sellerId:string,ac
  if(action==='request_correction')return requestPublicProfileCorrection(db,{...context,baseVersion:p.integer('baseVersion'),fields:p.scope(),desired:body.desired as Partial<PublicProfileValues>,category:p.text('category'),reason:p.text('reason')});
  return respondPublicProfileCorrection(db,{...context,correctionId:p.text('correctionId'),expectedVersion:p.integer('expectedVersion'),baseVersion:p.integer('baseVersion'),desired:body.desired as Partial<PublicProfileValues>,reason:p.text('reason')});
 }
-export async function staffPublicProfileCommand(db:D1Database,sellerId:string,actorId:string,body:Record<string,unknown>,now:number){
+export async function staffPublicProfileCommand(db:D1Database,sellerId:string,actorId:string,body:Record<string,unknown>,now:number,onEmailChange?:(addresses:string[])=>Promise<boolean>){
  if(body.action==='seller_requested_changes'){
   const p=parse(body,['expectedRevision','changes','reason','confirmed']);
   return saveSellerRequestedChanges(db,{sellerId,actorId,requestId:p.requestId,now,
-   expectedRevision:p.text('expectedRevision'),changes:body.changes,reason:p.text('reason'),confirmed:body.confirmed===true});
+   expectedRevision:p.text('expectedRevision'),changes:body.changes,reason:p.text('reason'),confirmed:body.confirmed===true},onEmailChange);
  }
  if(body.action==='reconcile_legacy'){
   const p=parse(body,['expectedVersion','reliableSavedAt','evidenceReference','reason']);

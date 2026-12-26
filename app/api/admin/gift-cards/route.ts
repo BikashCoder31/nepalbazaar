@@ -23,12 +23,12 @@ const json = (body: unknown, status: number) =>
     status,
     headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' },
   });
-export async function GET(request:Request){try{const actor=await requireStaffApi('admin.invite');if(hasActorIntentMismatch(request,actor.id))throw new StaffAuthorizationError('Your signed-in staff account changed. Reopen Gift cards.',403);const query=new URL(request.url).searchParams;if([...query.keys()].some(key=>key!=='requestId')||query.getAll('requestId').length!==1)return json({error:'Identify the original gift card request.'},400);return json(await readGiftCardCommandOutcome(requireDatabase(env as unknown as{DB?:D1Database}),actor.id,'issue',query.get('requestId')),200);}catch(error){if(error instanceof StaffAuthorizationError||error instanceof CustomerAuthorizationError||error instanceof GiftCardOutcomeError)return json({error:error.message},error.status);return json({error:'The original gift card result is temporarily unavailable.'},503);}}
+export async function GET(request:Request){try{const actor=await requireStaffApi('job.offers');if(hasActorIntentMismatch(request,actor.id))throw new StaffAuthorizationError('Your signed-in staff account changed. Reopen Gift cards.',403);const query=new URL(request.url).searchParams;if([...query.keys()].some(key=>key!=='requestId')||query.getAll('requestId').length!==1)return json({error:'Identify the original gift card request.'},400);return json(await readGiftCardCommandOutcome(requireDatabase(env as unknown as{DB?:D1Database}),actor.id,'issue',query.get('requestId')),200);}catch(error){if(error instanceof StaffAuthorizationError||error instanceof CustomerAuthorizationError||error instanceof GiftCardOutcomeError)return json({error:error.message},error.status);return json({error:'The original gift card result is temporarily unavailable.'},503);}}
 export async function POST(request: Request) {
   if (!isTrustedMutationRequest(request))
     return json({ error: 'Cross-site requests are not allowed.' }, 403);
   try {
-    const actor = await requireStaffApi('admin.invite');
+    const actor = await requireStaffApi('job.offers');
     if(hasActorIntentMismatch(request,actor.id))throw new StaffAuthorizationError('Your signed-in staff account changed. Reopen Gift cards before continuing.',403);
     const body = await readBoundedJsonObject(request);
     if (

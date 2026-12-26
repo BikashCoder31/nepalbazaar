@@ -142,3 +142,5 @@ export default async function AdminReviewsPage({ searchParams }: {
     </div>
   );
 }
+
+export const metadata = { title: 'Reviews · Admin' };

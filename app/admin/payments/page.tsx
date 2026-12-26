@@ -20,7 +20,7 @@ export default async function PaymentsPage({searchParams}:{searchParams:Promise<
  const db=requireDatabase(env as unknown as {DB?:D1Database}),returnTo=safeAdminReturnTo(params.returnTo);
  if(courierView){
   const currentHref=withAdminReturnTo('/admin/payments',returnTo);
-  const superAdmin=viewer.role==='super_admin';
+  const superAdmin=can(viewer,'job.cash');
   const cash=await readCourierCashWorkspace(db,viewer.id);
   return <CourierCashWorkspace cash={cash} actorId={viewer.id} superAdmin={superAdmin}
    incomingHref={can(viewer,'payment.receipt.verify')?withAdminReturnTo('/admin/payments?view=incoming',currentHref):undefined}
@@ -40,3 +40,5 @@ export default async function PaymentsPage({searchParams}:{searchParams:Promise<
  const currentHref=withAdminReturnTo('/admin/payments'+(query.size?'?'+query.toString():'')+(params.parcel?'#cod-parcel-'+encodeURIComponent(params.parcel):''),returnTo);
  return <><Link className="mb-4 block underline" href={returnTo}>Back to previous view</Link>{can(viewer,'payout.prepare')?<Link className="mb-4 block underline" href={withAdminReturnTo('/admin/payments/payouts',currentHref)}>Payout transfers</Link>:null}{can(viewer,'refund.approve.standard')?<Link className="mb-4 block underline" href={withAdminReturnTo('/admin/payments/refunds',currentHref)}>Refunds and funding</Link>:null}<ManualPaymentReview workspace={workspace} actorId={viewer.id} superAdmin={viewer.role==='super_admin'} returnTo={returnTo}/></>;
 }
+
+export const metadata = { title: 'Courier cash and bank payments · Admin' };

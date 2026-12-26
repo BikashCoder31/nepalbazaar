@@ -59,7 +59,7 @@ void test('every financial descriptor has a valid audience-scoped exact record d
     null,
   );
 });
-void test('exact live payout destination requires an actually issued current notice and current independent source authority', async () => {
+void test('exact live payout destination requires an actually issued current notice and current staff authority', async () => {
   const path = '../lib/operations/financial-notice-destination',
     resolver = await import(path);
   assert.equal(typeof resolver.readFinancialNoticeDestination, 'function');
@@ -152,7 +152,7 @@ void test('exact live payout destination requires an actually issued current not
     );
     f.sqlite
       .prepare(
-        "INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)",
+        "INSERT INTO user_roles(user_id,role,assigned_at) VALUES(?,'admin',1)",
       )
       .run(f.buyerId);
     f.sqlite
@@ -163,16 +163,15 @@ void test('exact live payout destination requires an actually issued current not
         "INSERT INTO notification_messages(id,recipient_user_id,audience_role,channel,template_key,subject_en,subject_ne,body_en,body_ne,related_type,related_id,status,request_id,created_at,business_event_key,required_permission) SELECT 'forged-buyer-destination',?,'staff','email',template_key,subject_en,subject_ne,body_en,body_ne,related_type,related_id,'queued',?,created_at,business_event_key,required_permission FROM notification_messages WHERE recipient_user_id='reviewer' AND related_id=? AND audience_role='staff' AND channel='email' LIMIT 1",
       )
       .run(f.buyerId, forgedRequest, payout.id);
-    assert.equal(
-      await resolver.readFinancialNoticeDestination(f.db, {
+    const ownNotice = () => resolver.readFinancialNoticeDestination(f.db, {
         actorId: f.buyerId,
         audience: 'staff',
         type: 'managed_live_payout',
         id: payout.id,
-      }),
-      null,
-      'Immutable original buyer interest survives changed order metadata and a forged correctly shaped staff notice',
-    );
+      });
+    await assert.rejects(ownNotice, /Current staff permission/, 'An Admin cannot gain payout authority from a forged notice');
+    f.sqlite.prepare("UPDATE user_roles SET role='super_admin' WHERE user_id=? AND role='admin'").run(f.buyerId);
+    assert.equal((await ownNotice())?.recordId,payout.id,'An active Super Admin can check the original amount on their own order');
     let raced = false;
     const prepare = f.db.prepare.bind(f.db),
       raceDb = fixtureWithOverrides(f.db, {prepare(sql: string) {

@@ -29,3 +29,5 @@ export default async function BillingPreview({searchParams}:{searchParams:Promis
       <ApprovedBillingDocument snapshot={snapshot} kind="order_statement" documentNumber="preview-only"/>}</div>
   </main>;
 }
+
+export const metadata = { title: 'Test invoices' };

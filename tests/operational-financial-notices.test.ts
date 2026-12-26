@@ -24,7 +24,7 @@ void test('actual payout preparation creates one safe owner and mandatory actor-
  for(let pass=0;pass<5;pass++){const result=await deliverBusinessEmails(f.db,mail,'http://localhost:3018',{limit:40,now:Date.now()});if(result.accepted+result.failed+result.cancelled===0)break;}
  const delivered=f.sqlite.prepare("SELECT recipient_user_id userId,delivery_transport transport,status,failure_reason reason FROM notification_messages WHERE template_key='business.finance.payout' AND related_id=? AND channel='email'").all(payout.id);
  assert.equal(delivered.length,2);assert.ok(delivered.every(row=>row.status==='sent'&&row.transport==='capture'),JSON.stringify(delivered));
- assert.equal(captured.filter(message=>message.subject.includes('Actual maker payout prepared')).length,2);
+ assert.equal(captured.filter(message=>message.subject.includes('We are checking your payment')).length,2);
  }finally{f.dispose();}
 });
 
@@ -50,7 +50,10 @@ void test('standalone actual refund bank completion reaches original customer an
  const refund=await refundActualLiveOrder(f,'t29-standalone-refund');
  assert.equal(f.sqlite.prepare("SELECT current_status FROM operational_notice_states WHERE family='finance.refund' AND source_id=?").get(refund.obligationId)!.current_status,'packet_paid');
  const rows=f.sqlite.prepare("SELECT recipient_user_id userId,channel,body_en body FROM notification_messages WHERE template_key='business.finance.refund' AND related_id=?").all(refund.obligationId);
- assert.ok(rows.some(row=>row.userId===f.buyerId&&row.channel==='email'));assert.ok(rows.some(row=>row.userId==='reviewer'&&row.channel==='in_app'));
+ const buyerEmails=rows.filter(row=>row.userId===f.buyerId&&row.channel==='email');
+ assert.ok(buyerEmails.length>0&&buyerEmails.length<=3);
+ assert.doesNotMatch(JSON.stringify(buyerEmails),/packet|obligation|manual payment processing/i);
+ assert.ok(rows.some(row=>row.userId==='reviewer'&&row.channel==='in_app'));
  assert.doesNotMatch(JSON.stringify(rows),/FICTIONAL-COMPLETED|OWNERSHIP|accountNumber|TEST-ACTUAL-CUSTOMER/);
  }finally{f.dispose();}
 });

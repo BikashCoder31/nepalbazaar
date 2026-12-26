@@ -7,6 +7,7 @@ import {commandReceipt,type CommandContext} from '../workflows/contracts';
 import {calculateServiceDueAt,CONTINUOUS_CALENDAR_VERSION} from '../workflows/service-clock';
 import {digestFormRequest} from '../forms/submission';
 import {CategoryContractError,getProductIntakeDraft,prepareProductIntakeDraft,getCategoryDetailGroups,readCategoryReviewSubmission} from './category-contracts';
+import {exchangeOfferIssues} from './product-promises';
 import {evaluateCategoryReadiness,type ProductDetailAnswers} from './category-fields';
 import {firstReviewStockStatements} from './offer-inventory';
 import {initialStockPlan,offerPublicationIssues,retainOfferMatrix,validateOfferMatrix,physicalOfferIdentity,packedWeightIssue,type OfferMatrix} from './offer-contracts';
@@ -54,7 +55,7 @@ async function readiness(db:D1Database,snapshot:IntakeSnapshot,draftId:string,ow
  const category=await getCategoryDetailGroups(db,snapshot.categoryId),first=snapshot.offers.offers.find(row=>row.included),photos:{id:string}[]=[];
  for(let start=0;start<snapshot.mediaIds.length;start+=90){const ids=snapshot.mediaIds.slice(start,start+90);photos.push(...(await db.prepare(`SELECT id FROM product_intake_media WHERE id IN (${ids.map(()=>'?').join(',')}) AND state='ready' AND mime_type IN ('image/jpeg','image/png','image/webp')`).bind(...ids).all<{id:string}>()).results);}
  const result=evaluateCategoryReadiness(category,{...snapshot.answers,...(first?{price:first.price}:{}),coverImage:photos[0]?.id??''}),matrix=validateOfferMatrix(snapshot.offers);
- const offerIssues=offerPublicationIssues(matrix);
+ const offerIssues=[...offerPublicationIssues(matrix),...exchangeOfferIssues(snapshot.answers,matrix.matrix)];
  for(const row of matrix.matrix.offers.filter(row=>row.included))if(row.mediaId&&!photos.some(photo=>photo.id===row.mediaId))offerIssues.push({field:'offers',reason:'Choose an offer image from this draft’s attached completed photos.',code:'invalid'});
  const identities=(await db.prepare('SELECT i.id,i.physical_json AS physical FROM product_publication_links l JOIN product_offer_identities i ON i.product_id=l.product_id WHERE l.draft_id=?').bind(draftId).all<{id:string;physical:string}>()).results;
  for(const row of matrix.matrix.offers.filter(row=>row.included)){const retained=identities.find(identity=>identity.id===row.id);if(retained&&retained.physical!==physicalOfferIdentity(row))offerIssues.push({field:'offers',reason:'A different physical unit or pack needs a new offer identity; retained stock and order history cannot be rewritten.',code:'invalid'});}

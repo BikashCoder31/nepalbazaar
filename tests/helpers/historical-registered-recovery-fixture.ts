@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {sellerRecoveryFixture} from './seller-recovery-fixture';
 import {prepareSellerPayout} from '../../lib/db/repositories/payouts';
-import {recoveryPayoutReadySql} from '../../lib/payments/recovery-payout-policy';
+import {closePaidTestReturn} from './close-paid-test-return';
+import {recoveryPayoutReadySql,recoveryPayoutChecks} from '../../lib/payments/recovery-payout-policy';
 import {getRefundFundingAvailability,recordRefundFundingStatement} from '../../lib/payments/refund-funding';
 import * as transfers from '../../lib/payments/payout-transfers';
 
@@ -10,17 +11,19 @@ import * as transfers from '../../lib/payments/payout-transfers';
 export async function historicalRegisteredRecoveryFixture(responsibility:'seller'|'platform'='seller'){
  const f=await sellerRecoveryFixture(true,responsibility);try{
  assert.ok(f.sqlite.prepare('PRAGMA database_list').all().every(row=>row.file===''));
+ await closePaidTestReturn(f,'old-registered');
  // Explicit fictional old wrong charge, before the historical payout; current guards remain active.
  if(responsibility==='platform')f.sqlite.prepare(`INSERT INTO seller_ledger_entries(id,seller_id,order_item_id,refund_id,type,amount_paisa,available_at,description,created_at) SELECT 'legacy-company-wrong-debit','registered',request.order_item_id,r.id,'refund',-r.amount_paisa,1,'Fictional legacy wrong company cost',1 FROM refunds r JOIN return_requests request ON request.id=r.return_request_id WHERE r.id=?`).run(f.refundId);
  f.sqlite.prepare("INSERT INTO seller_ledger_entries(id,seller_id,type,amount_paisa,available_at,description,created_at) VALUES('historical-unrelated-earnings','registered','sale',?,1,'Explicit fictional later eligible original earnings',1)").run(f.originalPaidPaisa+1000);
  const input={sellerId:'registered',actorId:'reviewer',actorRole:'super_admin' as const,note:'Retain the original historical payout containing the native refund deduction.',requestId:'historical-registered-payout',now:Date.now()};
  await assert.rejects(prepareSellerPayout(f.db,input));
- const gates=['s.id','source_seller.id'].map(alias=>recoveryPayoutReadySql(alias,'registered')),parameterGate=recoveryPayoutReadySql('?','registered');let calls=0;
+ const gates=['s.id','source_seller.id'].map(alias=>recoveryPayoutReadySql(alias,'registered')),parameterGates=recoveryPayoutChecks('?','registered');let calls=0;
  const guardPrefix='INSERT INTO operation_transaction_guards(id,valid) SELECT ?,CASE WHEN ',guardSuffix=' THEN 1 ELSE 0 END';
  const legacy={prepare(sql:string){
   // This inspected old writer lacks only the recovery gate, not today's
   // source, party, beneficiary, funding, physical-care or native money guards.
-  if(sql===guardPrefix+parameterGate+guardSuffix){
+  const parameterGate=parameterGates.find(check=>sql===guardPrefix+check+guardSuffix);
+  if(parameterGate){
    calls++;const count=(parameterGate.match(/\?/g)??[]).length;
    const statement=f.db.prepare(guardPrefix+Array.from({length:count},()=>'? IS NOT NULL').join(' AND ')+guardSuffix);
    return{bind(...values:unknown[]){assert.equal(values.length,count+1);assert.ok(typeof values[0]==='string'&&values[0].length>0);for(const value of values.slice(1))assert.equal(value,input.sellerId,'Only this exact fictional historical seller may use the old writer.');return statement.bind(...values);}};

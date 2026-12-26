@@ -268,6 +268,8 @@ function ReportFilters({
 }) {
   const prefix = loyalty ? 'loyalty-report' : 'promo-report';
   return (
+    <details open={Boolean(window.query || window.from || window.to) || undefined}>
+      <summary className="min-h-12 cursor-pointer py-3 text-base font-semibold">Search and filter activity</summary>
     <form
       data-form-id={
         loyalty ? 'staff.loyalty-report-filter' : 'staff.promo-report-filter'
@@ -320,6 +322,7 @@ function ReportFilters({
         </a>
       </div>
     </form>
+    </details>
   );
 }
 function ReportPagination({

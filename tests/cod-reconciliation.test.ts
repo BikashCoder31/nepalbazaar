@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {orderStory} from '../lib/admin/order-story';
 import {manualOrderFixture} from './helpers/manual-payment-fixture';
 import {recordBankReceipt} from '../lib/payments/manual-receipts';
 import {recordCompanyCashReceipt} from '../lib/payments/cash-receipts';
@@ -18,6 +19,9 @@ void test('a remittance reference remains pending; actual net cash and approved 
  assert.equal(f.sqlite.prepare('SELECT remitted_paisa n FROM shipping_parcels WHERE shipping_job_id=?').get(jobId)!.n,0);const record=f.sqlite.prepare("SELECT id,status FROM parcel_cash_records WHERE kind='remittance'").get()!;assert.equal(record.status,'pending');
  f.sqlite.prepare("INSERT INTO parcel_courier_costs(id,shipping_job_id,amount_paisa,evidence_reference,created_by,note,created_at) VALUES('fictional-carrier-cost',?,?,'FICTIONAL-CARRIER-INVOICE','reviewer','Company-paid cost under original carrier terms',?)").run(jobId,fee,now);
  const receipt=await recordBankReceipt(f.db,{actorId:'reviewer',requestId:'fictional-cod-actual-credit',expectedRevision:null,now:Date.now()},{accountVersionId:f.accountVersionId,transactionIdentity:'FICTIONAL-COD-NET-BANK-CREDIT',bankAt:now,amountMinor:total-fee,currency:'NPR',payerReference:'Fictional carrier independently matched to parcel',payerUserId:null,evidenceReference:'FICTIONAL-COMPLETED-CARRIER-CREDIT',completedCreditConfirmed:true,conflictUserIds:[],reason:'Independently verify the actual company net credit from the carrier.'});
+ const matches = async (superAdmin: boolean, orderId = f.orderId) =>
+   (await orderStory(f.db, orderId, [], superAdmin)).filter(event => event.toStatus === 'cod.company_receipt.reconciled');
+ assert.deepEqual(await matches(true), []);
  const command={actorId:'reviewer',requestId:'fictional-cod-reconciliation',expectedRevision:'1',now:Date.now()},input={jobId,receiptId:receipt.id,expectedReceiptRevision:0,amountPaisa:total-fee,cashRecordId:String(record.id),deductions:[{courierCostId:'fictional-carrier-cost',amountPaisa:fee,termsEvidence:'FICTIONAL-ORIGINAL-CARRIER-COMPANY-COST-TERMS'}],evidenceReference:'FICTIONAL-PARCEL-BANK-ALLOCATION',reason:'Match actual cash and separately approved company carrier costs to this parcel.'};
  await assert.rejects(loadedFixtureModule!.reconcileCodReceipt(f.db,{...command,actorId:'delegate'},input));await loadedFixtureModule!.reconcileCodReceipt(f.db,command,input);await loadedFixtureModule!.reconcileCodReceipt(f.db,command,input);
  assert.equal(f.sqlite.prepare('SELECT remitted_paisa n FROM shipping_parcels WHERE shipping_job_id=?').get(jobId)!.n,total-fee);assert.equal(f.sqlite.prepare('SELECT SUM(amount_minor) n FROM company_money_receipts').get()!.n,total-fee);const state=f.sqlite.prepare('SELECT * FROM cod_reconciliation_balances WHERE shipping_job_id=?').get(jobId)!;assert.equal(state.actual_cash_paisa,total-fee);assert.equal(state.approved_deductions_paisa,fee);assert.equal(state.remaining_paisa,0);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM cod_company_receipt_allocations').get()!.n,1);
@@ -31,6 +35,18 @@ void test('a remittance reference remains pending; actual net cash and approved 
  assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM parcel_cash_records WHERE kind='remittance'").get()!.n,1);
  assert.equal((await listAdminOrderParcels(f.db,f.orderId))[0].version,settled.version);
  await assert.rejects(loadedFixtureModule!.reconcileCodReceipt(f.db,{...command,requestId:'fictional-double-cod-credit',expectedRevision:'2'},{...input,expectedReceiptRevision:1}));
+ const receiptEvent = f.sqlite.prepare(`SELECT a.created_at AS at,u.display_name AS name FROM audit_logs a
+   JOIN users u ON u.id=a.actor_id WHERE a.subject_type='shipping_job' AND a.subject_id=? AND a.action='cod.company_receipt.reconciled'`).get(jobId)!;
+ for (const superAdmin of [false, true]) {
+   const events = await matches(superAdmin);
+   assert.equal(events.length, 1);
+   assert.equal(events[0].label, 'Matched the cash received to the order');
+   assert.equal(events[0].by, receiptEvent.name);
+   assert.equal(events[0].createdAt, receiptEvent.at);
+   assert.equal(events[0].note, '');
+   assert.ok(!JSON.stringify(events).includes(input.evidenceReference));
+   assert.deepEqual(await matches(superAdmin, 'different-order'), []);
+ }
  }finally{f.dispose();}
 });
 
@@ -110,6 +126,9 @@ for (const retainedClaim of [true, false]) void test(retainedClaim
   const audit = sqlite.prepare(`SELECT actor_id,reason,json_extract(next_json,'$.riderUserId') AS rider_user_id,
    json_extract(next_json,'$.actorIsRider') AS actor_is_rider FROM audit_logs WHERE action='cod.company_receipt.reconciled' AND subject_id=?`).all(jobId);
   assert.deepEqual(audit.map(row => ({...row})), [{actor_id: 'reviewer', reason: input.reason, rider_user_id: 'reviewer', actor_is_rider: 1}]);
+  const match = (event: {toStatus: string}) => event.toStatus === 'cod.company_receipt.reconciled';
+  assert.equal((await orderStory(db, orderId, [], true)).filter(match).length, 1);
+  assert.equal((await orderStory(db, orderId, [], false)).filter(match).length, 0);
  } finally {
   fixture.dispose();
  }

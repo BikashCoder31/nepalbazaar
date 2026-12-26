@@ -131,12 +131,13 @@ void test('registration restores partial answers and files after reopening and s
     await sameAddress().uncheck();
     await page.locator('[name="returnAddress"]').fill('Different return location');
     assert.equal(await page.locator('[name="pickupAddress"]').inputValue(), 'Fictional shared location');
-    page.once('dialog', dialog => dialog.dismiss());
     await sameAddress().click();
+    const confirmAddress=page.getByRole('dialog',{name:'Use one address?'});
+    await confirmAddress.getByRole('button',{name:'Go back'}).click();
     assert.equal(await sameAddress().isChecked(), false);
     assert.equal(await page.locator('[name="returnAddress"]').inputValue(), 'Different return location');
-    page.once('dialog', dialog => dialog.accept());
-    await sameAddress().check();
+    await sameAddress().click();
+    await confirmAddress.getByRole('button',{name:'Use one address'}).click();
     assert.equal(await page.locator('[name="returnAddress"]').inputValue(), 'Fictional shared location');
     await acceptCurrentTerms();
     assert.equal(await page.locator('form').evaluate(form => form.checkValidity()), true);
@@ -175,11 +176,15 @@ void test('registration restores partial answers and files after reopening and s
     async function openRegistration(path) {
       await page.goto('https://registration.test/' + path);
       await page.addStyleTag({ content:css });
+      // Exercise the first frame arriving before a deferred route render.
+      if (page.viewportSize().width === 390) await page.evaluate(() => {
+        window.requestAnimationFrame = callback => window.setTimeout(() => callback(performance.now()), 0);
+      });
       await page.addScriptTag({ content:bundle.outputFiles[0].text });
     }
     const structure = page.getByLabel('Organization structure', { exact:true });
     const next = page.getByRole('button', { name:'Continue', exact:true });
-    for (const width of [390, 1366]) {
+    for (const width of [390, 820, 1366, 1440]) {
       await page.setViewportSize({width, height:844});
       await openRegistration('registered');
       await page.getByRole('radio', {name:'Registered business seller'}).check();
@@ -188,6 +193,11 @@ void test('registration restores partial answers and files after reopening and s
       assert.deepEqual(await structure.locator('option').allTextContents(), [
         'Sole proprietor / individual business', 'Company / organisation', 'Partnership', 'Public Limited', 'Private Limited',
       ]);
+      const business = {
+        representativeName: 'Fictional Representative', registrationAuthority: 'Example Office',
+        registrationNumber: 'EXAMPLE-390', taxRegistrationNumber: '990040390',
+      };
+      for (const [name, value] of Object.entries(business)) await page.locator('[name="' + name + '"]').fill(value);
       for (const value of ['company','partnership','public_limited','private_limited']) {
         await structure.selectOption(value);
         await page.getByRole('button', {name:'Save progress', exact:true}).click();
@@ -196,6 +206,9 @@ void test('registration restores partial answers and files after reopening and s
         await openRegistration('registered');
         await structure.waitFor();
         assert.equal(await structure.inputValue(), value);
+        for (const [name, expected] of Object.entries(business)) {
+          assert.equal(await page.locator('[name="' + name + '"]').inputValue(), expected, name + ' after reopening');
+        }
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'Fits ' + width + 'px');
       }
       if (width === 390) {
@@ -211,7 +224,11 @@ void test('registration restores partial answers and files after reopening and s
       await page.locator('[name="province"]').selectOption('Bagmati');
       await page.locator('[name="district"]').selectOption('Kathmandu');
       await page.locator('[name="municipality"]').fill('Kathmandu');
-      await page.locator('[name="pickupAddress"]').fill('Fictional pickup');
+      await page.locator('[name="locality"]').fill('Fictional pickup');
+      await page.locator('[name="ward"]').fill('4');
+      const pickup=page.locator('[name="pickupAddress"]');
+      assert.equal(await pickup.isVisible(),false);
+      assert.equal(await pickup.inputValue(),'Fictional pickup, Ward 4, Kathmandu, Kathmandu, Bagmati');
       await page.getByRole('checkbox', { name:'Returns come back to the same address' }).check();
       await next.click();
       await page.getByRole('heading', {name:'Documents', exact:true}).waitFor();

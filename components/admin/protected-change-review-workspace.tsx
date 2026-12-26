@@ -13,7 +13,7 @@ import type {ProtectedChangeWorkspace} from '@/lib/sellers/protected-change-work
 const date=(time:number)=>new Intl.DateTimeFormat('en-NP',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kathmandu'}).format(time);
 export function ProtectedChangeReviewWorkspace({workspace,actorId,returnTo,readiness}:{returnTo?:string;readiness?:SellerReadiness|null;workspace:ProtectedChangeWorkspace;actorId:string}){
  const id=workspace.record.id;
-  const {record,evidence,bank,capability}=workspace,personalConflict=evidence.seller.userId===actorId,holds=capability.holds.filter(hold=>hold.caseId===id);
+  const {record,evidence,bank,capability}=workspace,ownShop=evidence.seller.userId===actorId,holds=capability.holds.filter(hold=>hold.caseId===id);
   const requestedBy = workspace.history.find(event => event.action === 'requested')?.actor;
   const identityProposal=record.kind==='identity'&&record.proposedJson?JSON.parse(record.proposedJson) as {before:Record<string,string>;values:Record<string,string>}:null;
   return <StaffReviewAccessBoundary actorId={actorId} sourceId={id}><ReviewWorkspace returnTo={returnTo} actorId={actorId} record={{name:evidence.seller.tradingName,reference:record.id,type:record.kind==='bank'?'Bank change':'Protected identity change',owner:record.owner,
@@ -27,13 +27,13 @@ export function ProtectedChangeReviewWorkspace({workspace,actorId,returnTo,readi
     dependencies={<div className="mt-3 space-y-3"><p>{holds.length?`This case holds ${holds.map(hold=>hold.capability.replaceAll('_',' ')).join(' and ')}.`:'No active hold belongs to this case.'} Check identity, bank details, agreements, restrictions and payments separately.</p>
       {record.kind==='identity'?<SellerBankEvidence workspace={workspace.currentBank}/>:null}
       {workspace.packets.map(packet=><p key={`${packet.model}:${packet.id}`}>{packet.model==='registered'?<Link className="section-link" href={`/admin/payouts/${encodeURIComponent(packet.id)}`}>Payout {packet.id}</Link>:<>Payout {packet.id}</>} · {packet.replacementId?`Retired and linked to fresh packet ${packet.replacementId}`:packet.retiredAt?'Retired; current eligible earnings still need fresh preparation':packet.disposition==='reconcile'?'Confirmation needed; preserve original destination and reservation':'Old execution approval invalidated; requires safe retirement and fresh preparation'}.</p>)}
-      {!personalConflict?<a className="section-link" href="#review-readiness-disposition">Review holds and payment instructions ↓</a>:null}</div>}
-    decision={<div className="space-y-5">{personalConflict?<p>Another Super Admin must check your identity and decide what to do with any holds.</p>:null}
+      <a className="section-link" href="#review-readiness-disposition">Review holds and payment instructions ↓</a></div>}
+    decision={<div className="space-y-5">{ownShop?<p>This is your own shop. Check the details and explain your decision. It will appear in the shop history.</p>:null}
       {record.kind==='bank'?<SellerBankReview actorId={actorId} sellerId={record.sellerId} revision={workspace.currentBank.revision} changeRequestId={id} canDecide={record.status==='open'&&!!bank?.proposed}/>:null}
-      {record.kind==='identity'?<ProtectedIdentityReview actorId={actorId} caseId={id} version={record.version} identityRevision={record.identityRevision} bankRevision={record.bankRevision} canDecide={!personalConflict&&record.status==='open'&&!!identityProposal}/>:null}
+      {record.kind==='identity'?<ProtectedIdentityReview actorId={actorId} caseId={id} version={record.version} identityRevision={record.identityRevision} bankRevision={record.bankRevision} canDecide={record.status==='open'&&!!identityProposal}/>:null}
       <ProtectedChangePermissionForm actorId={actorId} caseId={id} version={record.version} identityRevision={record.identityRevision} bankRevision={record.bankRevision} canDecide={(record.status==='open'||['rejected','withdrawn','closed'].includes(record.status)&&holds.length>0)}/>
       {record.status!=='open'?<p>Check the decision above and review any remaining restrictions separately.</p>:null}</div>}
     history={!workspace.history.length?<p>No decisions recorded yet.</p>:<ol className="mt-3 space-y-3">{workspace.history.slice().reverse().map(event=><li key={event.id}><p>{event.action.replaceAll('_',' ')} · {date(event.createdAt)}{event.actor?` · ${event.actor}`:''}</p><p>{event.reason}</p></li>)}</ol>}
-  ><section id="review-readiness-disposition" className="scroll-mt-48"><ProtectedChangeDisposition actorId={actorId} canDecide={!personalConflict} caseId={id} version={record.version} identityRevision={record.identityRevision} bankRevision={record.bankRevision}
+  ><section id="review-readiness-disposition" className="scroll-mt-48"><ProtectedChangeDisposition actorId={actorId} canDecide={true} caseId={id} version={record.version} identityRevision={record.identityRevision} bankRevision={record.bankRevision}
       kind={record.kind} status={record.status} hasProposal={!!record.proposedJson} capabilities={holds.map(hold=>hold.capability)} packets={workspace.packets.filter(packet=>!packet.retiredAt)}/></section></ReviewWorkspace></StaffReviewAccessBoundary>;
 }

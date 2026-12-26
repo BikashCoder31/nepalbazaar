@@ -39,7 +39,9 @@ void test('customer and seller case projections omit private investigation and e
   assert.equal(customer!.investigationSummary,null);assert.equal(seller!.investigationSummary,null);assert.ok(customer!.events.every(e=>e.internalNote===null));assert.ok(seller!.events.every(e=>e.internalNote===null));
  }finally{await f.dispose();}
 });
-void test('company-funded return, quarantine and actual replacement delivery retain distinct facts and consume stock once',async()=>{
+for (const lostFirst of [false, true]) void test(lostFirst
+ ? 'a lost replacement cannot count as delivered or restocked when the next shipment reaches the buyer'
+ : 'company-funded return, quarantine and actual replacement delivery retain distinct facts and consume stock once',async()=>{
  const f=await approvedReplacement();try{
   let sequence=0;
   async function act(extra:Partial<HandlingInput>&{action:HandlingInput['action']}){
@@ -52,14 +54,27 @@ void test('company-funded return, quarantine and actual replacement delivery ret
   await act({action:'handoff'});await act({action:'receive',quantity:1});
   assert.equal((await getReturnHandling(f.database,f.caseId))!.inspectedQuantity,0);
   await act({action:'inspect',quantity:1,disposition:'quarantine'});assert.equal(f.sqlite.prepare("SELECT inventory_quantity n FROM products WHERE id='product-a'").get()!.n,before);
-  const replacement=await act({action:'prepare_replacement',customerAgreementReference:'FICTIONAL-ORIGINAL-CUSTOMER-REPLACEMENT-REQUEST',promisedAt:Date.now()+86400000});
+  let replacement=await act({action:'prepare_replacement',customerAgreementReference:'FICTIONAL-ORIGINAL-CUSTOMER-REPLACEMENT-REQUEST',promisedAt:Date.now()+86400000});
   assert.equal(f.sqlite.prepare("SELECT inventory_quantity n FROM products WHERE id='product-a'").get()!.n,before-1);
   await act({action:'dispatch_replacement',shipmentId:replacement.shipmentId!,carrierReference:'FICTIONAL-REPLACEMENT-CARRIER'});
+  if (lostFirst) {
+   assert.equal(f.sqlite.prepare('SELECT status FROM return_requests WHERE id=?').get(f.caseId)!.status,'received');
+   await act({action:'lost_replacement',shipmentId:replacement.shipmentId!});
+   const lost=f.sqlite.prepare('SELECT state,delivered_at,closed_at FROM return_replacement_shipments WHERE id=?').get(replacement.shipmentId!)!;
+   assert.equal(lost.state,'lost');
+   assert.equal(lost.delivered_at,null);
+   assert.ok(lost.closed_at);
+   await assert.rejects(act({action:'deliver_replacement',shipmentId:replacement.shipmentId!}),/custody/);
+   assert.equal(f.sqlite.prepare('SELECT status FROM return_requests WHERE id=?').get(f.caseId)!.status,'received');
+   assert.equal(f.sqlite.prepare("SELECT inventory_quantity n FROM products WHERE id='product-a'").get()!.n,before-1);
+   replacement=await act({action:'prepare_replacement',customerAgreementReference:'FICTIONAL-NEW-REPLACEMENT-REQUEST',promisedAt:Date.now()+86400000});
+   await act({action:'dispatch_replacement',shipmentId:replacement.shipmentId!,carrierReference:'FICTIONAL-REPLACEMENT-SECOND'});
+  }
   await act({action:'deliver_replacement',shipmentId:replacement.shipmentId!});
-  await advanceReturnAsAdmin(f.database,{returnRequestId:f.caseId,actorId:'owner',actorRole:'super_admin',action:'resolve_replacement',note:'Original returned goods quarantined and replacement delivery independently evidenced.',publicMessageEn:'The supported replacement was delivered and the return case is complete.',publicMessageNe:'प्रतिस्थापन डेलिभरी भएको पुष्टि भयो र फिर्ता प्रक्रिया पूरा भयो।',reference:'FICTIONAL-REPLACEMENT-CARRIER',restockQuantity:0,requestId:'actual-replacement-close',now:Date.now()});
+  await advanceReturnAsAdmin(f.database,{returnRequestId:f.caseId,actorId:'owner',actorRole:'super_admin',action:'resolve_replacement',note:'Original returned goods quarantined and replacement delivery independently evidenced.',publicMessageEn:'The supported replacement was delivered and the return case is complete.',publicMessageNe:'प्रतिस्थापन डेलिभरी भएको पुष्टि भयो र फिर्ता प्रक्रिया पूरा भयो।',reference:lostFirst?'FICTIONAL-REPLACEMENT-SECOND':'FICTIONAL-REPLACEMENT-CARRIER',restockQuantity:0,requestId:'actual-replacement-close',now:Date.now()});
   assert.equal(f.sqlite.prepare('SELECT status FROM return_requests WHERE id=?').get(f.caseId)!.status,'resolved');
-  assert.equal(f.sqlite.prepare("SELECT inventory_quantity n FROM products WHERE id='product-a'").get()!.n,before-1);
-  assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM return_stock_actions WHERE case_id=? AND kind='replacement_reserve'").get(f.caseId)!.n,1);
+  assert.equal(f.sqlite.prepare("SELECT inventory_quantity n FROM products WHERE id='product-a'").get()!.n,before-(lostFirst?2:1));
+  assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM return_stock_actions WHERE case_id=? AND kind='replacement_reserve'").get(f.caseId)!.n,lostFirst?2:1);
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM refunds WHERE order_id=?').get(f.orderId)!.n,0);
  }finally{await f.dispose();}
 });

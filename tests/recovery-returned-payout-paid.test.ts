@@ -1,3 +1,4 @@
+import {closePaidTestReturn} from './helpers/close-paid-test-return';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {returnedPayoutRecoveryFixture} from './helpers/returned-payout-recovery-fixture';
@@ -25,6 +26,7 @@ for(const model of ['registered','managed','fixed'] as const)void test(`${model}
   const funding=await getRefundFundingAvailability(f.db,f.accountVersionId);
   const fundingContext=f.ctx('returned-payout-restored-funds',String(funding.revision));
   await recordRefundFundingStatement(f.db,fundingContext,{accountVersionId:f.accountVersionId,statementIdentity:'FICTIONAL-RETURNED-PAYOUT-RESTORED-CAPITAL',asOf:fundingContext.now,cashPaisa:250000,restrictedPaisa:50000,evidenceReference:'FICTIONAL-RETURNED-PAYOUT-RESTORED-FUNDS',restrictionsReference:'FICTIONAL-RETURNED-PAYOUT-RESTORED-RESERVES',availableFundsConfirmed:true,reason:'Independently review fictional actual company funds before paying the restored seller money.'});
+ if(!('recordId'in f)&&!('context'in f))await closePaidTestReturn(f,'returned-payout-paid');
   const payoutId='recordId'in f?await prepareFixedSupplierPayment(f.db,{recordId:f.recordId,actorId:'reviewer',destinationReference:f.sources.beneficiaryReference,requestId:'returned-payout-restored-payout',now:Date.now(),environment:f.environment!}):'context'in f?await prepareManagedPayout(f.db,{...f.context,requestId:'returned-payout-restored-payout'}):(await prepareSellerPayout(f.db,{sellerId:after.source.sellerId,actorId:'reviewer',actorRole:'super_admin',note:'Prepare the seller money restored by the original payout return.',requestId:'returned-payout-restored-payout',now:Date.now()})).id;
   const packet=await transfers.preparePayoutTransfer(f.db,f.ctx('returned-payout-restored-packet'),{model,payoutId,accountVersionId:f.accountVersionId,...env,reason:'Prepare only the seller money restored within the reviewed returned payout credit.'});
   await transfers.approvePayoutTransfer(f.db,f.ctx('returned-payout-restored-approved','0'),{packetId:packet.id,...env,reason:'Approve the exact restored seller entitlement and its currently verified beneficiary.'});

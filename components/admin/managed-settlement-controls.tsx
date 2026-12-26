@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import {LiveManagedFinanceControls} from './live-managed-finance-controls';
 
 import { useEffect, useState } from 'react';
@@ -119,9 +120,9 @@ function MakerPayments({ ownerId, maker, asOf, simulationAllowed, busy, setBusy 
       <p className="break-all text-xs">Request: {operation.requestId} · form version {operation.config.version}</p>
       <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{JSON.stringify(operation.body,null,2)}</pre>
       {operation.action === 'record_sale_linked_payment' ? <p>This old payment-completion reference is retained for history review. Completion cannot be retried here; this reference does not prove that payment was made.</p> : <button type="button" disabled={busy || !simulationAllowed} onClick={()=>void send(operation)} className="rounded-md border px-3 py-2 disabled:opacity-50">Retry recorded operation</button>}{' '}
-      <button type="button" disabled={busy} className="underline" onClick={()=>{
+      <button type="button" disabled={busy} className="underline" onClick={async ()=>{
         const retiredCompletion=operation.action === 'record_sale_linked_payment';
-        if(!window.confirm(retiredCompletion ? 'Check the original payment history first. Clearing this local reference does not prove or cancel a payment. Completion cannot be retried here. Continue?' : 'Check payment history first. Clearing this local retry record does not cancel a server operation. Start a new attempt only after confirming the original outcome. Continue?')) return;
+        if(!(await askBeforeChange(retiredCompletion ? 'Check the original payment history first. Clearing this local reference does not prove or cancel a payment. Completion cannot be retried here. Continue?' : 'Check payment history first. Clearing this local retry record does not cancel a server operation. Start a new attempt only after confirming the original outcome. Continue?'))) return;
         localStorage.removeItem(financeAttemptKey(operation));setPending(current=>current.filter(value=>value.requestId!==operation.requestId));setMessage(retiredCompletion ? 'Local reference cleared. Original payment history is unchanged; completion remains unavailable here.' : 'Local retry record cleared. Review the current payment state before starting again.');router.refresh();
       }}>{operation.action === 'record_sale_linked_payment' ? 'Clear local reference after history review' : 'Check history, then start a new attempt'}</button>
     </section>)}

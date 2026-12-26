@@ -108,3 +108,5 @@ export default async function LoginPage({
     </AuthPanels>
   );
 }
+
+export const metadata = { title: 'Sign in' };

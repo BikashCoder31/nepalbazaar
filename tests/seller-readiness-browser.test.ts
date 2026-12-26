@@ -33,11 +33,12 @@ void test('shared queue preserves filters and exact assignment across a lost ack
    await page.goto(origin+'/admin/sellers');await page.addScriptTag({content:bundle.outputFiles[0].text});
    await page.getByRole('button',{name:'All records',exact:true}).click();assert.match(page.url(),/reviewView=all/);
    await page.getByRole('button',{name:'Needs attention',exact:true}).click();
-   assert.match(await page.getByRole('link',{name:'Open review →',exact:true}).getAttribute('href'),/returnTo=.*reviewView/);
-   await page.getByText('Manage ownership',{exact:true}).click();await page.getByRole('textbox',{name:'Assignment reason',exact:true}).fill(command.reason);
-   await page.getByRole('button',{name:'Take ownership',exact:true}).click();await page.getByText('Fictional lost assignment acknowledgement',{exact:true}).waitFor();
-   assert.equal(await page.getByRole('textbox',{name:'Assignment reason',exact:true}).isDisabled(),true);
-   await page.getByRole('button',{name:'Retry the same assignment',exact:true}).click();await page.getByText('Assignment saved.',{exact:true}).waitFor();
+   const row=page.locator('[id="review-task-'+task.id+'"]');
+   assert.match(await row.getByRole('link',{name:'Open review →',exact:true}).getAttribute('href'),/returnTo=.*reviewView/);
+   await row.getByText('Manage ownership',{exact:true}).click();await row.getByRole('textbox',{name:'Assignment reason',exact:true}).fill(command.reason);
+   await row.getByRole('button',{name:'Take ownership',exact:true}).click();await row.getByText('Fictional lost assignment acknowledgement',{exact:true}).waitFor();
+   assert.equal(await row.getByRole('textbox',{name:'Assignment reason',exact:true}).isDisabled(),true);
+   await row.getByRole('button',{name:'Retry the same assignment',exact:true}).click();await row.getByText('Assignment saved.',{exact:true}).waitFor();
    assert.equal(bodies.length,2);assert.equal(bodies[0],bodies[1]);
    const saved=(await listReviewTasks(f.db,'reviewer','maker')).find(row=>row.id===task.id)!;assert.equal(saved.revision,1);assert.equal(saved.ownerId,'reviewer');assert.equal(saved.dueAt,null);
   }finally{await browser.close();}

@@ -493,11 +493,11 @@ void test('all conditional staff case controls mount published fields and retain
         await form.getByText('Response unavailable').waitFor();
         assert.equal(bodies[1].idempotencyKey, requestId, `${mode}: changed input reuses original ID`);
         if (mode === 'complaint') await form.getByText('Need to change your reply?').click();
-        page.once('dialog', (dialog) => dialog.dismiss());
         await form.getByRole('button', { name: mode==='complaint'?'Start a different reply':/Start a new attempt/i }).click();
+        await page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click();
         assert.ok(await page.evaluate((id: string) => Object.values(sessionStorage).includes(id), requestId));
-        page.once('dialog', (dialog) => dialog.accept());
         await form.getByRole('button', { name: mode==='complaint'?'Start a different reply':/Start a new attempt/i }).click();
+        await page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
         const success = page.waitForResponse((response) => response.request().method() === 'POST' && response.status() === 200);
         await form.getByRole('button', { name: button }).click();
         await success;
@@ -536,14 +536,79 @@ void test('direct high-value refund review approves for SuperAdmin and awaits de
 });
 
 void test('initial SuperAdmin high-value review rolls back every effect on actor or parent races',async()=>{
-  for(const configured of [false,true])for(const race of ['role','parent','own-request'] as const){
-    const {sqlite,wrapper,database}=fixture({highValue:true,requestedBy:race==='own-request'?'super':'buyer'});try{
+  for(const configured of [false,true])for(const race of ['role','parent','admin-own-request'] as const){
+    const {sqlite,wrapper,database}=fixture({highValue:true,requestedBy:race==='admin-own-request'?'admin':'buyer'});try{
       const prior=Object.fromEntries(['refunds','refund_liability_entries','return_request_events','audit_logs','form_answer_sets','notification_messages'].map(table=>[table,count(sqlite,table,'1=1')]));
-      if(race!=='own-request')wrapper.beforeBatch=()=>sqlite.exec(race==='role'?"DELETE FROM user_roles WHERE user_id='super'":"UPDATE return_requests SET status='rejected' WHERE id='return-one'");
-      await assert.rejects(reviewReturnAsAdmin(database,{returnRequestId:'return-one',actorId:'super',actorRole:'super_admin',action:'approve',note:'Verified fictional return liability',publicMessageEn:'Refund review recorded.',publicMessageNe:'Refund review recorded.',outcome:'refund',responsibility:'seller',itemRefundPaisa:1000,deliveryRefundPaisa:200,requestId:`initial-race-${configured}-${race}`,now:2,...(configured?{form:form('staff.return-case-action')}:{})}));
-      assert.equal(wrapper.injectedBatches,race==='own-request'?0:1,`${race}: current authority checked at the expected boundary`);
+      if(race!=='admin-own-request')wrapper.beforeBatch=()=>sqlite.exec(race==='role'?"DELETE FROM user_roles WHERE user_id='super'":"UPDATE return_requests SET status='rejected' WHERE id='return-one'");
+      await assert.rejects(reviewReturnAsAdmin(database,{returnRequestId:'return-one',actorId:race==='admin-own-request'?'admin':'super',actorRole:race==='admin-own-request'?'admin':'super_admin',action:'approve',note:'Verified fictional return liability',publicMessageEn:'Refund review recorded.',publicMessageNe:'Refund review recorded.',outcome:'refund',responsibility:'seller',itemRefundPaisa:1000,deliveryRefundPaisa:200,requestId:`initial-race-${configured}-${race}`,now:2,...(configured?{form:form('staff.return-case-action')}:{})}));
+      assert.equal(wrapper.injectedBatches,race==='admin-own-request'?0:1,`${race}: current authority checked at the expected boundary`);
       for(const [table,n] of Object.entries(prior))assert.equal(count(sqlite,table,'1=1'),n,`${race}:${table}`);
       assert.deepEqual(sqlite.prepare('PRAGMA foreign_key_check').all(),[]);
     }finally{sqlite.close();}
   }
+});
+
+void test('only a Super Admin can approve their own refund and the delegated job can approve any other amount',async()=>{
+ for(const mode of ['own','delegate','own-shop','owner-changed','existing'] as const) {
+  const {sqlite,database,wrapper}=fixture({highValue:true});
+  try{
+   // The legacy test bootstrap intentionally excludes the owner-applied rules.
+   const migration=readFileSync('drizzle/0181_single_super_admin_reviews.sql','utf8');
+   const start=migration.indexOf('DROP TRIGGER refunds_single_sa_insert;');
+   assert.ok(start>0);
+   sqlite.exec(migration.slice(start));
+   const self=mode==='own', actorId=self?'super':'admin';
+   if(!self)sqlite.exec(`INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at)
+      VALUES('admin','["job.refunds"]',1,'super',1)`);
+   const takeShop="UPDATE seller_profiles SET user_id='admin' WHERE id='seller-one'";
+   if(self)sqlite.exec("UPDATE orders SET customer_id='super' WHERE id='order-one'");
+   if(mode==='own-shop')sqlite.exec(takeShop);
+   if(mode==='owner-changed')wrapper.beforeBatch=()=>sqlite.exec(takeShop);
+   const requestId='authority-'+mode;
+   const common={returnRequestId:'return-one',actorId,requestId,now:3,note:'Verified the amount against the fictional order',
+     publicMessageEn:'Refund is approved.',publicMessageNe:'Refund is approved.'};
+   if(mode==='existing'){
+     sqlite.exec(`UPDATE return_requests SET status='pending_high_value_approval' WHERE id='return-one';
+       INSERT INTO refunds(id,order_id,return_request_id,status,amount_paisa,reason,approved_by,requested_at)
+       VALUES ('refund-one','order-one','return-one','pending_high_value_approval',1200,'Review this refund','other',1)`);
+     await decideHighValueRefund(database,{...common,approve:true});
+   }else{
+    const submit=()=>reviewReturnAsAdmin(database,{...common,actorRole:self?'super_admin':'admin',
+      action:'approve',outcome:'refund',responsibility:'seller',itemRefundPaisa:1000,deliveryRefundPaisa:200});
+    if(mode==='owner-changed'||mode==='own-shop'){
+     await assert.rejects(submit);
+     assert.equal(count(sqlite,'refunds','1=1'),0);
+     assert.equal(count(sqlite,'audit_logs',"request_id='"+requestId+"'"),0);
+     continue;
+    }
+    await submit();
+   }
+   assert.equal(sqlite.prepare("SELECT high_value_approved_by FROM refunds WHERE status='approved' AND amount_paisa=1200").get()?.high_value_approved_by,actorId);
+   assert.equal(sqlite.prepare('SELECT actor_type FROM return_request_events WHERE request_id=?').get(requestId)?.actor_type,self?'super_admin':'admin');
+   if(self)assert.equal(sqlite.prepare("SELECT json_extract(next_json,'$.ownOrder') AS own FROM audit_logs WHERE request_id=?").get(requestId)?.own,1);
+  }finally{sqlite.close();}
+ }
+});
+
+void test('Returns and complaints is distinct from customer messages and cannot act on a personal complaint', async()=>{
+ const {sqlite,database}=fixture();
+ try{
+   sqlite.exec(`INSERT INTO staff_permission_profiles(user_id,permissions_json,version,updated_by,updated_at)
+     VALUES('admin','["job.returns"]',1,'super',1),('other','["job.support"]',1,'super',1)`);
+   const assign=(actorId:string)=>updateComplaintAsAdmin(database,{
+     complaintId:'complaint-one',actorId,actorRole:actorId==='super'?'super_admin':'admin',
+     action:'assign_to_me',note:'Assign this test complaint for investigation.',
+     publicMessageEn:'We are checking your complaint.',publicMessageNe:'Checking your complaint.',
+     requestId:'complaint-'+actorId,now:3,
+   });
+   await assert.rejects(assign('other'),/permission/);
+   sqlite.exec("UPDATE orders SET customer_id='admin' WHERE id='order-one'");
+   await assert.rejects(assign('admin'),/Super Admin/);
+   assert.equal(count(sqlite,'complaint_events','1=1'),0);
+   sqlite.exec("UPDATE orders SET customer_id='super' WHERE id='order-one'");
+   await assign('admin');
+   await assign('super');
+   assert.equal(count(sqlite,'complaint_events','1=1'),2);
+   assert.equal(sqlite.prepare("SELECT json_extract(next_json,'$.ownOrder') AS own FROM audit_logs WHERE request_id='complaint-super'").get()?.own,1);
+ }finally{sqlite.close();}
 });

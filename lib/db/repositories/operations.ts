@@ -6,6 +6,7 @@ import { prepareOutboundDeliveryUnitMappings } from '../../operations/parcels';
 import {CURRENT_CUSTOMER_ROLE_SQL,assertCurrentCustomerScope} from '@/lib/auth/customer-scope';
 import { retainedIncentiveProofForRequestSql } from '../../incentives/privacy';
 import { riderNotificationSourceSql } from '../../operations/rider-notification-access';
+import { notificationReads } from '../../operations/notification-reads';
 import { isCurrentCatalogNotice, isCurrentOperationalNotice, isCurrentCaseNotice } from '../../operations/event-catalog';
 import { operationalBusinessNotificationStatements } from '../../operations/business-notifications';
 import type { StaffRole } from '@/lib/auth/staff';
@@ -121,18 +122,24 @@ export async function listNotifications(
       )
       .bind(userId, audience ?? null, audience ?? null, cursor?.createdAt ?? null, cursor?.createdAt ?? null, cursor?.createdAt ?? null, cursor?.id ?? null, 100)
       .all<NotificationRow & { template: string; requestId: string }>();
-    for (const { template, requestId, ...notice } of result.results) {
-      const source = { template, requestId, relatedId: notice.relatedId, relatedType: notice.relatedType, userId,
-        audience: notice.audienceRole, channel: notice.channel, requiredPermission: notice.requiredPermission };
-      if (await isCurrentCatalogNotice(database, source) && await isCurrentOperationalNotice(database, source) && await isCurrentCaseNotice(database, source)) {
+    for (let start = 0; start < result.results.length && current.length < limit;) {
+      const count = Math.min(16,limit - current.length);
+      const window = result.results.slice(start,start + count);
+      start += window.length;
+      const checks = window.length > 1 ? notificationReads(database) : database;
+      const verified = await Promise.all(window.map(async ({ template, requestId, ...notice }) => {
+        const source = { template, requestId, relatedId: notice.relatedId, relatedType: notice.relatedType, userId,
+          audience: notice.audienceRole, channel: notice.channel, requiredPermission: notice.requiredPermission };
+        if (!await isCurrentCatalogNotice(checks,source) || !await isCurrentOperationalNotice(checks,source) ||
+            !await isCurrentCaseNotice(checks,source)) return null;
         // Only the original staff submission notice needs the review link. Later
         // decisions and seller instructions must keep their own wording and links.
         const submission = audience === 'staff' && notice.audienceRole === 'staff' &&
           template === 'business.product.intake' && notice.relatedType === 'product_intake' &&
           notice.subjectEn === 'Product assistance: submitted';
-        current.push(submission ? { ...notice, staffProductSubmission: true } : notice);
-      }
-      if (current.length === limit) break;
+        return submission ? { ...notice, staffProductSubmission: true as const } : notice;
+      }));
+      for (const notice of verified) if (notice) current.push(notice);
     }
     if (result.results.length < 100) break;
     const last = result.results.at(-1)!;

@@ -13,3 +13,5 @@ export default async function RecoveryClaimPage({params,searchParams}:{params:Pr
  const target='/admin/payments/recoveries/'+encodeURIComponent(claim.caseId);
  redirect(query?.returnTo===undefined?target:withAdminReturnTo(target,query.returnTo));
 }
+
+export const metadata = { title: 'Check repayment · Admin' };

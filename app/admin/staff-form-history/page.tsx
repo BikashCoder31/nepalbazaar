@@ -205,3 +205,5 @@ export default async function StaffFormHistoryPage({ searchParams }: { searchPar
     </nav>}
   </div>;
 }
+
+export const metadata = { title: 'Staff form history · Admin' };

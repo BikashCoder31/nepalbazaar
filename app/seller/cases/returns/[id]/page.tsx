@@ -14,3 +14,5 @@ export default async function SellerReturnCasePage({ params, searchParams }: {
   const db = requireDatabase(env as unknown as { DB?: D1Database });
   return SellerReturnDetail({ id, seller, db, query });
 }
+
+export const metadata = { title: 'Return details · Seller Studio' };

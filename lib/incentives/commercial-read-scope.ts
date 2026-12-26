@@ -1,3 +1,5 @@
+import { invoiceAwareReadView } from '../staging/local-invoice-database';
+
 type Method='first'|'all';
 export interface CommercialReadSnapshot{sql:string;bindings:unknown[];method:Method;column:string|undefined;expected:unknown}
 const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
@@ -12,7 +14,7 @@ export function commercialReadScope(real:D1Database){
  const cache=new Map<string,Promise<{value:unknown;snapshot:CommercialReadSnapshot}>>(),original=new WeakMap<D1PreparedStatement,D1PreparedStatement>();
  if((real as D1Database&{dialect?:string}).dialect==='mariadb')return{db:real,snapshots:async():Promise<CommercialReadSnapshot[]>=>[]};
  function wrap(raw:D1PreparedStatement,sql:string,bindings:unknown[]=[]):D1PreparedStatement{const statement=new Proxy(raw,{get(target,key){if(key==='bind')return(...values:unknown[])=>wrap(target.bind(...values),sql,structuredClone(values));if((key==='first'||key==='all')&&/^SELECT\b/i.test(plainSql(sql)))return async(column?:string)=>{const method:Method=key;let identity:string;try{identity=JSON.stringify([sql,bindings.map(binding),method,method==='first'?column??null:null]);}catch{const operation=Reflect.get(target,key);return Reflect.apply(operation,target,method==='first'?[column]:[]);}let pending=cache.get(identity);if(!pending){pending=(async()=>{const operation=Reflect.get(target,key),value:unknown=await Reflect.apply(operation,target,method==='first'?[column]:[]);return{value:structuredClone(value),snapshot:{sql,bindings:structuredClone(bindings),method,column:method==='first'?column:undefined,expected:structuredClone(semantic(method,value))}};})();cache.set(identity,pending);}return structuredClone((await pending).value);};const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value;}});original.set(statement,raw);return statement;}
- const db=new Proxy(real,{get(target,key){if(key==='prepare')return(sql:string)=>wrap(target.prepare(sql),sql);if(key==='batch')return<T>(statements:D1PreparedStatement[])=>target.batch<T>(statements.map(statement=>original.get(statement)??statement));const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value;}});
+ const db=invoiceAwareReadView(real,{get(target,key){if(key==='prepare')return(sql:string)=>wrap(target.prepare(sql),sql);if(key==='batch')return<T>(statements:D1PreparedStatement[])=>target.batch<T>(statements.map(statement=>original.get(statement)??statement));const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value;}});
  async function snapshots(){for(;;){const pending=[...cache.values()],results=await Promise.all(pending);if(pending.length===cache.size)return results.map(result=>structuredClone(result.snapshot));}}
  return{db,snapshots};
 }

@@ -57,6 +57,7 @@ void test('bounded durable retries advance past a failing source and eventually 
 void test('offboarding keeps revocation committed and exposes gaps until available lawful cover exists',async()=>{
  const f=await setup(1);try{
   await executeTeamGovernance(f.db,{actorId:'reviewer',requestId:'backup-away',expectedRevision:null,now:f.now},{action:'availability',sourceId:'reviewer',startsAt:f.now,endsAt:f.now+3600000,available:false,reason:'The only alternative reviewer is genuinely unavailable for this interval.'});
+  f.sqlite.exec("CREATE TABLE IF NOT EXISTS user_sessions(token_hash TEXT PRIMARY KEY,user_id TEXT,expires_at INTEGER)");
   await executeTeamGovernance(failedWorker(f.db),{actorId:'reviewer',requestId:'offboard-impact',expectedRevision:'1',now:f.now},{action:'offboard_staff',sourceId:'delegate',reason:'Remove work access now and retain source-native coverage obligations.'});
   assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM user_roles WHERE user_id='delegate' AND role='admin'").get()!.n,0);
   const reconcile=(await worker()).reconcileStaffAccessCoverage;
@@ -127,7 +128,7 @@ void test('native applied access notice deduplicates exact replay, reaches curre
  }finally{f.dispose();}
 });
 
-void test('native party conflicts defeat roster eligibility while a new lawful current assignee is preserved',async()=>{
+void test('Super Admin can take their own shop work and a later valid assignment is preserved',async()=>{
  const f=await setup(2);try{
   f.sqlite.prepare("INSERT INTO user_roles(user_id,role,assigned_at) VALUES('maker-user','super_admin',?),('foreign','super_admin',?)").run(f.now,f.now);
   await executeTeamGovernance(f.db,{actorId:'reviewer',requestId:'conflicted-backup-roster',expectedRevision:'0',now:f.now},{action:'save_duty',sourceId:'products',primaryId:'delegate',backupIds:['maker-user','reviewer'],reason:'Generic roster eligibility cannot override the original product seller conflict.'});
@@ -136,7 +137,7 @@ void test('native party conflicts defeat roster eligibility while a new lawful c
   await assignReviewTask(f.db,{actorId:'reviewer',requestId:'new-lawful-owner',expectedRevision:currentRevision,now:f.now},{taskId:f.tasks[1],ownerId:'foreign',reason:'Preserve a later legitimate source-authorized assignment over an old access journal.'});
   const reconcile=(await worker()).reconcileStaffAccessCoverage;
   for(let pass=0;pass<10;pass++)await reconcile(f.db,{now:f.now,limit:2});
-  assert.equal(f.sqlite.prepare('SELECT owner_id FROM review_tasks WHERE id=?').get(f.tasks[0])!.owner_id,'reviewer');
+  assert.equal(f.sqlite.prepare('SELECT owner_id FROM review_tasks WHERE id=?').get(f.tasks[0])!.owner_id,'maker-user');
   assert.equal(f.sqlite.prepare('SELECT owner_id FROM review_tasks WHERE id=?').get(f.tasks[1])!.owner_id,'foreign');
   assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='review_task.coverage_rerouted' AND actor_id IS NOT NULL").get()!.n,0);
  }finally{f.dispose();}

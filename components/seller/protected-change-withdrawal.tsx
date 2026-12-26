@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import {useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {Button} from '@/components/ui/button';
@@ -9,7 +10,11 @@ export function ProtectedChangeWithdrawal(props:Props){return <OwnedProtectedCha
 function OwnedProtectedChangeWithdrawal({caseId,version,accountId}:Props){
   const scope=useSellerPrivateScope(accountId,caseId);
   const router=useRouter(),pending=useRef<string|null>(null);const [busy,setBusy]=useState(false),[retained,setRetained]=useState(false),[message,setMessage]=useState('');
-  async function submit(event:React.SyntheticEvent<HTMLFormElement,SubmitEvent>){event.preventDefault();if(busy||!scope.isCurrent()||(!retained&&!window.confirm('Withdraw this proposed change? Any existing holds will remain.')))return;const form=new FormData(event.currentTarget);
+  async function submit(event:React.SyntheticEvent<HTMLFormElement,SubmitEvent>){event.preventDefault();
+    if(busy||!scope.isCurrent())return;
+    const form=new FormData(event.currentTarget);
+    if(!retained&&!(await askBeforeChange('Any existing holds will remain. You can send another change later.', 'Withdraw this proposed change')))return;
+    if(!scope.isCurrent())return;
     pending.current??=JSON.stringify({version,accountId,reason:form.get('reason'),commandId:crypto.randomUUID()});setBusy(true);setRetained(true);
     try{const response=await fetch(`/api/seller/protected-changes/${encodeURIComponent(caseId)}/withdraw`,{method:'POST',headers:{'Content-Type':'application/json',[ACTOR_INTENT_HEADER]:accountId},body:pending.current});if(!scope.isCurrent())return;if(response.status===401||response.status===403){scope.deny();return;}const body=await response.json() as {ok?:boolean;error?:string};if(!scope.isCurrent())return;
       if(!response.ok){if(response.status<500&&![408,429].includes(response.status)){pending.current=null;setRetained(false);}throw new Error(body.error??'Withdrawal could not be confirmed.');}

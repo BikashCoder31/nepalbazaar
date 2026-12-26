@@ -1,3 +1,4 @@
+import {staffMutationGuard} from './staff-mutation-guard';
 import {programmeNoticeStatements} from '../../operations/programme-notice-sources';
 import {
   IncentiveError,
@@ -23,7 +24,7 @@ import { buildFormAnswerInsert } from './form-answers';
 const MAX_TIME = 253402300799999;
 const FORM = 'staff.promo-code';
 const authoritySql = `EXISTS(SELECT 1 FROM users u JOIN user_roles role ON role.user_id=u.id WHERE u.id=? AND u.status='active' AND role.role=?)`;
-const staffSql = `EXISTS(SELECT 1 FROM users u JOIN user_roles role ON role.user_id=u.id WHERE u.id=? AND u.auth_subject=? AND u.status='active' AND role.role='super_admin')`;
+const staffSql = `EXISTS(SELECT 1 FROM users u JOIN user_roles role ON role.user_id=u.id WHERE u.id=? AND u.auth_subject=? AND u.status='active' AND role.role IN ('admin','super_admin'))`;
 function integer(n: number, min = 0, max = Number.MAX_SAFE_INTEGER) {
   if (!Number.isSafeInteger(n) || n < min || n > max)
     throw new IncentiveError('invalid');
@@ -46,6 +47,7 @@ async function staffAuthority(
 ) {
   identifier(actorId);
   identifier(authSubject);
+  const access=await staffMutationGuard(db,actorId,'job.offers',Error).catch(()=>{throw new IncentiveError('unauthorized');});
   if (
     !(await db
       .prepare(`SELECT 1 WHERE ${staffSql}`)
@@ -53,6 +55,7 @@ async function staffAuthority(
       .first())
   )
     throw new IncentiveError('unauthorized');
+  return access;
 }
 /** Checked INSERTs abort both native D1 and MariaDB batches when a predicate fails. Zero-row UPDATEs alone do not. */
 function guard(
@@ -221,7 +224,7 @@ async function replay(
   c: PromoMutationContext,
   digest: string,
 ): Promise<PromoState | null> {
-  await staffAuthority(db, c.actorId, c.authSubject);
+  const access=await staffAuthority(db, c.actorId, c.authSubject);
   const rows = await db
     .prepare(
       `SELECT l.actor_id,l.action,l.next_json,a.form_id FROM audit_logs l LEFT JOIN form_answer_sets a ON a.request_id=l.request_id AND a.form_id=? WHERE l.request_id=? LIMIT 2`,
@@ -263,7 +266,7 @@ async function replay(
     throw new IncentiveError('conflict');
   try {
     await db.batch([
-      ...lockActor(db, c.actorId, 'super_admin'),
+      ...lockActor(db, c.actorId, access.role),...access.statements,
       ...guard(db, staffSql, [c.actorId, c.authSubject]),
     ]);
   } catch {
@@ -279,7 +282,7 @@ async function mutation(
   raw?: PromoTerms,
 ): Promise<PromoState> {
   validateContext(c);
-  await staffAuthority(db, c.actorId, c.authSubject);
+  const access=await staffAuthority(db, c.actorId, c.authSubject);
   if (campaignId !== undefined) identifier(campaignId);
   const terms = action === 'draft' ? normalizeTerms(raw!) : undefined;
   const digest = await digestFormRequest({
@@ -351,7 +354,7 @@ async function mutation(
         };
   const check = `${staffSql} AND ${before ? 'EXISTS(SELECT 1 FROM promo_campaigns WHERE id=? AND version=? AND used_count=? AND spent_paisa=?)' : 'NOT EXISTS(SELECT 1 FROM promo_campaigns WHERE id=?)'}`;
   const statements = [
-    ...lockActor(db, c.actorId, 'super_admin'),
+    ...lockActor(db, c.actorId, access.role),...access.statements,
     ...(before
       ? [
           db

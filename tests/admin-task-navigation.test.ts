@@ -5,6 +5,7 @@ import {
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {findJobs} from '../lib/admin/job-search';
 import { adminNavigation } from '../lib/admin/navigation';
 void test('task search trims input and finds settings by their task description', () => {
   const links = adminNavigation(
@@ -49,4 +50,14 @@ void test('duplicate or nontext query values cannot crash the queue page', () =>
     ),
     { q: '', status: '' },
   );
+});
+
+void test('Today finds only tools that match the current job',()=>{
+ const all=adminNavigation('super_admin');
+ for(const [term,url] of [['refund','/admin/payments/refunds'],['courier','/admin/orders/dispatch'],['hide product','/admin/products/publications']]){
+   assert.equal(findJobs(all,term)[0]?.href,url);
+   assert.deepEqual(findJobs(adminNavigation('admin',[]),term),[]);
+ }
+ assert.equal(findJobs(adminNavigation('admin',['job.offers']),'gift cards')[0]?.href,'/admin/gift-cards');
+ assert.equal(findJobs(adminNavigation('admin',['job.reports']),'history')[0]?.href,'/admin/activity');
 });

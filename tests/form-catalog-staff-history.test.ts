@@ -298,3 +298,22 @@ void test('courier history cannot expose earlier rider assignment context after 
   assert.equal(await authorizeFormAnswerRead(db,{id:'super-one',role:'super_admin'},item),true);
  }finally{sqlite.close();}
 });
+
+void test('staff form menu reads one current profile, then sees removed access on the next visit', async () => {
+  const { sqlite, db } = fixture();
+  let reads = 0;
+  const counted = { prepare(sql: string) { reads++; return db.prepare(sql); } } as D1Database;
+  try {
+    assert.ok((await availableStaffHistoryKinds(counted, viewer)).length);
+    assert.equal(reads, 1);
+    sqlite.exec("UPDATE staff_permission_profiles SET permissions_json='[]' WHERE user_id='admin-one'");
+    assert.deepEqual(await availableStaffHistoryKinds(counted, viewer), []);
+    assert.equal(reads, 2);
+    const owner = { id: 'super-one', role: 'super_admin' as const };
+    assert.ok((await availableStaffHistoryKinds(counted, owner)).length);
+    assert.equal(reads, 3);
+    sqlite.exec("UPDATE users SET status='disabled' WHERE id='super-one'");
+    assert.deepEqual(await availableStaffHistoryKinds(counted, owner), []);
+    assert.equal(reads, 4);
+  } finally { sqlite.close(); }
+});

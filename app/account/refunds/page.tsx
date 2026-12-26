@@ -146,3 +146,5 @@ function RefundProgressCard({ row, actorId }: { row: RefundRow; actorId: string 
     </section> : null}
   </article>;
 }
+
+export const metadata = { title: 'Returns and refunds' };

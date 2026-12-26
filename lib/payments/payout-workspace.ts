@@ -44,7 +44,7 @@ export async function payoutFinanceScopeGuards(db:D1Database,actorId:string,mode
  const currentOwner=expectedOwnSellerPayout===undefined?'':' AND (HEX(seller.user_id)=HEX(?))=?';
  const predicate=`EXISTS(SELECT 1 FROM seller_profiles seller WHERE seller.id=? AND ${ownership}${currentOwner})`+(model==='managed'?` AND NOT ${livePayoutPartySql('?','?',true)}`:'')+(accountVersionId?` AND EXISTS(SELECT 1 FROM company_payment_account_versions v WHERE v.id=? AND NOT ${responseScopeContains(db,'v.conflicts_json','?')})`:'');
  const retained=packet?` AND EXISTS(SELECT 1 FROM payout_transfer_packets retained WHERE retained.id=? AND retained.source_snapshot_json=? AND retained.payout_model=? AND retained.seller_id=? AND COALESCE(retained.registered_payout_id,retained.managed_payout_id,retained.supplier_payment_id)=?)`:'';
- const bindings=[sellerId,actorId,actorId,...(packet?[actorId,retainedOwner,actorId]:[]),...(expectedOwnSellerPayout===undefined?[]:[actorId,Number(expectedOwnSellerPayout)]),...(model==='managed'?[payoutId,...Array(6).fill(actorId)]:[]),...(accountVersionId?[accountVersionId,actorId]:[]),...(packet?[packet.id,packet.snapshot,model,sellerId,payoutId]:[])];
+ const bindings=[sellerId,actorId,actorId,...(packet?[actorId,retainedOwner,actorId]:[]),...(expectedOwnSellerPayout===undefined?[]:[actorId,Number(expectedOwnSellerPayout)]),...(model==='managed'?[payoutId,...Array(5).fill(actorId)]:[]),...(accountVersionId?[accountVersionId,actorId]:[]),...(packet?[packet.id,packet.snapshot,model,sellerId,payoutId]:[])];
  if(!await db.prepare('SELECT 1 WHERE '+predicate+retained).bind(...bindings).first())return null;
  return paymentGuard(db,predicate+retained,bindings);
 }
@@ -53,7 +53,7 @@ export async function getPayoutFinanceWorkspace(db:D1Database,actorId:string,env
   const readLimit=selection.limit??100;
   if(!Number.isSafeInteger(readLimit)||readLimit<1||readLimit>100||selection.packetId&&(selection.payoutId||selection.model)||Boolean(selection.payoutId)!==Boolean(selection.model)||selection.model!==undefined&&!['registered','managed','fixed'].includes(selection.model)||[selection.payoutId,selection.packetId].some(id=>id!==undefined&&(typeof id!=='string'||!id||id.length>191)))throw new PayoutTransferError('Use an exact original payout or instruction.');
   const sourceFilter=selection.packetId?'AND 0':selection.payoutId?'AND source.model=? AND source.id=?':'';
-  const superAdmin=authority.role==='super_admin';
+  const superAdmin=authority.role==='super_admin'||!!authority.permissions?.includes('job.payouts');
   const privacyGuards:D1PreparedStatement[]=[];
   async function eligible(model:PayoutModel,payoutId:string,sellerId:string,ownSellerPayout:boolean,accountVersionId?:string,packet?:{id:string;snapshot:string}){
     const guards=await payoutFinanceScopeGuards(db,actorId,model,payoutId,sellerId,accountVersionId,packet,ownSellerPayout);if(!guards)return false;

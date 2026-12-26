@@ -50,3 +50,5 @@ export default async function AddressesPage({ searchParams }: {
     }>Next 50 deleted addresses</a> : null}
   </CustomerSettings>;
 }
+
+export const metadata = { title: 'Delivery addresses' };

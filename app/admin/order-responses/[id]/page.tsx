@@ -26,3 +26,5 @@ export default async function PreparationPage({params,searchParams}:{params:Prom
   </div>
  </StaffReviewAccessBoundary></div>;
 }
+
+export const metadata = { title: 'Order response · Admin' };

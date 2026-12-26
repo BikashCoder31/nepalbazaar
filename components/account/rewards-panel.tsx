@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -543,12 +544,12 @@ export function RewardsPanel({
       }
     }
   }
-  function reset(operation: Operation) {
+  async function reset(operation: Operation) {
     if (
       busy.current ||
-      !window.confirm(
+      !(await askBeforeChange(
         'The earlier request may already have succeeded. Check activity first. Starting a new attempt can create another reward operation. Continue?',
-      )
+      ))
     )
       return;
     try {

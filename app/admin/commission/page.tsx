@@ -163,3 +163,5 @@ export default async function CommissionPage({
     </div>
   );
 }
+
+export const metadata = { title: 'Commission rates · Admin' };

@@ -145,3 +145,5 @@ async function renderShippingHistory({ db, staff, query }: {
 function showHistoryDetails(query: ShippingQuery | undefined) {
   return Boolean(query?.view === 'shipping-records' || query?.historyEvent || query?.beforeAt || query?.afterAt);
 }
+
+export const metadata = { title: 'Shipping · Admin' };

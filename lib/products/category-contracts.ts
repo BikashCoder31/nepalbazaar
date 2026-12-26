@@ -119,7 +119,7 @@ export async function applyBasicCategoryChecks(db: D1Database, context: CommandC
 }
 
 export async function publishCategoryContract(db:D1Database,context:CommandContext,input:{categoryId:string;contract:unknown;reason:string}){
- const authority=await staffMutationGuard(db,context.actorId,'catalog.manage',CategoryAuthorityError,'super_admin'),contract=parseCategoryContract(input.contract),reason=text(input.reason,10,1000);
+ const authority=await staffMutationGuard(db,context.actorId,'job.catalog',CategoryAuthorityError),contract=parseCategoryContract(input.contract),reason=text(input.reason,10,1000);
  const payload={...input,contract,reason},source={action:'category.contract.published',subjectType:'category',subjectId:input.categoryId},receipt=await commandReceipt(db,context,source,payload);
  if(receipt.replayed)return receipt.result as {versionId:string;revision:number};
  const category=await db.prepare(`SELECT id,updated_at AS updatedAt FROM categories c WHERE c.id=? AND NOT ${removedTaxonomySql('category','c.id')}`).bind(input.categoryId).first<{id:string;updatedAt:number}>();if(!category)throw new CategoryContractError('Create the actual category before reviewing its contract.');

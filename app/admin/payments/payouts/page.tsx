@@ -18,3 +18,5 @@ export default async function PayoutFinancePage({searchParams}:{searchParams?:Pr
  if((query.payout!==undefined||query.packet!==undefined)&&!workspace.candidates.length&&!workspace.packets.length)notFound();
  return <PayoutTransferReview workspace={workspace} actorId={actor.id} returnTo={safeAdminReturnTo(query.returnTo)}/>;
 }
+
+export const metadata = { title: 'Seller payments · Admin' };

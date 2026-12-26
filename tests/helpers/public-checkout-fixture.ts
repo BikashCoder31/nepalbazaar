@@ -13,8 +13,8 @@ import {getCheckoutPolicyContext} from '../../lib/checkout/policy-context';
 import {saveCompanyAccountDraft,submitCompanyAccountForReview,verifyCompanyAccount,publishCompanyReceivingAccount} from '../../lib/payments/company-accounts';
 import {companyDetails} from '../../lib/content/company-details';
 
-export async function publicCheckoutFixture(options:{bank?:boolean}={}){
- const f=await publishedOfferFixture();try{
+export async function publicCheckoutFixture(options:{bank?:boolean;exchange?:boolean}={}){
+ const f=await publishedOfferFixture({exchange:options.exchange});try{
   assert.ok(f.sqlite.prepare('PRAGMA database_list').all().every(row=>row.file===''));
   await seedVerifiedCheckoutContact(f.db,'customer','9811111111',Date.now());
   const formId='commerce.checkout',published=(f.sqlite.prepare("SELECT COALESCE(MAX(version),0) n FROM form_config_versions WHERE form_id=? AND status='published'").get(formId)!.n)as number;

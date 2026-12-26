@@ -102,7 +102,7 @@ export default async function OrderEmails({
     now,
   );
   const [history, summary, presentation, overview] = await Promise.all([
-    listOrderEmailHistory(db, (await searchParams) ?? {}, now),
+    listOrderEmailHistory(db, (await searchParams) ?? {}, now, 10),
     emailQueueSummary(
       db,
       now,
@@ -558,3 +558,5 @@ export default async function OrderEmails({
     </div>
   );
 }
+
+export const metadata = { title: 'Order emails · Admin' };

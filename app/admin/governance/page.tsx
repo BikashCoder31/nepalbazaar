@@ -31,3 +31,5 @@ export default async function GovernancePage() {
     </div>
   );
 }
+
+export const metadata = { title: 'Account controls · Admin' };

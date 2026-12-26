@@ -32,7 +32,7 @@ export function SellerEarningsSummary({
         >
           <div>
             <h2 id="managed-earnings-title" className="font-heading text-2xl">
-              {simulation ? 'Managed Maker simulation history' : 'Managed Maker earnings'}
+              {simulation ? 'Managed Maker examples · no money paid' : 'Managed Maker earnings'}
             </h2>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               {simulation ? 'Retained simulation records do not authorize an actual payment.' : 'Actual sale-linked earnings.'}{' '}
@@ -123,7 +123,7 @@ export function SellerEarningsSummary({
           ) : null}
           {managed.simulationHistory ? (
             <details className="rounded-xl border p-4">
-              <summary className="cursor-pointer font-semibold">Retained simulation history</summary>
+              <summary className="cursor-pointer font-semibold">Retained examples · no money paid</summary>
               <p className="my-3 text-sm">These records remain separate from actual earnings and payment eligibility.</p>
               <dl className="grid gap-3 text-sm sm:grid-cols-3">
                 <div><dt>Simulated unpaid ledger balance</dt><dd className="tabular-nums">{sellerMoney(managed.simulationHistory.balancePaisa)}</dd></div>

@@ -141,11 +141,9 @@ void test('maker save clicks submit validated profiles and profile attempts surv
     assert.equal(attempts.get('/api/seller/public-profile:')?.[1]?.expectedVersion, 1);
     assert.equal(await page.evaluate((key: string) => sessionStorage.getItem(key), makerKey), makerOriginal);
     const makerReset = page.getByRole('button', { name: 'Start a new maker profile attempt' });
-    page.once('dialog', async (dialog: { message(): string; accept(): Promise<void> }) => {
-      assert.match(dialog.message(), /duplicate history/i);
-      await dialog.accept();
-    });
     await makerReset.click();
+    assert.match(await page.getByRole('dialog').textContent() ?? '', /duplicate history/i);
+    await page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
     assert.equal(await page.evaluate((key: string) => sessionStorage.getItem(key), makerKey), null);
     assert.equal(await page.evaluate((key: string) => sessionStorage.getItem(`${key}:expected-version`), makerKey), null);
     await submit();
@@ -203,17 +201,13 @@ void test('maker save clicks submit validated profiles and profile attempts surv
     assert.equal(attempts.get('/api/seller/profile:')?.length, 1);
     assert.equal(await page.locator('button[type="submit"]').isDisabled(), true);
     const reset = page.getByRole('button', { name: 'Start a new seller profile attempt' });
-    page.once('dialog', async (dialog: { message(): string; dismiss(): Promise<void> }) => {
-      assert.match(dialog.message(), /unconfirmed and may still have succeeded/i);
-      await dialog.dismiss();
-    });
     await reset.click();
+    assert.match(await page.getByRole('dialog').textContent() ?? '', /unconfirmed and may still have succeeded/i);
+    await page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click();
     assert.equal(await page.evaluate((key: string) => sessionStorage.getItem(key), sellerTwoKey), original);
-    page.once('dialog', async (dialog: { message(): string; accept(): Promise<void> }) => {
-      assert.match(dialog.message(), /unconfirmed and may still have succeeded/i);
-      await dialog.accept();
-    });
     await reset.click();
+    assert.match(await page.getByRole('dialog').textContent() ?? '', /unconfirmed and may still have succeeded/i);
+    await page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
     assert.equal(await page.evaluate((key: string) => sessionStorage.getItem(key), sellerTwoKey), null);
     await submit();
     await page.waitForFunction(() => document.querySelector('form')?.textContent?.includes('Private workshop details saved.'));

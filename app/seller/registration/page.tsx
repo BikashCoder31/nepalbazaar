@@ -61,3 +61,5 @@ export default async function SellerRegistrationPage() {
     {viewer.sellerId ? <RegistrationGuide /> : null}
   </div>;
 }
+
+export const metadata = { title: 'Registration and documents · Seller Studio' };

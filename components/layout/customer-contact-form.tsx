@@ -1,5 +1,6 @@
 'use client';
 
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -28,8 +29,8 @@ export function CustomerContactForm({
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  function startNewMessage(form: HTMLFormElement) {
-    if (!window.confirm('Have you contacted support to check your earlier message? Starting a new message may create a duplicate.')) return;
+  async function startNewMessage(form: HTMLFormElement) {
+    if (!(await askBeforeChange('Have you contacted support to check your earlier message? Starting a new message may create a duplicate.'))) return;
     clearFeedbackAttemptId(formId);
     setError('');
     setFieldErrors({});
@@ -243,7 +244,7 @@ export function CustomerContactForm({
         {catalog.status === 'stale' || catalog.status === 'unavailable' ? <Button type="button" className="max-md:min-h-11" disabled={busy} onClick={catalog.refresh}>Refresh form</Button> : null}
         <Button type="button" className="h-auto min-h-8 max-w-full whitespace-normal max-md:min-h-11" disabled={busy} onClick={(event) => {
           const form = event.currentTarget.closest('form');
-          if (form) startNewMessage(form);
+          if (form) void startNewMessage(form);
         }}>Start a new message after contacting support</Button>
         {message ? (
           <output className="text-sm font-medium text-emerald-700">

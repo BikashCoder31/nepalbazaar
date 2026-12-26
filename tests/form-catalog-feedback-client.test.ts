@@ -116,18 +116,14 @@ for (const kind of ['contact', 'footer'] as const) {
       assert.equal(jobs, 1);
       const startNew = remounted.getByRole('button', { name: /start a new message/i });
       assert.equal(await startNew.count(), 1);
-      page.once('dialog', async (dialog: { message(): string; dismiss(): Promise<void> }) => {
-        assert.match(dialog.message(), /contact support|duplicate/i);
-        await dialog.dismiss();
-      });
       await startNew.click();
+      assert.match(await page.getByRole('dialog').textContent() ?? '', /contact support|duplicate/i);
+      await page.getByRole('dialog').getByRole('button', {name:'Go back',exact:true}).click();
       const storageKey = `hastabazaar:feedback-attempt:${kind === 'contact' ? 'public.contact' : 'public.footer-feedback'}`;
       assert.equal(await page.evaluate((key: string) => sessionStorage.getItem(key), storageKey), requests[0].requestId);
-      page.once('dialog', async (dialog: { message(): string; accept(): Promise<void> }) => {
-        assert.match(dialog.message(), /contact support|duplicate/i);
-        await dialog.accept();
-      });
       await startNew.click();
+      assert.match(await page.getByRole('dialog').textContent() ?? '', /contact support|duplicate/i);
+      await page.getByRole('dialog').getByRole('button', {name:/^(?:Start new attempt|Continue|Leave without saving)$/,exact:true}).click();
       await remounted.locator('[name="name"]').fill('New Message');
       await remounted.locator('[name="email"]').fill('asha@example.test');
       await remounted.locator('[name="topic"]').selectOption('General question');

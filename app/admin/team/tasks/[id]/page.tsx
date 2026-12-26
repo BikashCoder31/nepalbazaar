@@ -13,3 +13,5 @@ export default async function TeamTaskPage({params,searchParams}:{params:Promise
  catch(error){if(error instanceof TeamGovernanceConflict)notFound();throw error;}
  redirect(query.returnTo===undefined?destination:withAdminReturnTo(destination,safeAdminReturnTo(query.returnTo,'/admin/team')));
 }
+
+export const metadata = { title: 'Staff task · Admin' };

@@ -42,8 +42,12 @@ export async function getManagedClearanceScope(db:D1Database,sellerId:string,now
  const material={sellerId,ownerId:seller.ownerId,route:'managed_maker',model:MANAGED_LIVE_MODEL,identityFacts,beneficiaryIdentity,companyIdentity,agreementVersion:offers.current.agreementVersion};
  const materialScopeDigest=await liveDigest(material);
  const sources={sellerId,ownerId:seller.ownerId,identityRevision:seller.identityRevision,bankRevision:seller.bankRevision,payeeSource:beneficiary?'verified_bank':'seller_identity',bankReference:beneficiary?seller.bankReference:null,beneficiaryVersionId:beneficiary?.id??null,documents,participationVersion:seller.participationVersion,acceptedManagedDetailId:acceptedTerms?.detailId??null,settingVersions:{program:program.versionId,model:model.versionId,company:company.versionId,retention:offers.current.settingVersionIds.retention}};
+ // Role is a current permission, never part of a retained identity or agreement digest.
+ const ownerReviewAllowed=documents.some(d=>d.reviewedBy===seller.ownerId) && Boolean(await db.prepare(
+   "SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id WHERE u.id=? AND u.status='active' AND r.role='super_admin'"
+ ).bind(seller.ownerId).first());
  const orderStorageReady=Boolean(beneficiary)||await supportsDeferredBank(db);
- return {orderStorageReady,sellerId,ownerId:seller.ownerId,model:MANAGED_LIVE_MODEL,companyEntityReference:companyIdentity.entityReference,companyScopeDigest,materialScopeDigest,material,sources,seller,bank,beneficiary,acceptedTerms,currentOffer:offers.current,settings:{program,model,company},observedAt:now};
+ return {orderStorageReady,ownerReviewAllowed,sellerId,ownerId:seller.ownerId,model:MANAGED_LIVE_MODEL,companyEntityReference:companyIdentity.entityReference,companyScopeDigest,materialScopeDigest,material,sources,seller,bank,beneficiary,acceptedTerms,currentOffer:offers.current,settings:{program,model,company},observedAt:now};
 }
 export type ManagedClearanceScope=Awaited<ReturnType<typeof getManagedClearanceScope>>;
 export function managedLiveScopeGuards(db:D1Database,scope:ManagedClearanceScope,now:number,{terms=true,orders=true}:{terms?:boolean;orders?:boolean}={}){
@@ -73,9 +77,9 @@ export async function reviewManagedClearance(db:D1Database,ctx:CommandContext,in
  const issuer=liveText(input.issuer,'external issuing authority or professional',4,191),reference=liveText(input.externalReference,'externally issued clearance reference',4,191),reason=liveText(input.reason,'independent evidence-based review reason');
  if(!scope.orderStorageReady)throw new ManagedLiveError('The site owner needs to apply database update 0177 before this review can be saved.');
  if(!scope.beneficiary && (!scope.seller.legalName.trim() || !scope.sources.documents.some(document =>
-  document.kind==='representative_identity' && document.reviewedBy && document.reviewedBy!==scope.ownerId &&
+  document.kind==='representative_identity' && document.reviewedBy && (document.reviewedBy!==scope.ownerId||scope.ownerReviewAllowed) &&
   document.reviewedAt!==null && (document.validUntil===null || document.validUntil>ctx.now)
- )))throw new ManagedLiveError('Verify the maker’s legal identity independently before recording clearance.');
+ )))throw new ManagedLiveError('Check the maker’s ID before recording clearance.');
  const financial=await import('./live-billing');
  const readiness=await financial.readManagedLiveFinancialReadiness(db,{sellerId:scope.sellerId,companyEntityReference:scope.companyEntityReference,companyScopeDigest:scope.companyScopeDigest,financialScopeId:input.financialScopeId},ctx.now);
  let invoiceChecks=readiness.guards;

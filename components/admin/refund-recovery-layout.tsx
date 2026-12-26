@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { AdminPageTitle } from '@/components/admin/page-help';
+import { WorkProgress } from '@/components/ui/work-progress';
 import { StepLine, type StepLineStep } from '@/components/ui/step-line';
 import { WhoseTurn, type WhoseTurnStatus } from '@/components/ui/whose-turn';
 import { cn } from '@/lib/utils';
@@ -79,7 +80,8 @@ export function RefundDetailHeading({ reference, title, status, steps, progressL
       </div>
       <WhoseTurn {...status} />
     </div>
-    <StepLine label={progressLabel} steps={steps} className="grid-cols-2 lg:grid-cols-2 xl:grid-cols-4" />
+    {steps.length===3?<WorkProgress label={progressLabel} steps={steps.map(step=>({label:step.label,finished:step.state==='complete'}))}/>
+      : <StepLine label={progressLabel} steps={steps} className="grid-cols-2 lg:grid-cols-2 xl:grid-cols-4" />}
   </>;
 }
 

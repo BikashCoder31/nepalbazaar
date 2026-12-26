@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {unpaidCorrectionFixture} from './helpers/unpaid-correction-fixture';
@@ -21,13 +22,17 @@ for(const model of ['registered','managed','fixed'] as const)void test(`${model}
   await assert.rejects(runRecoveryCommand(f.db,owner,{...body,requestId:'duplicate-owner-zero-review',expectedRevision:String(revision+1)},'seller'),/existing|pending/i);
   const review=await getSellerRecoveryReview(f.db,'reviewer',f.caseId);
   const answer={sourceFormId:'system.recovery-finance',action:'answer_calculation_review',requestId:'finance-zero-statement-answer',expectedRevision:String(review.case.revision),input:{caseId:f.caseId,reviewId:pending.calculationReviews[0].id,reviewDigest:review.reviewDigest,reason:'FICTIONAL-PRIVATE-REVIEW: independently checked the original earned entitlement and retained native deduction.',publicMessage:'The original unpaid earnings covered this deduction once. No cash repayment or new charge is required.'}};
-  f.sqlite.prepare("INSERT OR IGNORE INTO user_roles(user_id,role,assigned_at) VALUES(?,'super_admin',1)").run(owner);
-  await assert.rejects(runRecoveryCommand(f.db,owner,answer,'staff',f.environment),/personal|independent/i);
-  const answered=await runRecoveryCommand(f.db,'reviewer',answer,'staff',f.environment);assert.deepEqual(await recoverRecoveryCommand(f.db,'reviewer',answer.requestId,'staff'),answered);
+  const upgrade=readFileSync('drizzle/0181_single_super_admin_reviews.sql','utf8');
+  f.sqlite.exec(upgrade.slice(upgrade.indexOf('DROP TRIGGER recovery_calculation_current_reviewer;'),upgrade.indexOf('DROP TRIGGER availability_event_source;')));
+  f.sqlite.prepare("INSERT OR IGNORE INTO user_roles(user_id,role,assigned_at) VALUES(?,'admin',1)").run(owner);
+  await assert.rejects(runRecoveryCommand(f.db,owner,answer,'staff',f.environment),/permission|personal|independent/i);
+  f.sqlite.prepare("UPDATE user_roles SET role='super_admin' WHERE user_id=? AND role='admin'").run(owner);
+  const answered=await runRecoveryCommand(f.db,owner,answer,'staff',f.environment);
+  assert.deepEqual(await recoverRecoveryCommand(f.db,owner,answer.requestId,'staff'),answered);
   const final=await getSellerRecoveryStatement(f.db,owner,f.caseId);assert.equal(final.calculationReviews[0].status,'answered');assert.equal(final.calculationReviews[0].publicMessage,answer.input.publicMessage);assert.equal(JSON.stringify(final).includes('FICTIONAL-PRIVATE-REVIEW'),false);
   assert.equal((await recoveryReviewSource(f.db,f.caseId)).needsAction,false);assert.equal(await f.balance(),balance);assert.equal(final.confirmedPaisa,0);assert.equal(final.originalUnpaidOffsetPaisa,pending.originalUnpaidOffsetPaisa);
-  f.sqlite.prepare("DELETE FROM user_roles WHERE user_id='reviewer' AND role='super_admin'").run();f.sqlite.prepare("INSERT OR IGNORE INTO user_roles(user_id,role,assigned_at) VALUES('reviewer','admin',1)").run();
-  await assert.rejects(recoverRecoveryCommand(f.db,'reviewer',answer.requestId,'staff'),/permission/i);
+  f.sqlite.prepare("UPDATE user_roles SET role='admin' WHERE user_id=? AND role='super_admin'").run(owner);
+  await assert.rejects(recoverRecoveryCommand(f.db,owner,answer.requestId,'staff'),/permission/i);
  }finally{f.dispose();}
 });
 

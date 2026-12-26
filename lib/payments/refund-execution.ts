@@ -1,7 +1,7 @@
 import {actualRecoveryAllocationSql} from './recovery-receipt-accounting';
 import {actualManualReceiptUseSql} from './receipt-use-accounting';
 import {bankSatisfiedReceiptUseSql} from './receipt-return-bank-satisfaction';
-import {financeEvidenceReferenceGuards,refundBankStaffEvidenceSql} from './refund-evidence';
+import {financeEvidenceReferenceGuards,refundBankStaffEvidenceSql, refundUploaderRoleSql } from './refund-evidence';
 import {refundEventValueSql} from './refund-current-progress';
 import {verifiedCodCashSql} from './refund-cod-proof';
 import {postCancellationGrossSql} from '../db/repositories/platform-service-fee';
@@ -103,7 +103,7 @@ export async function prepareRefundPacket(db:D1Database,ctx:CommandContext,input
 async function approveRefundPacketAttempt(db:D1Database,ctx:CommandContext,input:{packetId:string;reason:string},retry=1):Promise<{id:string;revision:number;blocked?:boolean}>{
  const packet=await packetRow(db,input.packetId),row=(await getRefundObligation(db,packet.obligationId))!,cmd=await refundCommand(db,ctx,'packet_approved',row.id,input,true);if(cmd.receipt.replayed)return cmd.receipt.result as {id:string;revision:number};
  if(ctx.expectedRevision!==String(packet.revision)||packet.state!=='prepared'||row.state!=='open')throw new RefundObligationError('Approve the current unsent prepared packet.');refundText(input.reason,'funding approval reason',10);
- const sources=await boundSources(db,ctx,row,packet,true);if(sources.funding&&sources.funding.availablePaisa<packet.amountPaisa){
+ const sources=await boundSources(db,ctx,row,packet,cmd.authority.role==='super_admin');if(sources.funding&&sources.funding.availablePaisa<packet.amountPaisa){
   const followup=await preparePaymentException(db,{sourceKey:'refund:'+row.id,orderId:row.orderId,receiptId:row.receiptId,kind:'refund_funding',reason:'The original authorized refund needs additional available company funding. Restricted customer/seller money remains protected. '+input.reason,ownerId:ctx.actorId,now:ctx.now});
   return cmd.commit([...sources.statements,...paymentGuard(db,`EXISTS(SELECT 1 FROM company_funding_statements s WHERE s.id=? AND ${fundingAvailableSql()}<?)`,[packet.fundingStatementId,packet.amountPaisa]),...obligationState(db,ctx,row,'blocked'),...followup,await refundEvent(db,ctx,row.id,'funding_blocked','Your refund remains approved. Finance is arranging the required funding and will provide the next update within 24 hours.',{packetId:packet.id,availablePaisa:sources.funding.availablePaisa,reason:input.reason})],{id:packet.id,revision:packet.revision,blocked:true});
  }
@@ -122,15 +122,15 @@ async function approveRefundPacketAttempt(db:D1Database,ctx:CommandContext,input
 }
 export async function approveRefundPacket(db:D1Database,ctx:CommandContext,input:{packetId:string;reason:string}){return approveRefundPacketAttempt(db,ctx,input);}
 
-async function nativeReturnOperation(db:D1Database,ctx:CommandContext,row:RefundObligation,packetId:string,action:'start_refund'|'complete_refund'|'fail_refund',reference?:string){
+async function nativeReturnOperation(db:D1Database,ctx:CommandContext,row:RefundObligation,actorRole:'admin'|'super_admin',packetId:string,action:'start_refund'|'complete_refund'|'fail_refund',reference?:string){
  if(row.sourceKind!=='return_refund')return [];
  const snapshot=JSON.parse(row.sourceSnapshotJson) as {caseId:string};
- return prepareReturnOperationStatements(db,{returnRequestId:snapshot.caseId,actorId:ctx.actorId,actorRole:'super_admin',action,note:'Recorded through the original verified refund execution packet '+packetId,publicMessageEn:action==='complete_refund'?'Your refund payment and original credit restoration are recorded.':action==='start_refund'?'Your approved refund has entered manual processing.':'The original attempt has a confirmed unsuccessful outcome; Finance will review the next step.',publicMessageNe:action==='complete_refund'?'फिर्ता भुक्तानी र मौलिक क्रेडिट फिर्ता अभिलेख भयो।':'फिर्ता रकमको वर्तमान प्रक्रिया अभिलेख भयो।',reference,requestId:ctx.requestId,now:ctx.now},{packetId});
+ return prepareReturnOperationStatements(db,{returnRequestId:snapshot.caseId,actorId:ctx.actorId,actorRole,action,note:'Recorded through the original verified refund execution packet '+packetId,publicMessageEn:action==='complete_refund'?'Your refund payment and original credit restoration are recorded.':action==='start_refund'?'Your approved refund has entered manual processing.':'The original attempt has a confirmed unsuccessful outcome; Finance will review the next step.',publicMessageNe:action==='complete_refund'?'फिर्ता भुक्तानी र मौलिक क्रेडिट फिर्ता अभिलेख भयो।':'फिर्ता रकमको वर्तमान प्रक्रिया अभिलेख भयो।',reference,requestId:ctx.requestId,now:ctx.now},{packetId});
 }
 export async function startRefundPacket(db:D1Database,ctx:CommandContext,input:{packetId:string;reason:string}){
  const packet=await packetRow(db,input.packetId),row=(await getRefundObligation(db,packet.obligationId))!,cmd=await refundCommand(db,ctx,'packet_started',row.id,input,true);if(cmd.receipt.replayed)return cmd.receipt.result as {id:string;revision:number};
  if(ctx.expectedRevision!==String(packet.revision)||packet.state!=='approved'||row.state!=='open')throw new RefundObligationError('Only the exact currently approved unsent packet can begin processing.');refundText(input.reason,'manual instruction reason',10);
- const sources=await boundSources(db,ctx,row,packet,true),native=await nativeReturnOperation(db,ctx,row,packet.id,'start_refund');
+ const sources=await boundSources(db,ctx,row,packet,cmd.authority.role==='super_admin'),native=await nativeReturnOperation(db,ctx,row,cmd.authority.role,packet.id,'start_refund');
  return cmd.commit([...sources.statements,...(sources.funding?[db.prepare('UPDATE company_funding_accounts SET revision=revision+1 WHERE statement_id=?').bind(packet.fundingStatementId),...paymentGuard(db,'changes()=1'),...paymentGuard(db,`EXISTS(SELECT 1 FROM company_funding_statements s WHERE s.id=? AND ${fundingAvailableSql()}>=0)`,[packet.fundingStatementId])]:[]),
   db.prepare(`UPDATE outgoing_payment_packets SET state='processing',revision=revision+1,started_by=?,started_at=${checkoutCommitClock(db)} WHERE id=? AND revision=? AND state='approved'`).bind(ctx.actorId,packet.id,packet.revision),...paymentGuard(db,'changes()=1'),...native,...obligationState(db,ctx,row,'processing'),await refundEvent(db,ctx,row.id,'packet_started','The original manual payment instruction is processing. Its outcome must be reconciled before another attempt.',{packetId:packet.id,reason:input.reason})],{id:packet.id,revision:packet.revision+1});
 }
@@ -167,7 +167,7 @@ export async function recordRefundPacketOutcome(db:D1Database,ctx:CommandContext
         AND i.content_hash<>acknowledged.content_hash
       JOIN finance_evidence_files f ON f.id=i.id
       JOIN users uploader ON uploader.id=i.uploaded_by AND uploader.status='active'
-      JOIN user_roles uploader_role ON uploader_role.user_id=uploader.id AND uploader_role.role='super_admin'
+      JOIN user_roles uploader_role ON uploader_role.user_id=uploader.id AND ${refundUploaderRoleSql(db)}
       WHERE native_event.id=? AND native_event.obligation_id=? AND native_event.action='packet_submitted'
         AND ${refundEventValueSql(db,'packetId')}=? AND ${refundBankStaffEvidenceSql(db,'i','?')})`;
    const values=[outcomeEvidence,acknowledgment.id,row.id,packet.id,row.customerId];
@@ -177,7 +177,7 @@ export async function recordRefundPacketOutcome(db:D1Database,ctx:CommandContext
    releaseGuards=paymentGuard(db,finality,values);
   }else releaseGuards=paymentGuard(db,`NOT EXISTS(${retained})`,[row.id,packet.id]);
  }
- const native=input.outcome==='uncertain'?[]:await nativeReturnOperation(db,ctx,row,packet.id,input.outcome==='paid'?'complete_refund':'fail_refund',transaction??(packet.amountPaisa===0?'CREDIT-'+row.id:undefined));
+ const native=input.outcome==='uncertain'?[]:await nativeReturnOperation(db,ctx,row,cmd.authority.role,packet.id,input.outcome==='paid'?'complete_refund':'fail_refund',transaction??(packet.amountPaisa===0?'CREDIT-'+row.id:undefined));
  if(row.sourceKind==='service_fee'&&input.outcome==='paid'){
   const source=JSON.parse(row.sourceSnapshotJson) as {legalBasis:string;caseReference:string};
   const fee=await prepareLawfulServiceFeeRefundStatements(db,{orderId:row.orderId!,amountPaisa:row.cashPaisa,actorId:ctx.actorId,legalBasis:source.legalBasis,caseReference:source.caseReference,paymentReference:transaction!,requestId:ctx.requestId+'-fee',now:nativeNow},{packetId:packet.id,obligationId:row.id});

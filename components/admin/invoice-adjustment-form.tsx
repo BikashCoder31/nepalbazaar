@@ -1,4 +1,5 @@
 'use client';
+import { askBeforeChange } from '@/components/ui/ask-before-change';
 import { FormGuide } from '@/components/forms/form-guide';
 import Link from 'next/link';
 
@@ -131,7 +132,7 @@ export function InvoiceAdjustmentForm({
       {!catalog.canSubmit ? <output aria-live="polite" className="block text-sm">{catalog.message || 'Form configuration is loading.'}</output> : null}
       {attemptPresent ? <p className="text-xs text-muted-foreground">A prior correction may have been issued. Retry only identical details, or check the invoice before starting a new attempt.</p> : null}
       {attemptPresent ? <button type="button" disabled={busy} className="rounded border px-3 py-2 text-sm"
-        onClick={() => { if (window.confirm('A correction may already have been issued. Check the invoice first. Start a new request reference?')) {
+        onClick={async () => { if ((await askBeforeChange('A correction may already have been issued. Check the invoice first. Start a new request reference?'))) {
           clearSessionAttempt(attemptKey); setAttemptRevision((revision) => revision + 1); fingerprints.current.delete(invoiceId); setMessage('');
           if (catalog.status === 'stale') catalog.refresh();
         } }}>Start a new attempt</button> : null}

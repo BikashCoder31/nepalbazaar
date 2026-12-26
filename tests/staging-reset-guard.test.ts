@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
+import { link, mkdtemp, realpath, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import test from 'node:test';
+import { previewDataProject } from '../scripts/staging/preview-copy.mjs';
 
 import {
   assertDisposableStagingContext,
@@ -77,4 +78,29 @@ void test('reset requires an exact human confirmation and never targets the proj
   assert.notEqual(paths.state, paths.root);
   assert.notEqual(paths.media, paths.root);
   assert.notEqual(paths.mailCapture, paths.root);
+});
+
+void test('preview data selection requires an independent marked local copy and never falls back', async () => {
+  const project = await realpath(await mkdtemp(join(tmpdir(), 'hb-preview-selection-')));
+  const name = 'stop1-20261225-test';
+  const env = { ...safeEnvironment, HASTABAZAAR_PREVIEW_COPY: name };
+  try {
+    const primary = resolveDisposableStagingPaths(project, safeEnvironment);
+    const copy = resolveDisposableStagingPaths(join(primary.root, name), safeEnvironment);
+    assert.equal(await previewDataProject(project, safeEnvironment), project);
+    await assert.rejects(previewDataProject(project, env));
+    await assert.rejects(previewDataProject(project, { ...env, HASTABAZAAR_PREVIEW_COPY: '../state' }), /named local/);
+    for (const paths of [primary, copy]) {
+      await mkdir(join(paths.root, 'security'), { recursive: true });
+      await writeFile(paths.marker, JSON.stringify(stagingMarker(paths)));
+    }
+    await assert.rejects(previewDataProject(project, env), /key.json/);
+    await writeFile(join(copy.root, 'security', 'key.json'), '{}');
+    assert.equal(await previewDataProject(project, env), copy.project);
+    await assert.rejects(previewDataProject(project, { ...env, HASTABAZAAR_PAYMENT_MODE: 'live' }));
+    await link(primary.marker, join(copy.root, 'linked-file'));
+    await assert.rejects(previewDataProject(project, env), /independent/);
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
 });

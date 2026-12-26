@@ -65,6 +65,7 @@ function fixture() {
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
+    CREATE TABLE seller_public_profile_states (seller_id TEXT PRIMARY KEY, display_name TEXT, public_city TEXT);
     CREATE TABLE seller_documents (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL);
     CREATE TABLE seller_participation_profiles (
       seller_id TEXT PRIMARY KEY,

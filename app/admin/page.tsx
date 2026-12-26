@@ -6,6 +6,7 @@ import {todayDecisionHistory} from '@/components/admin/overview-today-data';
 import {OverviewHealth,OverviewHealthProvider} from '@/components/admin/overview-health';
 import {overviewHealthChecks} from '@/components/admin/overview-health-model';
 import {OverviewRecentDecisions} from '@/components/admin/overview-recent-decisions';
+import { headers } from 'next/headers';
 import {readAdminJobs} from '@/components/admin/admin-review-data';
 import {readRecentReviewDecisions} from '@/lib/admin/recent-review-decisions';
 import {reviewTaskLabels} from '@/lib/admin/review-queue-view';
@@ -20,6 +21,7 @@ import { readMaintenanceWindow } from '@/lib/operations/runtime-controls';
 import {ReviewTaskConflict} from '@/lib/workflows/review-tasks';
 import {staffMutationGuard} from '@/lib/db/repositories/staff-mutation-guard';
 import { can, isMoneyViewOnly } from '@/lib/marketplace/permissions';
+import { TodayJobSearch } from '@/components/admin/today-job-search';
 import { adminNavigation } from '@/lib/admin/navigation';
 import { env } from 'cloudflare:workers';
 import Link from 'next/link';
@@ -64,7 +66,7 @@ export default async function AdminDashboardPage({ searchParams }: {
   staff={...staff,role:reader.role,permissions:reader.permissions};
   const bindings=env as unknown as Record<string,string|undefined>,scope={...formHealthRuntimeScope(bindings),now},email=readEmailHealthRuntimeConfig(bindings,now),rawExpected=bindings.SYSTEM_HEALTH_EXPECTED_SINCE,expected=rawExpected&&/^\d+$/.test(rawExpected)?Number(rawExpected):NaN;
   const financeAllowed=can(staff,'payout.prepare')||can(staff,'refund.approve.standard');
-  const {stats,reviewTasks,finance,workItems,today: jobs}=await readAdminJobs(database,staff,returnTo,bindings);
+  const {stats,reviewTasks,finance,workItems,today: jobs}=await readAdminJobs(database,staff,returnTo,bindings,await headers());
   const marketplace=staff.role === 'super_admin' ? await getSuperAdminMarketplaceSummary(database, staff.role, now, period).catch(()=>null) : null;
   const health=can(staff,'system.health.view')?await readSystemHealthWorkspace(database,staff.id,{...scope,expectedSince:email.expectedSince,systemExpectedSince:Number.isSafeInteger(expected)&&expected>0&&expected<=now?expected:null}).catch(()=>null):undefined;
   const reviewDecisions=reviewTasks===null?null:await readRecentReviewDecisions(database,staff.id,reviewTasks,returnTo).catch(()=>null);
@@ -139,6 +141,7 @@ export default async function AdminDashboardPage({ searchParams }: {
     },
   ];
   const tasks = adminNavigation(staff.role, staff.permissions);
+  const jobSearch=<TodayJobSearch key={staff.id} tools={tasks.map(({href,label,description})=>({href,label,description}))}/>;
   const visibleQueues = queues.filter(queue => tasks.some(task => task.href === queue.href)).sort((a,b) => (b.value??-1)-(a.value??-1));
   const hasPendingWork = visibleQueues.some(queue => (queue.value??0) > 0);
   // A partial source failure may show Unknown; loss of the page's original reader scope may not return old private summaries.
@@ -341,7 +344,7 @@ export default async function AdminDashboardPage({ searchParams }: {
       </details>
   );
   if (!today) {
-    return <div className="today-reviews space-y-5"><AdminPageTitle><h1 className="section-title">Tasks to review</h1></AdminPageTitle>{reviewQueue}{reports}</div>;
+    return <div className="today-reviews space-y-5"><AdminPageTitle><h1 className="section-title">Tasks to review</h1></AdminPageTitle>{jobSearch}{reviewQueue}{reports}</div>;
   }
   const cases = can(staff,'support.manage') ? stats ? stats.returns + stats.complaints : null : undefined;
   const products = can(staff, 'product.review') ? stats?.products ?? null : undefined;
@@ -351,6 +354,7 @@ export default async function AdminDashboardPage({ searchParams }: {
     <OverviewHealthProvider key={staff.id} actorId={staff.id} initial={checks}>
       <TodayOverview actorId={staff.id} firstName={staff.displayName.trim().split(/\s+/)[0]} observedAt={now}
         returnTo={returnTo} tasks={today.rows} partialSources={[...partialSources, ...today.partial]} paymentChecks={paymentChecks} maintenance={maintenance?.value}
+        jobSearch={jobSearch}
         metrics={<>
           <TodayWorkSummaries orders={today.orders} products={products} courierCash={today.courierCash} cases={cases} checks={checks}/>
           {maintenance === null && <output className="today-queue-notice">Couldn’t check when the shop will pause. <Link href="/admin/runtime-controls" className="section-link">Check maintenance</Link></output>}
@@ -371,6 +375,7 @@ export default async function AdminDashboardPage({ searchParams }: {
             {bankTransfers === null ? <output>We couldn’t count transfers. Open the transfer list to check them.</output>
               : <p className="text-sm">{count.format(bankTransfers)} {bankTransfers === 1 ? 'transfer needs' : 'transfers need'} attention.</p>}
           </section> : null}
+          {can(staff,'job.seller_details') && <Link href="/admin/sellers?workspace=details" className="section-link inline-flex min-h-12 items-center">Manage seller details</Link>}
           <OverviewOrdersByStage orders={today.orders}/>
           <OverviewHealth checks={checks} returnTo={returnTo}/>
           <OverviewRecentDecisions decisions={recentDecisions} partial={reviewDecisions===null||financeAllowed} actorId={staff.id} auditHref={auditHref}/>
