@@ -179,10 +179,19 @@ export async function reviewSellerBankDetails(db: D1Database, input: { sellerId:
   const current = await sellerBankState(db, input.sellerId,input.changeRequestId);
   if (current.revision !== input.revision || !current.change?.proposedJson || current.change.status!=='open') throw new ProtectedAdminBeforeWriteError('Pending bank evidence changed or needs resubmission. Inspect the current evidence before reviewing.');
   const proposal=JSON.parse(current.change.proposedJson) as {details:BankDetails;documentId:string};const details=parseBankDetails(proposal.details);
-  const correction = await db.prepare(`SELECT 1 FROM seller_documents d JOIN audit_logs review ON review.id=d.review_request_id
-    WHERE d.id=? AND d.seller_id=? AND review.action='seller.document.correction_requested'`)
-    .bind(proposal.documentId,input.sellerId).first();
-  if (correction) throw new ProtectedAdminBeforeWriteError('The seller still needs to upload the requested bank document.');
+  const evidence = await db.prepare(`SELECT s.applicant_type AS applicantType, review.action AS reviewAction
+    FROM seller_documents d JOIN seller_profiles s ON s.id=d.seller_id
+    LEFT JOIN audit_logs review ON review.id=d.review_request_id
+    WHERE d.id=? AND d.seller_id=? AND d.kind='bank_verification' AND d.status='pending'`)
+    .bind(proposal.documentId,input.sellerId).first<{applicantType:string;reviewAction:string|null}>();
+  if (!evidence) throw new ProtectedAdminBeforeWriteError('The bank paper changed. Open the latest one and check it again.');
+  if (evidence.reviewAction === 'seller.document.correction_requested')
+    throw new ProtectedAdminBeforeWriteError('The seller still needs to upload the requested bank document.');
+  // Explain a mismatch before saving. The transaction checks the owner again in case the record changes.
+  if (evidence.applicantType === 'individual' && input.ownershipBasis !== 'same_person')
+    throw new ProtectedAdminBeforeWriteError('This shop is registered to an individual. Check the ID and bank paper. Only confirm if that person owns the account.');
+  if (evidence.applicantType === 'company' && input.ownershipBasis !== 'same_legal_entity')
+    throw new ProtectedAdminBeforeWriteError('This shop is registered to a business. Check the registration and bank paper. Only confirm if that business owns the account.');
   const versionId=crypto.randomUUID(),destination=`BENEFICIARY:${versionId}`,eventId=crypto.randomUUID();
   await command.commit([
     ...authority.statements,

@@ -3,6 +3,7 @@ import { getCurrentSellerRestriction,restrictionIsActive,sellerOpenBalances } fr
 import { bankReviewSummary, bankReviewOptions } from '@/lib/sellers/bank-details';
 import { readApplicationDocumentProblems, readSellerPayoutFixes } from '@/lib/sellers/payout-fixes';
 import { BankCheck } from './bank-check';
+import { AddSeller } from '@/components/admin/add-seller';
 import { BankReveal } from '@/components/admin/bank-reveal';
 import { AdminPageTitle } from '@/components/admin/page-help';
 import Link from 'next/link';
@@ -111,6 +112,7 @@ export async function SellerDetails({db, actorId, allowOwnShop, canClose, query}
           {page} of {last}
           {page<last && <Link className={button} href={href(page+1)}>Next</Link>}
         </nav>}
+        <AddSeller />
         <Link className={button+' w-full'} href="/admin/sellers">Seller applications</Link>
       </aside>
       {application && details && id ? <StaffReviewAccessBoundary key={id} actorId={actorId} sourceId={id}>

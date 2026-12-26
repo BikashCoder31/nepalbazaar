@@ -4,7 +4,7 @@ import { companyStoreMakerFixture } from './helpers/company-store-maker-fixture'
 import { bankReviewOptions, bankReviewSummary, privateBankWorkspace, sellerBankState, submitSellerBankDetails, reviewSellerBankDetails } from '../lib/sellers/bank-details';
 import { prepareSellerPayout } from '../lib/db/repositories/payouts';
 import { getManagedClearanceScope } from '../lib/managed-commerce/live-clearance';
-import { readProtectedAdminOutcome } from '../lib/sellers/protected-admin-recovery';
+import { ProtectedAdminBeforeWriteError, readProtectedAdminOutcome } from '../lib/sellers/protected-admin-recovery';
 import { verifySellerDocument } from '../lib/sellers/document-review';
 import {requestProtectedChange,reviewProtectedChangePermission,protectedBankFields} from '../lib/sellers/protected-change-requests';
 
@@ -46,6 +46,12 @@ void test('bank details stay pending until independently reviewed and stale/fore
     await assert.rejects(prepareSellerPayout(f.db, payout), /verified payout destination/);
     await assert.rejects(submitSellerBankDetails(f.db, input), /changed/);
     await assert.rejects(reviewSellerBankDetails(f.db, { sellerId: 'maker', actorId: seller.userId, revision: pending.revision, reference: 'REVIEW-1', reason: 'Independently checked fictional evidence', now: f.now }));
+    await assert.rejects(reviewSellerBankDetails(f.db, { sellerId: 'maker', actorId: 'reviewer', revision: pending.revision,
+      reference: 'WRONG-OWNER', reason: 'Check whether the owner matches the test registration',
+      ownershipBasis: 'same_legal_entity', identityEvidenceConfirmed: true, releaseBankHold: true, now: f.now }),
+      (error: unknown) => error instanceof ProtectedAdminBeforeWriteError && /individual.*bank paper/i.test(error.message));
+    assert.equal((await sellerBankState(f.db, 'maker')).revision, pending.revision);
+    assert.equal(f.sqlite.prepare("SELECT id FROM seller_beneficiary_versions WHERE seller_id='maker'").get(), undefined);
     await reviewSellerBankDetails(f.db, { sellerId: 'maker', actorId: 'reviewer', revision: pending.revision, reference: 'REVIEW-1', reason: 'Independently checked fictional evidence',
       ownershipBasis:'same_person',identityEvidenceConfirmed:true,releaseBankHold:true,now: f.now });
     assert.equal((await sellerBankState(f.db, 'maker')).status, 'verified');

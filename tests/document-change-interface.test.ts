@@ -256,7 +256,9 @@ void test('bank review browser retains the exact uncertain decision and clears s
     assert.equal(await note.isDisabled(),true);assert.match(await note.inputValue(),/fictional identity/);
     await page.getByRole('button',{name:'Retry exact original decision',exact:true}).click();await page.getByText(/The original decision is recorded/).waitFor();
     assert.equal(bodies.length,2);assert.equal(bodies[0],bodies[1]);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM seller_beneficiary_versions').get()?.n,1);
-    await page.evaluate("window.revise('fixture-source-changed')");await page.getByText(/your notes are retained/).waitFor();
+    await page.evaluate("window.revise('fixture-source-changed')");await page.getByText(/Check the latest ID and bank paper again.*We kept your notes/).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Confirm the account',exact:true}).isDisabled(),true);
+    assert.match(await note.inputValue(),/fictional identity/);
     await page.getByRole('button',{name:'Use reviewed current evidence',exact:true}).click();
     assert.equal(await page.getByRole('checkbox').isChecked(),false);assert.equal(await page.getByLabel('Who owns this account?').inputValue(),'same_person');assert.match(await note.inputValue(),/fictional identity/);
   }finally{await browser.close();f.dispose();}

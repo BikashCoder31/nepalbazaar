@@ -847,13 +847,13 @@ function TaxonomySection({
                   />
                 </label>
                 {kind === 'category' && canOrganise ? (
-                  <label className="flex min-h-11 items-center gap-3 text-sm">
-                    <span className="grid gap-2">
+                  <label className="flex min-h-11 min-w-0 items-center text-sm">
+                    <span className="grid w-full min-w-0 gap-2">
                       Parent category
                       <select
                         name="parentId"
                         defaultValue={active.parentId ?? ''}
-                        className="min-h-11 rounded border p-2"
+                        className="min-h-11 w-full min-w-0 max-w-full rounded border p-2"
                       >
                         <option value="">Top-level category</option>
                         {rows
