@@ -18,7 +18,7 @@ const money = new Intl.NumberFormat('en-NP', { style: 'currency', currency: 'NPR
 async function refundViewer(requestHeaders: Headers): Promise<OrderRefundViewer> {
   try {
     const customer = await requireExistingCustomerApi();
-    return { kind: 'account', customerId: customer.userId };
+    return { kind: 'account', customerId: customer.userId, includePaidTotal: true };
   } catch (error) {
     if (!(error instanceof CustomerAuthorizationError)) throw error;
     if (error.status !== 401) notFound();
@@ -53,7 +53,9 @@ export default async function OrderRefundStatusPage({ params }: { params: Promis
         ) : inquiry.state === 'needs_reconciliation' ? (
           <p>Finance needs to confirm the refund amount against the original payment and any returned transfers. Use the support options on this order to request a review.</p>
         ) : inquiry.state === 'settled' ? (
-          <p>The recorded cash refund for this order has settled.</p>
+          inquiry.paidPaisa !== undefined ? (
+            <dl><dt>Refund paid</dt><dd className="mt-1 text-2xl font-semibold">{money.format(inquiry.paidPaisa / 100)}</dd></dl>
+          ) : <p>Your refund has been paid.</p>
         ) : (
           <p>There is no approved cash refund for this order.</p>
         )}

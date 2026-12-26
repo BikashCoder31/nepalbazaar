@@ -190,6 +190,14 @@ void test('only the verified bank-return amount remains due until its exact link
   const fixture = await approvedSellerRecoveryFixture();
   try {
     const read = () => readOrderRefundInquiry(fixture.db, fixture.order.orderNumber, { kind: 'account', customerId: 'customer' });
+    const receiptView = () => readOrderRefundInquiry(fixture.db, fixture.order.orderNumber,
+      { kind: 'account', customerId: 'customer', includePaidTotal: true });
+    const original = fixture.sqlite.prepare('SELECT cash_paisa AS cash FROM refund_obligations WHERE id=?').get(fixture.obligationId)!;
+    assert.ok(Number(original.cash) > 0);
+    const settled = { state: 'settled', amountPaisa: 0, paidPaisa: Number(original.cash) };
+    assert.deepEqual(await receiptView(), settled);
+    assert.equal(await readOrderRefundInquiry(fixture.db, fixture.order.orderNumber,
+      { kind: 'account', customerId: 'another-customer', includePaidTotal: true }), null);
     assert.deepEqual(await read(), { state: 'settled', amountPaisa: 0 });
     const packet = fixture.sqlite.prepare("SELECT id,revision,bank_at FROM outgoing_payment_packets WHERE obligation_id=? AND state='paid'")
       .get(fixture.obligationId)!;
@@ -207,6 +215,7 @@ void test('only the verified bank-return amount remains due until its exact link
       reason: 'Independently verify the exact returned part of the original customer payment.',
     });
     assert.deepEqual(await read(), { state: 'owed', amountPaisa: amount });
+    assert.deepEqual(await receiptView(), { state: 'owed', amountPaisa: amount });
 
     const retry = await fixture.m.openRefundObligation(fixture.db, fixture.ctx('inquiry-open-retry'), {
       kind: 'receipt_return', sourceId: receipt.id, reason: 'Open the exact returned cash refund for the original customer.',
@@ -249,11 +258,13 @@ void test('only the verified bank-return amount remains due until its exact link
       packetId: attempt.id, reason: 'Record start against this exact returned credit.',
     });
     assert.deepEqual(await read(), { state: 'owed', amountPaisa: amount });
+    assert.deepEqual(await receiptView(), { state: 'owed', amountPaisa: amount });
     await fixture.m.recordRefundPacketOutcome(fixture.db, fixture.ctx('inquiry-settle-retry', '2'), {
       packetId: attempt.id, outcome: 'paid', amountPaisa: amount, bankAt: await now(),
       transactionIdentity: 'FICTIONAL-INQUIRY-COMPLETED-RETRY', evidenceReference: 'FICTIONAL-INQUIRY-EXACT-RETRY-PROOF',
       completedTransferConfirmed: true, exactBeneficiaryConfirmed: true, reason: 'Confirm independently verified fictional settlement.',
     });
     assert.deepEqual(await read(), { state: 'settled', amountPaisa: 0 });
+    assert.deepEqual(await receiptView(), settled);
   } finally { fixture.dispose(); }
 });
