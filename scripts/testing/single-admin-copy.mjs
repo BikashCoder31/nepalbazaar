@@ -12,7 +12,9 @@ CREATE TABLE products (id VARCHAR(191) PRIMARY KEY,seller_id VARCHAR(40),status 
 CREATE TABLE managed_clearance_evidence_intents(id TEXT,object_key TEXT,seller_id TEXT,uploaded_by TEXT);
 CREATE TABLE managed_clearance_evidence_files(id TEXT);
 CREATE TABLE managed_live_clearances(company_scope_digest TEXT,effective_from TEXT,evidence_ids_json TEXT,external_reference TEXT,financial_scope_id TEXT,id TEXT,issued_at TEXT,issuer TEXT,issuer_model TEXT,issuer_scope_digest TEXT,material_scope_digest TEXT,model TEXT,owner_id TEXT,reason TEXT,request_id TEXT,reviewed_at TEXT,reviewed_by TEXT,revision TEXT,revocation_reason TEXT,revoked_at TEXT,revoked_by TEXT,scope_json TEXT,seller_id TEXT,state TEXT,valid_until TEXT);
-CREATE TABLE managed_live_activation_decisions(actor_id TEXT,seller_id TEXT);
+CREATE TABLE managed_live_activation_decisions(actor_id TEXT,seller_id TEXT,owner_id TEXT,source_json TEXT,created_at BIGINT,id VARCHAR(40));
+CREATE TABLE managed_entitlements(id VARCHAR(40),snapshot_id VARCHAR(40));
+CREATE TABLE managed_commercial_snapshots(id VARCHAR(40),record_kind VARCHAR(40),seller_id VARCHAR(40),order_item_id VARCHAR(40),live_activation_decision_id VARCHAR(40),live_customer_id VARCHAR(40));
 CREATE TABLE seller_recovery_repayment_attributions(actor_id TEXT,amount_paisa TEXT,case_id TEXT,case_revision TEXT,evidence_reference TEXT,owner_user_id TEXT,payer_user_id TEXT,public_message TEXT,reason TEXT,receipt_id TEXT,receipt_revision TEXT);
 CREATE TABLE seller_recovery_payout_retirements(actor_id TEXT,case_id TEXT,case_revision TEXT,original_amount_paisa TEXT,original_destination TEXT,original_status TEXT,original_updated_at TEXT,payout_id TEXT,payout_model TEXT,seller_id TEXT);
 CREATE TABLE seller_recovery_partial_sources(actor_id TEXT,case_id TEXT,case_revision TEXT,refund_id TEXT,seller_id TEXT);
@@ -55,11 +57,11 @@ INSERT INTO orders VALUES ('order','customer','cod');
 INSERT INTO return_requests VALUES ('case','customer');
 CREATE TABLE staff_permission_profiles(user_id VARCHAR(40),permissions_json TEXT);
 CREATE TABLE order_items(order_id VARCHAR(40),seller_id VARCHAR(40),id VARCHAR(40));
-CREATE TABLE payouts(id VARCHAR(40),seller_id VARCHAR(40),status VARCHAR(40),amount_paisa INT,processed_by VARCHAR(40));
-CREATE TABLE managed_payouts(id VARCHAR(40),seller_id VARCHAR(40),status VARCHAR(40),amount_paisa INT);
+CREATE TABLE payouts(id VARCHAR(40),seller_id VARCHAR(40),status VARCHAR(40),amount_paisa INT,processed_by VARCHAR(40),prepared_by VARCHAR(40),approved_by VARCHAR(40));
+CREATE TABLE managed_payouts(id VARCHAR(40),seller_id VARCHAR(40),status VARCHAR(40),amount_paisa INT,prepared_by VARCHAR(40),approved_by VARCHAR(40),record_kind VARCHAR(40));
 CREATE TABLE payout_entries(payout_id VARCHAR(40),ledger_entry_id VARCHAR(40),released_at INT);
 CREATE TABLE seller_ledger_entries(id VARCHAR(40),order_item_id VARCHAR(40));
-INSERT INTO payouts VALUES ('cashout','s','approved',7000,NULL);
+INSERT INTO payouts VALUES ('cashout','s','prepared',7000,NULL,'two',NULL);
 INSERT INTO payout_entries VALUES ('cashout','earning',NULL);
 INSERT INTO seller_ledger_entries VALUES ('earning','line');
 CREATE TABLE refund_obligations(id VARCHAR(40),source_kind VARCHAR(40),source_id VARCHAR(40),order_id VARCHAR(40),customer_id VARCHAR(40));
@@ -69,13 +71,17 @@ INSERT INTO refund_obligations VALUES ('bill','return_refund','refund','order','
 INSERT INTO outgoing_payment_packets VALUES ('bill','processing',60000,'two',NULL,NULL,NULL,NULL);
 INSERT INTO order_items VALUES ('order','s','line');
 INSERT INTO staff_permission_profiles VALUES ('two','[]');
-CREATE TABLE seller_profiles (id VARCHAR(191) PRIMARY KEY,user_id VARCHAR(191));
+CREATE TABLE seller_profiles (id VARCHAR(191) PRIMARY KEY,user_id VARCHAR(191),legal_name TEXT,applicant_type TEXT,payout_account_reference TEXT);
+CREATE TABLE seller_participation_profiles(seller_id TEXT,participation_route TEXT,application_stage TEXT);
+CREATE TABLE seller_protected_revisions(seller_id TEXT,identity_revision INT,bank_revision INT);
+CREATE TABLE seller_beneficiary_versions(id TEXT,seller_id TEXT,identity_revision INT,verified_by TEXT,document_id TEXT);
+CREATE TABLE seller_documents(id TEXT,seller_id TEXT,kind TEXT,status TEXT,reviewed_by TEXT,reviewed_at BIGINT,valid_until BIGINT,uploaded_at BIGINT);
 CREATE TABLE managed_payout_allocations (id VARCHAR(191) PRIMARY KEY,actor_id VARCHAR(191),payout_id VARCHAR(191),entitlement_id VARCHAR(191));
 CREATE TABLE payout_transfer_packets (id VARCHAR(191) PRIMARY KEY,payout_model VARCHAR(50),registered_payout_id VARCHAR(40),supplier_payment_id VARCHAR(40),seller_id VARCHAR(40),amount_paisa INT,managed_payout_id VARCHAR(191),state VARCHAR(50),prepared_by VARCHAR(191),approved_by VARCHAR(191),recorded_by VARCHAR(191),started_by VARCHAR(191));
 INSERT INTO payout_transfer_packets(id,payout_model,registered_payout_id,seller_id,amount_paisa,state,started_by) VALUES ('transfer','registered','cashout','s',7000,'processing','two');
 INSERT INTO users VALUES ('one','active'),('two','active');
 INSERT INTO user_roles VALUES ('one','super_admin'),('two','admin');
-INSERT INTO seller_profiles VALUES ('s','one');
+INSERT INTO seller_profiles(id,user_id) VALUES ('s','one');
 INSERT INTO products VALUES ('p','s','published');`;
 const records=`
 INSERT INTO managed_supply_records
@@ -90,6 +96,33 @@ const tables=['shipping_jobs','shipping_parcels','parcel_cash_records','parcel_c
 const decide="UPDATE managed_supply_records SET decided_by=created_by WHERE id='proposal';";
 const review="UPDATE seller_route_transition_applications SET reviewed_by=requested_by WHERE id='change-one';";
 const sha=rows=>createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+function checkMakerDocuments(run){
+  run(`INSERT INTO users VALUES ('maker','active');
+    INSERT INTO user_roles VALUES ('maker','customer'),('maker','admin');
+    INSERT INTO seller_profiles VALUES ('clay','maker','Test Pottery','person','BENEFICIARY:test-bank');
+    INSERT INTO seller_participation_profiles VALUES ('clay','managed_maker','active');
+    INSERT INTO seller_protected_revisions VALUES ('clay',1,2);
+    INSERT INTO seller_documents VALUES ('identity','clay','representative_identity','verified','maker',1,30,1),
+      ('pan','clay','pan_certificate','verified','maker',1,30,1);
+    INSERT INTO seller_beneficiary_versions VALUES ('test-bank','clay',1,'maker','identity');`);
+  const activate = `INSERT INTO managed_live_activation_decisions VALUES ('maker','clay','maker','{"agreementVersion":"managed-supplier-maker-2026-10-20-v2"}',10,'clay-open');`;
+  const clear = bank => `INSERT INTO managed_live_clearances(id,seller_id,owner_id,reviewed_at,reviewed_by,scope_json)
+    VALUES ('check','clay','maker',10,'maker','${JSON.stringify({
+      sources:{identityRevision:1,bankRevision:2,payeeSource:'seller_identity',bankReference:null,beneficiaryVersionId:bank},
+      material:{sellerId:'clay',ownerId:'maker',beneficiaryIdentity:{holder:'Test Pottery',ownershipBasis:'same_person'}},
+    })}');`;
+  const blocked = statement => assert.throws(()=>run(statement), /managed_live_current_source_required/);
+  for(const statement of [activate,clear(null),clear('test-bank')])blocked(statement);
+  run("UPDATE user_roles SET role='super_admin' WHERE user_id='maker' AND role='admin';");
+  run(clear(null)+clear('test-bank')+activate);
+  run("UPDATE seller_documents SET valid_until=9 WHERE id='pan';");
+  blocked(activate);
+  run("UPDATE seller_documents SET valid_until=9 WHERE id='identity';");
+  blocked(clear(null));
+  blocked(clear('test-bank'));
+  run("UPDATE seller_documents SET valid_until=30; UPDATE users SET status='suspended' WHERE id='maker';");
+  for(const statement of [activate,clear(null),clear('test-bank')])blocked(statement);
+}
 function compare(run,sql,upgrade,readRows){
   run(sql);
   assert.throws(()=>run(decide),/constraint/i);
@@ -103,6 +136,7 @@ function compare(run,sql,upgrade,readRows){
   const after=digest();
   assert.deepEqual(before,after);
   console.log(JSON.stringify({before,after}));
+  checkMakerDocuments(run);
   const match="INSERT INTO cod_company_receipt_allocations VALUES('used','job','receipt',100,'claim','two');";
   const deduct=`INSERT INTO cod_approved_deductions VALUES('job','cost',10,'{"party":"company"}','two');`;
   const blockedCash=()=>{
@@ -162,6 +196,30 @@ function compare(run,sql,upgrade,readRows){
   assert.throws(()=>run(finishRefund),/refund_requires_actual_execution_packet/);
   run("UPDATE outgoing_payment_packets SET bank_at=1,transaction_identity_hash='fictional-id',evidence_reference='fictional-reference';");
   run(finishRefund);
+  // Only this assigned staff member may approve the exact registered transfer.
+  const approvePayout="UPDATE payouts SET status='approved',approved_by='two' WHERE id='cashout';";
+  const makeManaged="INSERT INTO managed_payouts VALUES('maker-pay','s','approved',7000,'two','two','live');";
+  const blockRegistered=()=>assert.throws(()=>run(approvePayout),/payouts_approval_requires_active_super_admin/);
+  const blockManaged=()=>assert.throws(()=>run(makeManaged),/managed_(payouts_approval|live_payout_independent_actor)/);
+  run("UPDATE payout_transfer_packets SET state='approved',approved_by='two';");
+  blockRegistered();
+  blockManaged();
+  run(`UPDATE staff_permission_profiles SET permissions_json='["job.payouts"]';UPDATE users SET status='suspended' WHERE id='two';`);
+  blockRegistered();
+  blockManaged();
+  run("UPDATE users SET status='active' WHERE id='two'; UPDATE seller_profiles SET user_id='two' WHERE id='s';");
+  blockRegistered();
+  blockManaged();
+  run("UPDATE seller_profiles SET user_id='one' WHERE id='s'; UPDATE orders SET customer_id='two';");
+  blockRegistered();
+  run("UPDATE orders SET customer_id='customer'; UPDATE payout_transfer_packets SET amount_paisa=7001;");
+  blockRegistered();
+  run("UPDATE payout_transfer_packets SET amount_paisa=7000,state='prepared';");
+  blockRegistered();
+  run("UPDATE payout_transfer_packets SET state='approved';");
+  run(approvePayout);
+  run(makeManaged);
+  run(`UPDATE payout_transfer_packets SET state='processing';UPDATE staff_permission_profiles SET permissions_json='["job.refunds"]';`);
   const pay="UPDATE payouts SET status='processing',processed_by='two' WHERE id='cashout';";
   const denyPay=()=>assert.throws(()=>run(pay),/payout_requires_actual_execution_packet/);
   denyPay();

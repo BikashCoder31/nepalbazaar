@@ -519,6 +519,69 @@ CREATE TRIGGER fixed_actual_execution_packet BEFORE UPDATE ON managed_supplier_p
     AND EXISTS (SELECT 1 FROM staff_permission_profiles grants WHERE HEX(grants.user_id)=HEX(u.id)
       AND json_valid(grants.permissions_json) AND json_type(grants.permissions_json)='array' AND EXISTS (SELECT 1 FROM json_each(grants.permissions_json) job WHERE job.value='job.payouts'))))) BEGIN SELECT RAISE(ABORT,'fixed_supplier_requires_actual_execution_packet'); END;
 --> statement-breakpoint
+-- Allow the assigned Pay sellers job only on a different shop. Registered approvals
+-- must match the approved transfer. Managed allocations retain the original party checks.
+DROP TRIGGER payouts_single_sa_update;
+--> statement-breakpoint
+CREATE TRIGGER payouts_single_sa_update BEFORE UPDATE ON payouts FOR EACH ROW WHEN (NEW.approved_by IS NOT OLD.approved_by OR NEW.prepared_by IS NOT OLD.prepared_by OR (NEW.status='approved' AND OLD.status<>'approved'))
+  AND NEW.approved_by=NEW.prepared_by AND NOT EXISTS (
+    SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
+    WHERE HEX(u.id)=HEX(NEW.approved_by) AND HEX(u.status)=HEX('active') AND HEX(r.user_id)=HEX(u.id)
+      AND (HEX(r.role)=HEX('super_admin') OR (
+        HEX(r.role)=HEX('admin')
+        AND EXISTS (SELECT 1 FROM staff_permission_profiles g WHERE HEX(g.user_id)=HEX(u.id)
+          AND json_valid(g.permissions_json) AND json_type(g.permissions_json)='array' AND EXISTS(SELECT 1 FROM json_each(g.permissions_json) j WHERE j.value='job.payouts'))
+        AND EXISTS (SELECT 1 FROM seller_profiles s WHERE s.id=NEW.seller_id AND s.user_id<>u.id)
+        AND OLD.status='prepared' AND NEW.status='approved'
+        AND HEX(NEW.id)=HEX(OLD.id) AND HEX(NEW.seller_id)=HEX(OLD.seller_id)
+        AND NEW.amount_paisa=OLD.amount_paisa AND HEX(NEW.prepared_by)=HEX(OLD.prepared_by)
+        AND HEX(NEW.approved_by)=HEX(NEW.prepared_by)
+        AND EXISTS (SELECT 1 FROM payout_transfer_packets p
+          WHERE p.payout_model='registered' AND p.registered_payout_id=NEW.id
+            AND p.seller_id=NEW.seller_id AND p.amount_paisa=NEW.amount_paisa
+            AND p.state='approved' AND HEX(p.approved_by)=HEX(u.id))
+        AND NOT EXISTS (SELECT 1 FROM payout_entries pe JOIN seller_ledger_entries e ON e.id=pe.ledger_entry_id
+          JOIN order_items line ON line.id=e.order_item_id JOIN orders sale ON sale.id=line.order_id
+          WHERE pe.payout_id=NEW.id AND pe.released_at IS NULL AND sale.customer_id=u.id)
+      ))
+  )
+BEGIN SELECT RAISE(ABORT,'payouts_approval_requires_active_super_admin'); END;
+--> statement-breakpoint
+DROP TRIGGER managed_payouts_single_sa_insert;
+--> statement-breakpoint
+CREATE TRIGGER managed_payouts_single_sa_insert BEFORE INSERT ON managed_payouts FOR EACH ROW WHEN NEW.approved_by=NEW.prepared_by AND NOT EXISTS (
+    SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
+    WHERE HEX(u.id)=HEX(NEW.prepared_by) AND HEX(u.status)=HEX('active') AND HEX(r.user_id)=HEX(u.id)
+      AND (HEX(r.role)=HEX('super_admin') OR (
+        HEX(r.role)=HEX('admin')
+        AND EXISTS (SELECT 1 FROM staff_permission_profiles g WHERE HEX(g.user_id)=HEX(u.id)
+          AND json_valid(g.permissions_json) AND json_type(g.permissions_json)='array' AND EXISTS(SELECT 1 FROM json_each(g.permissions_json) j WHERE j.value='job.payouts'))
+        AND EXISTS (SELECT 1 FROM seller_profiles s WHERE s.id=NEW.seller_id AND s.user_id<>u.id)
+        AND NEW.record_kind='live' AND NEW.status='approved'
+        AND HEX(NEW.approved_by)=HEX(NEW.prepared_by)
+      ))
+  )
+BEGIN SELECT RAISE(ABORT,'managed_payouts_approval_requires_active_super_admin'); END;
+--> statement-breakpoint
+DROP TRIGGER managed_live_payout_independent_actor;
+--> statement-breakpoint
+CREATE TRIGGER managed_live_payout_independent_actor BEFORE INSERT ON managed_payouts FOR EACH ROW WHEN NEW.record_kind='live' AND NOT (
+  EXISTS (SELECT 1 FROM seller_profiles s WHERE s.id=NEW.seller_id)
+  AND (NEW.approved_by IS NULL OR HEX(NEW.approved_by)=HEX(NEW.prepared_by))
+  AND EXISTS (
+    SELECT 1 FROM users u JOIN user_roles r ON r.user_id=u.id
+    WHERE HEX(u.id)=HEX(NEW.prepared_by) AND HEX(u.status)=HEX('active') AND HEX(r.user_id)=HEX(u.id)
+      AND (HEX(r.role)=HEX('super_admin') OR (
+        HEX(r.role)=HEX('admin')
+        AND EXISTS (SELECT 1 FROM staff_permission_profiles g WHERE HEX(g.user_id)=HEX(u.id)
+          AND json_valid(g.permissions_json) AND json_type(g.permissions_json)='array' AND EXISTS(SELECT 1 FROM json_each(g.permissions_json) j WHERE j.value='job.payouts'))
+        AND EXISTS (SELECT 1 FROM seller_profiles s WHERE s.id=NEW.seller_id AND s.user_id<>u.id)
+        AND NEW.record_kind='live' AND NEW.status='approved'
+        AND HEX(NEW.approved_by)=HEX(NEW.prepared_by)
+      ))
+  ))
+BEGIN SELECT RAISE(ABORT,'managed_live_payout_independent_actor_required'); END;
+--> statement-breakpoint
 DROP TRIGGER managed_live_allocation_original_parties;
 --> statement-breakpoint
 CREATE TRIGGER managed_live_allocation_original_parties BEFORE INSERT ON managed_payout_allocations WHEN EXISTS(SELECT 1 FROM managed_payouts p JOIN managed_entitlements e ON e.id=NEW.entitlement_id JOIN managed_commercial_snapshots allocation_party ON allocation_party.id=e.snapshot_id WHERE p.id=NEW.payout_id AND p.record_kind='live' AND (allocation_party.record_kind='live' AND EXISTS(SELECT 1 FROM seller_profiles party_owner JOIN order_items party_item ON party_item.id=allocation_party.order_item_id JOIN orders party_order ON party_order.id=party_item.order_id JOIN managed_live_activation_decisions party_decision ON party_decision.id=allocation_party.live_activation_decision_id WHERE party_owner.id=allocation_party.seller_id AND ((party_owner.user_id=NEW.actor_id OR party_decision.owner_id=NEW.actor_id
@@ -626,3 +689,57 @@ CREATE TRIGGER refunds_single_sa_update BEFORE UPDATE ON refunds FOR EACH ROW WH
  BEGIN SELECT RAISE(ABORT,'refunds_approval_requires_active_super_admin'); END;
 --> statement-breakpoint
 PRAGMA foreign_key_check;
+--> statement-breakpoint
+-- A maker may rely on their own verified documents only when they are the active Super Admin acting now.
+DROP TRIGGER managed_live_clearance_original;
+
+--> statement-breakpoint
+
+CREATE TRIGGER managed_live_clearance_original BEFORE INSERT ON managed_live_clearances
+WHEN NOT EXISTS(SELECT 1 FROM seller_profiles s JOIN seller_participation_profiles p ON p.seller_id=s.id JOIN seller_protected_revisions revision ON revision.seller_id=s.id LEFT JOIN seller_beneficiary_versions beneficiary ON beneficiary.seller_id=s.id AND s.payout_account_reference='BENEFICIARY:'||beneficiary.id LEFT JOIN seller_documents document ON document.id=beneficiary.document_id AND document.seller_id=s.id WHERE s.id=NEW.seller_id AND s.user_id=NEW.owner_id AND p.participation_route='managed_maker' AND p.application_stage IN('approved_for_activation','active') AND revision.identity_revision=json_extract(NEW.scope_json,'$.sources.identityRevision') AND revision.bank_revision=json_extract(NEW.scope_json,'$.sources.bankRevision') AND (
+    (beneficiary.id=json_extract(NEW.scope_json,'$.sources.beneficiaryVersionId') AND beneficiary.identity_revision=revision.identity_revision AND (beneficiary.verified_by<>s.user_id OR (
+        HEX(beneficiary.verified_by)=HEX(s.user_id) AND HEX(NEW.reviewed_by)=HEX(s.user_id)
+        AND EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
+          WHERE HEX(sa.id)=HEX(s.user_id) AND HEX(sr.user_id)=HEX(sa.id)
+            AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin')))) AND document.status='verified' AND (document.valid_until IS NULL OR document.valid_until>NEW.reviewed_at))
+    OR (json_extract(NEW.scope_json,'$.sources.payeeSource')='seller_identity'
+       AND json_type(NEW.scope_json,'$.sources.bankReference')='null'
+       AND json_type(NEW.scope_json,'$.sources.beneficiaryVersionId')='null'
+       AND trim(s.legal_name)<>''
+       AND HEX(json_extract(NEW.scope_json,'$.material.beneficiaryIdentity.holder'))=HEX(s.legal_name)
+       AND json_extract(NEW.scope_json,'$.material.beneficiaryIdentity.ownershipBasis')=CASE WHEN s.applicant_type='company' THEN 'same_legal_entity' ELSE 'same_person' END
+       AND EXISTS (SELECT 1 FROM seller_documents proof WHERE proof.seller_id=s.id AND proof.kind='representative_identity'
+           AND proof.status='verified' AND (proof.reviewed_by<>s.user_id OR (
+        HEX(proof.reviewed_by)=HEX(s.user_id) AND HEX(NEW.reviewed_by)=HEX(s.user_id)
+        AND EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
+          WHERE HEX(sa.id)=HEX(s.user_id) AND HEX(sr.user_id)=HEX(sa.id)
+            AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin')))) AND proof.reviewed_at<=NEW.reviewed_at
+           AND (proof.valid_until IS NULL OR proof.valid_until>NEW.reviewed_at)
+           AND NOT EXISTS (SELECT 1 FROM seller_documents newer WHERE newer.seller_id=s.id AND newer.kind=proof.kind
+             AND newer.status='verified' AND (newer.uploaded_at>proof.uploaded_at OR (newer.uploaded_at=proof.uploaded_at AND newer.id>proof.id)))))
+  ) AND json_extract(NEW.scope_json,'$.material.sellerId')=s.id AND json_extract(NEW.scope_json,'$.material.ownerId')=s.user_id)
+BEGIN SELECT RAISE(ABORT,'managed_live_current_source_required'); END;
+
+--> statement-breakpoint
+DROP TRIGGER managed_live_activation_document_representative_identity;
+--> statement-breakpoint
+
+CREATE TRIGGER managed_live_activation_document_representative_identity BEFORE INSERT ON managed_live_activation_decisions
+WHEN json_extract(NEW.source_json,'$.agreementVersion')='managed-supplier-maker-2026-10-20-v2' AND NOT EXISTS(SELECT 1 FROM seller_documents proof WHERE proof.seller_id=NEW.seller_id AND proof.kind='representative_identity' AND proof.status='verified' AND proof.reviewed_by IS NOT NULL AND (proof.reviewed_by<>NEW.owner_id OR (
+     HEX(proof.reviewed_by)=HEX(NEW.owner_id) AND HEX(NEW.actor_id)=HEX(NEW.owner_id)
+     AND EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
+          WHERE HEX(sa.id)=HEX(NEW.owner_id) AND HEX(sr.user_id)=HEX(sa.id)
+            AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin')))) AND proof.reviewed_at IS NOT NULL AND (proof.valid_until IS NULL OR proof.valid_until>NEW.created_at) AND NOT EXISTS(SELECT 1 FROM seller_documents newer WHERE newer.seller_id=proof.seller_id AND newer.kind=proof.kind AND newer.status='verified' AND (newer.uploaded_at>proof.uploaded_at OR newer.uploaded_at=proof.uploaded_at AND newer.id>proof.id)))
+BEGIN SELECT RAISE(ABORT,'managed_live_current_source_required'); END;
+
+--> statement-breakpoint
+DROP TRIGGER managed_live_activation_document_pan_certificate;
+--> statement-breakpoint
+
+CREATE TRIGGER managed_live_activation_document_pan_certificate BEFORE INSERT ON managed_live_activation_decisions
+WHEN json_extract(NEW.source_json,'$.agreementVersion')='managed-supplier-maker-2026-10-20-v2' AND NOT EXISTS(SELECT 1 FROM seller_documents proof WHERE proof.seller_id=NEW.seller_id AND proof.kind='pan_certificate' AND proof.status='verified' AND proof.reviewed_by IS NOT NULL AND (proof.reviewed_by<>NEW.owner_id OR (
+     HEX(proof.reviewed_by)=HEX(NEW.owner_id) AND HEX(NEW.actor_id)=HEX(NEW.owner_id)
+     AND EXISTS(SELECT 1 FROM users sa JOIN user_roles sr ON sr.user_id=sa.id
+          WHERE HEX(sa.id)=HEX(NEW.owner_id) AND HEX(sr.user_id)=HEX(sa.id)
+            AND HEX(sa.status)=HEX('active') AND HEX(sr.role)=HEX('super_admin')))) AND proof.reviewed_at IS NOT NULL AND (proof.valid_until IS NULL OR proof.valid_until>NEW.created_at) AND NOT EXISTS(SELECT 1 FROM seller_documents newer WHERE newer.seller_id=proof.seller_id AND newer.kind=proof.kind AND newer.status='verified' AND (newer.uploaded_at>proof.uploaded_at OR newer.uploaded_at=proof.uploaded_at AND newer.id>proof.id)))
+BEGIN SELECT RAISE(ABORT,'managed_live_current_source_required'); END;

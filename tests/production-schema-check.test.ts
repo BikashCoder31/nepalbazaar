@@ -27,11 +27,11 @@ void test('production schema check is current and has only one metadata query', 
     assert.deepEqual([...new Set(expected.map(([migration]) => migration).filter(Boolean))],
       ['0164', '0165', '0166', '0167', '0168', '0169', '0170', '0171', '0172', '0173', '0174', '0175', '0177', '0178', '0179', '0180', '0181']);
     const reviews = expected.filter(([migration,kind]) => migration === '0181' && kind === 'trigger-exact');
-    assert.equal(reviews.length,37);
+    assert.equal(reviews.length,43);
     assert.ok(reviews.every(row=>/^[a-f0-9]{64}$/.test(row[4])));
-    const prior = expected.filter(([migration,kind]) => migration === '0174' && kind === 'trigger-exact')
+    const prior = expected.filter(([migration,kind]) => (migration === '0174' || migration === '0177') && kind === 'trigger-exact')
       .filter(row=>reviews.some(updated=>updated[3]===row[3]));
-    assert.equal(prior.length,10);
+    assert.equal(prior.length,12);
     for(const row of prior)assert.equal((row as unknown[])[10],reviews.find(updated=>updated[3]===row[3])![4]);
     assert.equal(expected.filter(([migration, kind]) => migration === '0180' && kind === 'trigger-exact').length, 4);
     const digest = expected.find(([migration, kind, table, name]) => migration === '0180' && kind === 'check-exact'

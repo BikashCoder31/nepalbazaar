@@ -12,6 +12,13 @@ void test('all migrations in order are ready and each replaced approval rule is 
   });
 });
 
+function applyCurrentReviews(sqlite: DatabaseSync) {
+  const directory = new URL('../drizzle/', import.meta.url);
+  if (readdirSync(directory).includes('0181_single_super_admin_reviews.sql')) {
+    sqlite.exec(readFileSync(new URL('0181_single_super_admin_reviews.sql', directory), 'utf8'));
+  }
+}
+
 function historicalSchema(beforeNewReviews = false) {
   const sqlite = new DatabaseSync(':memory:');
   const directory = new URL('../drizzle/', import.meta.url);
@@ -20,9 +27,7 @@ function historicalSchema(beforeNewReviews = false) {
   }
   // The legacy harness models the pre-0181 installation. Outside that
   // harness mandatory updates still apply, even with no optional features.
-  if (!beforeNewReviews && readdirSync(directory).includes('0181_single_super_admin_reviews.sql')) {
-    sqlite.exec(readFileSync(new URL('0181_single_super_admin_reviews.sql', directory), 'utf8'));
-  }
+  if (!beforeNewReviews) applyCurrentReviews(sqlite);
   return sqlite;
 }
 
@@ -30,10 +35,17 @@ void test('maker order preflight accepts the original or fully upgraded guards a
   const sqlite = historicalSchema();
   try {
     assert.equal(inspectCurrentRuntimeSchema(sqlite, {}).ready, true);
-    const [drop, create, ...remaining] = readFileSync(new URL('../drizzle/0177_managed_order_bank_deferral.sql', import.meta.url), 'utf8').split('--> statement-breakpoint');
-    sqlite.exec(drop + create);
+    // The first guard in 0177 was replaced by 0181. Reinstalling it out of
+    // order must fail even if every other optional guard is present.
+    const current = sqlite.prepare("SELECT sql FROM sqlite_schema WHERE name='managed_live_clearance_original'").get()!.sql;
+    const [drop, create, nextDrop, nextCreate, ...remaining] = readFileSync(new URL('../drizzle/0177_managed_order_bank_deferral.sql', import.meta.url), 'utf8').split('--> statement-breakpoint');
+    sqlite.exec(drop + create + nextDrop + nextCreate);
     assert.equal(inspectCurrentRuntimeSchema(sqlite, {}).ready, false);
     sqlite.exec(remaining.join('\n'));
+    if (readdirSync(new URL('../drizzle/', import.meta.url)).includes('0181_single_super_admin_reviews.sql')) {
+      assert.deepEqual(inspectCurrentRuntimeSchema(sqlite, {}).changed, ['trigger:managed_live_clearance_original']);
+      sqlite.exec(drop + String(current));
+    }
     assert.equal(inspectCurrentRuntimeSchema(sqlite, {}).ready, true);
   } finally { sqlite.close(); }
 });
@@ -216,11 +228,12 @@ void test('the preview accepts the old and complete new approval guards and reje
 });
 
 void test('company sale migration is optional as a whole and requires all new guards once started', () => {
-  const sqlite = historicalSchema();
+  const sqlite = historicalSchema(true);
   const migration = (name:string) => readFileSync(new URL('../drizzle/' + name + '.sql', import.meta.url), 'utf8');
   try {
     sqlite.exec(migration('0177_managed_order_bank_deferral'));
     sqlite.exec(migration('0178_shop_invoices'));
+    applyCurrentReviews(sqlite);
     const adjustable = readFileSync(new URL('../deployment/babal/price-additions/d1.sql', import.meta.url), 'utf8');
     sqlite.exec(adjustable);
     assert.equal(inspectCurrentRuntimeSchema(sqlite, {}).ready, true);
@@ -246,11 +259,12 @@ void test('company sale migration is optional as a whole and requires all new gu
 });
 
 void test('the preview accepts either complete company line key and rejects mixed guard versions or an incomplete copy', () => {
-  const sqlite = historicalSchema();
+  const sqlite = historicalSchema(true);
   const migration = (name:string) => readFileSync(new URL('../drizzle/' + name + '.sql', import.meta.url), 'utf8');
   try {
     for (const name of ['0177_managed_order_bank_deferral', '0178_shop_invoices', '0179_company_sale_permits'])
       sqlite.exec(migration(name));
+    applyCurrentReviews(sqlite);
     const inspect = () => inspectCurrentRuntimeSchema(sqlite, {});
     assert.equal(inspect().ready, true);
     const oldGuard = sqlite.prepare("SELECT sql FROM sqlite_master WHERE name='company_sale_line_source'").get()?.sql;

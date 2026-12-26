@@ -86,7 +86,7 @@ const replacementGuard = replacement?.requiredExactTriggerDefinitions?.company_s
 const replacementKey = replacement?.requiredUniqueIndexes?.['company_sale_lines.PRIMARY']?.join(',');
 if (replacement && (!replacementGuard || replacementKey !== 'permit_id,attempt'))
   throw new Error('Missing company sale replacement requirements');
-// The eight revised packet and allocation guards replace their 0174 versions.
+// The current reviews replace older packet, cash and maker evidence guards.
 // An old guard never satisfies the new step. Exact digests keep the report small.
 const reviewGuards = manifest.ownerAppliedMigrations?.find(step =>
   step.d1.path === 'drizzle/0181_single_super_admin_reviews.sql')?.requiredExactTriggerDefinitions ?? {};
@@ -107,7 +107,7 @@ function addTriggers(requirements, shapes, exact, migration) {
         add('trigger-exact', table, name, actionDigest(definition), { ...details, successor });
       } else {
         add('trigger-exact', table, name, definitionPattern(definition), {
-          ...details, successor: migration === '0174' && reviewGuards[name]
+          ...details, successor: ['0174', '0177'].includes(migration) && reviewGuards[name]
             ? actionDigest(reviewGuards[name]) : companyGuards[name] ? actionDigest(companyGuards[name]) : null,
         });
       }

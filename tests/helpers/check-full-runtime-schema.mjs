@@ -12,8 +12,9 @@ const database = new DatabaseSync(':memory:');
 const readTriggers = () => new Map(database.prepare("SELECT name,sql FROM sqlite_schema WHERE type='trigger'").all().map(row => [row.name, row.sql]));
 try {
   database.exec('PRAGMA foreign_keys=OFF');
-  let earlier;
+  let earlier, beforeReviews;
   for (const name of files) {
+    if (name === '0181_single_super_admin_reviews.sql') beforeReviews = readTriggers();
     database.exec(readFileSync(new URL(name, directory), 'utf8'));
     if (name === '0174_single_super_admin_conflict_decisions.sql') earlier = readTriggers();
   }
@@ -26,12 +27,20 @@ try {
   const replaced = [...current.keys()].filter(name =>
     /^(managed_live_packet_|managed_live_allocation_original_parties$|parcel_cash_records_single_sa_)/.test(name) && earlier.has(name) && earlier.get(name) !== current.get(name));
   assert.equal(replaced.length, 10);
-  for (const name of replaced) {
+  for (const name of [
+    ...replaced,
+    'payouts_single_sa_update',
+    'managed_payouts_single_sa_insert',
+    'managed_live_payout_independent_actor',
+    'managed_live_clearance_original',
+    'managed_live_activation_document_representative_identity',
+    'managed_live_activation_document_pan_certificate',
+  ]) {
     database.exec('DROP TRIGGER ' + name);
     const missing = inspectCurrentRuntimeSchema(database, {});
     assert.equal(missing.ready, false);
     assert.deepEqual(missing.missing, ['trigger:' + name]);
-    database.exec(earlier.get(name));
+    database.exec(beforeReviews.get(name));
     const stale = inspectCurrentRuntimeSchema(database, {});
     assert.equal(stale.ready, false);
     assert.deepEqual(stale.changed, ['trigger:' + name]);
