@@ -1,6 +1,6 @@
 import {env} from 'cloudflare:workers';
 import {requireStaffApi,StaffAuthorizationError} from '@/lib/auth/staff';
-import {requireDatabase} from '@/lib/db/d1';
+import {requireDatabase,requireMediaBucket} from '@/lib/db/d1';
 import {isTrustedMutationRequest} from '@/lib/http/request-security';
 import {readBoundedJsonObject} from '@/lib/http/form-json-body';
 import {BodyTooLargeError} from '@/lib/http/bounded-body';
@@ -19,5 +19,7 @@ export async function GET(request:Request,context:Context){try{
 }catch(error){return failure(error);}}
 export async function POST(request:Request,context:Context){if(!isTrustedMutationRequest(request))return reply({error:'Cross-site request rejected.'},403);try{
  const actor=await requireStaffApi('seller.application.review'),{id}=await context.params,body=await readBoundedJsonObject(request);
- return reply(await runManagedLiveCommand(requireDatabase(env as unknown as {DB?:D1Database}),actor.id,id,body));
+ const bindings=env as unknown as {DB?:D1Database;MEDIA?:R2Bucket};
+ const bucket=body.action==='approve_company'||body.action==='apply_company'?requireMediaBucket(bindings):undefined;
+ return reply(await runManagedLiveCommand(requireDatabase(bindings),actor.id,id,body,bucket));
 }catch(error){return failure(error);}}

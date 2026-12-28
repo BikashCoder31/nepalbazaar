@@ -9,6 +9,7 @@ import tailwind from '@tailwindcss/postcss';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {publishedLiveMakerFixture} from './helpers/live-maker-offer-fixture';
+import {companyApprovalFixture} from './helpers/company-approval-fixture';
 
 declare global{var managedLiveBrowserLocal:boolean;var managedLiveBrowserDb:D1Database;var managedLiveBrowserActor:string;var managedLiveBrowserBucket:R2Bucket;}
 registerHooks({resolve(specifier,context,next){
@@ -18,8 +19,8 @@ registerHooks({resolve(specifier,context,next){
 }});
 
 // Explicitly assigned isolated actual-route/component harness; every browser request is intercepted.
-for(const [deferBank,local] of [[false,false],[true,false],[true,true]] as const) void test((local?'automatic local test invoices · ':'')+'protected live clearance and activation recover uploaded bytes and recorded decisions after lost acknowledgement and reload '+(deferBank?'before bank setup':'with a verified account'),async()=>{
- const f=await publishedLiveMakerFixture(deferBank);try{
+for(const [deferBank,local,company] of [[false,false,false],[true,false,false],[true,true,false],[true,false,true]] as const) void test((company?'shared company approval · ':local?'automatic local test invoices · ':'')+'protected live clearance and activation recover uploaded bytes and recorded decisions after lost acknowledgement and reload '+(deferBank?'before bank setup':'with a verified account'),async()=>{
+ const f=company?await companyApprovalFixture():await publishedLiveMakerFixture(deferBank);try{
   globalThis.managedLiveBrowserLocal=local;
   globalThis.managedLiveBrowserDb=f.db;globalThis.managedLiveBrowserActor='reviewer';globalThis.managedLiveBrowserBucket=f.bucket;
   const api=await import('../app/api/admin/managed-makers/[id]/live/route'),files=await import('../app/api/admin/managed-makers/[id]/live-evidence/route'),params={params:Promise.resolve({id:f.sellerId})};
@@ -37,7 +38,7 @@ for(const [deferBank,local] of [[false,false],[true,false],[true,true]] as const
     const method=incoming.method(),request=new Request(url,{method,headers:{...incoming.headers(),origin},...(method==='POST'?{body:Uint8Array.from(incoming.postDataBuffer()??[])}:{})});
     let action='';if(method==='POST'){action=url.pathname.endsWith('live-evidence')?'private_upload':JSON.parse(incoming.postData()??'').action;postedActions.push(action);}
     const handler=url.pathname.endsWith('live-evidence')?files:api,response=method==='POST'?await handler.POST(request,params):await handler.GET(request,params);responses.push({path:url.pathname,status:response.status});
-    if(method==='POST'&&response.ok&&['financial_scope','private_upload','activate'].includes(action)&&!lost.has(action)){lost.add(action);return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Fictional lost '+action+' acknowledgement'})});}
+    if(method==='POST'&&response.ok&&['financial_scope','private_upload','activate','approve_company','apply_company','revoke_company'].includes(action)&&!lost.has(action)){lost.add(action);return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Fictional lost '+action+' acknowledgement'})});}
     return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())});
    });
    const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',(error:Error)=>runtimeErrors.push(error.message));page.on('console',(message:BrowserConsoleMessage)=>{if(message.type()==='error')consoleErrors.push(message.text());});
@@ -45,9 +46,32 @@ for(const [deferBank,local] of [[false,false],[true,false],[true,true]] as const
    const decision=(label:string)=>page.locator('form[aria-label="'+label+'"]').locator('..');
    const open=async(label:string)=>{const area=decision(label);await area.locator('summary').first().click();return area;};
    const checkStorage=async()=>{const stored=await page.evaluate(()=>({session:Object.entries(sessionStorage),local:Object.entries(localStorage)}));assert.deepEqual(stored.local,[]);for(const[,value]of stored.session)assert.match(value,/^[0-9a-f-]{36}$/i);assert.doesNotMatch(JSON.stringify(stored),/123456789|TEST-MANAGED|fictional-issued-clearance|FICTIONAL-BROWSER-CLEARANCE|FIC-BROWSER-LIVE|FICTIONAL EXTERNAL LEGAL ACCOUNTING CLEARANCE/);return stored;};
-   await mount();assert.equal(await page.title(),'Fictional managed live activation');assert.equal(page.url(),origin+'/admin/sellers/'+f.sellerId);await page.getByText('13.75%',{exact:true}).waitFor();
+   const companyLayout=async(step:string)=>{
+    for(const width of [390,820,1440]){
+     await page.setViewportSize({width,height:890});
+     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,step+' at '+width);
+     if(process.env.HB_COMPANY_SCREENSHOTS)await page.screenshot({path:join(process.env.HB_COMPANY_SCREENSHOTS,`company-${step}-${width}.png`),fullPage:true});
+    }
+   };
+   const recoverCompanyDecision=async(action:string)=>{
+    await page.getByText('Fictional lost '+action+' acknowledgement',{exact:true}).waitFor();
+    assert.equal((await checkStorage()).session.length,1);
+    await mount(true);
+    await page.locator('#maker-company-review').getByRole('button',{name:'Check saved outcome',exact:true}).click();
+    await page.getByText('The original action was recorded. Current case facts have been refreshed.',{exact:true}).waitFor();
+    assert.equal((await checkStorage()).session.length,0);
+    assert.equal(postedActions.filter(item=>item===action).length,1);
+   };
+   await mount();assert.equal(await page.title(),'Fictional managed live activation');assert.equal(page.url(),origin+'/admin/sellers/'+f.sellerId);
+   await page.locator('dd').getByText(company?'12%':'13.75%',{exact:true}).waitFor();
    globalThis.managedLiveBrowserActor=f.ownerId;assert.equal((await api.GET(new Request(origin+endpoint+'/live'),params)).status,403);globalThis.managedLiveBrowserActor='reviewer';
-   if(local){
+   if(company){
+    await page.setViewportSize({width:390,height:844});
+    await page.getByRole('link',{name:'Set up company approval'}).click();
+    assert.equal(new URL(page.url()).hash,'#maker-company-review');
+    await page.locator('#maker-company-review').getByText('88%',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Go to the final step'}).count(),0);
+   }else if(local){
     await page.getByText('Test invoice numbers are automatic',{exact:true}).waitFor();
     assert.equal(await page.getByLabel('Invoice prefix').count(),0);
     assert.equal(await page.getByText('Save invoice details').count(),0);
@@ -76,13 +100,45 @@ for(const [deferBank,local] of [[false,false],[true,false],[true,true]] as const
    await financial.getByRole('button',{name:financialLabel,exact:true}).click();await page.getByText('Fictional lost financial_scope acknowledgement',{exact:true}).waitFor();assert.equal((await checkStorage()).session.length,1);
    await mount(true);const financialRecovery=await open(financialLabel);await financialRecovery.getByRole('button',{name:'Check saved outcome',exact:true}).click();await financialRecovery.getByText('The original action was recorded. Current case facts have been refreshed.',{exact:true}).waitFor();assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM managed_live_financial_scopes').get()!.n,1);assert.equal((await checkStorage()).session.length,0);
    }
-   if(deferBank){
+   if(deferBank&&!company){
     await page.locator('li').filter({hasText:'Next step'}).getByRole('link',{name:'Upload clearance document'}).click();
     assert.equal(new URL(page.url()).hash,'#maker-clearance-evidence');
     assert.equal(await page.locator('#maker-clearance-evidence input[type=file]').count(),1);
    }
-   const file=f.externalFile();await page.getByLabel('Private document (PDF, JPG or PNG)',{exact:true}).setInputFiles({name:file.name,mimeType:file.type,buffer:Buffer.from(await file.arrayBuffer())});await page.getByRole('button',{name:'Upload private file',exact:true}).click();await page.getByText('Fictional lost private_upload acknowledgement',{exact:true}).waitFor();assert.equal((await checkStorage()).session.length,1);
+   const file=f.externalFile();await page.getByLabel(company?'Company review (PDF, JPG or PNG)':'Private document (PDF, JPG or PNG)',{exact:true}).setInputFiles({name:file.name,mimeType:file.type,buffer:Buffer.from(await file.arrayBuffer())});await page.getByRole('button',{name:company?'Upload company review':'Upload private file',exact:true}).click();await page.getByText('Fictional lost private_upload acknowledgement',{exact:true}).waitFor();assert.equal((await checkStorage()).session.length,1);
    await mount(true);await page.getByRole('button',{name:'Check saved upload',exact:true}).click();await page.getByText('The original private file is retained and available for review.',{exact:true}).waitFor();assert.equal(f.objects.size,1);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM managed_clearance_evidence_files').get()!.n,1);assert.equal((await checkStorage()).session.length,0);
+   const nepalTime=(minutes:number)=>new Date(Date.now()+345*60000-minutes*60000).toISOString().slice(0,16);
+   if(company){
+    await page.getByRole('button',{name:'Review company document'}).click();
+    const approval=decision('Save company approval');
+    await approval.getByRole('radio').check();
+    await approval.getByLabel('Who issued the review?').fill('Fictional independent adviser');
+    await approval.getByLabel('Company review reference').fill('FICTIONAL-BROWSER-CLEARANCE');
+    await approval.getByLabel('Review issued').fill(nepalTime(20));
+    await approval.getByLabel('Valid from').fill(nepalTime(10));
+    await approval.getByLabel('Valid until').fill(nepalTime(-1440));
+    await approval.getByLabel('Which makers qualify?').fill('Fictional makers whose tax status and transfer at purchase have been checked.');
+    await approval.getByLabel('Reason for this decision').fill('The sample review covers ownership, company invoices and the 12% and 88% shares.');
+    assert.equal(await approval.locator('form').evaluate((form:HTMLFormElement)=>form.checkValidity()),false);
+    for(const box of await approval.getByRole('checkbox').all())await box.check();
+    await companyLayout('approval');
+    await approval.getByRole('button',{name:'Save company approval'}).click();
+    await recoverCompanyDecision('approve_company');
+    assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM managed_live_clearances').get()?.n,0);
+    assert.equal(await page.getByRole('button',{name:'Upload company review'}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Go to the final step'}).count(),0);
+    await page.getByRole('button',{name:'Check this shop',exact:true}).click();
+    const apply=decision('Use company approval for this shop');
+    await apply.getByLabel('Reason for this decision').fill('This fictional maker meets the tax, ownership, risk and payment terms in the sample review.');
+    assert.equal(await apply.locator('form').evaluate((form:HTMLFormElement)=>form.checkValidity()),false);
+    for(const box of await apply.getByRole('checkbox').all())await box.check();
+    await companyLayout('maker');
+    await page.setViewportSize({width:390,height:844});
+    await apply.getByRole('button',{name:'Use company approval for this shop'}).click();
+    await recoverCompanyDecision('apply_company');
+    assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM managed_live_activation_decisions').get()?.n,0);
+    await page.getByText('Checks passed. You can now turn on orders.',{exact:true}).waitFor();
+   }else{
    const reviewLabel='Check business and tax documents';
    if(deferBank)await page.getByRole('button',{name:'Review uploaded clearance'}).click();
    const clearance=deferBank?decision(reviewLabel):await open(reviewLabel);
@@ -90,9 +146,10 @@ for(const [deferBank,local] of [[false,false],[true,false],[true,true]] as const
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
    await page.setViewportSize({width:1280,height:900});
    await clearance.getByRole('checkbox').first().check();await clearance.getByLabel('Who issued the document?',{exact:true}).fill('Fictional External Legal Accounting Authority');await clearance.getByLabel('Document reference number',{exact:true}).fill('FICTIONAL-BROWSER-CLEARANCE');
-   const nepalTime=(minutes:number)=>new Date(Date.now()+345*60000-minutes*60000).toISOString().slice(0,16);await clearance.getByLabel('When was it issued?',{exact:true}).fill(nepalTime(20));await clearance.getByLabel('Effective from',{exact:true}).fill(nepalTime(10));
+   await clearance.getByLabel('When was it issued?',{exact:true}).fill(nepalTime(20));await clearance.getByLabel('Effective from',{exact:true}).fill(nepalTime(10));
    for(const label of ['I independently checked the authenticity and scope of the external source.','The source explicitly assesses this supplier’s registration and tax position.','The source clears the actual company commercial invoice issuer and model shown here.',deferBank?'The source confirms this maker is entitled to the earnings. Bank details will be checked separately before payout.':'The source clears the verified payout legal identity shown here.'])await clearance.getByLabel(label,{exact:true}).check();
    await clearance.getByLabel('Reason for this decision',{exact:true}).fill('Independently assess the genuine fictional external supplier registration and tax clearance, actual issuer and verified payout legal identity.');await clearance.getByRole('button',{name:reviewLabel,exact:true}).click();await page.getByText('Checks passed. You can now turn on orders.',{exact:true}).waitFor();
+   }
    assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM managed_live_clearances').get()!.n,1);
    if(local){
     await page.getByText('Automatic invoice numbering is on',{exact:true}).waitFor();
@@ -105,12 +162,32 @@ for(const [deferBank,local] of [[false,false],[true,false],[true,true]] as const
    assert.equal(await activation.locator('summary').evaluate((el:Element)=>el===document.activeElement),true);
    await activation.getByLabel('Reason for this decision',{exact:true}).fill('Enable only this current genuinely cleared and explicitly accepted fictional live commercial scope.');await activation.getByRole('button',{name:activationLabel,exact:true}).click();await page.getByText('Fictional lost activate acknowledgement',{exact:true}).waitFor();assert.equal((await checkStorage()).session.length,1);
    await mount(true);await page.getByText('Orders are on for this shop.',{exact:true}).waitFor();const activationRecovery=await open(activationLabel);await activationRecovery.getByRole('button',{name:'Check saved outcome',exact:true}).click();await activationRecovery.getByText('The original action was recorded. Current case facts have been refreshed.',{exact:true}).waitFor();assert.equal((await checkStorage()).session.length,0);
-   assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM managed_live_activation_decisions').get()!.n,1);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM managed_clearance_evidence_files').get()!.n,1);assert.equal(f.objects.size,1);assert.equal(postedActions.filter(a=>a==='activate').length,1);assert.equal(postedActions.filter(a=>a==='financial_scope').length,local?0:1);assert.equal(postedActions.filter(a=>a==='review_clearance').length,1);assert.equal(postedActions.filter(a=>a==='private_upload').length,2);
+   assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM managed_live_activation_decisions').get()!.n,1);
+   assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM managed_clearance_evidence_files').get()!.n,company?2:1);
+   assert.equal(f.objects.size,company?2:1);
+   assert.equal(postedActions.filter(a=>a==='activate').length,1);
+   assert.equal(postedActions.filter(a=>a==='financial_scope').length,local||company?0:1);
+   assert.equal(postedActions.filter(a=>a==='review_clearance').length,company?0:1);
+   assert.equal(postedActions.filter(a=>a==='private_upload').length,2);
    if(deferBank) {
     await page.getByText('Maker who earns from orders',{exact:true}).waitFor();
     assert.equal(f.sqlite.prepare('SELECT payout_beneficiary_reference AS bank FROM seller_participation_profiles WHERE seller_id=?').get(f.sellerId)!.bank,null);
    }
    const artifactDirectory=await mkdtemp(join(tmpdir(),'hb-activation-'));const screenshot=join(artifactDirectory,'managed-live-activation-enabled.png');await page.screenshot({path:screenshot,fullPage:true});console.log('T28 activation screenshot: '+screenshot);
+   if(company){
+    await mount(true);await page.getByText('Orders are on for this shop.',{exact:true}).waitFor();
+    await companyLayout('enabled');
+    const withdraw=await open('Withdraw company approval');
+    await withdraw.getByText('Linked shops · 1',{exact:true}).waitFor();
+    await withdraw.getByLabel('Reason for this decision').fill('Withdraw the fictional review and preserve the shop history.');
+    assert.equal(await withdraw.locator('form').evaluate((form:HTMLFormElement)=>form.checkValidity()),false);
+    await withdraw.getByRole('checkbox').check();
+    await withdraw.getByRole('button',{name:'Withdraw company approval'}).click();
+    await recoverCompanyDecision('revoke_company');
+    await page.getByText('Orders are off. Finish these steps first.',{exact:true}).waitFor();
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM managed_live_clearances WHERE state='revoked'").get()?.n,1);
+    assert.equal(f.sqlite.prepare('SELECT next_number n FROM managed_live_invoice_series').get()?.n,1);
+   }
    assert.ok(consoleErrors.every(message=>message.includes('503')),JSON.stringify(consoleErrors));assert.deepEqual(runtimeErrors,[]);assert.equal(responses.some(r=>r.status>=500),false);assert.equal(await page.getByText(/Application error|Unhandled Runtime Error|Internal Server Error/).count(),0);
   }finally{await browser.close();}
  }finally{f.dispose();}
