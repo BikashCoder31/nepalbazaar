@@ -97,7 +97,17 @@ function publicProductUpdate(db:D1Database,productId:string,publicValue:ProductP
  const originReference=snapshot.privateReview.originEvidenceReference?.trim()||null;
  const columns:Record<string,string|number|null>={category_id:publicValue.categoryId,name_en:text('nameEn'),name_ne:text('nameNe')||null,description_en:text('descriptionEn'),description_ne:text('descriptionNe')||null,price_paisa:publicValue.pricePaisa,compare_at_price_paisa:publicValue.compareAtPricePaisa,producer:text('producer'),country_of_origin:text('countryOfOrigin'),origin_evidence_reference:originReference,materials:text('materials'),materials_json:JSON.stringify(materialValues),origin_story:text('originStory')||null,dimensions:text('dimensions')||null,size:text('size')||null,colour:text('colour')||null,variations:text('variations')||null,specifications:text('specifications')||null,care_instructions:text('careInstructions')||null,safety_information:text('safetyInformation')||null,return_conditions:text('returnConditions')||null,return_eligible:text('returnEligible')==='no'?0:1,warranty,made_to_order:text('madeToOrder')==='yes'?1:0,preparation_days:preparation?Number(preparation):0,manufactured_at:dateValue(text('manufacturedAt')),expires_at:dateValue(text('expiresAt')),licence_reference:snapshot.privateReview.licenceReference?.trim()||null,status:'published',reviewed_by:ctx.actorId,review_note:null,review_request_id:ctx.requestId,updated_at:ctx.now};
  if(packedWeightGrams!==undefined)columns.packed_weight_grams=packedWeightGrams;
- return db.prepare(`UPDATE products SET origin_evidence_status=CASE WHEN country_of_origin=? AND producer=? AND origin_evidence_reference IS ? THEN origin_evidence_status WHEN ?<>'' THEN 'seller_declared' ELSE 'unverified' END,${Object.keys(columns).map(key=>key+'=?').join(',')},published_at=COALESCE(published_at,?) WHERE id=?`).bind(text('countryOfOrigin'),text('producer'),originReference,text('countryOfOrigin'),...Object.values(columns),ctx.now,productId);
+ // The first submission already copied the seller's country into products,
+ // with a default status of unverified. An unchanged legacy import, however,
+ // may only contain the old default country and is not a seller declaration.
+ return db.prepare(`UPDATE products SET origin_evidence_status=CASE
+   WHEN country_of_origin=? AND producer=? AND origin_evidence_reference IS ?
+     AND (origin_evidence_status<>'unverified' OR EXISTS (
+       SELECT 1 FROM product_legacy_observations WHERE product_id=?
+     )) THEN origin_evidence_status
+   WHEN ?<>'' THEN 'seller_declared' ELSE 'unverified' END,
+   ${Object.keys(columns).map(key=>key+'=?').join(',')},published_at=COALESCE(published_at,?) WHERE id=?`)
+   .bind(text('countryOfOrigin'),text('producer'),originReference,productId,text('countryOfOrigin'),...Object.values(columns),ctx.now,productId);
 }
 export async function reviewProductPublication(db:D1Database,ctx:CommandContext,input:PublicationDecisionInput,parcelLimit?:()=>number|undefined){
  if(!input||Object.keys(input).some(key=>!['caseId','versionId','expectedCaseRevision','action','reason','checks','omitDiscountOfferIds'].includes(key))||!['approve_only','approve_and_publish','publish_approved','request_changes','reject'].includes(input.action))throw new OfferError('Choose the exact submitted candidate and a supported review decision.',400);

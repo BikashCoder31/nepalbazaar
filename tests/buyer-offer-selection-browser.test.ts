@@ -6,6 +6,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import postcss from 'postcss';
 import { getPublishedProductBySlug } from '../lib/db/repositories/products';
+import { productOriginDisclosure } from '../lib/products/truthful-presentation';
 import { publishedOfferFixture } from './helpers/public-offer-fixture';
 import { stubFixtureImage, stubFixtureLink } from './helpers/browser-fixture-link';
 
@@ -14,6 +15,7 @@ void test('the buyer sees the linked colour, actual photo, measurements and reac
   t.after(() => fixture.dispose());
   const product = await getPublishedProductBySlug(fixture.db, fixture.slug);
   assert.ok(product?.offerSet);
+  product.originDisclosure = productOriginDisclosure('NP', 'seller_declared');
   const set = product.offerSet;
   set.details = { ...set.details, sizeGuide: 'Small: Holds 100 ml\nMedium: Holds 250 ml\nLarge: Holds 350 ml', unitContents: 'One handmade cup' };
   const medium = set.offers.find(row => row.id === 'medium')!;
@@ -70,6 +72,10 @@ void test('the buyer sees the linked colour, actual photo, measurements and reac
   }
 
   await visit('?colour=indigo');
+  const description = page.getByRole('region', { name: 'Product description' });
+  await description.getByText('Country of origin', { exact: true }).waitFor();
+  assert.match(await description.innerText(), /Nepal \(seller declared\)/);
+  assert.equal(await page.getByText('Country of origin', { exact: true }).count(), 1);
   const colour = page.getByRole('group', { name: 'Colour', exact: true });
   const size = page.getByRole('group', { name: 'Size', exact: true });
   const price = page.locator('[data-public-offer-price]');

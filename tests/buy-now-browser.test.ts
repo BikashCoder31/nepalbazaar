@@ -88,7 +88,10 @@ void test('Buy now returns from sign-in, prices only one shop and recovers an in
       const destination = safeSignInReturnPath(url.searchParams.get('return_to') ?? '');
       assert.equal(destination, checkoutUrl);
       globalThis.publicCheckoutActor = actor;
-      return route.fulfill({ status: 302, headers: { location: destination } });
+      // A 302 from an intercepted request sends Chromium to real DNS for the
+      // next hop. Start a new navigation so the entire return stays isolated.
+      return route.fulfill({ contentType: 'text/html',
+        body: `<!doctype html><script>location.replace(${JSON.stringify(destination)})</script>` });
     }
     if (url.pathname === '/checkout') {
       assert.equal(url.pathname + url.search, checkoutUrl);

@@ -1520,6 +1520,26 @@ export interface PublicProductRow extends Partial<PublicSellingIdentity>,PublicO
   primaryMediaId: string | null;
 }
 
+// Some published listings still have the initial submission's default status.
+// Only recover the seller's declaration from the matching current publication.
+// Older imports can contain a default country that nobody actually supplied.
+const publicOriginColumns = `products.country_of_origin AS countryOfOrigin,
+  products.origin_evidence_status AS originEvidenceStatus,
+  CASE WHEN products.origin_evidence_status='unverified' AND products.country_of_origin<>''
+    AND products.origin_evidence_reference IS NULL
+    AND NOT EXISTS (SELECT 1 FROM product_legacy_observations legacy WHERE legacy.product_id=products.id)
+    THEN 1 ELSE 0 END AS mayUsePublishedOrigin`;
+
+function catalogueProductDetails<T extends PublicProductRow & { mayUsePublishedOrigin: number }>(row: T) {
+  const { mayUsePublishedOrigin, ...product } = row;
+  const published = product.offerSet?.publicVersionId && product.offerSet.details?.countryOfOrigin;
+  if (mayUsePublishedOrigin && typeof published === 'string' && published.trim() &&
+      published.trim() === product.countryOfOrigin?.trim()) {
+    product.originEvidenceStatus = 'seller_declared';
+  }
+  return publicProductDetails(product);
+}
+
 export interface PublicCatalogueFilters {
   query?: string;
   productIds?: readonly string[];
@@ -2218,8 +2238,7 @@ async function publishedResults(
         products.price_paisa AS pricePaisa,
         products.compare_at_price_paisa AS compareAtPricePaisa,
         products.inventory_quantity AS inventoryQuantity,
-        products.producer, products.country_of_origin AS countryOfOrigin,
-        products.origin_evidence_status AS originEvidenceStatus, products.origin_evidence_reference AS originEvidenceReference,
+        products.producer, ${publicOriginColumns},
         products.materials, products.origin_story AS originStory, products.dimensions,
         products.size, products.colour, products.variations, products.specifications,
         products.care_instructions AS careInstructions,
@@ -2237,13 +2256,14 @@ async function publishedResults(
           ? `${productSource} INNER JOIN selected_products ON selected_products.id=products.id ORDER BY selected_products.rowNumber`
           : `${source} ORDER BY ${order} LIMIT ? OFFSET ?`}`)
     .bind(...search.cteBindings, ...values)
-    .all<PublicProductRow & PublicOfferQueryFields & { total?: number; colourId: string | null }>();
+    .all<PublicProductRow & PublicOfferQueryFields & { mayUsePublishedOrigin: number; total?: number; colourId: string | null }>();
   // Mapped listings get their actual price, stock and purchase permissions in
   // the shared offer batch. Unmapped listings use the product's own facts.
   const products = await attachPublicOfferRows(database, result.results.map(({ total: _total, ...product }) =>
-    publicProductDetails({ ...product, purchasable: Boolean(product.sourceOrderingAllowed) })), catalogue);
+    ({ ...product, purchasable: Boolean(product.sourceOrderingAllowed) })), catalogue);
   const cards: PublicProductRow[] = [];
-  for (const { colourId, ...product } of products) {
+  for (const { colourId, ...row } of products) {
+    const product = catalogueProductDetails(row);
     if (!colourId) {
       cards.push(product);
       continue;
@@ -2281,8 +2301,7 @@ export async function getPublishedProductBySlug(
         ${catalogue.price()} AS pricePaisa,
         products.compare_at_price_paisa AS compareAtPricePaisa,
         ${catalogue.stock()} AS inventoryQuantity,
-        products.producer, products.country_of_origin AS countryOfOrigin,
-        products.origin_evidence_status AS originEvidenceStatus, products.origin_evidence_reference AS originEvidenceReference,
+        products.producer, ${publicOriginColumns},
         products.materials, products.origin_story AS originStory, products.dimensions,
         products.size, products.colour, products.variations, products.specifications,
         products.care_instructions AS careInstructions,
@@ -2304,7 +2323,7 @@ export async function getPublishedProductBySlug(
        WHERE products.slug = ? AND ${publicProductVisibility()} LIMIT 1`,
     )
     .bind(slug)
-    .first<PublicProductRow & PublicSellingIdentity & PublicOfferQueryFields>();
+    .first<PublicProductRow & PublicSellingIdentity & PublicOfferQueryFields & { mayUsePublishedOrigin: number }>();
   if (!product) return null;
   const media = await database
     .prepare(
@@ -2314,8 +2333,8 @@ export async function getPublishedProductBySlug(
     )
     .bind(product.id)
     .all<ProductMediaRow>();
-  const [current]=await attachPublicOfferRows(database,[publicProductDetails(product)],catalogue);
-  return current?{...current,media:media.results.map(item=>({id:item.id,mimeType:item.mimeType,altEn:publicProductName(item.altEn)}))}:null;
+  const [current]=await attachPublicOfferRows(database,[product],catalogue);
+  return current?{...catalogueProductDetails(current),media:media.results.map(item=>({id:item.id,mimeType:item.mimeType,altEn:publicProductName(item.altEn)}))}:null;
 }
 
 export async function getUnavailablePublishedProductBySlug(

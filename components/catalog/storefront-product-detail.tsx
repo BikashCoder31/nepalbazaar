@@ -77,6 +77,11 @@ export function StorefrontProductDetail({ product, deliveryRates, courierRates, 
           days={marketplace.returns.generalRequestWindowDays} enabled={marketplace.returns.changeOfMindEnabled}/>
         {(!preview || draftPreview) ? purchaseActions : null}
         <section className="mt-4" aria-label="Product description">
+          {!preview && product.originDisclosure && (
+            <p className="mb-2 wrap-break-word text-sm leading-6 text-[#46536f]">
+              <strong className="text-[#14213d]">Country of origin</strong> · {product.originDisclosure}
+            </p>
+          )}
           <p className="whitespace-pre-line wrap-break-word text-base leading-7 text-[#46536f]">{product.descriptionEn}</p>
         </section>
       </div>
@@ -171,7 +176,7 @@ function ProductPurchaseFacts({ product, deliveryRates, courierRates, showsDeliv
 function ProductDetails({ product, showsDelivery, preview, occasionNames }: { product: PublicProductRow; showsDelivery: boolean; preview: boolean; occasionNames?: readonly string[] }) {
   const rows: Array<[string, ReactNode]> = [
     ['Materials', product.materials], ['Dimensions', product.dimensions], ['Size', product.size], ['Colour', colourWithoutHandmadeNote(product.colour ?? '')],
-    ['Variations', product.variations], ['Specifications', product.specifications], ['Country of origin', product.originDisclosure],
+    ['Variations', product.variations], ['Specifications', product.specifications], ['Country of origin', preview && product.originDisclosure],
     ['Care', product.careInstructions], ['Safe use', product.safetyInformation],
     ['Manufactured', product.manufacturedAt == null ? null : formatNepalDateOnly(product.manufacturedAt)],
     ['Expiry', product.expiresAt == null ? null : formatNepalDateOnly(product.expiresAt)],
