@@ -99,7 +99,9 @@ void test('buyers see prices, stock and deadline before a size, same-shop or com
           await page.getByText(/another product from this shop at the same price/i).first().waitFor();
           assert.equal(await page.getByText('No exchange offered').count(),0);
         } else {
+          await page.locator('summary').filter({hasText:'Warranty'}).click();
           await page.getByText(/Loose handles/).waitFor();
+          await page.locator('summary').filter({hasText:'Guarantee'}).click();
           await page.getByText(/replace a loose handle/).waitFor();
         }
         await picture('product');

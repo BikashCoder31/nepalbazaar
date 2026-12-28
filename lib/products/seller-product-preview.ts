@@ -57,6 +57,7 @@ export function sellerProductPreview(snapshot: IntakeSnapshot, settings: Preview
     }];
   });
   const display = summarizePublicOffers(offers);
+  const promises = publicPromises(snapshot.answers);
   const preparation = offerCount(fact('preparationDays'));
   const purchasable = offers.some(row=>row.orderable);
   const details = Object.fromEntries((['brand','model','unitContents','packQuantity','sizeGuide','compatibility','power'] as const)
@@ -72,15 +73,15 @@ export function sellerProductPreview(snapshot: IntakeSnapshot, settings: Preview
     specifications:fact('specifications')||null,careInstructions:fact('careInstructions')||null,
     safetyInformation:fact('safetyInformation')||null,returnConditions:fact('returnConditions')||null,
     returnEligible:returnEligibility==='yes'?1:0,
-    warranty:fact('warrantyOffered')==='yes'?warrantyFields.map(fact).filter(Boolean).join('\n'):
-      fact('warrantyOffered')==='no'?'No warranty offered':null,
+    warranty:fact('warrantyOffered')==='yes'?warrantyFields.map(fact).filter(Boolean).join('\n'):null,
     madeToOrder:fact('madeToOrder')==='yes'?1:0,preparationDays:preparation??0,
     manufacturedAt:publicDate(fact('manufacturedAt')),expiresAt:publicDate(fact('expiresAt')),
     tradingName:settings.tradingName,categoryName:settings.categoryName,participationRoute:settings.participationRoute,
     primaryMediaId:images[0]?.id??null,
-    offerSet:offers.length||axes.length?{
+    // Step 2 promises are available before the seller adds a price in Step 3.
+    offerSet:offers.length||axes.length||Object.keys(promises).length?{
       productId:settings.id,versionId:settings.id,publicVersionId:null,orderable:purchasable,
-      axes:axes.map(axis=>({...axis,values:axis.values.filter(value=>value.label.trim())})),offers,display,details:{...details,...publicPromises(snapshot.answers)},
+      axes:axes.map(axis=>({...axis,values:axis.values.filter(value=>value.label.trim())})),offers,display,details:{...details,...promises},
     }:null,
   }) satisfies PublicProductRow;
   return {product,preparationRecorded:preparation!==null};

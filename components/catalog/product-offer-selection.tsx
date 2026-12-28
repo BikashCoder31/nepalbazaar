@@ -122,7 +122,7 @@ export function ProductOfferPromises(props: Omit<React.ComponentProps<typeof Pro
   const from = selection?.selected;
   const alternatives = from && terms?.exchangeEligible === 'yes' && (terms.exchangeSizes || terms.exchangeColours)
     ? selection?.set?.offers.filter(to => to.availability !== 'unavailable_to_order' && matchingExchange(terms, from, to))
-      .map(to => to.selection.map(option => option.value).join(' / '))
+      .map(to => to.selection.map(option => option.value).join(' / ') + (to.availability === 'out_of_stock' ? ' (sold out)' : ''))
     : undefined;
   return <ProductPromiseSummary {...props} alternatives={alternatives}/>;
 }

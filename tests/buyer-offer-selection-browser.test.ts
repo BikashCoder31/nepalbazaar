@@ -153,6 +153,8 @@ void test('the buyer sees the linked colour, actual photo, measurements and reac
   set.details = { ...set.details, exchangeEligible:'yes', exchangeSizes:'all', exchangeColours:'all' };
   const small = set.offers.find(row => row.id === 'small')!;
   small.pricePaisa = medium.pricePaisa;
+  await visit('?offer=medium');
+  await page.getByRole('region',{name:'Returns, exchanges and cover'}).getByText('This product · Brick Red / Small (sold out)',{exact:true}).waitFor();
   small.available = 3;
   small.orderable = true;
   small.availability = 'available';
@@ -177,5 +179,80 @@ void test('the buyer sees the linked colour, actual photo, measurements and reac
   await size.getByRole('button',{name:'Large'}).click();
   assert.match(await mixedPolicy.innerText(),/Another product from this shop at the same price/);
   assert.doesNotMatch(await mixedPolicy.innerText(),/This product|No exchange/);
+
+  // Exercise the full product page, including old details a seller has turned off.
+  const base = { sizeGuide:set.details.sizeGuide, exchangeEligible:'yes', exchangeShopProduct:'yes' };
+  product.warranty = 'Old cover text';
+  for (const width of [390,820,1440]) {
+    await page.setViewportSize({width,height:844});
+    for (const [warrantyOffered, guaranteeOffered, note] of [
+      ['no','no','No warranty or guarantee offered.'], ['yes','no','No guarantee offered.'],
+      ['no','yes','No warranty offered.'], ['yes','yes',''],
+    ]) {
+      set.details = { ...base, warrantyOffered, guaranteeOffered, warrantyDuration:'6 months',
+        warrantyProvider:'Clay Studio', warrantyCoverage:'Loose handles and cracks in the glaze.',
+        warrantyTerms:'Contact support with your order number and a photo.',
+        guaranteeDuration:'30 days', guaranteePromise:'We will replace a cup if the handle comes loose.' };
+      await visit('?offer=medium');
+      await mixedPolicy.waitFor();
+      const dir = process.env.HB_PRODUCT_SCREENSHOTS;
+      const name = dir + '/cover-' + warrantyOffered + '-' + guaranteeOffered + '-' + width;
+      async function capture(suffix:string) {
+        await mixedPolicy.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+        if (width === 390) {
+          const box = await mixedPolicy.boundingBox();
+          const bar = await page.locator('[data-product-mobile-add]').boundingBox();
+          assert.ok(box && bar && box.y >= 0 && box.y + box.height <= bar.y);
+        }
+        if (dir) await mixedPolicy.screenshot({path:name+suffix+'.png',animations:'disabled'});
+      }
+      await capture('');
+      assert.equal(await page.getByRole('region',{name:'Returns, exchanges and cover'}).count(),1);
+      assert.equal(await page.getByText(/^No (warranty|guarantee).*offered\.$/).count(),note ? 1 : 0);
+      if (note) assert.equal(await page.getByText(note,{exact:true}).count(),1);
+      assert.doesNotMatch(await page.locator('body').textContent() ?? '',/Old cover text/);
+      for (const [kind, offered, duration, facts] of [
+        ['Warranty',warrantyOffered,'6 months',['Provided by','Clay Studio','What it covers','Loose handles and cracks in the glaze.',
+          'How to claim','Contact support with your order number and a photo.']],
+        ['Guarantee',guaranteeOffered,'30 days',['Seller’s promise','We will replace a cup if the handle comes loose.']],
+      ] as const) {
+        const summary = mixedPolicy.locator('summary').filter({hasText:kind});
+        const available = offered === 'yes';
+        assert.equal(await summary.count(), available ? 1 : 0);
+        assert.equal(await mixedPolicy.getByText(duration,{exact:true}).isVisible(),available);
+        if (available) {
+          assert.equal(await mixedPolicy.getByText(facts[0],{exact:true}).isVisible(),false);
+          await summary.press('Enter');
+        }
+        for (const text of facts) {
+          const fact = mixedPolicy.getByText(text,{exact:true});
+          assert.equal(await fact.count(),available ? 1 : 0);
+          assert.equal(await fact.isVisible(),available);
+        }
+      }
+      if (!note) await capture('-open');
+      assert.ok(await mixedPolicy.getByText(/wrong, damaged or faulty item/).isVisible());
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      for (const action of [add,buy]) {
+        assert.ok(await action.isEnabled());
+        await action.click({trial:true});
+      }
+    }
+  }
+  set.details = base;
+  await visit('?offer=medium');
+  await mixedPolicy.getByText(/Old cover text/).waitFor();
+  assert.doesNotMatch(await mixedPolicy.innerText(),/No warranty|guarantee/i);
+  product.warranty = null;
+  await visit('?offer=medium');
+  await mixedPolicy.waitFor();
+  assert.doesNotMatch(await mixedPolicy.innerText(),/warranty|guarantee/i);
+  set.details = { ...base, warrantyOffered:'yes', warrantyProvider:'P'.repeat(120),
+    warrantyDuration:'D'.repeat(120), warrantyCoverage:'X'.repeat(1500), warrantyTerms:'T'.repeat(1500) };
+  await page.setViewportSize({width:320,height:700});
+  await visit('?offer=medium');
+  await mixedPolicy.locator('summary').click();
+  assert.ok(await mixedPolicy.getByText('T'.repeat(1500)).isVisible());
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.deepEqual(errors, []);
 });

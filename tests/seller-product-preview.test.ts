@@ -4,6 +4,22 @@ import { sellerProductPreview } from '../lib/products/seller-product-preview';
 import { handmadeColourNote } from '../lib/products/guided-product-details';
 import type { IntakeSnapshot } from '../lib/products/intake-workspace';
 
+void test('before pricing, the seller can preview the guarantee without showing hidden warranty answers or inventing an offer', () => {
+  const { product } = sellerProductPreview({
+    formContext:null, categoryId:'pottery', mediaIds:[], offers:{ axes:[], offers:[] },
+    answers:{ nameEn:'Clay cup', warrantyOffered:'no', warrantyTerms:'Old claim instructions',
+      guaranteeOffered:'yes', guaranteeDuration:'30 days', guaranteePromise:'We will replace a loose handle.' },
+    privateReview:{ note:'', licenceReference:'', originEvidenceReference:'' },
+  }, { id:'draft', sellerId:'seller', tradingName:'Clay shop', categoryName:'Pottery', launchPricing:true, uploads:[] });
+  assert.equal(product.offerSet?.details?.warrantyOffered, 'no');
+  assert.equal(product.offerSet?.details?.guaranteeDuration, '30 days');
+  assert.equal(product.offerSet?.details?.guaranteePromise, 'We will replace a loose handle.');
+  assert.doesNotMatch(JSON.stringify(product), /Old claim instructions/);
+  assert.equal(product.pricePaisa, null);
+  assert.equal(product.purchasable, false);
+  assert.deepEqual(product.offerSet?.offers, []);
+});
+
 void test('seller product preview derives launch prices, stock and public details from the draft', () => {
   const draft: IntakeSnapshot = {
     formContext: null, categoryId: 'pottery', answers: { nameEn: 'Clay cup', returnEligible: 'yes', sellerSku: 'PRIVATE-CODE', preparationDays: '2' },
