@@ -51,7 +51,7 @@ export async function evaluateManagedLiveEligibility(db:D1Database,sellerId:stri
   else need(false,'current_terms','The shop owner needs to sign in to Seller Studio, open Documents & agreement and accept the current company and fee terms.','Seller',managedSellingTermsHref);
  }
  need(Boolean(products),'reviewed_product','Review at least one product. Activation does not publish drafts or create stock.','Seller / product reviewer','/seller/products');
- need(Boolean(clearance),'external_clearance','Check the legal and accounting documents for the maker’s identity, registration, taxes and invoice issuer. Save the reviewed clearance.','Eligible Super Admin / Hastabazaar operations','/admin/sellers/'+encodeURIComponent(sellerId)+'#seller-live-trading');
+ need(Boolean(clearance),'external_clearance','A Super Admin needs to check that the professional review covers this maker, the registration and tax rules, and the company issuing invoices.','Eligible Super Admin / Hastabazaar operations','/admin/sellers/'+encodeURIComponent(sellerId)+'#seller-live-trading');
  // No setup form is needed locally. Only a saved series can enable orders.
  const localInvoicePlan=!clearance&&!financial.ready?await planLocalInvoiceSeries(db,scope):null;
  if(!localInvoicePlan)blockers.push(...financial.blockers);

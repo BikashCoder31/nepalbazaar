@@ -35,7 +35,8 @@ void test('shop checks explain related steps once and keep every underlying reas
   const owner = renderToStaticMarkup(createElement(ProductOrderChecks, { owner: true, checks }));
   const staff = renderToStaticMarkup(createElement(ProductOrderChecks, { owner: false, checks }));
   for (const html of [owner, staff]) {
-    assert.equal(html.match(/business and tax papers/g)?.length, 1);
+    assert.equal(html.match(/Hastabazaar needs to confirm that the business and tax review covers this shop/g)?.length, 1);
+    assert.doesNotMatch(html, /seller’s business and tax papers/);
     assert.equal(html.match(/set up invoices/g)?.length, 1);
     assert.equal(html.match(/turn on orders/g)?.length, 1);
     assert.match(html, /Full details \(5\)/);

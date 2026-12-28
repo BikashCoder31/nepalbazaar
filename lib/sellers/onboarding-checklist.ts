@@ -244,7 +244,7 @@ function checklist(scope: Scope | null, product: ProductMilestone | null | undef
   } else {
     const staffSteps = [
       pendingOrderCheck('live:actual_invoice_scope') && 'check the company details and set up invoices',
-      (pendingOrderCheck('live-clearance') || pendingOrderCheck('live:external_clearance')) && 'check the business and tax documents',
+      (pendingOrderCheck('live-clearance') || pendingOrderCheck('live:external_clearance')) && 'confirm that the business and tax review covers this shop',
       pendingOrderCheck('commercial') && !pendingOrderCheck('live:actual_invoice_scope') && !pendingOrderCheck('live:external_clearance') && !pendingOrderCheck('live-clearance') && !pendingOrderCheck('activation') && 'check the selling agreement and approval records',
       pendingOrderCheck('activation') && 'turn on orders',
     ].filter(Boolean);

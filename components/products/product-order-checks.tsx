@@ -12,7 +12,7 @@ function nextStep(check: OrderCheck) {
       return 'Hastabazaar needs to check the company details and set up invoices.';
     case 'live-clearance':
     case 'live:external_clearance':
-      return 'Hastabazaar needs to check the seller’s business and tax papers.';
+      return 'Hastabazaar needs to confirm that the business and tax review covers this shop.';
     case 'activation':
       return 'Hastabazaar needs to turn on orders once the checks are done.';
     case 'live:order_storage':

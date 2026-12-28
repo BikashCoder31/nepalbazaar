@@ -1,3 +1,5 @@
+import { getSellerReadiness } from '../lib/sellers/readiness';
+import { getSellerOnboardingChecklist } from '../lib/sellers/onboarding-checklist';
 import { getPublicOfferSet } from '../lib/products/public-offers';
 import { addOfferCartLine } from '../lib/cart/offer-cart';
 import { getCart } from '../lib/db/repositories/cart';
@@ -170,6 +172,20 @@ void test('one company review serves two individually cleared makers, with separ
       saved,
     );
     assert.equal(f.objects.size, 1);
+    const readiness = await getSellerReadiness(f.db, first, Date.now());
+    const { steps } = await getSellerOnboardingChecklist(f.db, {
+      sellerId: first,
+      ownerId: f.ownerId,
+      stage: readiness.stage,
+      readiness,
+      viewer: { kind: 'seller' },
+    });
+    const orders = steps.find((step) => step.id === 'orders');
+    assert.match(
+      orders?.detail ?? '',
+      /Hastabazaar still needs to confirm that the business and tax review covers this shop/,
+    );
+    assert.notEqual(orders?.action?.actor, 'seller');
     const a = await makerChecks(f, first),
       b = await makerChecks(f, second);
     assert.equal(a.approvalId, b.approvalId);
