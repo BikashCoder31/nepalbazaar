@@ -74,7 +74,8 @@ void test('the buyer sees the linked colour, actual photo, measurements and reac
   await visit('?colour=indigo');
   const description = page.getByRole('region', { name: 'Product description' });
   await description.getByText('Country of origin', { exact: true }).waitFor();
-  assert.match(await description.innerText(), /Nepal \(seller declared\)/);
+  assert.equal(await description.locator('p').first().innerText(), 'Country of origin · Nepal');
+  assert.doesNotMatch(await description.innerText(), /seller declared/i);
   assert.equal(await page.getByText('Country of origin', { exact: true }).count(), 1);
   const colour = page.getByRole('group', { name: 'Colour', exact: true });
   const size = page.getByRole('group', { name: 'Size', exact: true });

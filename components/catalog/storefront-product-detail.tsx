@@ -79,7 +79,7 @@ export function StorefrontProductDetail({ product, deliveryRates, courierRates, 
         <section className="mt-4" aria-label="Product description">
           {!preview && product.originDisclosure && (
             <p className="mb-2 wrap-break-word text-sm leading-6 text-[#46536f]">
-              <strong className="text-[#14213d]">Country of origin</strong> · {product.originDisclosure}
+              <strong className="text-[#14213d]">Country of origin</strong> · {product.originDisclosure.replace(/ \(seller declared\)$/, '')}
             </p>
           )}
           <p className="whitespace-pre-line wrap-break-word text-base leading-7 text-[#46536f]">{product.descriptionEn}</p>
