@@ -12,6 +12,32 @@ export const productModes = {
 } as const;
 export type ProductMode = keyof typeof productModes;
 
+export const policyChoices = {
+  no: 'No returns or exchanges',
+  yes: 'Returns only',
+  exchanges: 'Exchanges only',
+  both: 'Returns and exchanges',
+} as const;
+export type PolicyChoice = keyof typeof policyChoices;
+
+// Keep the two independent answers used by pricing, order receipts and aftercare.
+export function policyChoice(answers: ProductDetailAnswers): PolicyChoice | '' {
+  const exchanges = answers.exchangeEligible === 'yes';
+  if (answers.returnEligible === 'yes') return exchanges ? 'both' : 'yes';
+  if (answers.returnEligible === 'no') return exchanges ? 'exchanges' : 'no';
+  return '';
+}
+
+export function policySummary(answers: ProductDetailAnswers) {
+  const value = policyChoice(answers);
+  if (!value) return 'Choose returns and exchanges';
+  if (answers.exchangeEligible !== 'yes') return policyChoices[value];
+  const variants = answers.exchangeColours && answers.exchangeSizes ? 'Colour or size exchange'
+    : answers.exchangeColours ? 'Colour exchange' : answers.exchangeSizes ? 'Size exchange' : '';
+  const shop = answers.exchangeShopProduct === 'yes' ? 'Same-price exchange in your shop' : '';
+  return [policyChoices[value], variants, shop, !variants && !shop && 'Choose an exchange option'].filter(Boolean).join(' · ');
+}
+
 // The saved offers are the source of truth across all three steps and on reload.
 export function productMode(matrix: OfferMatrix): ProductMode {
   if (!matrix.axes.length) return matrix.offers.filter(row => row.included).length > 1 ? 'other' : 'fixed';
@@ -44,6 +70,12 @@ export function exchangeOptions(matrix: OfferMatrix) {
   return exchangeFields.filter(field => new Set(exchangeValues(matrix, field).map(optionKey)).size > 1);
 }
 
+// Sellers can opt in before filling in Price & stock. The publication check still
+// requires an actual pair at the same price, quantity and unit.
+export function exchangeAxes(matrix: OfferMatrix) {
+  return exchangeFields.filter(field => matrix.axes.some(axis => exchangeField(axis.label) === field));
+}
+
 // Reuse the review check instead of promising a swap between different packs or prices.
 export function canOfferExchange(matrix: OfferMatrix) {
   const offers = matrix.offers.filter(row => Number(row.price) > 0 && Number(row.unitsPerOffer) > 0);
@@ -57,19 +89,32 @@ export function canOfferExchange(matrix: OfferMatrix) {
 // Update the private draft only on a seller action. Never invent a new exchange promise.
 export function syncExchangeChoices(answers: ProductDetailAnswers, matrix: OfferMatrix): ProductDetailAnswers {
   const next = { ...answers };
-  const available = exchangeOptions(matrix);
+  if (next.exchangeEligible !== 'yes') delete next.exchangeShopProduct;
+  // Keep an opt-in while choices are added one by one. For example, the
+  // first two colours may share one size until the next size is entered.
+  const fields = exchangeAxes(matrix);
   for (const field of exchangeFields) {
-    if (!available.includes(field)) delete next[field];
+    if (!fields.includes(field)) delete next[field];
   }
-  if (next.exchangeEligible === 'yes' && !available.some(field => next[field])) next.exchangeEligible = 'no';
+  if (next.exchangeEligible === 'yes' && next.exchangeShopProduct !== 'yes' && !fields.some(field => next[field]))
+    next.exchangeEligible = 'no';
   return next;
 }
 
-export function setExchangeChoice(answers: ProductDetailAnswers, matrix: OfferMatrix, value: string): ProductDetailAnswers {
-  const next = { ...answers, exchangeEligible: value };
-  if (value === 'yes') {
-    const available = exchangeOptions(matrix);
-    if (!available.some(field => next[field])) for (const field of available) next[field] = 'all';
+export function setPolicyChoice(answers: ProductDetailAnswers, matrix: OfferMatrix, value: PolicyChoice): ProductDetailAnswers {
+  const next = syncExchangeChoices(answers, matrix);
+  next.returnEligible = value === 'yes' || value === 'both' ? 'yes' : 'no';
+  if (value !== 'both' && value !== 'exchanges') {
+    delete next.exchangeShopProduct;
+    for (const field of exchangeFields) delete next[field];
+    next.exchangeEligible = 'no';
+  } else {
+    const fields = exchangeAxes(matrix);
+    // On fixed items, packs and designs the seller explicitly selects the
+    // shop exchange. For variants it is a separate opt-in, never a default.
+    if (!fields.length) next.exchangeShopProduct = 'yes';
+    else if (answers.exchangeEligible !== 'yes') for (const field of fields) next[field] = 'all';
+    next.exchangeEligible = 'yes';
   }
-  return syncExchangeChoices(next, matrix);
+  return next;
 }

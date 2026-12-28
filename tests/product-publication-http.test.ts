@@ -7,9 +7,34 @@ import {productPublicationFixture,publicationSnapshot} from './helpers/product-p
 import {getProductPublicationReview,reviewProductPublication} from '../lib/products/publication';
 import {getProductWorkspace,saveProductWorkspace,submitProductIntake} from '../lib/products/intake-workspace';
 import {getPublicOfferSet} from '../lib/products/public-offers';
+import {shopProductExchangeFixture} from './helpers/shop-product-exchange-fixture';
 declare global {var publicationHttpDb:D1Database;var publicationHttpActor:string|null;var publicationHttpPermissions:string[];var publicationHttpMedia:R2Bucket;}
 registerHooks({resolve(specifier,context,next){const source=specifier==='cloudflare:workers'?'export const env={get DB(){return globalThis.publicationHttpDb},get MEDIA(){return globalThis.publicationHttpMedia}}':specifier==='@/lib/auth/staff'?"export class StaffAuthorizationError extends Error{constructor(message,status){super(message);this.status=status}};export async function requireStaffApi(permission){if(!globalThis.publicationHttpActor)throw new StaffAuthorizationError('Sign in',401);if(!globalThis.publicationHttpPermissions.includes(permission))throw new StaffAuthorizationError('Permission unavailable',403);return {id:globalThis.publicationHttpActor}}":specifier==='@/lib/auth/seller-center'?"export class SellerCenterAuthorizationError extends Error{constructor(message,status){super(message);this.status=status}};export async function requireSellerCenterApi(){if(!globalThis.publicationHttpActor)throw new SellerCenterAuthorizationError('Sign in',401);return {userId:globalThis.publicationHttpActor,sellerId:'registered'}}":null;return source?{url:'data:text/javascript,'+encodeURIComponent(source),shortCircuit:true}:next(specifier,context);}});
 const checks={sameItem:true,accurateCover:true,eligibilityEvidence:[]};
+void test('a seller can preview only current same-price exchange matches from their own shop', async () => {
+ const f=await shopProductExchangeFixture({otherShop:true});
+ try {
+  globalThis.publicationHttpDb=f.db;
+  globalThis.publicationHttpActor='registered-owner';
+  const route=await import('../app/api/seller/product-intakes/workspace/route');
+  const get=(query:string,actor='registered-owner')=>route.GET(new Request(
+    'http://localhost:3018/api/seller/product-intakes/workspace?'+query,{headers:{'X-Hastabazaar-Actor':actor}}));
+  const query='exchangePrice=80000&excludeProduct='+encodeURIComponent(f.productId);
+  const response=await get(query);
+  assert.equal(response.status,200,await response.clone().text());
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  const {matches}=await response.json() as {matches:{label:string;available:number}[]};
+  assert.equal(matches.length,2);
+  assert.deepEqual(matches.find(row=>row.label==='Bear key ring'),{label:'Bear key ring',available:3});
+  assert.ok(matches.some(row=>/cup.*Medium/i.test(row.label)));
+  assert.deepEqual(await (await get('exchangePrice=30000')).json(),{matches:[]});
+  for(const invalid of ['exchangePrice=0','exchangePrice=1.2',query+'&sellerId=second',query+'&exchangePrice=1','excludeProduct=alone'])
+   assert.equal((await get(invalid)).status,400);
+  assert.equal((await get(query,'different-owner')).status,403);
+  globalThis.publicationHttpActor=null;
+  assert.equal((await get(query)).status,401);
+ } finally {f.dispose();}
+});
 const post=(url:string,body:unknown,origin='http://localhost:3018')=>new Request(url,{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
 void test('Super Admin can publish with unsupported discounts omitted while preserving the submitted prices and verified discounts',async()=>{
  const matrix=publicationSnapshot().offers;

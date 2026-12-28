@@ -31,7 +31,7 @@ const choiceExamples = new Map([
 
 type OfferEdit = (current: OfferMatrix) => OfferMatrix;
 type Examples = ReturnType<typeof productEntryExamples>;
-type PriceContext = { returnEligibility: string; launchPricing: import('../../lib/products/price-additions').PricingMode; pricing?: PriceScenario | null };
+type PriceContext = { returnEligibility: string; policy: string; launchPricing: import('../../lib/products/price-additions').PricingMode; pricing?: PriceScenario | null };
 
 function PriceSummary({ row, context }: { row?: OfferDraft; context: PriceContext }) {
   const { yourPrice, customerPays, sellingFee, youReceive } = draftOfferPrices(row?.price ?? '', context.returnEligibility, context.launchPricing, context.pricing);
@@ -52,7 +52,7 @@ function ReturnPriceInfo({ context, onChange }: { context: PriceContext; onChang
     : variantPriceAdditionDisplay;
   return <div className="flex flex-wrap items-center justify-between gap-x-3 rounded-xl border border-[#E4DACA] bg-[#F6F1E8] px-3 py-1.5 text-sm">
     <div className="min-w-0 flex-1 basis-48 py-1.5">
-      <p className="font-bold">{context.returnEligibility==='yes'?'Returnable':context.returnEligibility==='no'?'Not returnable':'Return eligibility pending'}</p>
+      <p className="font-bold">{context.policy}</p>
       <p className="mt-0.5 text-[#46536F]">{context.launchPricing ? `Chosen in About it. For returnable items, the customer pays ${sellerMoney(lowAdditionPaisa)} more below ${sellerMoney(thresholdPaisa)}, or ${sellerMoney(highAdditionPaisa)} more from ${sellerMoney(thresholdPaisa)}. Non-returnable items add ${nonReturnablePercent}%.` : 'Set return eligibility in About it.'}</p>
     </div>
     <button type="button" className="min-h-11 text-sm font-semibold text-[#A8232E] underline" onClick={onChange}>Change<span className="sr-only"> return eligibility</span></button>

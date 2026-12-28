@@ -11,9 +11,19 @@ import {copySellerIntakeProduct} from '@/lib/products/intake-starter';
 import {listActiveCategories} from '@/lib/db/repositories/products';
 import {closedIntakeFields,intakeCommand,intakeFailure,intakeId,intakeQuery,intakeReply,intakeActor} from '@/lib/products/intake-http';
 import {addSellerGiftOccasion} from '@/lib/products/seller-gift-occasions';
+import {shopExchangeOffers} from '@/lib/products/public-offers';
 const failure=(error:unknown)=>error instanceof SellerCenterAuthorizationError?intakeReply({error:error.message},error.status):intakeFailure(error);
 export async function GET(request:Request){try{
- const owner=await requireSellerCenterApi();intakeActor(request,owner.userId);const query=intakeQuery(request,['draftId','caseId','categoryId','categories']),db=requireDatabase(env as unknown as {DB?:D1Database});
+ const owner=await requireSellerCenterApi();intakeActor(request,owner.userId);const query=intakeQuery(request,['draftId','caseId','categoryId','categories','exchangePrice','excludeProduct']),db=requireDatabase(env as unknown as {DB?:D1Database});
+ if(query.has('exchangePrice') || query.has('excludeProduct')){
+  const price=query.get('exchangePrice')??'', exclude=query.get('excludeProduct')??'';
+  if(!owner.sellerId)throw new CategoryContractError('Open your shop to check matching products.',403);
+  if(query.size!==(query.has('excludeProduct')?2:1)||!/^\d+$/.test(price)||!Number.isSafeInteger(Number(price))||
+    Number(price)<=0||(query.has('excludeProduct')&&!intakeId(exclude)))
+    throw new CategoryContractError('Check the product and its buyer price.',400);
+  const choices=await shopExchangeOffers(db,owner.sellerId,exclude,Number(price),Date.now());
+  return intakeReply({matches:choices.map(({label,available})=>({label,available}))});
+ }
  if(query.has('categories')){
   if(query.size!==1||query.get('categories')!=='active')throw new CategoryContractError('Choose the active category list.',400);
   return intakeReply({categories:await listActiveCategories(db)});

@@ -13,6 +13,8 @@ import type { PublicOfferSet } from '@/lib/products/public-offers';
 import { packedWeightLabel } from '@/lib/shipping/packed-weight';
 import { formatPaisaExact } from '@/lib/marketplace/money-display';
 import { ProductDiscount } from './product-discount';
+import { ProductPromiseSummary } from './product-promises';
+import { matchingExchange } from '@/lib/products/product-promises';
 
 type Selection = BuyerSelection & ReturnType<typeof selectionSummary> & {
   set: PublicOfferSet | null;
@@ -112,6 +114,18 @@ function ProductOptionField({ set, axis, context, showStock }: {
 
 const OfferContext = createContext<Selection | null>(null);
 export function useProductOfferSelection() { return useContext(OfferContext); }
+
+/** A different price or pack elsewhere on this listing must never promise a swap. */
+export function ProductOfferPromises(props: Omit<React.ComponentProps<typeof ProductPromiseSummary>, 'alternatives'>) {
+  const selection = useProductOfferSelection();
+  const { terms } = props;
+  const from = selection?.selected;
+  const alternatives = from && terms?.exchangeEligible === 'yes' && (terms.exchangeSizes || terms.exchangeColours)
+    ? selection?.set?.offers.filter(to => to.availability !== 'unavailable_to_order' && matchingExchange(terms, from, to))
+      .map(to => to.selection.map(option => option.value).join(' / '))
+    : undefined;
+  return <ProductPromiseSummary {...props} alternatives={alternatives}/>;
+}
 
 const money = (value: number) => formatPaisaExact(value).replace(/\.00$/, '');
 

@@ -65,7 +65,7 @@ export function parseReturnRequest(formData: FormData): {
   if (exchange && (requestedResolution !== 'replacement' || reason !== 'change_of_mind' ||
       !exchange.id || !exchange.version || exchange.id.length > 191 || exchange.version.length > 191 ||
       formData.getAll('exchangeOfferId').length !== 1 || formData.getAll('exchangeVersion').length !== 1))
-    errors.push('Choose an available colour or size for your exchange.');
+    errors.push('Choose an available option for your exchange.');
   const detail = text('detail');
   const locale = text('locale');
   const idempotencyKey = text('idempotencyKey');

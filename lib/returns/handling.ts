@@ -70,7 +70,8 @@ function exchangeHoldGuard(db:D1Database,caseId:string,offerId:string,expected:n
 export async function prepareExchangeHold(db:D1Database,actor:StockActor,caseId:string,itemId:string,
   exchange:ExchangeReceipt,quantity:number,now:number){
  const target=await checkExchange(db,itemId,exchange,quantity,now);
- if(!target||target.selection.sku!==exchange.sku||target.selection.label!==exchange.label)
+ if(!target||target.selection.sku!==exchange.sku||target.selection.label!==exchange.label||
+    target.selection.productId!==exchange.productId||target.selection.unitPricePaisa!==exchange.unitPricePaisa)
    throw new ReturnHandlingError(exchangeChanged);
  return [...target.guards,...exchangeHoldGuard(db,caseId,exchange.id,0),
    ...guard(db,`EXISTS(SELECT 1 FROM return_requests WHERE id=? AND order_item_id=? AND quantity=?
@@ -96,6 +97,8 @@ export async function recordReturnHandling(db:D1Database,ctx:CommandContext,inpu
  const clock=checkoutCommitClock(db),eventId=crypto.randomUUID(),nextRevision=row.revision+1,updates:Record<string,unknown>={first_action_at:row.firstActionAt??row.now,owner_id:row.ownerId??ctx.actorId,last_event_id:eventId};
  let caseStatus=row.caseStatus,shipmentId:string|null=null,reopenExchange=false;
  const exchange=row.requestedResolution==='replacement' ? await savedExchange(db,row.caseId) : null;
+ // Legacy colour/size receipts used the order product. Only the outgoing item can differ.
+ const replacementProductId=exchange?.productId??row.productId;
  if(exchange&&['arrange','handoff'].includes(input.action)&&!['approved','received','pending_high_value_approval'].includes(row.caseStatus))
   throw new ReturnHandlingError('Staff must review the exchange again before arranging a return.');
  const statements=[db.prepare('UPDATE orders SET updated_at=updated_at WHERE id=?').bind(row.orderId),...authority.statements,
@@ -141,7 +144,7 @@ export async function recordReturnHandling(db:D1Database,ctx:CommandContext,inpu
   if(row.outcome!=='replacement'||!['approved','received'].includes(row.caseStatus))throw new ReturnHandlingError('Retain the customer-agreed replacement outcome first.');
   // The exact offer is already held. A later publication or sale cannot take it away.
   if(exchange)statements.push(...exchangeHoldGuard(db,row.caseId,exchange.id,row.quantity));
-  const replacement=exchange?{...row,offerId:exchange.id}:row;
+  const replacement=exchange?{...row,productId:replacementProductId,offerId:exchange.id}:row;
   const agreement=requiredText(input.customerAgreementReference,'Customer agreement reference');
   if(!Number.isSafeInteger(input.promisedAt)||input.promisedAt!<=0)throw new ReturnHandlingError('Record the actual supported replacement promise.');
   shipmentId=crypto.randomUUID();
@@ -151,7 +154,7 @@ export async function recordReturnHandling(db:D1Database,ctx:CommandContext,inpu
   if(row.outcome!=='replacement'||!['approved','received','in_transit'].includes(row.caseStatus))
     throw new ReturnHandlingError('Check that the exchange is approved and has not been sent.');
   statements.push(...exchangeHoldGuard(db,row.caseId,exchange.id,row.quantity),
-    ...await stockStatements(db,{...row,offerId:exchange.id},ctx,'replacement_release',row.quantity,null));
+    ...await stockStatements(db,{...row,productId:replacementProductId,offerId:exchange.id},ctx,'replacement_release',row.quantity,null));
   reopenExchange=true;
  }else if(['dispatch_replacement','deliver_replacement','cancel_replacement','lost_replacement'].includes(input.action)){
   shipmentId=requiredText(input.shipmentId,'Replacement shipment',1,191);
@@ -161,8 +164,9 @@ export async function recordReturnHandling(db:D1Database,ctx:CommandContext,inpu
   if(exchange&&(shipment.offerId!==exchange.id||shipment.quantity!==row.quantity))
     throw new ReturnHandlingError('Check the saved exchange and shipment before continuing.');
   reopenExchange=Boolean(exchange&&(cancel||input.action==='lost_replacement'));
-  if(dispatch)statements.push(...await stockStatements(db,{...row,offerId:shipment.offerId},ctx,'replacement_dispatch',shipment.quantity,shipmentId));
-  if(cancel)statements.push(...await stockStatements(db,{...row,offerId:shipment.offerId},ctx,'replacement_release',shipment.quantity,shipmentId));
+  const outgoing={caseId:row.caseId,productId:replacementProductId,offerId:shipment.offerId};
+  if(dispatch)statements.push(...await stockStatements(db,outgoing,ctx,'replacement_dispatch',shipment.quantity,shipmentId));
+  if(cancel)statements.push(...await stockStatements(db,outgoing,ctx,'replacement_release',shipment.quantity,shipmentId));
   const reference=dispatch?requiredText(input.carrierReference,'Actual carrier reference',4,100):shipment.carrierReference;
   statements.push(db.prepare(`UPDATE return_replacement_shipments SET state=?,revision=revision+1,carrier_reference=?,dispatched_at=CASE WHEN ? THEN ? ELSE dispatched_at END,delivered_at=CASE WHEN ? THEN ? ELSE delivered_at END,closed_at=CASE WHEN ? THEN ? ELSE closed_at END WHERE id=? AND revision=?`).bind(dispatch?'dispatched':cancel?'cancelled':deliver?'delivered':'lost',reference,dispatch?1:0,input.occurredAt,deliver?1:0,input.occurredAt,cancel||!dispatch?1:0,input.occurredAt,shipmentId,shipment.revision),...guard(db,'changes()=1'));
  }else throw new ReturnHandlingError('Unknown physical return action.');

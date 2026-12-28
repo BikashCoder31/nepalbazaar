@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useId,useState} from 'react';
 import {detailText,type CategoryDetailModel,type ProductDetailAnswers,type ProductDetailKey} from '@/lib/products/category-fields';
-const yesNo=new Set<ProductDetailKey>(['fitDependent','activeDevice','warrantyOffered','madeToOrder','returnEligible']);
+const yesNo=new Set<ProductDetailKey>(['fitDependent','activeDevice','warrantyOffered','exchangeEligible','exchangeShopProduct','madeToOrder','returnEligible']);
 /** All supported groups remain mounted so search/category changes cannot erase input. */
 export function CategoryDetailGroups({model,answers,onChange,disabled=false,onHelp,onPhotos,onDiscovery,onOffers,requestedField,omittedFields}:{model:CategoryDetailModel;answers:ProductDetailAnswers;onChange:(field:ProductDetailKey,value:string)=>void;disabled?:boolean;onHelp?:()=>void;onPhotos?:()=>void;onDiscovery?:()=>void;onOffers?:()=>void;omittedFields?:readonly ProductDetailKey[];requestedField?:{key:ProductDetailKey;token:number}|null}){
  const request=requestedField??null,[searchState,setSearchState]=useState({request,value:''}),prefix=useId();

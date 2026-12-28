@@ -10,8 +10,9 @@ import { initialStockPlan, offerMoney, offerPackedWeightGrams, type OfferDraft, 
 import { productPreviewPath } from '@/lib/products/preview-path';
 import { sellerDate, sellerMoney } from '@/lib/seller/presentation';
 import { phaseOneMarketplacePolicy } from '@/lib/marketplace/policy';
-import { changeProductMode, productMode, setExchangeChoice, syncExchangeChoices, type ProductMode } from '@/lib/products/guided-product-options';
-import { ExchangeChoices, ProductPromises } from './product-promises';
+import { changeProductMode, policySummary, productMode, setPolicyChoice, syncExchangeChoices, type PolicyChoice, type ProductMode } from '@/lib/products/guided-product-options';
+import { ExchangeMatches, ProductPromises, ReturnPolicy } from './product-promises';
+import { ShopExchangePreview } from './shop-exchange-preview';
 import { ProductReviewReadiness, productReadinessIssues, readinessChecks } from './product-review-readiness';
 import { firstProductStep, flaggedPhotoNumber, groupProductStepIssues, guidedOfferControlId, isPendingCategoryPolicy, productSteps, requiredGuidedProductFields, stepForProductField } from '@/lib/products/guided-product-steps';
 import { categoryProductDescriptionExample, generalProductDescriptionExample } from '@/lib/products/description-examples';
@@ -84,7 +85,7 @@ const primaryDetailInputs: Readonly<Record<string, string>> = {
   nameNe: 'intake-nameEn',
   descriptionNe: 'intake-descriptionEn',
 };
-const studioProductFacts = [...hiddenProductDetails, 'returnEligible'] as const;
+const studioProductFacts = [...hiddenProductDetails, 'returnEligible', 'exchangeEligible', 'exchangeShopProduct', 'exchangeColours', 'exchangeSizes'] as const;
 function syncGuidedPackQuantity(snapshot: IntakeSnapshot): IntakeSnapshot {
  const first=snapshot.offers.offers.find(row=>row.included);
  if(!first)return snapshot;
@@ -208,8 +209,11 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  const offerId=offer?.id;useEffect(()=>{if(!offerId)return;const url=new URL(window.location.href);url.searchParams.set('offer',offerId);window.history.replaceState(window.history.state,'',url);},[offerId]);
  const updateAnswer=(key:ProductDetailKey,value:string|readonly string[])=>{
   if(guided)setStepError(null);
-  editor.change(old=>({...old,answers:guided&&key==='exchangeEligible'&&typeof value==='string'
-   ?setExchangeChoice(old.answers,old.offers,value):{...old.answers,[key]:value}}));
+  editor.change(old=>({...old,answers:{...old.answers,[key]:value}}));
+ };
+ const updatePolicy=(value:PolicyChoice)=>{
+  setStepError(null);
+  editor.change(old=>({...old,answers:setPolicyChoice(old.answers,old.offers,value)}));
  };
  async function addGiftOccasion(name:string,requestId:string){
   const response=await fetch('/api/seller/product-intakes/workspace',{method:'POST',headers:{'Content-Type':'application/json',...actorHeaders},
@@ -316,6 +320,12 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   setHelp(work);if(!guided)setStep(2);setMessage('');requestAnimationFrame(()=>helpSection.current?.scrollIntoView({block:'start'}));
  }
  function showDetail(field:string){
+  if(studio&&!guided&&field.startsWith('exchange')){
+   const input=document.getElementById('studio-'+field)??document.getElementById('studio-returnEligible');
+   input?.scrollIntoView({block:'center'});
+   input?.focus({preventScroll:true});
+   return;
+  }
   if(field==='packedWeightGrams'){
    if(guided)moveGuided(3,weightIssue??{field,reason:''});
    else {
@@ -391,10 +401,10 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
      const rowField=part||(field==='packedWeightGrams'?field:option?isPackSize(option)?'unitsPerOffer':'option-'+option.id:'card');
      ids.push(guidedOfferControlId(offerId,rowField),guidedOfferControlId(offerId,'card'));
     }
-    if(field.startsWith('exchange')&&mode==='fixed')ids.push('studio-productMode');
+    if(field.startsWith('exchange')&&mode==='fixed'&&draft.answers.exchangeShopProduct!=='yes')ids.push('studio-productMode');
     if(controls[field])ids.push(controls[field]);
     ids.push('studio-'+field,'intake-'+field);
-    if(field.startsWith('exchange'))ids.push('studio-exchangeEligible','studio-productMode');
+    if(field.startsWith('exchange'))ids.push('studio-returnEligible','studio-productMode');
     if(field==='size')ids.push('studio-sizeGuide');
     if(next===2)ids.push('studio-offers');
    }
@@ -541,7 +551,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  const completeSteps=stepIssues.filter(issues=>!issues.length).length;
  const checkSummaries=[
   summaries[0],
-  [summaries[1],returnEligibility==='yes'?'Returnable':returnEligibility==='no'?'Non-returnable':null].filter(Boolean).join(' · '),
+  [summaries[1],policySummary(draft.answers)].join(' · '),
   choiceCount>1?summaries[2]:[guidedPrices?.yourPrice!=null?`Your price ${sellerMoney(guidedPrices.yourPrice)}`:null,
    guidedPrices?.customerPays!=null?`Customer pays ${sellerMoney(guidedPrices.customerPays)}`:null,
    guidedPrices?.youReceive!=null?`You receive ${sellerMoney(guidedPrices.youReceive)}`:null,
@@ -563,7 +573,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
      <div className="space-y-1 p-2"><p className="font-semibold">{label}</p><p className="text-muted-foreground">{examples.photos[index]}</p></div>
    </li>)}
  </ul>;
- const offerEditor=<div ref={offersSection} className="scroll-mt-24"><VariantEditor value={draft.offers} onChange={value=>{if(value.offers.length>draft.offers.offers.length)setSelectedOffer(value.offers.at(-1)!.id);editor.change(old=>({...old,offers:value}));}} onHelp={guided?undefined:()=>void openHelp()} onPhoto={showPhotos} studio={studio}/></div>;
+ const offerEditor=<div ref={offersSection} className="scroll-mt-24"><VariantEditor value={draft.offers} onChange={value=>{if(value.offers.length>draft.offers.offers.length)setSelectedOffer(value.offers.at(-1)!.id);editor.change(old=>({...old,offers:value,answers:studio?syncExchangeChoices(old.answers,value):old.answers}));}} onHelp={guided?undefined:()=>void openHelp()} onPhoto={showPhotos} studio={studio}/></div>;
  const visibleUploads=serverUploads.filter(file=>!removedMedia.has(file.id));
  const files = guided ? visibleUploads.sort((a,b)=>{
    const aOrder=draft.mediaIds.indexOf(a.id),bOrder=draft.mediaIds.indexOf(b.id);
@@ -571,7 +581,8 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  }) : visibleUploads;
  const attachedPhotos=draft.mediaIds.filter(id=>serverUploads.some(file=>file.id===id&&isPhoto(file)));
  const offerPhotos=attachedPhotos.map((id,index)=>({id,label:index===0?'Photo 1 · cover':`Photo ${index+1}`}));
- const offerPricingContext={returnEligibility:detailText(draft.answers,'returnEligible'),launchPricing,pricing};
+ const offerPricingContext={returnEligibility,policy:policySummary(draft.answers),launchPricing,pricing};
+ const policyProps={mode,answers:draft.answers,matrix:draft.offers,update:updateAnswer,onPolicy:updatePolicy,onOffers:showOffers};
  const PriceHelperFrame=guided?'details':'div';
  const offerPreviewLabel=profitHelperEnabled?'Offer for preview and price helper':'Offer to preview';
  const guidedPhotoControl=guided?<>
@@ -641,12 +652,8 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
     {categories.map(item=><option key={item.id} value={item.id}>{item.nameEn}</option>)}
    </select>
   </label>
-  {guided?<ProductPromises mode={mode} onMode={chooseProductMode} warning={modeWarning} onOffers={()=>moveGuided(2)} answers={draft.answers} matrix={draft.offers} required={requiredFields} update={updateAnswer}/>:studio?<div className="grid gap-2 text-sm">
-    <label htmlFor="studio-returnEligible">Return eligibility</label>
-    <select id="studio-returnEligible" aria-label="Return eligibility" aria-required={guided||undefined} className={inputClass} value={detailText(draft.answers,'returnEligible')} onChange={event=>updateAnswer('returnEligible',event.target.value)}>
-      <option value="" disabled>Select return eligibility</option><option value="yes">Returnable</option><option value="no">Not returnable</option>
-    </select>
-  </div>:null}</div>
+  {guided?<ProductPromises {...policyProps} onMode={chooseProductMode} warning={modeWarning} required={requiredFields}/>:
+   studio?<ReturnPolicy {...policyProps}/>:null}</div>
   {!guided&&detailText(draft.answers,'condition')&&detailText(draft.answers,'condition')!=='new'&&
     <p id="intake-condition" tabIndex={-1} className="text-sm">Hastabazaar needs to review this product before publication.</p>}
   {guided&&categoryModel.status==='unmapped'?<p id="category-setup-note" className="text-sm text-[#46536F]">
@@ -669,7 +676,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   {guided?<><GuidedProductOffers mode={mode} onEditOptions={editOptions} onFixed={()=>chooseProductMode('fixed')} matrix={draft.offers} examples={examples}
     onChange={updateGuidedOffers} onPhoto={showPhotos}
     context={offerPricingContext} photos={offerPhotos} onReturn={()=>moveGuided(1,{field:'returnEligible',reason:''})}/>
-   <ExchangeChoices inOffers answers={draft.answers} matrix={draft.offers} update={updateAnswer} mode={mode}/></>:null}
+   {step===2&&mode!=='fixed'&&<ExchangeMatches answers={draft.answers} matrix={draft.offers}/>}</>:null}
   {!guided&&studio&&offer?<div className="grid min-w-0 gap-3 sm:grid-cols-3">
     {([['price','Selling price (NPR)'],['compareAt','Price before discount (optional)']] as const).map(([key,label])=><label key={key} className="grid min-w-0 content-start gap-2 text-sm font-semibold">{label}
       <input id={'studio-offer-'+key} inputMode="decimal" maxLength={200} value={offer?.[key]??''} className={inputClass+' font-normal'} onChange={event=>updateOffer(key,event.target.value)} />
@@ -679,6 +686,9 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
     </label>
   </div>:null}
   {!guided&&offerEditor}
+  {studio&&(!guided||step===2)&&draft.answers.exchangeShopProduct==='yes'&&draft.answers.exchangeEligible==='yes'&&
+   <ShopExchangePreview matrix={draft.offers} pricing={launchPricing} returnEligibility={returnEligibility}
+     productId={editor.saved?.publication?.productId} actorId={actorId??initial?.actorId}/>}
   {offer&&(profitHelperEnabled||!guided)&&<div className="space-y-3">
     {!guided?<label className="grid gap-2 text-sm">{offerPreviewLabel}
       <select aria-label={offerPreviewLabel} className={inputClass} value={offer.id} onChange={event=>setSelectedOffer(event.target.value)}>
@@ -884,7 +894,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
   {categoryMessage&&<output className="block text-sm">{categoryMessage}</output>}
   <CategoryDetailGroups requestedField={requestedField} model={categoryModel} answers={draft.answers} onChange={updateAnswer}
     onHelp={()=>void openHelp()} onPhotos={()=>showPhotos()} onDiscovery={()=>setStep(1)} onOffers={showOffers}
-    omittedFields={studio?studioProductFacts:hiddenProductDetails}/>
+    omittedFields={studio?studioProductFacts:[...hiddenProductDetails,'exchangeShopProduct']}/>
   {productQuestions}
   {materialSuggestions.length>0&&<details className="rounded-xl border p-4"><summary>Material suggestions</summary><p className="mt-2 text-sm text-muted-foreground">Use a suggestion only if it describes the actual product.</p><div className="mt-3 flex flex-wrap gap-2">{materialSuggestions.map(material=><button key={material} type="button" className={buttonClass} onClick={()=>{const current=detailText(draft.answers,'materials');updateAnswer('materials',current?current+', '+material:material);}}>{material}</button>)}</div></details>}
   {privateReferences}

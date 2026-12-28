@@ -9,14 +9,16 @@ import postcss from 'postcss';
 import tailwind from '@tailwindcss/postcss';
 import { stubFixtureImage, stubFixtureLink } from './helpers/browser-fixture-link';
 import { manualOrderFixture } from './helpers/manual-payment-fixture';
+import { shopProductExchangeFixture } from './helpers/shop-product-exchange-fixture';
 import { saveFormDraft, publishFormDraft } from '../lib/db/repositories/form-catalog';
 import { getOrderReceipt } from '../lib/db/repositories/orders';
 import { readCustomerAftercareContext } from '../lib/returns/customer-aftercare-context';
+import { exchangePreview } from '../lib/returns/exchanges';
 import { listReturnsForCustomerReceipt } from '../lib/db/repositories/returns';
 import { prepareOrderStockSettlement } from '../lib/products/order-stock-settlement';
 import { getPublicOfferSet } from '../lib/products/public-offers';
 
-void test('the buyer sees stock, deadline and delivery price before submitting an exchange on phone, tablet and computer', {timeout:180000}, async () => {
+void test('buyers see prices, stock and deadline before a size, same-shop or combined exchange on phone, tablet and computer', {timeout:180000}, async () => {
   const {chromium}=await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
   const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
   try {
@@ -33,7 +35,7 @@ void test('the buyer sees stock, deadline and delivery price before submitting a
       const root=createRoot(document.getElementById('root'));
       const p=window.__BOOT__;
       root.render(<main className="mx-auto max-w-5xl p-4">{window.location.pathname==='/product'?
-        <ProductPromiseSummary terms={p.terms} returnable={false} days={p.context.policy.generalDays} enabled/>:
+        <ProductPromiseSummary terms={p.terms} returnable={p.items[0].returnEligible} days={p.context.policy.generalDays} enabled/>:
         <CustomerAftercare {...p}/>}</main>);
       `},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},
       plugins:[{name:'framework-only',setup(b){
@@ -41,8 +43,10 @@ void test('the buyer sees stock, deadline and delivery price before submitting a
         b.onResolve({filter:/^next\/navigation$/},()=>({path:'navigation',namespace:'fixture'}));
         b.onLoad({filter:/.*/,namespace:'fixture'},()=>({loader:'js',contents:'export function useRouter(){return{refresh(){}}}'}));
       }}]})).outputFiles[0].text;
-    for(const width of [390,820,1440]) {
-      const f=await manualOrderFixture({method:'cod',exchange:true});
+    for(const mode of ['size','shop','both']) for(const width of [390,820,1440]) {
+      const shopProduct=mode!=='size', mixed=mode==='both';
+      const f=shopProduct ? await shopProductExchangeFixture({otherShop:true,variant:mixed?'both':undefined,returnable:mixed})
+        : await manualOrderFixture({method:'cod',exchange:true});
       const context=await browser.newContext({viewport:{width,height:width===390?844:width===820?1180:900}});
       try {
         Object.assign((await import('cloudflare:workers')).env,{MEDIA:isolatedMediaBucket().bucket});
@@ -56,7 +60,7 @@ void test('the buyer sees stock, deadline and delivery price before submitting a
         const orderNumber=f.order.orderNumber;
         const itemId=String(f.sqlite.prepare('SELECT id FROM order_items WHERE order_id=?').get(f.orderId)!.id);
         await f.db.batch(await prepareOrderStockSettlement(f.db,{orderId:f.orderId,itemIds:[itemId],action:'consume',
-          actorId:'reviewer',requestId:'browser-original-dispatch',reason:'Fictional original medium cup left inventory.'}));
+          actorId:'reviewer',requestId:'browser-original-dispatch',reason:'Fictional original item left inventory.'}));
         f.sqlite.prepare("UPDATE order_items SET fulfillment_status='delivered' WHERE id=?").run(itemId);
         f.sqlite.prepare("INSERT INTO order_item_status_events VALUES('delivered',?,'shipped','delivered','Fictional delivery','reviewer','exchange-delivery',?)").run(itemId,Date.now()-86400000);
         const receipt=await getOrderReceipt(f.db,orderNumber,null,'customer');
@@ -86,33 +90,98 @@ void test('the buyer sees stock, deadline and delivery price before submitting a
         async function picture(name:string) {
           assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name);
           if(!process.env.HB_PRODUCT_SCREENSHOTS)return;
-          const dir=process.env.HB_PRODUCT_SCREENSHOTS+'/exchange';
+          const dir=process.env.HB_PRODUCT_SCREENSHOTS+(mixed?'/combined-exchange':shopProduct?'/shop-exchange':'/exchange');
           await mkdir(dir,{recursive:true});
           await page.screenshot({path:dir+'/'+name+'-'+width+'.png',fullPage:true,animations:'disabled'});
         }
         await page.goto(origin+'/product');
-        await page.getByText(/Loose handles/).waitFor();
-        await page.getByText(/replace a loose handle/).waitFor();
+        if(shopProduct) {
+          await page.getByText(/another product from this shop at the same price/i).first().waitFor();
+          assert.equal(await page.getByText('No exchange offered').count(),0);
+        } else {
+          await page.getByText(/Loose handles/).waitFor();
+          await page.getByText(/replace a loose handle/).waitFor();
+        }
         await picture('product');
-        await page.goto(origin+'/help');
-        await button(/Return, exchange or replace/).click();
-        await button('Continue').click();
-        await page.getByText('Exchange colour or size',{exact:true}).click();
+        async function openReasons(){
+          await page.goto(origin+'/help');
+          await button(/Return, exchange or replace/).click();
+          await button('Continue').click();
+        }
+        const title=mixed?'Exchange this item':shopProduct?'Exchange for another product':'Exchange size';
+        const swap=page.getByRole('radio',{name:new RegExp(title)});
+        if(shopProduct) {
+          const item=boot.context?.items.find(row=>row.id===itemId);
+          assert.ok(item?.exchange?.shopProduct);
+          assert.ok(item.deliveredAt);
+          const original=item.exchange;
+          // Preview both failures on this temporary receipt, then send the original valid choice.
+          const expired=await exchangePreview(f.db,itemId,item.deliveredAt,original.deadline+1);
+          assert.ok(expired?.expired);
+          f.sqlite.exec("SAVEPOINT sold_out; UPDATE offer_stock SET available=0,revision=revision+1 WHERE offer_id IN ('bear-ring','medium','flower-large')");
+          const soldOut=await exchangePreview(f.db,itemId,item.deliveredAt,Date.now());
+          f.sqlite.exec('ROLLBACK TO sold_out; RELEASE sold_out');
+          assert.ok(soldOut && !soldOut.choices.some(choice=>choice.available>0));
+          for(const preview of [soldOut,expired]){
+            item.exchange=preview;
+            await openReasons();
+            assert.ok(await swap.isDisabled());
+            const unavailable=mixed?/no matching option or product/i:/no other product from this shop/i;
+            await page.getByText(preview.expired?/exchange deadline passed/i:unavailable).waitFor();
+            assert.ok(await page.getByRole('radio',{name:/Damaged or faulty/}).isEnabled());
+          }
+          item.exchange=original;
+        }
+        await openReasons();
+        assert.equal(await page.getByRole('radio',{name:/Changed my mind/}).isEnabled(),mixed);
+        await swap.check();
+        if(shopProduct)await picture('reasons');
         await button('Continue').click();
         const menu=page.getByRole('combobox',{name:/Available choices/});
         assert.ok(await button('Continue').isDisabled());
-        const unavailable=menu.locator('option[value="small"]');
-        assert.match(await unavailable.innerText(),/0 in stock/);
-        assert.ok(await unavailable.evaluate((option:HTMLOptionElement)=>option.disabled));
-        await menu.selectOption('large');
+        // Choose both kinds in one request, confirming only the final choice reaches the order.
+        const submitLarge=mixed && width!==820;
+        if(mixed){
+          await page.getByRole('heading',{name:'What would you like instead?'}).waitFor();
+          const variants=menu.locator('optgroup[label="A different size"]');
+          const products=menu.locator('optgroup[label="Another product from this shop"]');
+          assert.match(await variants.innerText(),/Flower key ring.*Large/i);
+          assert.doesNotMatch(await variants.innerText(),/Bear key ring/);
+          assert.match(await products.innerText(),/Bear key ring/);
+          assert.doesNotMatch(await products.innerText(),/Other key ring|Flower key ring/);
+          await menu.selectOption('bear-ring');
+          await page.getByText('Another product · 3 in stock').waitFor();
+          await menu.selectOption('flower-large');
+          await page.getByText('New size · 3 in stock').waitFor();
+          if(!submitLarge)await menu.selectOption('bear-ring');
+        } else if(shopProduct){
+          await page.getByRole('heading',{name:'Which product would you like?'}).waitFor();
+          assert.match(await menu.innerText(),/Bear key ring/);
+          assert.doesNotMatch(await menu.innerText(),/Other key ring|Flower key ring|Choose a colour or size/);
+          await menu.selectOption('bear-ring');
+          await page.getByText('3 in stock',{exact:true}).waitFor();
+          await page.getByText(/Same price · NPR\s*800/).waitFor();
+        } else {
+          const unavailable=menu.locator('option[value="small"]');
+          assert.match(await unavailable.innerText(),/0 in stock/);
+          assert.ok(await unavailable.evaluate((option:HTMLOptionElement)=>option.disabled));
+          await menu.selectOption('large');
+        }
         await page.getByText(/Request by .*Nepal time/).waitFor();
         await picture('choices');
         await button('Continue').click();
         const check=page.getByRole('region',{name:'Check before sending'});
-        assert.match(await check.innerText(),/Large · 2 in stock/);
+        if(shopProduct){
+          assert.match(await check.innerText(),/Flower key ring/);
+          if(mixed)assert.match(await check.innerText(),/Flower key ring.*Medium/);
+          assert.match(await check.innerText(),submitLarge?/Flower key ring.*Large.*3 in stock/:/Bear key ring.*3 in stock/);
+          assert.match(await check.innerText(),/NPR\s*800/);
+        } else assert.match(await check.innerText(),/Large · 2 in stock/);
         assert.match(await check.innerText(),/NPR\s*0/);
         assert.match(await check.innerText(),/Request by .*Nepal time/);
-        await page.getByLabel('Tell us more').fill('Please exchange my unused medium cup for a large cup.');
+        await page.getByLabel('Tell us more').fill(submitLarge?'Please exchange my unused flower key ring for a larger size.'
+          : shopProduct ? 'Please swap my unused flower key ring for a bear key ring.'
+          : 'Please exchange my unused medium cup for a large cup.');
         await picture('confirm');
         const posted=page.waitForResponse((response:{url():string})=>response.url().endsWith('/returns'));
         await button('Send exchange request').click();
@@ -120,7 +189,9 @@ void test('the buyer sees stock, deadline and delivery price before submitting a
         assert.equal(response.status(),201,await response.text());
         await page.getByRole('link',{name:'View your request'}).waitFor();
         const rows=await listReturnsForCustomerReceipt(f.db,orderNumber,null,'customer');
-        assert.equal(rows.length,1);assert.equal(rows[0].exchangeLabel,'Size · Large');
+        assert.equal(rows.length,1);
+        if(shopProduct)assert.match(rows[0].exchangeLabel??'',submitLarge?/Flower key ring.*Large/:/Bear key ring/);
+        else assert.equal(rows[0].exchangeLabel,'Size · Large');
         assert.deepEqual(errors,[]);
       } finally { await context.close(); f.dispose(); }
     }

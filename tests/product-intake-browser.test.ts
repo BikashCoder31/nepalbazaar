@@ -3,7 +3,7 @@ import {stubFixtureLink,stubFixtureImage} from './helpers/browser-fixture-link';
 import type {Plugin} from 'esbuild';
 import {getProductAvailability} from '../lib/products/availability';
 import {getProductPublicationReview,reviewProductPublication} from '../lib/products/publication';
-import {getPublicOfferSet} from '../lib/products/public-offers';
+import {getPublicOfferSet,shopExchangeOffers} from '../lib/products/public-offers';
 import {guidedOfferControlId} from '../lib/products/guided-product-steps';
 import {getProductIntakeHistory} from '../lib/products/intake-history';
 import {resolvePublishedForm} from '../lib/forms/runtime';
@@ -74,6 +74,12 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
     if(path==='/api/seller/product-intakes/workspace'&&request.method()==='GET'){
      if(url.searchParams.get('categories')==='active')return send({categories:await listActiveCategories(f.db)});
      if(url.searchParams.has('categoryId'))return send(await getCategoryDetailGroups(f.db,url.searchParams.get('categoryId')||null));
+     if(url.searchParams.has('exchangePrice')){
+      if(actorId!=='registered-owner')return send({error:'This seller is unavailable.'},403);
+      const choices=await shopExchangeOffers(f.db,'registered',url.searchParams.get('excludeProduct')??'',
+       Number(url.searchParams.get('exchangePrice')),++clock);
+      return send({matches:choices.map(({label,available})=>({label,available}))});
+     }
      const view=await getProductWorkspace(f.db,actorId,url.searchParams.get('draftId')!);
      // Simulate an attachment whose metadata has not arrived in the editor yet.
      return send(delayedUploadId ? {...view,uploads:view.uploads.filter(file=>file.id!==delayedUploadId)} : view);
@@ -283,8 +289,11 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   assert.match(generalExample??'',/\[material\]/);
   assert.equal(await description.inputValue(),'');
   await description.fill('Contains one gift box with a printed card.');
-  const returns=about.getByLabel('Return eligibility',{exact:true});
-  assert.deepEqual(await returns.locator('option:not(:disabled)').allTextContents(),['Yes, returnable','No, not returnable']);
+  const returns=about.getByLabel('What do you allow if a buyer changes their mind?',{exact:true});
+  assert.equal(await returns.inputValue(),'');
+  assert.deepEqual(await returns.locator('option:not(:disabled)').allTextContents(),[
+   'No returns or exchanges','Returns only','Exchanges only','Returns and exchanges',
+  ]);
   await returns.selectOption('no');
   const warrantyOffered=about.getByRole('combobox',{name:'Is a warranty offered?',exact:true});
   const warrantyFields=['Who gives the warranty','Warranty length','What it covers','How to claim it'];
@@ -900,6 +909,15 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   await packSizes.getByRole('button',{name:'Add pack size',exact:true}).click();
   await secondChoice.getByText('250 g',{exact:true}).waitFor();
   await draftSaved();
+  // A pack-only listing can offer another product without adding invented colours or sizes.
+  await owner.getByRole('button',{name:/Step 2: About it/}).click();
+  await returns.selectOption('exchanges');
+  await draftSaved();
+  const packTerms=(await getProductWorkspace(f.db,photoCtx.actorId,packDraft.id)).answers;
+  assert.equal(packTerms.exchangeShopProduct,'yes');
+  assert.equal(packTerms.exchangeSizes,undefined);
+  assert.equal(packTerms.exchangeColours,undefined);
+  assert.equal(await about.getByLabel(/Eligible colours|Eligible sizes/).count(),0);
 
   const bulkDraft=await saveProductWorkspace(f.db,{...photoCtx,requestId:'colour-size-list-draft',now:++clock},photoInput);
   await owner.goto('https://intake-flow.test/editor?guided=1&draftId='+bulkDraft.id);
@@ -951,6 +969,25 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
    assert.ok((await packs.getByRole('button',{name:'Pack of 2',exact:true}).boundingBox())!.height>=44);
    assert.ok((await packSize.boundingBox())!.height>=44);
   }
+  // A listing with sizes, colours and packs can combine all three exchange options.
+  await owner.getByRole('button',{name:/Step 2: About it/}).click();
+  await returns.selectOption('both');
+  const shopOption=about.locator('#studio-exchangeShopProduct');
+  assert.equal(await shopOption.isChecked(),false);
+  await shopOption.check();
+  await draftSaved();
+  const bulkTerms=(await getProductWorkspace(f.db,photoCtx.actorId,bulkDraft.id)).answers;
+  assert.equal(bulkTerms.returnEligible,'yes');
+  assert.equal(bulkTerms.exchangeEligible,'yes');
+  assert.equal(bulkTerms.exchangeShopProduct,'yes');
+  assert.equal(bulkTerms.exchangeColours,'all');
+  assert.equal(bulkTerms.exchangeSizes,'all');
+  await about.locator('#studio-exchangeSizes').selectOption('');
+  await draftSaved();
+  const colourAndShop=(await getProductWorkspace(f.db,photoCtx.actorId,bulkDraft.id)).answers;
+  assert.equal(colourAndShop.exchangeColours,'all');
+  assert.equal(colourAndShop.exchangeShopProduct,'yes');
+  assert.ok(!colourAndShop.exchangeSizes);
   const dispatchRule='State the preparation time before accepting orders.';
   await publishCategoryContract(f.db,{actorId:'reviewer',requestId:'guided-dispatch-policy',expectedRevision:null,now:++clock},
    {categoryId:'example-pottery',contract:{...generic,orderingRules:[{field:'preparationDays',reason:dispatchRule}]},reason:'Review the dispatch guidance for the fictional category'});
@@ -1227,19 +1264,24 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
    ...acceptance.statements,
   ]);
   assert.equal((await getSellerReadiness(f.db,'registered',++clock)).newOrders,true);
-  const ringStart=await saveProductWorkspace(f.db,{...photoCtx,requestId:'keyring-create',now:++clock},photoInput);
-  const ringPhotos:string[]=[];
-  for(let i=0;i<3;i++){
-   const photo=await uploadProductIntakeMedia(f.db,bucket,{...photoCtx,requestId:'keyring-photo-'+i,now:++clock},
-    {draftId:ringStart.id,file:new File([new Uint8Array(png)],'ring-'+i+'.png',{type:'image/png'})});
-   ringPhotos.push(photo.id);
+  async function fixedRing(sku:string,nameEn:string,legacy:boolean){
+   const start=await saveProductWorkspace(f.db,{...photoCtx,requestId:sku+'-create',now:++clock},photoInput);
+   const photos:string[]=[];
+   for(let i=0;i<3;i++){
+    const photo=await uploadProductIntakeMedia(f.db,bucket,{...photoCtx,requestId:sku+'-photo-'+i,now:++clock},
+     {draftId:start.id,file:new File([new Uint8Array(png)],'ring-'+i+'.png',{type:'image/png'})});
+    photos.push(photo.id);
+   }
+   const offer={...newGuidedOffer(),price:'300',stockIntent:'20',sku};
+   const draft=await saveProductWorkspace(f.db,{...photoCtx,requestId:sku+'-save',expectedRevision:String(start.revision),now:++clock},
+    {...photoInput,draftId:start.id,categoryId:'intake-category',answers:{...categoryDraft.answers,
+     nameEn,descriptionEn:'One pink crochet key ring with a handmade flower doll.',
+     unitContents:'One key ring',packQuantity:'1',inventoryQuantity:'20',colour:'Pink',size:'7 cm',returnEligible:'no',
+     ...(legacy?{exchangeEligible:'yes',exchangeColours:'all',exchangeSizes:'all'}:{exchangeEligible:'no'})},
+     offers:{axes:[],offers:[offer]},mediaIds:photos});
+   return {draft,offer,photos};
   }
-  const ringOffer={...newGuidedOffer(),price:'300',stockIntent:'20',sku:'KEYRING-PINK'};
-  const ring=await saveProductWorkspace(f.db,{...photoCtx,requestId:'keyring-save',expectedRevision:String(ringStart.revision),now:++clock},
-   {...photoInput,draftId:ringStart.id,categoryId:'intake-category',answers:{...categoryDraft.answers,
-    nameEn:'Handmade Crochet Flower Doll Keyring',descriptionEn:'One pink crochet key ring with a handmade flower doll.',
-    unitContents:'One key ring',packQuantity:'1',inventoryQuantity:'20',colour:'Pink',size:'7 cm',returnEligible:'no',
-    exchangeEligible:'yes',exchangeColours:'all',exchangeSizes:'all'},offers:{axes:[],offers:[ringOffer]},mediaIds:ringPhotos});
+  const {draft:ring,offer:ringOffer,photos:ringPhotos}=await fixedRing('KEYRING-PINK','Handmade Crochet Flower Doll Keyring',true);
   assert.equal((await getProductWorkspace(f.db,photoCtx.actorId,ring.id)).guidance.reviewReady,false);
   await owner.goto('https://intake-flow.test/editor?guided=1&draftId='+ring.id);
   for(const width of [390,820,1440]){
@@ -1266,6 +1308,7 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
    await owner.reload();
    await owner.getByRole('button',{name:/Step 2: About it/}).click();
    assert.equal(await productMode.inputValue(),'fixed');
+   assert.equal(await returns.inputValue(),'no');
    assert.equal(await about.getByLabel(/Allow exchanges|Eligible colours|Eligible sizes/).count(),0);
    await owner.getByRole('button',{name:/Step 3: Price & stock/}).click();
    assert.equal(await prices.getByLabel('Selling price (NPR)',{exact:true}).inputValue(),'300');
@@ -1283,6 +1326,7 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   assert.equal(readyRing.guidance.reviewReady,true,JSON.stringify(readyRing.guidance.publication));
   assert.deepEqual(readyRing.offers,{axes:[],offers:[ringOffer]});
   assert.equal(readyRing.answers.exchangeEligible,'no');
+  assert.equal(readyRing.answers.exchangeShopProduct,undefined);
   assert.equal(readyRing.answers.exchangeColours,undefined);
   assert.equal(readyRing.answers.exchangeSizes,undefined);
   assert.equal(readyRing.answers.returnEligible,'no');
@@ -1302,6 +1346,7 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   assert.equal(shopRing.details?.colour,'Pink');
   assert.equal(shopRing.details?.size,'7 cm');
   assert.equal(shopRing.details?.exchangeEligible,'no');
+  assert.equal(shopRing.details?.exchangeShopProduct,undefined);
   const single=selectionSummary(shopRing,restoreSelection(shopRing,{})).selected;
   assert.ok(single);
   assert.equal(single.id,ringOffer.id);
@@ -1315,6 +1360,108 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   assert.equal(ringCart.hasUnavailableItems,false);
   assert.equal(ringCart.items[0].selectedOffer?.id,ringOffer.id);
   assert.equal(ringCart.items[0].pricePaisa,31500);
+
+  // Exercise all four choices on a second listing. Only explicit consent can enable a shop swap.
+  const secondRing=await fixedRing('KEYRING-ROSE','Handmade Rose Doll Keyring',false);
+  const matchButton=prices.getByRole('button',{name:'Check matching products',exact:true});
+  const matchLabel='Handmade Crochet Flower Doll Keyring · 20 in stock';
+  const matchItem=prices.getByText(matchLabel,{exact:true});
+  await owner.goto('https://intake-flow.test/editor?guided=1&draftId='+secondRing.draft.id);
+  await owner.getByRole('button',{name:/Step 2: About it/}).click();
+  assert.equal(await returns.inputValue(),'no');
+  for(const [choice,returnValue,exchangeValue] of [
+   ['yes','yes','no'],['both','yes','yes'],['no','no','no'],['exchanges','no','yes'],
+  ] as const){
+   await returns.selectOption(choice);
+   await draftSaved();
+   const saved=await getProductWorkspace(f.db,photoCtx.actorId,secondRing.draft.id);
+   assert.equal(saved.answers.returnEligible,returnValue);
+   assert.equal(saved.answers.exchangeEligible,exchangeValue);
+   assert.equal(saved.answers.exchangeShopProduct,exchangeValue==='yes'?'yes':undefined);
+   assert.equal(saved.answers.exchangeSizes,undefined);
+   assert.equal(saved.answers.exchangeColours,undefined);
+   assert.deepEqual(saved.offers,{axes:[],offers:[secondRing.offer]});
+   assert.equal(saved.guidance.reviewReady,true);
+   await owner.reload();
+   await owner.getByRole('button',{name:/Step 2: About it/}).click();
+   assert.equal(await returns.inputValue(),choice);
+   if(choice==='both'){
+    // The returnable buyer price is higher, even with the same seller price.
+    await owner.getByRole('button',{name:/Step 3: Price & stock/}).click();
+    await matchButton.click();
+    await prices.getByText(/No match in stock right now/).waitFor();
+    assert.equal(await matchItem.count(),0);
+    await owner.getByRole('button',{name:/Step 2: About it/}).click();
+   }
+  }
+  const policy=about.getByRole('region',{name:'Returns, exchanges and cover',exact:true});
+  const swapSummary='Exchanges only · Same-price exchange in your shop';
+  for(const width of [390,820,1440]){
+   await owner.setViewportSize({width,height:844});
+   assert.equal(await productMode.inputValue(),'fixed');
+   assert.equal(await returns.inputValue(),'exchanges');
+   assert.equal(await policy.getByLabel(/Eligible colours|Eligible sizes/).count(),0);
+   assert.match(await policy.innerText(),/another product from your shop at the same price/i);
+   assert.match(await policy.innerText(),/in stock/i);
+   assert.equal(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   if(process.env.HB_PRODUCT_SCREENSHOTS){
+    await policy.evaluate((el:HTMLElement)=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    await owner.screenshot({path:screenshots+'/keyring-policy-'+width+'.png',animations:'disabled'});
+   }
+   await owner.getByRole('button',{name:/Step 3: Price & stock/}).click();
+   assert.equal(await prices.getByLabel('Selling price (NPR)',{exact:true}).inputValue(),'300');
+   assert.equal(await prices.getByLabel('Items ready to sell',{exact:true}).inputValue(),'20');
+   assert.equal(await optionPicker.count(),0);
+   await prices.getByText(swapSummary,{exact:true}).waitFor();
+   await matchButton.click();
+   await matchItem.waitFor();
+   assert.equal(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   if(process.env.HB_PRODUCT_SCREENSHOTS){
+    await matchButton.evaluate((el:HTMLElement)=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    await owner.screenshot({path:screenshots+'/keyring-matches-'+width+'.png',animations:'disabled'});
+   }
+   await owner.getByRole('button',{name:/Step 4: Details & delivery/}).click();
+   await productDetails.getByText(swapSummary,{exact:true}).waitFor();
+   assert.equal(await productDetails.getByLabel('Colour name buyers see',{exact:true}).inputValue(),'Pink');
+   assert.equal(await productDetails.getByRole('textbox',{name:'Size',exact:true}).inputValue(),'7 cm');
+   await reviewStep.click();
+   assert.ok((await checkScreen.innerText()).includes(swapSummary));
+   assert.equal(await combined.isEnabled(),true);
+   await owner.getByRole('button',{name:/Step 2: About it/}).click();
+  }
+  await reviewStep.click();
+  await combined.click();
+  await checkScreen.getByText('Starting stock confirmed.',{exact:true}).waitFor();
+  const submittedRing=await getProductWorkspace(f.db,photoCtx.actorId,secondRing.draft.id);
+  const swapReview=await getProductPublicationReview(f.db,'reviewer',submittedRing.case!.caseId);
+  await reviewProductPublication(f.db,{...reviewer,requestId:'approve-keyring-swap',expectedRevision:String(swapReview.revision),now:++clock},
+   {...approve,caseId:submittedRing.case!.caseId,versionId:swapReview.candidate.versionId,expectedCaseRevision:String(swapReview.caseRevision),
+    reason:'Checked the fixed rose key ring and the seller’s same-price exchange policy.'});
+  const swapRing=await getPublicOfferSet(f.db,swapReview.productId,++clock);
+  assert.ok(swapRing);
+  assert.equal(swapRing.details?.exchangeEligible,'yes');
+  assert.equal(swapRing.details?.exchangeShopProduct,'yes');
+  assert.equal(swapRing.details?.exchangeSizes,undefined);
+  assert.equal(swapRing.details?.exchangeColours,undefined);
+  assert.equal(swapRing.offers.length,1);
+  assert.equal(swapRing.offers[0].pricePaisa,single.pricePaisa);
+  assert.equal(swapRing.offers[0].available,20);
+  assert.equal(swapRing.offers[0].orderable,true);
+  assert.equal((await getPublicOfferSet(f.db,ringReview.productId,++clock))?.details?.exchangeShopProduct,undefined);
+
+  // A new private edit of a published item must neither match itself nor alter the public promise.
+  await owner.reload();
+  const editPolicy=owner.getByRole('region',{name:'Product basics',exact:true}).locator('#studio-returnEligible');
+  assert.equal(await editPolicy.inputValue(),'exchanges');
+  await matchButton.click();
+  await matchItem.waitFor();
+  assert.equal(await prices.getByText(/Handmade Rose Doll Keyring · .* in stock/).count(),0);
+  await editPolicy.selectOption('no');
+  await owner.getByRole('status').filter({hasText:/^Saved$/}).waitFor();
+  await owner.reload();
+  assert.equal(await editPolicy.inputValue(),'no');
+  assert.equal(await matchButton.count(),0);
+  assert.equal((await getPublicOfferSet(f.db,swapReview.productId,++clock))?.details?.exchangeShopProduct,'yes');
   assert.deepEqual(errors,[]);
  }finally{await browser?.close();f.dispose();}
 });

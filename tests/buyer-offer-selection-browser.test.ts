@@ -149,5 +149,33 @@ void test('the buyer sees the linked colour, actual photo, measurements and reac
   assert.equal(await price.count(), 0);
   await colour.getByRole('button', { name: 'Indigo' }).click();
   assert.equal(await add.isEnabled(), true);
+  // One size costs more. Swaps shown beside the buy buttons must follow the selection.
+  set.details = { ...set.details, exchangeEligible:'yes', exchangeSizes:'all', exchangeColours:'all' };
+  const small = set.offers.find(row => row.id === 'small')!;
+  small.pricePaisa = medium.pricePaisa;
+  small.available = 3;
+  small.orderable = true;
+  small.availability = 'available';
+  for (const width of [390, 820, 1440]) {
+    await page.setViewportSize({width,height:840});
+    await visit('?offer=medium');
+    const policy=page.getByRole('region',{name:'Returns, exchanges and cover'});
+    await policy.getByText('This product · Brick Red / Small',{exact:true}).waitFor();
+    assert.doesNotMatch(await policy.innerText(),/Large|all sizes/i);
+    await colour.getByRole('button',{name:'Brick Red'}).click();
+    await size.getByRole('button',{name:'Large'}).click();
+    await policy.getByText('No exchange for this choice').waitFor();
+    assert.doesNotMatch(await policy.innerText(),/Small|Medium|Pickup and delivery/i);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  set.details.exchangeShopProduct='yes';
+  await visit('?offer=medium');
+  const mixedPolicy=page.getByRole('region',{name:'Returns, exchanges and cover'});
+  await mixedPolicy.getByText(/Another product from this shop at the same price/).waitFor();
+  assert.match(await mixedPolicy.innerText(),/Brick Red \/ Small/);
+  await colour.getByRole('button',{name:'Brick Red'}).click();
+  await size.getByRole('button',{name:'Large'}).click();
+  assert.match(await mixedPolicy.innerText(),/Another product from this shop at the same price/);
+  assert.doesNotMatch(await mixedPolicy.innerText(),/This product|No exchange/);
   assert.deepEqual(errors, []);
 });

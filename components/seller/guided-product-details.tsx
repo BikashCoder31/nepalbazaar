@@ -8,6 +8,7 @@ import {
   readSizeMeasurements, sizeGuideEntry, updateSizeGuide, withHandmadeColourNote, writeSizeMeasurements,
 } from '@/lib/products/guided-product-details';
 import { offerCount } from '@/lib/products/guided-offers';
+import { policySummary } from '@/lib/products/guided-product-options';
 import type { OfferMatrix } from '@/lib/products/offer-contracts';
 import { productDetailExample, type productEntryExamples } from '@/lib/products/product-entry-examples';
 import { ProductFieldStatus } from './product-guided-layout';
@@ -228,9 +229,9 @@ export function GuidedProductDetails({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 rounded-lg bg-[#F6F1E8] p-3 text-sm">
         <div className="min-w-0 flex-1 basis-48">
-          <p className="font-bold">{returnEligibility==='yes'?'Returnable':returnEligibility==='no'?'Not returnable':'Return eligibility pending'}</p>
-          <p className={mutedClass}>{returnEligibility==='yes'&&returnPolicyEnabled
-            ? 'Customers can ask for a change-of-mind return within '+returnWindowDays+' days of delivery.'
+          <p className="font-bold">{policySummary(answers)}</p>
+          <p className={mutedClass}>{(returnEligibility==='yes'||answers.exchangeEligible==='yes')&&returnPolicyEnabled
+            ? 'If buyers change their mind, they can ask within '+returnWindowDays+' days of delivery.'
             : 'See the return policy. Wrong, damaged or faulty items can still be reviewed.'}</p>
         </div>
         <Link className="inline-flex min-h-11 items-center font-semibold text-[#A8232E] underline" href="/returns">Return policy</Link>

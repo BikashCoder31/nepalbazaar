@@ -8,7 +8,7 @@ import {getSellerReadiness} from '../sellers/readiness';
 import {packedWeightSchemaAvailable} from '../shipping/packed-weight-storage';
 import {offerMoney,offerPackedWeightGrams,physicalOfferIdentity,type OfferDraft,type OfferMatrix} from './offer-contracts';
 import {publicPricePreview} from './price-guidance';
-import {priceApprovedVariant,variantPricingMode,variantPricingPublishedOfferSql,type VARIANT_PRICING_RULE_VERSION} from './variant-pricing';
+import {priceApprovedVariant,readPricingPolicy,variantPricingMode,variantPricingPublishedOfferSql,type VARIANT_PRICING_RULE_VERSION} from './variant-pricing';
 import { summarizePublicOffers } from './offer-price-display';
 import type { PricingMode } from './price-additions';
 import type { publicCatalogueQuery } from './public-catalogue-query';
@@ -217,6 +217,7 @@ function publicSet(productId:string,head:OfferHead,{matrix,offers}:ReturnType<ty
 export interface PublicOfferProductFields {offerSet?:PublicOfferSet|null;priceFrom?:boolean;maximumPricePaisa?:number|null;}
 export interface PublicOfferQueryFields {offerMapped?:number;sourcePublicVersionId?:string|null;sourceOrderingAllowed?:number;}
 type CatalogueQuery = Awaited<ReturnType<typeof publicCatalogueQuery>>;
+type OfferQuery = Pick<CatalogueQuery,'now'|'pricingMode'|'packedWeightAvailable'>;
 export function publicOfferQueryColumns(query:CatalogueQuery,product='products'){
  if(!/^[a-z_]+$/.test(product))throw new Error('Invalid public source alias.');
  return `CASE WHEN ${query.mapped(product)} THEN 1 ELSE 0 END AS offerMapped,
@@ -247,7 +248,7 @@ function matchesPublication(row: CatalogueSource, head: OfferHead) {
 async function readOfferBatch(
   db: D1Database,
   rows: readonly CatalogueSource[],
-  catalogue: CatalogueQuery,
+  catalogue: OfferQuery,
 ): Promise<(PublicOfferSet | null)[]> {
   const { now, pricingMode } = catalogue;
   if (rows.length === 1) {
@@ -335,6 +336,41 @@ async function readOfferBatch(
     const head = byId.get(row.id);
     return offers && head && confirmed.has(row.id) ? publicSet(row.id, head, offers) : null;
   });
+}
+
+// A shop exchange uses the same approved buyer prices and orderability as a purchase.
+// Scope the preview to one shop. Rechecking a request only needs its selected listing.
+export async function shopExchangeOffers(db:D1Database, sellerId:string, originalId:string, unitPrice:number, now:number, offerId?:string) {
+  const pricing = await readPricingPolicy(db);
+  const query = { now, pricingMode: pricing.mode, packedWeightAvailable: false };
+  const matches: { id:string; version:string; label:string; sku:string; available:number; productId:string;
+    publication:{version:string;name:string;returnEligible:number;priceVersion:number|null} }[] = [];
+  if (!(await getSellerReadiness(db,sellerId,now)).newOrders) return matches;
+  const {results} = await db.prepare(`SELECT p.id,p.name_en AS name,p.return_eligible AS returnEligible,
+      pub.current_version_id AS sourcePublicVersionId,1 AS sourceOrderingAllowed
+    FROM products p JOIN product_publication_heads pub ON pub.product_id=p.id
+    JOIN product_offer_heads h ON h.product_id=p.id AND h.inventory_mapped=1
+    WHERE p.seller_id=? AND p.id<>? AND p.status='published' AND pub.current_version_id IS NOT NULL
+      AND EXISTS(SELECT 1 FROM product_offer_current c JOIN offer_stock s ON s.offer_id=c.offer_id
+        WHERE c.product_id=p.id AND c.version_id=h.current_version_id AND s.available>0
+          AND s.confirmed_at IS NOT NULL AND s.paused=0 AND s.needs_reconfirmation=0${offerId ? ' AND c.offer_id=?' : ''})
+    ORDER BY p.name_en,p.id`).bind(sellerId,originalId,...(offerId ? [offerId] : []))
+    .all<CatalogueSource & {name:string;returnEligible:number}>();
+  for (let index=0; index<results.length; index+=offerBatchSize) {
+    const rows=results.slice(index,index+offerBatchSize);
+    const sets=await readOfferBatch(db,rows,query);
+    sets.forEach((set,i) => {
+      if (!set?.orderable || !set.publicVersionId || set.companySellerName) return;
+      const {name,returnEligible}=rows[i];
+      for (const offer of set.offers) {
+        if (!offer.orderable || offer.pricePaisa !== unitPrice || (offerId && offerId !== offer.id)) continue;
+        const label = [name,...offer.selection.map(field => field.name + ' · ' + field.value)].join(' / ');
+        matches.push({id:offer.id,version:offer.versionId,label,available:offer.available,sku:offer.sku,
+          productId:set.productId,publication:{version:set.publicVersionId,name,returnEligible,priceVersion:pricing.version}});
+      }
+    });
+  }
+  return matches;
 }
 
 export async function attachPublicOfferRows<

@@ -83,7 +83,7 @@ export function groupProductStepIssues(publication: readonly ReadinessIssue[], p
     groups[stepForProductField(issue.field)].push(issue);
   }
   if (details && !['yes', 'no'].includes(details.returnEligibility) && !groups[1].some(issue => issue.field === 'returnEligible')) {
-    groups[1].push({ field: 'returnEligible', reason: 'Choose Returnable or Not returnable.', code: 'missing' });
+    groups[1].push({ field: 'returnEligible', reason: 'Choose what you allow if a buyer changes their mind.', code: 'missing' });
   }
   if (details?.delivery) {
     const { mode, days } = details.delivery;

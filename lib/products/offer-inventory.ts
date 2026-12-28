@@ -3,7 +3,7 @@ import {publicationHead} from './publication-candidates';
 import {publicProductVisibility} from './eligibility';
 import {sellerOrderReadinessGuards} from '../sellers/order-readiness-guards';
 import {type CommandContext} from '../workflows/contracts';
-import {publicPromises} from './product-promises';
+import {purchasedPromises} from './product-promises';
 import {captureOrderOfferSnapshot} from './offer-order-contract';
 import {staffMutationGuard} from '../db/repositories/staff-mutation-guard';
 import {publicProductEligibility} from './eligibility';
@@ -77,7 +77,7 @@ export async function prepareOfferReservation(db:D1Database,ctx:CommandContext,i
   const offer=JSON.parse(current.offer) as OfferDraft,matrix=JSON.parse(current.matrix) as OfferMatrix;if(offer.browseOnly)throw new OfferError('This offer is available for browsing only.');
   const weight = weightsAvailable || offer.packedWeightGrams != null
     ? { packedWeightGrams: offerPackedWeightGrams(offer,current.sharedGrams) } : {};
-  const promises=publicPromises(current.publicJson ? JSON.parse(current.publicJson)?.details ?? {} : {});
+  const promises=purchasedPromises(current.publicJson ? JSON.parse(current.publicJson)?.details ?? {} : {},matrix,input.offerId);
   const snapshot=captureOrderOfferSnapshot({...weight,...(Object.keys(promises).length ? {promises} : {}),publicVersionId:current.publicVersionId,sku:current.platformSku,sellerSku:offer.sku||null,productName:current.productName,mediaId:offer.mediaId,baseUnit:offer.baseUnit,unitsPerOffer:Number(offer.unitsPerOffer),legacySelectionUnknown:false,offerId:input.offerId,productId:current.productId,revision:input.versionId,selection:matrix.axes.map(axis=>({name:axis.label,value:axis.values.find(value=>value.id===offer.selection[axis.id])!.label})),currency:'NPR',sellingPaisa:offerMoney(offer.price)!,compareAtPaisa:offer.compareAt===''?null:offerMoney(offer.compareAt)});
   // Standalone stock reservations never receive a private checkout identity.
   const company=checkoutBuyerId===ctx.actorId ? await companyOfferForBuyer(db,current.productId,ctx.now,checkoutBuyerId) : null;
