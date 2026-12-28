@@ -289,12 +289,13 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   assert.match(generalExample??'',/\[material\]/);
   assert.equal(await description.inputValue(),'');
   await description.fill('Contains one gift box with a printed card.');
-  const returns=about.getByLabel('What do you allow if a buyer changes their mind?',{exact:true});
-  assert.equal(await returns.inputValue(),'');
-  assert.deepEqual(await returns.locator('option:not(:disabled)').allTextContents(),[
+  const returns=about.getByRole('radiogroup',{name:'What do you allow if a buyer changes their mind?',exact:true});
+  assert.equal(await returns.getByRole('radio',{checked:true}).count(),0);
+  assert.doesNotMatch(await about.locator('#studio-productMode-help').innerText(), /key ring/i);
+  assert.deepEqual(await returns.locator('label').allTextContents(),[
    'No returns or exchanges','Returns only','Exchanges only','Returns and exchanges',
   ]);
-  await returns.selectOption('no');
+  await returns.getByRole('radio',{name:'No returns or exchanges',exact:true}).check();
   const warrantyOffered=about.getByRole('combobox',{name:'Is a warranty offered?',exact:true});
   const warrantyFields=['Who gives the warranty','Warranty length','What it covers','How to claim it'];
   for(const name of warrantyFields)assert.equal(await about.getByRole('textbox',{name,exact:true}).count(),0);
@@ -911,7 +912,7 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   await draftSaved();
   // A pack-only listing can offer another product without adding invented colours or sizes.
   await owner.getByRole('button',{name:/Step 2: About it/}).click();
-  await returns.selectOption('exchanges');
+  await returns.getByRole('radio',{name:'Exchanges only',exact:true}).check();
   await draftSaved();
   const packTerms=(await getProductWorkspace(f.db,photoCtx.actorId,packDraft.id)).answers;
   assert.equal(packTerms.exchangeShopProduct,'yes');
@@ -971,7 +972,7 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   }
   // A listing with sizes, colours and packs can combine all three exchange options.
   await owner.getByRole('button',{name:/Step 2: About it/}).click();
-  await returns.selectOption('both');
+  await returns.getByRole('radio',{name:'Returns and exchanges',exact:true}).check();
   const shopOption=about.locator('#studio-exchangeShopProduct');
   assert.equal(await shopOption.isChecked(),false);
   await shopOption.check();
@@ -1286,29 +1287,36 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   await owner.goto('https://intake-flow.test/editor?guided=1&draftId='+ring.id);
   for(const width of [390,820,1440]){
    await owner.setViewportSize({width,height:844});
-   for(const action of [/Show me where/,/Go to field · About it/,/Choose “One fixed product”/]){
+   for(const action of [/Show me where/,/Go to field · About it/,/Choose a return and exchange policy/]){
     await reviewStep.click();
+    assert.doesNotMatch(await checkScreen.innerText(),/Colour or size exchange/);
     if(process.env.HB_PRODUCT_SCREENSHOTS && action.source==='Show me where')
      await owner.screenshot({path:screenshots+'/warning-'+width+'.png'});
     await checkScreen.getByRole('button',{name:action}).click();
-    await owner.waitForFunction(()=>document.activeElement?.id==='studio-productMode');
-    assert.ok(await productMode.evaluate((el:HTMLElement)=>{
+    await owner.waitForFunction(()=>document.activeElement?.id==='studio-returnEligible');
+    if(process.env.HB_PRODUCT_SCREENSHOTS && action.source==='Show me where')
+     await owner.screenshot({path:screenshots+'/destination-'+width+'.png',animations:'disabled'});
+    assert.ok(await returns.evaluate((el:HTMLElement)=>{
      const rect=el.getBoundingClientRect();
      return el.dataset.reviewTarget==='true'&&rect.top>=0&&rect.bottom<=innerHeight
-       &&document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)===el;
+       &&[...el.querySelectorAll('label')].every(label=>{
+        const box=label.getBoundingClientRect();
+        return label.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
+       });
     }));
-    assert.equal(await productMode.inputValue(),'');
+    assert.equal(await productMode.inputValue(),'fixed');
+    assert.equal(await returns.getByRole('radio',{checked:true}).count(),0);
+    await about.getByText(/old colour or size exchange/).waitFor();
    }
-   if(process.env.HB_PRODUCT_SCREENSHOTS)await owner.screenshot({path:screenshots+'/destination-'+width+'.png'});
   }
-  await productMode.selectOption('fixed');
+  await returns.getByRole('radio',{name:'No returns or exchanges'}).check();
   await draftSaved();
   for(const width of [390,820,1440]){
    await owner.setViewportSize({width,height:844});
    await owner.reload();
    await owner.getByRole('button',{name:/Step 2: About it/}).click();
    assert.equal(await productMode.inputValue(),'fixed');
-   assert.equal(await returns.inputValue(),'no');
+   assert.equal(await returns.getByRole('radio',{checked:true}).inputValue(),'no');
    assert.equal(await about.getByLabel(/Allow exchanges|Eligible colours|Eligible sizes/).count(),0);
    await owner.getByRole('button',{name:/Step 3: Price & stock/}).click();
    assert.equal(await prices.getByLabel('Selling price (NPR)',{exact:true}).inputValue(),'300');
@@ -1319,7 +1327,7 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
    assert.equal(await productDetails.getByRole('textbox',{name:'Size',exact:true}).inputValue(),'7 cm');
    assert.equal(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    await reviewStep.click();
-   assert.equal(await checkScreen.getByText(/two eligible|Choose “One fixed product”/).count(),0);
+   assert.equal(await checkScreen.getByText(/two eligible|Choose a return and exchange policy/).count(),0);
    assert.equal(await combined.isEnabled(),true);
   }
   const readyRing=await getProductWorkspace(f.db,photoCtx.actorId,ring.id);
@@ -1368,11 +1376,11 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   const matchItem=prices.getByText(matchLabel,{exact:true});
   await owner.goto('https://intake-flow.test/editor?guided=1&draftId='+secondRing.draft.id);
   await owner.getByRole('button',{name:/Step 2: About it/}).click();
-  assert.equal(await returns.inputValue(),'no');
+  assert.equal(await returns.getByRole('radio',{checked:true}).inputValue(),'no');
   for(const [choice,returnValue,exchangeValue] of [
    ['yes','yes','no'],['both','yes','yes'],['no','no','no'],['exchanges','no','yes'],
   ] as const){
-   await returns.selectOption(choice);
+   await returns.locator('input[value="'+choice+'"]').check();
    await draftSaved();
    const saved=await getProductWorkspace(f.db,photoCtx.actorId,secondRing.draft.id);
    assert.equal(saved.answers.returnEligible,returnValue);
@@ -1384,7 +1392,7 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
    assert.equal(saved.guidance.reviewReady,true);
    await owner.reload();
    await owner.getByRole('button',{name:/Step 2: About it/}).click();
-   assert.equal(await returns.inputValue(),choice);
+   assert.equal(await returns.getByRole('radio',{checked:true}).inputValue(),choice);
    if(choice==='both'){
     // The returnable buyer price is higher, even with the same seller price.
     await owner.getByRole('button',{name:/Step 3: Price & stock/}).click();
@@ -1399,7 +1407,7 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   for(const width of [390,820,1440]){
    await owner.setViewportSize({width,height:844});
    assert.equal(await productMode.inputValue(),'fixed');
-   assert.equal(await returns.inputValue(),'exchanges');
+   assert.equal(await returns.getByRole('radio',{checked:true}).inputValue(),'exchanges');
    assert.equal(await policy.getByLabel(/Eligible colours|Eligible sizes/).count(),0);
    assert.match(await policy.innerText(),/another product from your shop at the same price/i);
    assert.match(await policy.innerText(),/in stock/i);
@@ -1452,14 +1460,14 @@ void test('actual optional editor and staff case recover interrupted saves/uploa
   // A new private edit of a published item must neither match itself nor alter the public promise.
   await owner.reload();
   const editPolicy=owner.getByRole('region',{name:'Product basics',exact:true}).locator('#studio-returnEligible');
-  assert.equal(await editPolicy.inputValue(),'exchanges');
+  assert.equal(await editPolicy.getByRole('radio',{checked:true}).inputValue(),'exchanges');
   await matchButton.click();
   await matchItem.waitFor();
   assert.equal(await prices.getByText(/Handmade Rose Doll Keyring · .* in stock/).count(),0);
-  await editPolicy.selectOption('no');
+  await editPolicy.getByRole('radio',{name:'No returns or exchanges',exact:true}).check();
   await owner.getByRole('status').filter({hasText:/^Saved$/}).waitFor();
   await owner.reload();
-  assert.equal(await editPolicy.inputValue(),'no');
+  assert.equal(await editPolicy.getByRole('radio',{checked:true}).inputValue(),'no');
   assert.equal(await matchButton.count(),0);
   assert.equal((await getPublicOfferSet(f.db,swapReview.productId,++clock))?.details?.exchangeShopProduct,'yes');
   assert.deepEqual(errors,[]);

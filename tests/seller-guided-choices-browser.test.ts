@@ -121,7 +121,7 @@ void test('guided seller saves recover only the right draft, require a count con
       assert.equal(new URL(page.url()).searchParams.get('saveId'),null);
       await page.getByLabel('What can buyers choose?',{exact:true}).selectOption('size');
       const policy = page.locator('#studio-returnEligible');
-      await policy.selectOption('exchanges');
+      await policy.getByRole('radio',{name:'Exchanges only',exact:true}).check();
       await page.getByRole('button',{name:'Go to Price & stock',exact:true}).click();
       const addSize = async (label:string) => {
         await page.getByRole('textbox',{name:'Size name',exact:true}).fill(label);
@@ -155,7 +155,7 @@ void test('guided seller saves recover only the right draft, require a count con
       assert.equal(await page.locator('#offers-exchangeColours').count(),0);
       await prices.getByRole('button',{name:'Change return eligibility',exact:true}).click();
       await page.getByRole('region',{name:'About it',exact:true}).getByText('Eligible sizes · Small and Large',{exact:true}).waitFor();
-      assert.equal(await policy.inputValue(),'exchanges');
+      assert.equal(await policy.getByRole('radio',{checked:true}).inputValue(),'exchanges');
       await page.locator('#studio-productMode').selectOption('fixed');
       await page.getByText(/Your prices and stock are unchanged/).waitFor();
       assert.equal(await page.locator('#studio-productMode').inputValue(),'size');
@@ -209,7 +209,7 @@ void test('guided seller saves recover only the right draft, require a count con
       assert.equal(await name.inputValue(),'Newer name');
       assert.equal((await read(id)).answers.nameEn,'Newer name');
       // Only two of the three sizes share a price. Show the excluded size before sending.
-      assert.equal(await policy.inputValue(),'exchanges');
+      assert.equal(await policy.getByRole('radio',{checked:true}).inputValue(),'exchanges');
       await step(3);
       await addSize('Medium');
       const third = page.getByRole('group',{name:'Choice 3',exact:true});
@@ -241,13 +241,13 @@ void test('guided seller saves recover only the right draft, require a count con
       await step(2);
       const sizes = page.locator('#studio-exchangeSizes');
       const shop = page.locator('#studio-exchangeShopProduct');
-      await policy.selectOption('both');
+      await policy.getByRole('radio',{name:'Returns and exchanges',exact:true}).check();
       assert.equal(await shop.isChecked(),false);
       await shop.check();
       await save();
       await page.reload();
       await step(2);
-      assert.equal(await policy.inputValue(),'both');
+      assert.equal(await policy.getByRole('radio',{checked:true}).inputValue(),'both');
       assert.equal(await shop.isChecked(),true);
       assert.equal(await sizes.inputValue(),'pick');
       assert.equal(await page.getByRole('checkbox',{name:'Medium',exact:true}).isChecked(),false);

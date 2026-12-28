@@ -108,7 +108,7 @@ export function exchangeOfferIssues(answers: ProductDetailAnswers, matrix: Offer
   // An alternative listing can become available later. Only promised variants need a matching pair here.
   if (answers.exchangeShopProduct === 'yes' && !exchangeFields.some(field => answers[field])) return [];
   if (!matrix.axes.length) return [{ field:'exchangeEligible', code:'invalid',
-    reason:'Choose “One fixed product” in Step 2 or add the choices buyers can pick.' }];
+    reason:'Choose a return and exchange policy in Step 2. This item has no other colour or size.' }];
   for (const field of exchangeFields) {
     const allowed = answers[field];
     if (!allowed) continue;

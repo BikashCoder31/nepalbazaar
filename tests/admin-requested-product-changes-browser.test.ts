@@ -135,7 +135,7 @@ void test('Super Admin proposes only the requested correction to a published pro
       // A fixed item can offer an equivalent item without inventing variants.
       await panel.getByLabel('Edit Returns and exchanges',{exact:true}).check();
       assert.equal(await button.isEnabled(),false);
-      await panel.getByLabel('What do you allow if a buyer changes their mind?').selectOption('both');
+      await panel.getByRole('radio',{name:'Returns and exchanges',exact:true}).check();
       assert.match(await summary.innerText(),/Another product at the same price from this shop/);
       assert.doesNotMatch(await summary.innerText(),/Eligible sizes|Eligible colours/);
       await panel.getByLabel('Edit Returns and exchanges',{exact:true}).uncheck();

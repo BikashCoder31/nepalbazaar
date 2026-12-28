@@ -24,7 +24,8 @@ void test('one fixed key ring repairs only the impossible exchange choice when t
   const old = { ...details, ...oldTerms };
   const [issue] = exchangeOfferIssues(old, fixed);
   assert.equal(issue.field, 'exchangeEligible');
-  assert.match(issue.reason, /One fixed product/);
+  assert.match(issue.reason, /return and exchange policy in Step 2/);
+  assert.equal(policySummary(old, fixed), 'Check your exchange choice');
   assert.equal(productMode(fixed), 'fixed');
   assert.equal(changeProductMode(fixed, 'fixed'), fixed);
   assert.deepEqual(exchangeOptions(fixed), []);
@@ -165,7 +166,7 @@ void test('all seven combinations of colour, size and same-shop exchanges stay i
     assert.equal(promise.exchangeShopProduct, shop ? 'yes' : undefined);
     assert.equal(promise.exchangeColours, colours ? 'all' : undefined);
     assert.equal(promise.exchangeSizes, sizes ? 'all' : undefined);
-    assert.equal(policySummary(terms).includes('in your shop'), shop);
+    assert.equal(policySummary(terms,matrix).includes('in your shop'), shop);
     assert.deepEqual(setPolicyChoice(terms, matrix, 'yes'), { returnEligible: 'yes', exchangeEligible: 'no' });
   }
 });

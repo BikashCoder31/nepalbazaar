@@ -229,7 +229,7 @@ export function GuidedProductDetails({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 rounded-lg bg-[#F6F1E8] p-3 text-sm">
         <div className="min-w-0 flex-1 basis-48">
-          <p className="font-bold">{policySummary(answers)}</p>
+          <p className="font-bold">{policySummary(answers,offers)}</p>
           <p className={mutedClass}>{(returnEligibility==='yes'||answers.exchangeEligible==='yes')&&returnPolicyEnabled
             ? 'If buyers change their mind, they can ask within '+returnWindowDays+' days of delivery.'
             : 'See the return policy. Wrong, damaged or faulty items can still be reviewed.'}</p>

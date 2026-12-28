@@ -28,7 +28,14 @@ export function policyChoice(answers: ProductDetailAnswers): PolicyChoice | '' {
   return '';
 }
 
-export function policySummary(answers: ProductDetailAnswers) {
+// A saved colour/size promise cannot become a shop-wide exchange by itself.
+export function needsExchangePolicy(answers: ProductDetailAnswers, matrix: OfferMatrix) {
+  return answers.exchangeEligible === 'yes' && !exchangeAxes(matrix).length &&
+    (answers.exchangeShopProduct !== 'yes' || exchangeFields.some(field => answers[field]));
+}
+
+export function policySummary(answers: ProductDetailAnswers, matrix: OfferMatrix) {
+  if (needsExchangePolicy(answers, matrix)) return 'Check your exchange choice';
   const value = policyChoice(answers);
   if (!value) return 'Choose returns and exchanges';
   if (answers.exchangeEligible !== 'yes') return policyChoices[value];

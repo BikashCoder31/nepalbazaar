@@ -402,7 +402,6 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
      const rowField=part||(field==='packedWeightGrams'?field:option?isPackSize(option)?'unitsPerOffer':'option-'+option.id:'card');
      ids.push(guidedOfferControlId(offerId,rowField),guidedOfferControlId(offerId,'card'));
     }
-    if(field.startsWith('exchange')&&mode==='fixed'&&draft.answers.exchangeShopProduct!=='yes')ids.push('studio-productMode');
     if(controls[field])ids.push(controls[field]);
     ids.push('studio-'+field,'intake-'+field);
     if(field.startsWith('exchange'))ids.push('studio-returnEligible','studio-productMode');
@@ -420,7 +419,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
     control.addEventListener('blur',()=>delete control.dataset.reviewTarget,{once:true});
    }
    target.focus({preventScroll:true});
-   target.scrollIntoView({block:'center'});
+   target.scrollIntoView({block:'center',behavior:issue?.reason?'instant':'auto'});
   });
  }
  function nextGuided() {
@@ -554,7 +553,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  const completeSteps=stepIssues.filter(issues=>!issues.length).length;
  const checkSummaries=[
   summaries[0],
-  [summaries[1],policySummary(draft.answers)].join(' · '),
+  [summaries[1],policySummary(draft.answers,draft.offers)].join(' · '),
   choiceCount>1?summaries[2]:[guidedPrices?.yourPrice!=null?`Your price ${sellerMoney(guidedPrices.yourPrice)}`:null,
    guidedPrices?.customerPays!=null?`Customer pays ${sellerMoney(guidedPrices.customerPays)}`:null,
    guidedPrices?.youReceive!=null?`You receive ${sellerMoney(guidedPrices.youReceive)}`:null,
@@ -584,7 +583,7 @@ function ProductIntakeWorkspaceBody({categories:initialCategories,occasions,mate
  }) : visibleUploads;
  const attachedPhotos=draft.mediaIds.filter(id=>serverUploads.some(file=>file.id===id&&isPhoto(file)));
  const offerPhotos=attachedPhotos.map((id,index)=>({id,label:index===0?'Photo 1 · cover':`Photo ${index+1}`}));
- const offerPricingContext={returnEligibility,policy:policySummary(draft.answers),launchPricing,pricing};
+ const offerPricingContext={returnEligibility,policy:policySummary(draft.answers,draft.offers),launchPricing,pricing};
  const policyProps={mode,answers:draft.answers,matrix:draft.offers,update:updateAnswer,onPolicy:updatePolicy,onOffers:showOffers};
  const PriceHelperFrame=guided?'details':'div';
  const offerPreviewLabel=profitHelperEnabled?'Offer for preview and price helper':'Offer to preview';

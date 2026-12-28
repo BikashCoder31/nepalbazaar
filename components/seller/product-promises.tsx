@@ -1,6 +1,7 @@
+import { useId } from 'react';
 import { detailText, type ProductDetailAnswers, type ProductDetailKey } from '@/lib/products/category-fields';
 import type { OfferMatrix } from '@/lib/products/offer-contracts';
-import { canOfferExchange, exchangeAxes, exchangeOptions, policyChoice, policyChoices, productModes, type PolicyChoice, type ProductMode } from '@/lib/products/guided-product-options';
+import { canOfferExchange, exchangeAxes, exchangeOptions, needsExchangePolicy, policyChoice, policyChoices, productModes, type PolicyChoice, type ProductMode } from '@/lib/products/guided-product-options';
 import { exchangeFields, exchangePairs, exchangeValues, exchangeVariantLabel, guaranteeFields, promiseLabels, warrantyFields } from '@/lib/products/product-promises';
 import { ProductFieldStatus } from './product-guided-layout';
 
@@ -24,7 +25,6 @@ export function ProductPromises({ required, onMode, warning, ...props }: Exchang
   warning: string;
 }) {
   const { answers, mode, update, onOffers } = props;
-  const staleFixed = mode === 'fixed' && answers.exchangeEligible === 'yes' && answers.exchangeShopProduct !== 'yes';
   function choice(key: ProductDetailKey, title: string) {
     return <label className={label}>
       <span>{title}<ProductFieldStatus required={required.has(key)}/></span>
@@ -55,12 +55,11 @@ export function ProductPromises({ required, onMode, warning, ...props }: Exchang
   <section className="min-w-0 space-y-2 rounded-xl border border-[#E4DACA] p-4 text-sm sm:col-span-2">
     <label className={label} htmlFor="studio-productMode">What can buyers choose?</label>
     <select id="studio-productMode" aria-describedby="studio-productMode-help" className={control}
-      value={staleFixed ? '' : mode} onChange={event => onMode(event.target.value as ProductMode)}>
-      {staleFixed && <option disabled value="">Choose how you sell this item</option>}
+      value={mode} onChange={event => onMode(event.target.value as ProductMode)}>
       {Object.entries(productModes).map(([value, title]) => <option value={value} key={value}>{title}</option>)}
     </select>
     <p className={hint} id="studio-productMode-help">{{
-      fixed: 'For a key ring in one colour and one size, choose One fixed product. Add its colour and measurements in Step 4.',
+      fixed: 'Add the colour and measurements in Step 4.',
       colour: 'Add colours in Step 3. Enter the fixed size in Step 4.',
       size: 'Add sizes in Step 3. Enter the fixed colour in Step 4.',
       both: 'Add the colours and sizes you sell in Step 3. Step 4 will use the same list.',
@@ -87,14 +86,15 @@ const policyQuestion = 'What do you allow if a buyer changes their mind?';
 const shopPromise = 'Buyers can choose another product from your shop at the same price if it is in stock.';
 
 export function ReturnPolicy({ answers, matrix, update, mode, onPolicy, onOffers, guided = false }: ExchangeProps & { guided?: boolean }) {
+  const group = useId();
   const fixed = mode === 'fixed';
   const exchanges = answers.exchangeEligible === 'yes';
   const shop = answers.exchangeShopProduct === 'yes';
   const fields = exchangeAxes(matrix);
-  const stale = exchanges && !fields.length && !shop;
+  const stale = needsExchangePolicy(answers, matrix);
   const selectedPolicy = stale ? '' : policyChoice(answers);
   const hintText = !fields.length
-    ? exchanges && shop ? shopPromise : 'If you allow exchanges, buyers can choose another product from your shop at the same price while it is in stock.'
+    ? selectedPolicy && exchanges ? shopPromise : 'If you allow exchanges, buyers can choose another product from your shop at the same price while it is in stock.'
     : 'Exchanges depend on stock. A different ' + (fields.length===1 ? (fields[0]==='exchangeSizes'?'size':'colour') : 'colour or size') + ' must have the same price and pack size.';
 
   function allowed(key: typeof exchangeFields[number]) {
@@ -124,16 +124,21 @@ export function ReturnPolicy({ answers, matrix, update, mode, onPolicy, onOffers
     </div>;
   }
   return <div className="min-w-0 space-y-2 text-sm sm:col-span-2">
-    <label className={label}>
-      <span>{policyQuestion}<ProductFieldStatus required={guided}/></span>
-      <select id="studio-returnEligible" className={control} aria-label={policyQuestion} aria-required={guided}
-        aria-describedby="studio-policy-help" value={selectedPolicy} onChange={event => onPolicy(event.target.value as PolicyChoice)}>
-        <option disabled value="">Choose a policy</option>
-        {Object.entries(policyChoices).map(([value, title]) => <option key={value} value={value}>{title}</option>)}
-      </select>
-    </label>
-    <div className={hint} id="studio-policy-help">
-      {stale && <p role="alert">Your previous exchange choice no longer fits this product. Please choose again.</p>}
+    <div role="radiogroup" tabIndex={-1} id="studio-returnEligible" className="min-w-0 space-y-2 rounded-lg"
+      aria-label={policyQuestion} aria-required={guided} aria-describedby={group + '-help'}>
+      <p className="font-semibold">{policyQuestion}<ProductFieldStatus required={guided}/></p>
+      <div className="grid min-w-0 grid-cols-2 gap-2">
+        {Object.entries(policyChoices).map(([value, title]) => <label key={value}
+          className={'flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 leading-5 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#14213D] ' +
+            (selectedPolicy === value ? 'border-[#14213D] bg-[#EEF3FA] font-semibold text-[#14213D]' : 'border-[#D7C4A9] bg-white')}>
+          <input type="radio" name={group} value={value} checked={selectedPolicy === value} className="size-4 shrink-0 accent-[#14213D]"
+            onChange={() => onPolicy(value as PolicyChoice)}/>
+          <span className="min-w-0 wrap-anywhere">{title}</span>
+        </label>)}
+      </div>
+    </div>
+    <div className={hint} id={group + '-help'}>
+      {stale && <p role="alert" className="font-semibold text-[#A8232E]">The old colour or size exchange no longer fits. Choose a policy above.</p>}
       <p>{hintText}</p>
       {!guided && <p>Changes apply to future orders. Buyers can always report a wrong, damaged or faulty item.</p>}
     </div>
