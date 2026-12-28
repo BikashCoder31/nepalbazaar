@@ -45,7 +45,9 @@ export function createLocalEnvironment(environment) {
     const value = typeof rawValue === 'string' ? rawValue.trim() : '';
     if (!value) continue;
     const upperName = name.toUpperCase();
-    if (forbiddenSettings.test(upperName)) throw new Error(`${name} must be absent for the checked local preview.`);
+    if (forbiddenSettings.test(upperName) || upperName.startsWith('HASTABAZAAR_SUPPORT_AI_')) {
+      throw new Error(`${name} must be absent for the checked local preview.`);
+    }
     if ((Object.hasOwn(localSettings, upperName) || upperName === 'HASTABAZAAR_STAGING_ROOT') && name !== upperName) {
       throw new Error(`${name} must use its uppercase name for the checked local preview.`);
     }
