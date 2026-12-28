@@ -1,4 +1,4 @@
-import {companyCopyPrefix, programmeDigest, programmeIssue, type Approval} from './live-company-policy';
+import {companyConfirmationPrefix, companyCopyPrefix, programmeDigest, programmeIssue, type Approval} from './live-company-policy';
 import {readManagedLiveFinancialReadiness} from './live-billing';
 import type {CommandContext} from '../workflows/contracts';
 import {commandReceipt} from '../workflows/contracts';
@@ -25,13 +25,19 @@ const columns='i.id,i.seller_id sellerId,i.material_scope_digest scopeDigest,i.u
 async function bytesDigest(value:ArrayBuffer){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',value)),byte=>byte.toString(16).padStart(2,'0')).join('');}
 async function fileId(ctx:CommandContext,scope:ManagedClearanceEvidenceScope){return 'clearance-file-'+await liveDigest([ctx.actorId,scope,ctx.requestId]);}
 export async function uploadManagedClearanceEvidence(db:D1Database,bucket:R2Bucket,ctx:CommandContext,scope:ManagedClearanceEvidenceScope,file:File){
- return retainFile(db,bucket,ctx,scope,file,false);
+ return retainFile(db,bucket,ctx,scope,file,'upload');
 }
-async function retainFile(db:D1Database,bucket:R2Bucket,ctx:CommandContext,scope:ManagedClearanceEvidenceScope,file:File,companyCopy:boolean){
+const receiptActions={
+ upload:'managed_maker.live.evidence_saved',
+ copy:'managed_maker.live.company_file_retained',
+ confirmation:'managed_maker.live.company_confirmation_retained',
+} as const;
+async function retainFile(db:D1Database,bucket:R2Bucket,ctx:CommandContext,scope:ManagedClearanceEvidenceScope,file:File,kind:keyof typeof receiptActions){
  let guards=await authority(db,ctx.actorId,scope);if(ctx.expectedRevision!==null)throw new ManagedLiveError('Use the original upload attempt reference.',400);
  const invalid=validateSellerDocument(file)??await validateSellerDocumentContent(file);if(invalid)throw new ManagedLiveError(invalid,400);
- const bytes=await file.arrayBuffer(),hash=await bytesDigest(bytes),id=companyCopy?companyCopyPrefix+await liveDigest([ctx.actorId,scope,ctx.requestId]):await fileId(ctx,scope),objectKey='private/managed-clearance-evidence/'+id;
- const payload={scope,hash,name:file.name,type:file.type,size:file.size},identity={action:companyCopy?'managed_maker.live.company_file_retained':'managed_maker.live.evidence_saved',subjectType:'seller',subjectId:scope.sellerId},receipt=await commandReceipt(db,ctx,identity,payload);
+ const prefix=kind==='confirmation'?companyConfirmationPrefix:companyCopyPrefix;
+ const bytes=await file.arrayBuffer(),hash=await bytesDigest(bytes),id=kind==='upload'?await fileId(ctx,scope):prefix+await liveDigest([ctx.actorId,scope,ctx.requestId]),objectKey='private/managed-clearance-evidence/'+id;
+ const payload={scope,hash,name:file.name,type:file.type,size:file.size},identity={action:receiptActions[kind],subjectType:'seller',subjectId:scope.sellerId},receipt=await commandReceipt(db,ctx,identity,payload);
  if(receipt.replayed)return receipt.result as {id:string};
  const exactIntent=()=>paymentGuard(db,`EXISTS(SELECT 1 FROM managed_clearance_evidence_intents WHERE id=? AND seller_id=? AND material_scope_digest=? AND uploaded_by=? AND object_key=? AND original_name=? AND mime_type=? AND size_bytes=? AND content_hash=? AND request_id=?)`,[id,scope.sellerId,scope.materialScopeDigest,ctx.actorId,objectKey,file.name,file.type,file.size,hash,ctx.requestId]);
  const old=await db.prepare('SELECT '+columns+' FROM managed_clearance_evidence_intents i WHERE i.id=?').bind(id).first<Stored>();
@@ -52,7 +58,7 @@ export async function recoverManagedClearanceEvidence(db:D1Database,bucket:R2Buc
 async function verifiedFile(db:D1Database,bucket:R2Bucket,actorId:string,id:string){
  const stored=await db.prepare('SELECT '+columns+' FROM managed_clearance_evidence_intents i JOIN managed_clearance_evidence_files f ON f.id=i.id WHERE i.id=?').bind(id).first<Stored>();
  if(!stored||stored.id!==id||stored.objectKey!=='private/managed-clearance-evidence/'+id)throw new ManagedLiveError('The retained private clearance file is unavailable.',404);
- const guards=await managedLiveAuthority(db,actorId,stored.sellerId),object=await bucket.get(stored.objectKey);if(!object)throw new ManagedLiveError('The original external file is unavailable; its record is retained.',404);
+ const guards=await managedLiveAuthority(db,actorId,stored.sellerId),object=await bucket.get(stored.objectKey);if(!object)throw new ManagedLiveError('The private file is unavailable. Its record is saved.',404);
  const bytes=await object.arrayBuffer();if(bytes.byteLength!==stored.size||await bytesDigest(bytes)!==stored.hash)throw new ManagedLiveError('Retained external evidence integrity needs storage review; the original record is preserved.');
  return {guards,stored,bytes};
 }
@@ -67,10 +73,10 @@ export async function managedClearanceEvidenceGuards(db:D1Database,id:string,sco
  return paymentGuard(db,predicate,values);
 }
 
-// Native clearance checks require a retained private file belonging to this
-// exact shop. Keep that protection, including a byte-for-byte snapshot for
-// later review, without asking each maker for a new copy of the company file.
+// A Super Admin confirmation is never an original or a selectable upload.
 export async function companyDocument(db:D1Database,bucket:R2Bucket,actorId:string,approval:Approval){
+ if(approval.reviewSource==='super_admin_confirmation'||!approval.evidenceId)
+  throw new ManagedLiveError('No original review was uploaded for this confirmation.');
  const {guards,stored,bytes}=await verifiedFile(db,bucket,actorId,approval.evidenceId);
  if(stored.sellerId!==approval.sourceSellerId||stored.scopeDigest!==approval.scopeDigest||
     !/^clearance-file-[a-f0-9]{64}$/.test(stored.id))
@@ -79,9 +85,16 @@ export async function companyDocument(db:D1Database,bucket:R2Bucket,actorId:stri
   ...guards,...await managedClearanceEvidenceGuards(db,stored.id,{sellerId:stored.sellerId,materialScopeDigest:stored.scopeDigest}),
  ]};
 }
-export async function retainCompanyCopy(db:D1Database,bucket:R2Bucket,ctx:CommandContext,scope:ManagedClearanceEvidenceScope,approval:Approval){
+export async function retainCompanyRecord(db:D1Database,bucket:R2Bucket,ctx:CommandContext,scope:ManagedClearanceEvidenceScope,approval:Approval){
+ if(approval.reviewSource==='super_admin_confirmation'){
+  const {companyConfirmationReceipt}=await import('./company-confirmation-receipt');
+  const file=await companyConfirmationReceipt(approval,scope.sellerId);
+  const requestId=companyConfirmationPrefix+await liveDigest([ctx.actorId,ctx.requestId,approval.id,scope]);
+  const record=await retainFile(db,bucket,{...ctx,requestId},scope,file,'confirmation');
+  return {id:record.id,guards:[]};
+ }
  const {file,guards}=await companyDocument(db,bucket,ctx.actorId,approval);
  const requestId='company-copy-'+await liveDigest([ctx.actorId,ctx.requestId,approval.id,scope]);
- const copy=await retainFile(db,bucket,{...ctx,requestId},scope,file,true);
+ const copy=await retainFile(db,bucket,{...ctx,requestId},scope,file,'copy');
  return {id:copy.id,guards};
 }

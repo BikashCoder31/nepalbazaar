@@ -12,7 +12,10 @@ import {
   saveReviewedClearance,
   verifyClearanceDates,
 } from './live-clearance';
-import { companyDocument, retainCompanyCopy } from './live-clearance-evidence';
+import {
+  companyDocument,
+  retainCompanyRecord,
+} from './live-clearance-evidence';
 import {
   companyApproved,
   companySubject,
@@ -25,6 +28,7 @@ import {
   programmeIssue,
   programmeLock,
   type Approval,
+  type ReviewSource,
 } from './live-company-policy';
 import { evaluateManagedLiveEligibility } from './live-readiness';
 
@@ -38,13 +42,16 @@ type ApprovalInput = Pick<
   | 'effectiveFrom'
   | 'validUntil'
   | 'eligibility'
-  | 'evidenceId'
-> & {
-  externalAuthenticityConfirmed: boolean;
-  individualModelConfirmed: boolean;
-  invoiceIssuerConfirmed: boolean;
-  reason: string;
-};
+> &
+  (
+    | { evidenceId: string; originalOnFileConfirmed?: never }
+    | { originalOnFileConfirmed: true; evidenceId?: never }
+  ) & {
+    externalAuthenticityConfirmed: boolean;
+    individualModelConfirmed: boolean;
+    invoiceIssuerConfirmed: boolean;
+    reason: string;
+  };
 type ApplicationInput = {
   scopeDigest: string;
   approvalId: string;
@@ -134,7 +141,7 @@ export async function companyReviewForShop(db: D1Database, current: Review) {
 
 // Store the signed-in Super Admin's decision in an immutable command receipt.
 // Company scope is independent of the shop used to open the form. The source
-// shop is recorded only to locate the original in protected private storage.
+// shop identifies the decision's origin and any uploaded original.
 async function companyDecision(
   db: D1Database,
   ctx: CommandContext,
@@ -185,11 +192,21 @@ async function companyDecision(
 
 export async function approveCompany(
   db: D1Database,
-  bucket: R2Bucket,
+  bucket: R2Bucket | undefined,
   ctx: CommandContext,
   sellerId: string,
   input: ApprovalInput,
 ) {
+  const onFile = input.originalOnFileConfirmed === true;
+  if (
+    onFile
+      ? Object.hasOwn(input, 'evidenceId')
+      : Object.hasOwn(input, 'originalOnFileConfirmed') || !input.evidenceId
+  )
+    throw new ManagedLiveError(
+      'Choose an uploaded review or confirm that Hastabazaar keeps the original.',
+      400,
+    );
   const command = await companyDecision(
     db,
     ctx,
@@ -225,11 +242,20 @@ export async function approveCompany(
     throw new ManagedLiveError(
       'This company review is already saved. Check this shop against it.',
     );
+  const source: ReviewSource = onFile
+    ? {
+        reviewSource: 'super_admin_confirmation',
+        evidenceId: null,
+        originalOnFileConfirmed: true,
+        confirmedBy: ctx.actorId,
+        confirmedAt: ctx.now,
+      }
+    : { reviewSource: 'uploaded_review', evidenceId: input.evidenceId };
   const approval: Approval = {
+    ...source,
     id: crypto.randomUUID(),
     sourceSellerId: sellerId,
     scopeDigest,
-    evidenceId: input.evidenceId,
     financialScopeId: financial.scope.id,
     issuerScopeDigest: financial.scope.issuerScopeDigest,
     issuer: liveText(input.issuer, 'professional or issuing authority', 4, 191),
@@ -252,7 +278,16 @@ export async function approveCompany(
     individualModelConfirmed: true,
     invoiceIssuerConfirmed: true,
   };
-  const document = await companyDocument(db, bucket, ctx.actorId, approval);
+  let documentGuards: D1PreparedStatement[] = [];
+  if (approval.reviewSource !== 'super_admin_confirmation') {
+    if (!bucket)
+      throw new ManagedLiveError(
+        'Private document storage is unavailable.',
+        503,
+      );
+    documentGuards = (await companyDocument(db, bucket, ctx.actorId, approval))
+      .guards;
+  }
   const clock = checkoutCommitClock(db);
   return command.commit(
     [
@@ -263,7 +298,7 @@ export async function approveCompany(
         orders: false,
       }),
       ...financial.guards,
-      ...document.guards,
+      ...documentGuards,
       ...paymentGuard(db, `?<=${clock} AND (? IS NULL OR ?>${clock})`, [
         input.effectiveFrom,
         input.validUntil,
@@ -331,7 +366,7 @@ export async function applyCompany(
     );
   const older = await earlierReview(db, current);
   if (older) throw new ManagedLiveError(earlierReviewMessage(older.reference));
-  const copy = await retainCompanyCopy(
+  const record = await retainCompanyRecord(
     db,
     bucket,
     ctx,
@@ -344,7 +379,7 @@ export async function applyCompany(
     {
       sellerId,
       scopeDigest: input.scopeDigest,
-      evidenceIds: [copy.id],
+      evidenceIds: [record.id],
       financialScopeId: approval.financialScopeId,
       issuerModel: financial.scope.issuerModel,
       issuerScopeDigest: approval.issuerScopeDigest,
@@ -361,7 +396,7 @@ export async function applyCompany(
       reason,
     },
     command,
-    { approval, guards: copy.guards },
+    { approval, guards: record.guards },
   );
 }
 

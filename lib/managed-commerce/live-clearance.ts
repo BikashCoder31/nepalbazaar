@@ -11,7 +11,7 @@ import {paymentGuard} from '../payments/manual-receipts';
 import {checkoutCommitClock} from '../checkout/commit-policy-guards';
 import type {CommandContext} from '../workflows/contracts';
 import { ManagedLiveError, MANAGED_LIVE_MODEL, liveDigest, liveText, managedLiveCommand } from './live-activation-support';
-import {companyCopyPrefix,currentApproval,linkedApprovalSql,programmeDigest,programmeGuard,programmeIssue,programmeLock,type Approval} from './live-company-policy';
+import {companyConfirmationPrefix,companyCopyPrefix,currentApproval,linkedApprovalSql,programmeDigest,programmeGuard,programmeIssue,programmeLock,type Approval} from './live-company-policy';
 import {managedClearanceEvidenceGuards} from './live-clearance-evidence';
 
 // An existing database may still have the original bank-dependent triggers.
@@ -98,7 +98,7 @@ export function managedClearanceGuards(db:D1Database,clearance:NonNullable<Await
 export interface ManagedClearanceReviewInput{sellerId:string;scopeDigest:string;evidenceIds:string[];financialScopeId:string;issuerModel:'company_commercial_invoice_v1';issuerScopeDigest:string;issuer:string;externalReference:string;issuedAt:number;effectiveFrom:number;validUntil:number|null;externalAuthenticityConfirmed:boolean;supplierRegistrationTaxAssessmentConfirmed:boolean;invoiceIssuerConfirmed:boolean;payoutBeneficiaryConfirmed:boolean;reason:string;}
 export function verifyClearanceDates(input:Pick<ManagedClearanceReviewInput,'issuedAt'|'effectiveFrom'|'validUntil'>,now:number){
  for(const value of [input.issuedAt,input.effectiveFrom])if(!Number.isSafeInteger(value)||value<=0||value>now)throw new ManagedLiveError('Use the actual issued and effective dates, without a future clearance.',400);
- if(input.effectiveFrom<input.issuedAt||input.validUntil!==null&&(!Number.isSafeInteger(input.validUntil)||input.validUntil<=now||input.validUntil<=input.effectiveFrom))throw new ManagedLiveError('Use the actual current clearance validity; do not invent an extension.',400);
+ if(input.effectiveFrom<input.issuedAt||input.validUntil!==null&&(!Number.isSafeInteger(input.validUntil)||!Number.isFinite(new Date(input.validUntil).getTime())||input.validUntil<=now||input.validUntil<=input.effectiveFrom))throw new ManagedLiveError('Use the actual current clearance validity; do not invent an extension.',400);
 }
 export async function reviewManagedClearance(db:D1Database,ctx:CommandContext,input:ManagedClearanceReviewInput){
  const command=await managedLiveCommand(db,ctx,'clearance_reviewed',input.sellerId,input);if(command.receipt.replayed)return command.receipt.result as {id:string;revision:number};
@@ -109,7 +109,8 @@ export async function saveReviewedClearance(db:D1Database,ctx:CommandContext,inp
  const scope=await getManagedClearanceScope(db,input.sellerId,ctx.now);
  if(ctx.expectedRevision!==null||scope.materialScopeDigest!==input.scopeDigest||!Array.isArray(input.evidenceIds)||!input.evidenceIds.length||input.evidenceIds.length>10||new Set(input.evidenceIds).size!==input.evidenceIds.length||[input.externalAuthenticityConfirmed,input.supplierRegistrationTaxAssessmentConfirmed,input.invoiceIssuerConfirmed,input.payoutBeneficiaryConfirmed].some(value=>value!==true)||input.issuerModel!=='company_commercial_invoice_v1')throw new ManagedLiveError('Review the exact external clearance, supplier registration/tax assessment, invoice issuer and the legal identity of the person or business earning from these orders.',400);
  verifyClearanceDates(input,ctx.now);
- if(input.evidenceIds.some(id=>company?!id.startsWith(companyCopyPrefix):!/^clearance-file-[a-f0-9]{64}$/.test(id)))
+ const companyPrefix=company?.approval.reviewSource==='super_admin_confirmation'?companyConfirmationPrefix:companyCopyPrefix;
+ if(input.evidenceIds.some(id=>company?!id.startsWith(companyPrefix):!/^clearance-file-[a-f0-9]{64}$/.test(id)))
   throw new ManagedLiveError('Use company documents only through the company review.',400);
  const issuer=liveText(input.issuer,'external issuing authority or professional',4,191),reference=liveText(input.externalReference,'externally issued clearance reference',4,191),reason=liveText(input.reason,'independent evidence-based review reason');
  if(!scope.orderStorageReady)throw new ManagedLiveError('The site owner needs to apply database update 0177 before this review can be saved.');
@@ -139,7 +140,13 @@ export async function saveReviewedClearance(db:D1Database,ctx:CommandContext,inp
   additional.push(...programmeLock(db,approval.financialScopeId),...programmeGuard(db,approval.scopeDigest,approval.id),...company.guards,
    ...paymentGuard(db,`NOT EXISTS(SELECT 1 FROM managed_live_clearances WHERE seller_id=? AND material_scope_digest=? AND state='active' AND (valid_until IS NULL OR valid_until>${clock}))`,[scope.sellerId,scope.materialScopeDigest]));
  }
- const link=company?{companyApprovalId:company.approval.id,ownershipConfirmed:true,terms:company.approval.terms}:{};
+ const link=company?{
+  companyApprovalId:company.approval.id,ownershipConfirmed:true,terms:company.approval.terms,
+  reviewSource:company.approval.reviewSource??'uploaded_review',
+  ...(company.approval.reviewSource==='super_admin_confirmation'?{
+   originalOnFileConfirmed:true,confirmedBy:company.approval.confirmedBy,confirmedAt:company.approval.confirmedAt,
+  }:{}),
+ }:{};
  return command.commit([...additional,...managedLiveScopeGuards(db,scope,ctx.now,{terms:Boolean(company),orders:Boolean(company)}),...invoiceChecks,...evidence,db.prepare(`INSERT INTO managed_live_clearances(id,seller_id,owner_id,model,material_scope_digest,company_scope_digest,financial_scope_id,issuer_model,issuer_scope_digest,scope_json,evidence_ids_json,issuer,external_reference,issued_at,effective_from,valid_until,reviewed_by,reviewed_at,request_id,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${clock},?,?)`).bind(id,scope.sellerId,scope.ownerId,MANAGED_LIVE_MODEL,scope.materialScopeDigest,scope.companyScopeDigest,input.financialScopeId,input.issuerModel,input.issuerScopeDigest,JSON.stringify({...link,material:scope.material,sources:scope.sources,attestations:{externalAuthenticityConfirmed:true,supplierRegistrationTaxAssessmentConfirmed:true,invoiceIssuerConfirmed:true,payoutBeneficiaryConfirmed:true}}),JSON.stringify(input.evidenceIds),issuer,reference,input.issuedAt,input.effectiveFrom,input.validUntil,ctx.actorId,ctx.requestId,reason),db.prepare(`INSERT INTO audit_logs(id,actor_id,action,subject_type,subject_id,reason,next_json,request_id,created_at) VALUES(?,?,'managed_maker.live.clearance_reviewed','seller',?,?,?,?,${clock})`).bind(await financialNoticeIdentity(ctx.actorId,ctx.requestId,'recorded','seller.live_clearance',id),ctx.actorId,scope.sellerId,reason,JSON.stringify({clearanceId:id,materialScopeDigest:scope.materialScopeDigest,evidenceIds:input.evidenceIds}),ctx.requestId+':clearance'),...await financialNoticeStatements(db,ctx,{kind:'seller.live_clearance',sourceId:id,status:'recorded'})],result);
 }
 export async function revokeManagedClearance(db:D1Database,ctx:CommandContext,input:{clearanceId:string;reason:string}){

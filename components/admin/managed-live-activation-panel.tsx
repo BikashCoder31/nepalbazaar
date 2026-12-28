@@ -2,6 +2,7 @@
 import {formText} from '@/lib/http/bounded-body';
 import {useEffect,useLayoutEffect,useRef,useState,type SubmitEvent,type ReactNode} from 'react';
 import type {ManagedLiveActivationReview} from '@/lib/managed-commerce/live-activation';
+import {companyConfirmationPrefix} from '@/lib/managed-commerce/company-evidence-names';
 import {notifySessionReference,useSessionReference} from '@/hooks/use-session-reference';
 import {useCaseCommand} from './use-case-command';
 import {RecoveryAttempt} from '@/components/commerce/recovery-action';
@@ -15,12 +16,12 @@ function ReviewNote({name,label,minLength=10,company=false}:{name:string;label:s
  return <label>{label}<textarea className={inputClass} name={name} required rows={company?4:undefined} minLength={minLength} maxLength={1500}
   onInput={company?event=>event.currentTarget.setCustomValidity(/[\p{Cc}<>]/u.test(event.currentTarget.value)?'Use a single paragraph with no line breaks or angle brackets.':''):undefined}/></label>;
 }
-function Decision({actorId,sellerId,action,identity=action,label,revision,input,read,disabled=false,recoveryOnly=false,onSaved,children}:{actorId:string;sellerId:string;action:string;identity?:string;label:string;revision:string|null;input:Record<string,unknown>;read?:(form:FormData)=>Record<string,unknown>;disabled?:boolean;recoveryOnly?:boolean;onSaved:()=>void;children?:ReactNode}){
+function Decision({actorId,sellerId,action,identity=action,label,revision,input,read,disabled=false,recoveryOnly=false,expanded,onSaved,children}:{actorId:string;sellerId:string;action:string;identity?:string;label:string;revision:string|null;input:Record<string,unknown>;read?:(form:FormData)=>Record<string,unknown>;disabled?:boolean;recoveryOnly?:boolean;expanded?:boolean;onSaved:()=>void;children?:ReactNode}){
  const command=useCaseCommand(formId,actorId,identity,sellerId,`/api/admin/managed-makers/${encodeURIComponent(sellerId)}/live`,{created:true,onSuccess:onSaved});
  // A saved decision may change which form is needed before the browser receives its reply.
  if(recoveryOnly)return command.saved||command.message?<div className="text-sm">{command.saved?<strong>{label}</strong>:null}<RecoveryAttempt command={command}/></div>:null;
  async function submit(event:SubmitEvent<HTMLFormElement>){event.preventDefault();try{const data=new FormData(event.currentTarget);await command.submit({sourceFormId:formId,action,expectedRevision:revision,input:{...input,...read?.(data),reason:formText(data,'reason')}});}catch(error){command.setMessage(error instanceof Error?error.message:'Review the exact decision fields.');}}
- return <details data-decision={action} className="scroll-mt-28 rounded-lg border p-4"><summary className="cursor-pointer font-semibold">{label}</summary><RecoveryAttempt command={command}/><form aria-label={label} data-form-id={formId} onSubmit={submit}><fieldset disabled={disabled||command.busy||command.saved} className="mt-4 grid min-w-0 grid-cols-1 gap-4">{children}<ReviewNote name="reason" label="Reason for this decision" company={action.endsWith('_company')} minLength={action==='apply_company'?20:10}/><button className="min-h-11 rounded bg-primary px-4 py-2 text-primary-foreground">{label}</button></fieldset></form></details>;
+ return <details data-decision={action} open={expanded} className="scroll-mt-28 rounded-lg border p-4"><summary className="cursor-pointer font-semibold">{label}</summary><RecoveryAttempt command={command}/><form aria-label={label} data-form-id={formId} onSubmit={submit}><fieldset disabled={disabled||command.busy||command.saved} className="mt-4 grid min-w-0 grid-cols-1 gap-4">{children}<ReviewNote name="reason" label="Reason for this decision" company={action.endsWith('_company')} minLength={action==='apply_company'?20:10}/><button className="min-h-11 rounded bg-primary px-4 py-2 text-primary-foreground">{label}</button></fieldset></form></details>;
 }
 function EvidenceUpload({actorId,sellerId,digest,onSaved,company=false,hasUpload=false}:{actorId:string;sellerId:string;digest:string;onSaved:()=>void;company?:boolean;hasUpload?:boolean}){
  const key=sessionAttemptKey(uploadFormId,`${actorId}:${sellerId}:${digest}`),ref=useRef<HTMLFormElement>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
@@ -57,6 +58,11 @@ const attestations=[['externalAuthenticityConfirmed','I independently checked th
 function evidenceHref(sellerId:string,fileId:string){
  return `/api/admin/managed-makers/${encodeURIComponent(sellerId)}/live-evidence?file=${encodeURIComponent(fileId)}`;
 }
+function ConfirmationLink({sellerId,evidenceIds}:{sellerId:string;evidenceIds:string}){
+ const ids:unknown=JSON.parse(evidenceIds);
+ const confirmation=Array.isArray(ids)&&ids.find(id=>typeof id==='string'&&id.startsWith(companyConfirmationPrefix));
+ return confirmation?<a className="mb-2 inline-block text-sm underline" href={evidenceHref(sellerId,confirmation)} target="_blank" rel="noopener noreferrer">Open Super Admin confirmation</a>:null;
+}
 function nepalTime(value:number){
  return new Date(value).toLocaleString('en-GB',{timeZone:'Asia/Kathmandu',dateStyle:'medium',timeStyle:'short'});
 }
@@ -66,9 +72,16 @@ function Confirm({name,children}:{name:string;children:ReactNode}){
 
 function CompanyReview({actorId,sellerId,review,onSaved}:ActivationProps & {review:Review;onSaved:()=>void}){
  const company=review.companyReview;
+ const [choice,setChoice]=useState<'confirm'|'upload'>();
+ const pendingUpload=useSessionReference(sessionAttemptKey(uploadFormId,`${actorId}:${sellerId}:${company?.scopeDigest}`));
+ const pendingApproval=useSessionReference(sessionAttemptKey(formId,`${actorId}:approve_company:${sellerId}`));
  if(!company)return null;
  const {scopeDigest,approval,uploads,unavailable,sellerBlockers,linkedShops}=company;
  const canSetUp=Boolean(scopeDigest&&!approval&&!unavailable);
+ // A pending or completed upload always resumes on the upload path. Only the
+ // admin can choose to confirm an original held outside the site.
+ const source=choice??(pendingUpload||uploads.length?'upload':undefined);
+ const withoutUpload=source==='confirm';
  const maker=review.scope.seller.legalName;
  const decision={actorId,sellerId,revision:null,onSaved};
  const documentKey=approval?.id??scopeDigest;
@@ -78,22 +91,40 @@ function CompanyReview({actorId,sellerId,review,onSaved}:ActivationProps & {revi
   {canSetUp||approval?<p>Hastabazaar keeps <strong>12%</strong> and the maker earns <strong>88%</strong> of the agreed product price after maker discounts. The split excludes delivery and separately listed tax.</p>:null}
   {canSetUp&&scopeDigest?<div className="space-y-3">
    <p>One review can cover makers who meet the same terms. Check each shop before turning on orders.</p>
-   <EvidenceUpload key={scopeDigest} actorId={actorId} sellerId={sellerId} digest={scopeDigest} onSaved={onSaved} company hasUpload={uploads.length>0}/>
+   <fieldset disabled={Boolean(pendingApproval)} className="min-w-0 space-y-2">
+    <legend className="font-semibold">How will you record the completed external review?</legend>
+    <p>Uploading a copy is optional. Only continue if you have checked the original.</p>
+    <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+     <label className="flex min-h-12 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 has-checked:border-primary has-checked:bg-muted">
+      <input type="radio" name="companyReviewSource" value="confirm" checked={withoutUpload} onChange={()=>setChoice('confirm')} className="h-4 w-4 shrink-0"/>
+      Confirm without uploading
+     </label>
+     <label className="flex min-h-12 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 has-checked:border-primary has-checked:bg-muted">
+      <input type="radio" name="companyReviewSource" value="upload" checked={source==='upload'} onChange={()=>setChoice('upload')} className="h-4 w-4 shrink-0"/>
+      Use an uploaded copy
+     </label>
+    </div>
+   </fieldset>
+   {source==='upload'?<EvidenceUpload key={scopeDigest} actorId={actorId} sellerId={sellerId} digest={scopeDigest} onSaved={()=>{setChoice('upload');onSaved();}} company hasUpload={uploads.length>0}/>:null}
   </div>:null}
   <Decision {...decision} key={`approve:${scopeDigest}`} action="approve_company" label="Save company approval"
-   recoveryOnly={!canSetUp||!uploads.length} input={{scopeDigest}}
+   recoveryOnly={!canSetUp||(!withoutUpload&&!uploads.length)} input={{scopeDigest}} expanded={withoutUpload||Boolean(pendingApproval)}
    read={data=>({
-    evidenceId:formText(data,'evidenceId'),issuer:formText(data,'issuer'),externalReference:formText(data,'externalReference'),
+    ...(withoutUpload?{originalOnFileConfirmed:data.has('originalOnFileConfirmed')}:{evidenceId:formText(data,'evidenceId')}),
+    issuer:formText(data,'issuer'),externalReference:formText(data,'externalReference'),
     issuedAt:date(data,'issuedAt'),effectiveFrom:date(data,'effectiveFrom'),validUntil:date(data,'validUntil',true),
     eligibility:formText(data,'eligibility'),externalAuthenticityConfirmed:data.has('externalAuthenticityConfirmed'),
     individualModelConfirmed:data.has('individualModelConfirmed'),invoiceIssuerConfirmed:data.has('invoiceIssuerConfirmed'),
    })}>
-   <fieldset className="min-w-0 space-y-2"><legend className="font-semibold">Choose the company review you checked</legend>
+   {withoutUpload?<div className="space-y-2">
+    <Confirm name="originalOnFileConfirmed">I checked the completed external review. Hastabazaar keeps the original on file.</Confirm>
+    <p>We’ll save your Super Admin confirmation and the time you made it. No copy of the review will be uploaded.</p>
+   </div>:<fieldset className="min-w-0 space-y-2"><legend className="font-semibold">Choose the company review you checked</legend>
     {uploads.map(file=><div key={file.id} className="flex flex-wrap items-center gap-3">
      <label className="flex min-w-0 items-center gap-2"><input type="radio" name="evidenceId" value={file.id} required className="h-4 w-4 shrink-0"/>{file.originalName}</label>
      <a href={evidenceHref(sellerId,file.id)} target="_blank" rel="noopener noreferrer" className="underline">Open document</a>
     </div>)}
-   </fieldset>
+   </fieldset>}
    <div className="grid min-w-0 gap-4 sm:grid-cols-2">
     <Field name="issuer" label="Who issued the review?" minLength={4} maxLength={191}/>
     <Field name="externalReference" label="Company review reference" minLength={4} maxLength={191}/>
@@ -105,15 +136,19 @@ function CompanyReview({actorId,sellerId,review,onSaved}:ActivationProps & {revi
     <Field name="validUntil" label="Valid until" type="datetime-local" optional/>
    </div>
    <ReviewNote name="eligibility" label="Which makers qualify? Include the registration and tax rules in the review." minLength={20} company/>
-   <Confirm name="externalAuthenticityConfirmed">I checked the original professional review. It covers eligible individuals without a registered business.</Confirm>
-   <Confirm name="individualModelConfirmed">The review covers the 12% and 88% split. The maker owns the goods until purchase. The review explains when ownership and risk pass to Hastabazaar.</Confirm>
-   <Confirm name="invoiceIssuerConfirmed">The review confirms that {review.scope.currentOffer.snapshot.company.legalName} can sell the goods and issue the customer invoice under these terms.</Confirm>
+   <div className="space-y-4" key={source}>
+    <Confirm name="externalAuthenticityConfirmed">I verified that the review is genuine and covers eligible individuals without a registered business.</Confirm>
+    <Confirm name="individualModelConfirmed">The review covers the 12% and 88% split. The maker owns the goods until purchase. The review explains when ownership and risk pass to Hastabazaar.</Confirm>
+    <Confirm name="invoiceIssuerConfirmed">The review confirms that {review.scope.currentOffer.snapshot.company.legalName} can sell the goods and issue the customer invoice under these terms.</Confirm>
+   </div>
    <p>Saving this approval makes it available for other eligible shops. Orders stay off until each shop passes its own checks.</p>
   </Decision>
   {approval?<div className="space-y-2" aria-live="polite">
-   <p className="font-semibold">Company review on file · {approval.externalReference}</p>
+   <p className="font-semibold">Company review · {approval.externalReference}</p>
    <p>{approval.issuer} · Issued {nepalTime(approval.issuedAt)} · Valid from {nepalTime(approval.effectiveFrom)}{approval.validUntil?` to ${nepalTime(approval.validUntil)}`:' · No expiry'} (Nepal time)</p>
-   <a className="inline-block underline" target="_blank" rel="noopener noreferrer" href={evidenceHref(approval.sourceSellerId,approval.evidenceId)}>Open company review</a>
+   {approval.reviewSource==='super_admin_confirmation'
+    ?<p><strong>Confirmed by Super Admin</strong>{approval.confirmedAt?` · ${nepalTime(approval.confirmedAt)} (Nepal time)`:''}. Hastabazaar keeps the original on file. No copy was uploaded.</p>
+    :approval.evidenceId?<a className="inline-block underline" target="_blank" rel="noopener noreferrer" href={evidenceHref(approval.sourceSellerId,approval.evidenceId)}>Open company review</a>:null}
    <p><strong>Who qualifies</strong></p><p>{approval.eligibility}</p>
    {review.clearance?<p>This shop already has a business and tax check on file.</p>:sellerBlockers.length?<><p>Finish these checks before using the approval for {maker}.</p>
     <ul className="list-disc space-y-1 pl-5">{sellerBlockers.map(reason=><li key={reason}>{reason}</li>)}</ul>
@@ -185,7 +220,7 @@ function OrderSteps({review}:{review:Review}){
   reviewed_product:'The seller needs at least one product that has passed review.',
   actual_invoice_scope:review.localInvoiceTest?'We couldn’t verify the existing invoice series.':'Check the company name and save the first invoice number.',
   external_clearance:review.companyReview?.scopeDigest&&!review.companyReview.unavailable
-   ?review.companyReview.approval?'Check that this maker meets the approved terms.':'Save the company review once for eligible individual makers.'
+   ?review.companyReview.approval?'Check that this maker meets the approved terms.':'Confirm the external review once for eligible makers. Uploading a copy is optional.'
    :'Check the business, tax and invoice documents.',
  };
  return <div className="space-y-3 rounded-lg border bg-background p-4 text-sm">
@@ -236,7 +271,7 @@ function ManagedLiveActivationScope({actorId,sellerId}:ActivationProps){
   </div>:<>
   {review.financial?<p>Automatic invoice numbering is on · {review.financial.seriesPrefix} · {review.financial.seriesVersion}</p>:null}<Decision actorId={actorId} sellerId={sellerId} action="financial_scope" disabled={Boolean(review.financial)} label="Save invoice details" revision={null} input={{companyScopeDigest:review.scope.companyScopeDigest,issuerModel:'company_commercial_invoice_v1',taxMode:'PAN'}} read={data=>({seriesPrefix:formText(data,'seriesPrefix'),seriesVersion:formText(data,'seriesVersion'),openingNumber:Number(data.get('openingNumber')),evidenceReference:formText(data,'evidenceReference')})} onSaved={refresh}><p>{review.financial?'Invoice details are already saved.':'Use the approved invoice records. HB starts at 1 and prints as HB-01. Each shop gets its own invoice. The count continues across all shops and years.'}</p><label>Invoice prefix<input className={inputClass} name="seriesPrefix" value="HB" readOnly/></label><Field name="seriesVersion" minLength={3} maxLength={191} label="Approved invoice series version"/><label>Starting number<input className={inputClass} name="openingNumber" value="1" readOnly/></label><Field name="evidenceReference" minLength={10} maxLength={1000} label="Document reference for the company and invoice numbers (at least 10 characters)"/></Decision>
   </>}
-  <CompanyReview review={review} actorId={actorId} sellerId={sellerId} onSaved={refresh}/>
+  <CompanyReview key={review.companyReview?.scopeDigest} review={review} actorId={actorId} sellerId={sellerId} onSaved={refresh}/>
   <ShopReview review={review}>
   <EvidenceUpload key={review.scope.materialScopeDigest} actorId={actorId} sellerId={sellerId} digest={review.scope.materialScopeDigest} onSaved={refresh}/>
   <Decision actorId={actorId} sellerId={sellerId} action="review_clearance" label="Check business and tax documents" revision={null} disabled={!review.scope.orderStorageReady||!invoice||!review.uploads.length} input={{scopeDigest:review.scope.materialScopeDigest,financialScopeId:invoice?.id??'',issuerModel:'company_commercial_invoice_v1',issuerScopeDigest:invoice?.issuerScopeDigest??''}} read={data=>({evidenceIds:data.getAll('evidenceIds').filter((value):value is string=>typeof value==='string'),issuer:formText(data,'issuer'),externalReference:formText(data,'externalReference'),issuedAt:date(data,'issuedAt'),effectiveFrom:date(data,'effectiveFrom'),validUntil:date(data,'validUntil',true),...Object.fromEntries(attestations.map(([key])=>[key,data.has(key)]))})} onSaved={refresh}>
@@ -244,6 +279,11 @@ function ManagedLiveActivationScope({actorId,sellerId}:ActivationProps){
   </Decision>
   </ShopReview>
   <Decision actorId={actorId} sellerId={sellerId} action="activate" label="Turn on orders" revision={String(review.participationVersion)} disabled={review.enabled||!review.readyForActivation} input={{readinessDigest:review.readinessDigest,clearanceId:review.clearance?.id??''}} onSaved={refresh}><p>{review.enabled?'Orders are already on.':!review.readyForActivation?'Finish the steps above before turning on orders.':'This opens the shop for orders. Products must still be published and have stock. All order checks still apply.'}</p></Decision>
-  {review.evidence.length?<details className="rounded-lg border p-4"><summary className="cursor-pointer font-semibold">Business clearance history</summary><ol className="mt-4 space-y-4">{review.evidence.map(record=><li id={'clearance-'+record.clearanceId} className="scroll-mt-28" key={record.clearanceId}><p>{record.issuer} · {record.externalReference} · {record.state}{record.clearanceId===review.clearance?.id?' · current scope':''}</p><p className="my-2 text-sm">{record.reason}</p>{record.state==='active'?<Decision actorId={actorId} sellerId={sellerId} action="revoke_clearance" identity={`revoke:${record.clearanceId}`} label="Withdraw this clearance" revision={String(record.revision)} input={{clearanceId:record.clearanceId}} onSaved={refresh}/>:null}</li>)}</ol></details>:null}
+  {review.evidence.length?<details className="rounded-lg border p-4"><summary className="cursor-pointer font-semibold">Business clearance history</summary><ol className="mt-4 space-y-4">{review.evidence.map(record=><li id={'clearance-'+record.clearanceId} className="scroll-mt-28" key={record.clearanceId}>
+   <p>{record.issuer} · {record.externalReference} · {record.state}{record.clearanceId===review.clearance?.id?' · current scope':''}</p>
+   <p className="my-2 text-sm">{record.reason}</p>
+   <ConfirmationLink sellerId={sellerId} evidenceIds={record.evidenceIds}/>
+   {record.state==='active'?<Decision actorId={actorId} sellerId={sellerId} action="revoke_clearance" identity={`revoke:${record.clearanceId}`} label="Withdraw this clearance" revision={String(record.revision)} input={{clearanceId:record.clearanceId}} onSaved={refresh}/>:null}
+  </li>)}</ol></details>:null}
  </>:null}</section>;
 }

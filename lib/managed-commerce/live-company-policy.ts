@@ -8,6 +8,7 @@ export const companyApproved = 'managed_maker.live.company_approved';
 export const companyWithdrawn = 'managed_maker.live.company_withdrawn';
 export const companySubject = 'individual_maker_programme';
 export const companyCopyPrefix = 'company-copy-';
+export { companyConfirmationPrefix } from './company-evidence-names';
 export const individualTerms = {
   route: 'managed_maker',
   model: MANAGED_LIVE_MODEL,
@@ -18,10 +19,20 @@ export const individualTerms = {
   makerBps: 8800,
 } as const;
 
-export type Approval = {
+// Approvals recorded before the upload became optional always have an original.
+export type ReviewSource =
+  | { reviewSource?: 'uploaded_review'; evidenceId: string }
+  | {
+      reviewSource: 'super_admin_confirmation';
+      evidenceId: null;
+      originalOnFileConfirmed: true;
+      confirmedBy: string;
+      confirmedAt: number;
+    };
+
+export type Approval = ReviewSource & {
   id: string;
   sourceSellerId: string;
-  evidenceId: string;
   scopeDigest: string;
   financialScopeId: string;
   issuerScopeDigest: string;
@@ -36,6 +47,26 @@ export type Approval = {
   individualModelConfirmed: true;
   invoiceIssuerConfirmed: true;
 };
+
+function validSource(approval: Approval, now: number) {
+  if (approval.reviewSource === 'super_admin_confirmation') {
+    return (
+      approval.evidenceId === null &&
+      approval.originalOnFileConfirmed === true &&
+      typeof approval.confirmedBy === 'string' &&
+      approval.confirmedBy.trim().length > 0 &&
+      Number.isSafeInteger(approval.confirmedAt) &&
+      approval.confirmedAt >= approval.effectiveFrom &&
+      approval.confirmedAt <= now
+    );
+  }
+  return (
+    (approval.reviewSource === undefined ||
+      approval.reviewSource === 'uploaded_review') &&
+    typeof approval.evidenceId === 'string' &&
+    /^clearance-file-[a-f0-9]{64}$/.test(approval.evidenceId)
+  );
+}
 
 export function programmeIssue({
   seller,
@@ -136,6 +167,7 @@ export async function currentApproval(
   if (!result) return null;
   const approval = JSON.parse(result.details) as Approval;
   return approval.scopeDigest === digest &&
+    validSource(approval, now) &&
     approval.effectiveFrom <= now &&
     approval.externalAuthenticityConfirmed === true &&
     approval.individualModelConfirmed === true &&

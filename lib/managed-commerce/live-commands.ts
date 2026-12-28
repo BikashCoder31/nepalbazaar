@@ -23,7 +23,14 @@ const integer=(value:unknown):value is number=>typeof value==='number'&&Number.i
 function invalid():never{throw new ManagedLiveError('Use the current protected live-readiness form and its exact evidence fields.',400);}
 export function parseManagedLiveCommand(body:Record<string,unknown>){
  if(body.sourceFormId!==MANAGED_LIVE_FORM_ID||typeof body.action!=='string'||!Object.hasOwn(fields,body.action)||!reference(body.requestId)||Object.keys(body).some(key=>!['sourceFormId','action','requestId','expectedRevision','input'].includes(key))||!body.input||typeof body.input!=='object'||Array.isArray(body.input))invalid();
- const action=body.action as Action,input=body.input as Record<string,unknown>,allowed:readonly string[]=fields[action];
+ const action=body.action as Action,input=body.input as Record<string,unknown>;
+ // A missing file alone never selects the on-file route. Require an explicit,
+ // mutually exclusive choice so a failed upload cannot turn into a confirmation.
+ const onFile=action==='approve_company'&&Object.hasOwn(input,'originalOnFileConfirmed');
+ if(onFile&&input.originalOnFileConfirmed!==true)invalid();
+ const allowed:readonly string[]=onFile
+  ?fields.approve_company.map(key=>key==='evidenceId'?'originalOnFileConfirmed':key)
+  :fields[action];
  if(Object.keys(input).length!==allowed.length||Object.keys(input).some(key=>!allowed.includes(key)))invalid();
  if(action==='activate'||action==='revoke_clearance'){
   if(typeof body.expectedRevision!=='string'||!/^(0|[1-9]\d{0,15})$/.test(body.expectedRevision)||!Number.isSafeInteger(Number(body.expectedRevision)))invalid();
@@ -44,9 +51,10 @@ export async function runManagedLiveCommand(db:D1Database,actorId:string,sellerI
  const command=parseManagedLiveCommand(body),authority=await managedLiveAuthority(db,actorId,sellerId),ctx={actorId,requestId:command.requestId,expectedRevision:command.expectedRevision,now:Date.now()},input=command.input;
  await db.batch(authority);
  if(command.action==='revoke_company')return withdrawCompany(db,ctx,sellerId,input as Parameters<typeof withdrawCompany>[3]);
- if(command.action==='approve_company'||command.action==='apply_company'){
+ if(command.action==='approve_company')
+  return approveCompany(db,bucket,ctx,sellerId,input as Parameters<typeof approveCompany>[4]);
+ if(command.action==='apply_company'){
   if(!bucket)throw new ManagedLiveError('Private document storage is unavailable.',503);
-  if(command.action==='approve_company')return approveCompany(db,bucket,ctx,sellerId,input as Parameters<typeof approveCompany>[4]);
   return applyCompany(db,bucket,ctx,sellerId,input as Parameters<typeof applyCompany>[4]);
  }
  if(command.action==='activate')return activateManagedMakerLive(db,ctx,{sellerId,...input} as Parameters<typeof activateManagedMakerLive>[2]);
