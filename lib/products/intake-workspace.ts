@@ -1,3 +1,4 @@
+import type {Correction} from './requested-corrections';
 import { applyPackedWeightCorrections, showCurrentPackedWeights } from './packed-weight-corrections';
 import { routeNewReviewTask } from '../workflows/review-tasks';
 import {getLegacyProductObservation} from './legacy-observation';
@@ -131,7 +132,7 @@ export async function getProductWorkspace(db:D1Database,actorId:string,id:string
  const stockIssue=usesGuidedProductEditor({legacy,publication})?firstDraftStockIssue(snapshot.offers,{allowMissing:true}):undefined;
  if(stockIssue){guidance.publication.push(stockIssue);guidance.reviewReady=false;guidance.publicationReady=false;guidance.orderingFactsReady=false;}
  const categoryReviewPending=Boolean(work&&work.firstCompleteAt===null&&work.state!=='resolved'&&await readCategoryReviewSubmission(db,work.caseId,work.versionId,actorId));
- return {legacy,actorId,...draft,...snapshot,publication,categoryReviewPending,savedAt:head?.revision===draft.revision?head.savedAt:null,versionId:head?.revision===draft.revision?head.id:null,guidance,uploads,proposal:proposal?{...proposal,patch:JSON.parse(proposal.patch) as {answers?:ProductDetailAnswers;categoryId?:string|null;offers?:OfferMatrix;mediaIds?:string[]}}:null,activity,case:work,submitted:work&&frozen?{versionId:work.versionId,kind:frozen.kind,snapshot:JSON.parse(frozen.snapshot) as IntakeSnapshot}:null};
+ return {legacy,actorId,...draft,...snapshot,publication,categoryReviewPending,savedAt:head?.revision===draft.revision?head.savedAt:null,versionId:head?.revision===draft.revision?head.id:null,guidance,uploads,proposal:proposal?{...proposal,patch:JSON.parse(proposal.patch) as Correction & {offers?:OfferMatrix;mediaIds?:string[]}}:null,activity,case:work,submitted:work&&frozen?{versionId:work.versionId,kind:frozen.kind,snapshot:JSON.parse(frozen.snapshot) as IntakeSnapshot}:null};
 }
 export interface ProductIntakeSubmission {confirmInitialStock?:true;draftId:string;versionId:string;intent:'review'|'help';note:string;replaceVersionId?:string|null;expectedCaseRevision?:string|null;expectedCaseId?:string|null}
 export async function submitProductIntake(db:D1Database,ctx:CommandContext,input:ProductIntakeSubmission,parcelLimit?:()=>number|undefined){return submitIntakeVersion(db,ctx,input,false,parcelLimit);}

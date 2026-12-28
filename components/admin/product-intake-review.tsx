@@ -7,6 +7,7 @@ import {CatalogProductPhoto} from '@/app/admin/products/intakes/catalog-product-
 import {describeRetainedHelp,intakeIssueLabel} from '@/app/admin/products/intakes/retained-help';
 import {ProductAccessNotice,ProductOutcomeCheck} from '@/components/products/product-access-notice';
 
+import {RequestedProductChanges} from './requested-product-changes';
 import {ProductPublicationReview} from './product-publication-review';
 import {ProductIntakeQuestionSummary} from '@/components/seller/product-intake-questions';
 
@@ -129,6 +130,11 @@ function ProductIntakeReviewBody({initial,category,categories,sellerName,onRecor
   };
   const preview=work.canReviewProducts&&work.state!=='resolved'?<a href={productPreviewPath(work.id,'case')} className={button+' inline-flex items-center text-sm font-semibold'}>Open preview</a>:null;
   const outcome=status&&<div className="rounded-xl border p-4"><output className="block">{status}</output><ProductOutcomeCheck command={command}/>{pending&&<button type="button" className="mt-3 min-h-11 underline" disabled={busy} onClick={()=>void command.retry()}>Retry same staff action</button>}</div>;
+  const corrections=work.canCorrectForSeller
+   ? <RequestedProductChanges key={work.id+':'+work.revision} work={work} categories={categories} blocked={busy||!!pending}
+      send={(patch,note)=>void send({action:'propose',caseId:work.id,versionId:work.versionId,expectedRevision:String(work.revision),
+       requestId:crypto.randomUUID(),sellerRequested:true,patch,sourceNote:note},'Sent to the seller. They can check each change in their draft.')}/>
+   :work.followUpCaseId?<a className={button+' inline-flex items-center underline'} href={'/admin/products/intakes/'+encodeURIComponent(work.followUpCaseId)}>Open the latest product request</a>:null;
   const assistanceDetails=<>
  <section className="space-y-3 rounded-xl border bg-card p-5"><h2 className="font-heading text-2xl">{detailText(work.snapshot.answers,'nameEn')||'Incomplete product information'}</h2><p className="text-sm">{work.state.replaceAll('_',' ')} · Requested {taskTime(work.firstRequestedAt)} · {work.triagedAt?'First reply '+taskTime(work.triagedAt):'Reply by '+taskTime(work.triageDueAt)}</p>{work.reviewDueAt!==null&&<p className="text-sm">{work.firstReviewedAt?'First review '+taskTime(work.firstReviewedAt):'Review by '+taskTime(work.reviewDueAt)}</p>}<p className="text-sm text-muted-foreground">{work.state==='resolved'?'This review is finished. You can still check what the seller sent.':'Check what the seller sent. The seller must accept any edits before they can be used.'}</p><button type="button" className={button} disabled={busy} onClick={()=>void compare()}>Compare current case</button></section>
 
@@ -158,7 +164,9 @@ function ProductIntakeReviewBody({initial,category,categories,sellerName,onRecor
 
   <details className="rounded-xl border p-4"><summary>Help request history</summary><ol className="mt-4 space-y-3 text-sm">{work.events.map(event=><li key={event.id}>{taskTime(event.createdAt)} · {event.kind.replaceAll('_',' ')}{typeof event.detail.sellerMessage==='string'?': '+event.detail.sellerMessage:typeof event.detail.sourceNote==='string'?': '+event.detail.sourceNote:typeof event.detail.note==='string'?': '+event.detail.note:''}</li>)}</ol></details>
 
- {work.proposals.length>0&&<details className="space-y-3 rounded-xl border p-4"><summary className="cursor-pointer font-medium">Suggestions and seller replies</summary><ol className="space-y-3 text-sm">{work.proposals.map(proposal=><li key={proposal.id} className="rounded border p-3"><p className="font-medium">{proposal.state} · {taskTime(proposal.createdAt)}</p><p className="whitespace-pre-wrap break-words">Source: {proposal.sourceNote}</p>{Object.entries(proposal.patch.answers??{}).map(([key,value])=><p key={key} className="whitespace-pre-wrap break-words">{productDetailGroups.flatMap(group=>group.fields).find(field=>field.key===key)?.label??'Product detail'}: {Array.isArray(value)?value.join(', '):value||'Cleared'}</p>)}{proposal.patch.offers&&<p>Includes proposed offer changes; the retained proposal keeps their exact values.</p>}</li>)}</ol></details>}
+ {work.proposals.length>0&&<details className="space-y-3 rounded-xl border p-4"><summary className="cursor-pointer font-medium">Suggestions and seller replies</summary><ol className="space-y-3 text-sm">{work.proposals.map(proposal=><li key={proposal.id} className="rounded border p-3"><p className="font-medium">{proposal.state} · {taskTime(proposal.createdAt)}</p><p className="whitespace-pre-wrap break-words">Source: {proposal.sourceNote}</p>{Object.entries(proposal.patch.answers??{}).map(([key,value])=><p key={key} className="whitespace-pre-wrap break-words">{productDetailGroups.flatMap(group=>group.fields).find(field=>field.key===key)?.label??'Product detail'}: {Array.isArray(value)?value.join(', '):value||'Cleared'}</p>)}{proposal.patch.offerEdits?.map(edit=><p key={edit.id}>Option {work.snapshot.offers.offers.findIndex(row=>row.id===edit.id)+1}{edit.price?' · Selling price NPR '+edit.price:''}{edit.sku?' · Stock code '+edit.sku:''}</p>)}
+  {proposal.patch.coverId&&<p>Main photo · {work.uploads.find(file=>file.id===proposal.patch.coverId)?.originalName??'Shared photo'}</p>}
+  {proposal.patch.offers&&<p>Includes proposed offer changes; the retained proposal keeps their exact values.</p>}</li>)}</ol></details>}
  </>;
  if(sellerName===undefined&&!showSetup) return <div className="min-w-0 space-y-6">
   {work.firstCompleteAt===null&&work.state!=='resolved'&&<section className="space-y-3 rounded-xl border bg-card p-5 text-sm [overflow-wrap:anywhere]">
@@ -169,7 +177,7 @@ function ProductIntakeReviewBody({initial,category,categories,sellerName,onRecor
    </li>)}</ul>}
    <p>{waiting?'Check the seller’s reply before you send another message.':'Ask the seller for any details you cannot confirm. The seller reviews your edits before using them.'}</p>
   </section>}
-  {preview}{outcome}{assistanceDetails}
+  {preview}{corrections}{outcome}{assistanceDetails}
  </div>;
  return <div className="min-w-0 space-y-4">
   <section aria-label={held?'Submitted product':'Product help request'} className="min-w-0 space-y-3.5 rounded-[14px] border border-[#E4DACA] bg-white p-[22px] text-[#14213D]">
@@ -182,6 +190,7 @@ function ProductIntakeReviewBody({initial,category,categories,sellerName,onRecor
    </header>
    {step}
    {preview}
+   {corrections}
    {submittedQuestion.note&&<blockquote className="whitespace-pre-wrap rounded-xl border border-[#E4DACA] px-3.5 py-3 text-sm [overflow-wrap:anywhere]">
     <span className="block text-xs text-[#46536F]">Seller’s message</span>“{submittedQuestion.note}”
    </blockquote>}

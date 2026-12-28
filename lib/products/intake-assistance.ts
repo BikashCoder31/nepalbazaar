@@ -5,9 +5,12 @@ import {digestFormRequest} from '../forms/submission';
 import {operationalBusinessNotificationStatements} from '../operations/business-notifications';
 import {commandReceipt,type CommandContext} from '../workflows/contracts';
 import {CategoryContractError,retainProductDetailAnswers,getCategoryDetailGroups,readCategoryReviewSubmission} from './category-contracts';
-import type {ProductDetailAnswers} from './category-fields';
 import {getProductWorkspace,prepareProductWorkspace,mediaGuard,type IntakeSnapshot} from './intake-workspace';
-import {initialStockPlan,retainOfferMatrix,type OfferMatrix} from './offer-contracts';
+import {listActiveOccasions} from '../db/repositories/products';
+import {productGiftOccasionIds} from './gift-occasion-policy';
+import {unavailableSellerOccasion} from './seller-gift-occasions';
+import {correctedOffers,correctionIssue,includesUnchangedDetails,withCover,type Correction} from './requested-corrections';
+import {initialStockPlan,retainOfferMatrix,isOfferLabel,validOfferId,type OfferMatrix} from './offer-contracts';
 import {firstReviewStockStatements} from './offer-inventory';
 import {offerGuard,productReadGuardConflict} from './offer-support';
 import {pricingSubjectAuthority} from './private-price-inputs';
@@ -23,7 +26,7 @@ interface CaseSource {
  firstCompleteAt:number|null;reviewDueAt:number|null;firstReviewedAt:number|null;
  activeProposalId:string|null;snapshot:string;
 }
-interface ProposalPatch {answers?:ProductDetailAnswers;categoryId?:string|null;offers?:OfferMatrix;mediaIds?:string[]}
+interface ProposalPatch extends Correction {offers?:OfferMatrix;mediaIds?:string[]}
 interface ProposalRow {
  id:string;caseId:string;baseVersionId:string;patch:string;sourceNote:string;state:string;
  actorId:string;createdAt:number;decidedAt:number|null;acceptedVersionId:string|null;
@@ -44,7 +47,7 @@ async function staffAuthority(db:D1Database,actorId:string,row:CaseSource){
  try{authority=await staffMutationGuard(db,actorId,'product.review',AssistanceAuthorityError);}
  catch(error){if(!(error instanceof AssistanceAuthorityError))throw error;productReview=false;authority=await staffMutationGuard(db,actorId,'support.manage',AssistanceAuthorityError);}
  if(row.ownerId===actorId&&authority.role!=='super_admin')throw new AssistanceAuthorityError('Ask a Super Admin to review a product from your own shop.');
- return {productReview,statements:[...authority.statements,...offerGuard(db,
+ return {productReview,superAdmin:authority.role==='super_admin'&&actorId!==row.ownerId,statements:[...authority.statements,...offerGuard(db,
  'EXISTS(SELECT 1 FROM product_intake_drafts d JOIN seller_profiles s ON s.id=d.seller_id WHERE d.id=? AND d.owner_id=? AND s.user_id=d.owner_id AND (?=1 OR d.owner_id<>?))',[row.draftId,row.ownerId,Number(authority.role==='super_admin'),actorId])]};
 }
 function currentCase(db:D1Database,row:CaseSource,ctx:CommandContext,versionId:string){
@@ -54,11 +57,24 @@ function currentCase(db:D1Database,row:CaseSource,ctx:CommandContext,versionId:s
 function boundedNote(value:unknown,label:string){
  if(typeof value!=='string'||value.trim().length<4||value.length>4000)throw new CategoryContractError(`Provide the actual ${label} in a bounded note.`,400);return value.trim();
 }
-function patchInput(raw:unknown):ProposalPatch{
+function patchInput(raw:unknown,correction=false):ProposalPatch{
  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw new CategoryContractError('Choose the actual product fields to propose.',400);
  const patch=raw as Record<string,unknown>;
- if(!Object.keys(patch).length||Object.keys(patch).some(key=>!['answers','categoryId','offers','mediaIds'].includes(key)))throw new CategoryContractError('Propose ordinary supported product facts; private pricing and evidence are separate.',400);
+ if(!Object.keys(patch).length||Object.keys(patch).some(key=>!(correction?['answers','categoryId','offerEdits','coverId']:['answers','categoryId','offers','mediaIds']).includes(key)))throw new CategoryContractError('Propose ordinary supported product facts; private pricing and evidence are separate.',400);
  const result:ProposalPatch={};
+ if('coverId' in patch){
+  if(typeof patch.coverId!=='string'||!validOfferId(patch.coverId))throw new CategoryContractError('Choose a shared photo.',400);
+  result.coverId=patch.coverId;
+ }
+ if('offerEdits' in patch){
+  const edits=patch.offerEdits;
+  if(!Array.isArray(edits)||!edits.length||edits.length>500||edits.some(edit=>!edit||!validOfferId(edit.id)
+   ||Object.keys(edit).some(key=>!['id','price','sku'].includes(key))||Object.keys(edit).length<2
+   ||('price' in edit&&(typeof edit.price!=='string'||edit.price.length>16))
+   ||('sku' in edit&&(!isOfferLabel(edit.sku)||edit.sku.length>80)))||new Set(edits.map(edit=>edit.id)).size!==edits.length)
+    throw new CategoryContractError('Check each selling price and stock code with the seller.',400);
+  result.offerEdits=edits;
+ }
  if('answers' in patch)result.answers=retainProductDetailAnswers(patch.answers);
  if('categoryId' in patch){if(patch.categoryId!==null&&(typeof patch.categoryId!=='string'||patch.categoryId.length>160))throw new CategoryContractError('Use a bounded category reference.',400);result.categoryId=patch.categoryId as string|null;}
  if('offers' in patch)result.offers=retainOfferMatrix(patch.offers);
@@ -76,6 +92,27 @@ async function eventStatements(db:D1Database,ctx:CommandContext,row:CaseSource,e
   .bind(eventId,row.id,row.versionId,await digestFormRequest([kind,ctx.actorId,ctx.requestId]),kind,ctx.actorId,JSON.stringify(detail),ctx.now),
   ...await operationalBusinessNotificationStatements(db,{kind:'product.intake',eventId,sourceId:row.id,actorId:ctx.actorId,now:ctx.now,status:kind})];
 }
+// A closed review is immutable. Start a new help cycle only from the exact version
+// still on sale, with no newer seller submission or competing help request.
+const currentListing=`SELECT 1 FROM product_publication_candidates pc
+ JOIN product_publication_heads h ON h.product_id=pc.product_id AND h.current_version_id=pc.id
+ JOIN product_publication_links l ON l.product_id=pc.product_id
+ JOIN products p ON p.id=pc.product_id
+ WHERE pc.case_id=? AND pc.workspace_version_id=? AND l.draft_id=? AND p.seller_id=?
+ AND p.status='published' AND h.pending_version_id IS NULL`;
+const listingValues=(row:CaseSource)=>[row.id,row.versionId,row.draftId,row.sellerId];
+async function correctionSource(db:D1Database,row:CaseSource){
+ const latest=await db.prepare(`SELECT c.id,
+   COALESCE(NULLIF(p.display_name,''),NULLIF(s.trading_name,''),s.legal_name) AS shop
+   FROM product_intake_cases c JOIN product_intake_drafts d ON d.id=c.draft_id
+   JOIN seller_profiles s ON s.id=d.seller_id JOIN users u ON s.user_id=u.id AND u.status='active'
+   LEFT JOIN seller_public_profile_states p ON p.seller_id=s.id
+   WHERE c.draft_id=? AND s.user_id=? ORDER BY c.cycle_number DESC LIMIT 1`)
+   .bind(row.draftId,row.ownerId).first<{id:string;shop:string}>();
+ const allowed=latest?.id===row.id&&!row.activeProposalId&&(row.state!=='resolved'||
+   !!await db.prepare(currentListing).bind(...listingValues(row)).first());
+ return {latest,allowed};
+}
 export async function getProductIntakeReview(db:D1Database,actorId:string,caseId:string){
  const row=await source(db,caseId),authority=await staffAuthority(db,actorId,row),snapshot=JSON.parse(row.snapshot) as IntakeSnapshot;
  const proposals=(await db.prepare(`SELECT ${proposalColumns} FROM product_intake_proposals WHERE case_id=? ORDER BY created_at DESC,id DESC LIMIT 100`).bind(caseId).all<ProposalRow>()).results;
@@ -86,7 +123,10 @@ export async function getProductIntakeReview(db:D1Database,actorId:string,caseId
  const categoryReviewPending=Boolean(row.firstCompleteAt===null&&row.state!=='resolved'&&await readCategoryReviewSubmission(db,row.id,row.versionId,row.ownerId));
  const {snapshot:unused,...facts}=row;void unused;
  const {removedMediaIds:privateRemovedUploads,...submittedSnapshot}=snapshot;void privateRemovedUploads;
- const result={...facts,actorId,categoryModel,categoryReviewPending,snapshot:{...submittedSnapshot,privateReview:authority.productReview?snapshot.privateReview:{}},uploads,canReviewProducts:authority.productReview,
+ const target=authority.superAdmin?await correctionSource(db,row):null;
+ const occasions=target?.allowed?(await listActiveOccasions(db)).map(({id,nameEn})=>({id,nameEn})):[];
+ const result={...facts,canCorrectForSeller:!!target?.allowed,correctionShop:target?.latest?.shop,
+  followUpCaseId:target?.latest&&target.latest.id!==row.id?target.latest.id:null,occasions,actorId,categoryModel,categoryReviewPending,snapshot:{...submittedSnapshot,privateReview:authority.productReview?snapshot.privateReview:{}},uploads,canReviewProducts:authority.productReview,
   proposals:proposals.map(proposal=>({...proposal,patch:JSON.parse(proposal.patch) as ProposalPatch})),events:events.map(event=>({...event,detail:JSON.parse(event.detail) as Record<string,unknown>}))};
  try{await db.batch([...authority.statements,...offerGuard(db,'EXISTS(SELECT 1 FROM product_intake_cases WHERE id=? AND draft_id=? AND version_id=? AND revision=?)',[row.id,row.draftId,row.versionId,row.revision])]);}
  catch(error){
@@ -130,23 +170,62 @@ export async function triageProductIntake(db:D1Database,ctx:CommandContext,input
  if(candidate) await routeNewReviewTask(db,{taskId},ctx.now);
  return saved;
 }
-export async function proposeProductIntakeChanges(db:D1Database,ctx:CommandContext,input:{caseId:string;versionId:string;patch:unknown;sourceNote:string;replaceProposalId?:string|null}){
- const row=await source(db,input.caseId),authority=await staffAuthority(db,ctx.actorId,row),patch=patchInput(input.patch),sourceNote=boundedNote(input.sourceNote,'source of these proposed facts');
+export async function proposeProductIntakeChanges(db:D1Database,ctx:CommandContext,input:{caseId:string;versionId:string;patch:unknown;sourceNote:string;sellerRequested?:true;replaceProposalId?:string|null}){
+ const row=await source(db,input.caseId),authority=await staffAuthority(db,ctx.actorId,row),patch=patchInput(input.patch,input.sellerRequested===true),sourceNote=boundedNote(input.sourceNote,'source of these proposed facts');
+ const correction=input.sellerRequested===true;
+ if(correction&&!authority.superAdmin)throw new AssistanceAuthorityError('A Super Admin outside this shop must confirm the seller’s request.');
  const action='product.intake.changes_proposed',receipt=await commandReceipt(db,ctx,{action,subjectType:'product_intake',subjectId:row.id},input);
- if(receipt.replayed)return receipt.result as {caseId:string;proposalId:string;revision:number};
- const guards=currentCase(db,row,ctx,input.versionId),frozen=JSON.parse(row.snapshot) as IntakeSnapshot;
- const changed=Object.entries(patch.answers??{}).some(([key,value])=>JSON.stringify(value)!==JSON.stringify(frozen.answers[key as keyof typeof frozen.answers]))||('categoryId' in patch&&patch.categoryId!==frozen.categoryId)||patch.offers!==undefined&&JSON.stringify(patch.offers)!==JSON.stringify(frozen.offers)||patch.mediaIds!==undefined&&JSON.stringify(patch.mediaIds)!==JSON.stringify(frozen.mediaIds);
- if(!changed)throw new CategoryContractError('Propose an actual changed fact, or use the response controls to explain the next step.',400);
+ type Result={caseId:string;correctionCaseId?:string;proposalId:string;revision:number};
+ if(receipt.replayed)return receipt.result as Result;
+ const closed=row.state==='resolved';
+ const frozen=JSON.parse(row.snapshot) as IntakeSnapshot;
+ const guards:D1PreparedStatement[]=[];
+ if(correction){
+  const {allowed,latest}=await correctionSource(db,row);
+  if(!allowed||!latest||input.versionId!==row.versionId||ctx.expectedRevision!==String(row.revision)||input.replaceProposalId)
+   throw new CategoryContractError('Open the latest product. Check for a newer request or a reply from the seller.');
+  if(sourceNote.length<10||sourceNote.length>1000)throw new CategoryContractError('Describe the seller’s request in 10 to 1,000 characters.',400);
+  if(includesUnchangedDetails(frozen,patch))
+   throw new CategoryContractError('Only include the details that need to change.',400);
+  const reason=correctionIssue(frozen,patch);
+  if(reason)throw new CategoryContractError(reason,400);
+  if(patch.categoryId&&(await getCategoryDetailGroups(db,patch.categoryId)).status!=='available')
+   throw new CategoryContractError('Choose an active category with selling rules.',400);
+  if(patch.answers?.occasionIds&&await unavailableSellerOccasion(db,row.ownerId,productGiftOccasionIds(patch.answers.occasionIds)))
+   throw new CategoryContractError('Choose gift occasions available to this shop.',400);
+  if(patch.coverId&&!await db.prepare("SELECT 1 FROM product_intake_media WHERE id=? AND draft_id=? AND owner_id=? AND state='ready' AND mime_type LIKE 'image/%'")
+   .bind(patch.coverId,row.draftId,row.ownerId).first())throw new CategoryContractError('Choose a photo from this product.',400);
+  guards.push(...offerGuard(db,"EXISTS(SELECT 1 FROM users u JOIN seller_profiles s ON s.user_id=u.id WHERE u.id=? AND s.id=? AND u.status='active')",[row.ownerId,row.sellerId]));
+ }
+ if(!closed||!correction)guards.push(...currentCase(db,row,ctx,input.versionId));
+ const changed=Object.entries(patch.answers??{}).some(([key,value])=>JSON.stringify(value)!==JSON.stringify(frozen.answers[key as keyof typeof frozen.answers]))||('categoryId' in patch&&patch.categoryId!==frozen.categoryId)||patch.offers!==undefined&&JSON.stringify(patch.offers)!==JSON.stringify(frozen.offers)||patch.mediaIds!==undefined&&JSON.stringify(patch.mediaIds)!==JSON.stringify(frozen.mediaIds)
+  ||patch.offerEdits?.some(edit=>{const old=frozen.offers.offers.find(row=>row.id===edit.id);return edit.price!==undefined&&old?.price!==edit.price||edit.sku!==undefined&&old?.sku!==edit.sku;})
+  ||patch.coverId&&patch.coverId!==frozen.mediaIds[0];
+ if(!changed)throw new CategoryContractError('Change a detail first or ask the seller a question.',400);
  if(patch.mediaIds?.some(id=>!frozen.mediaIds.includes(id))||patch.offers?.offers.some(offer=>offer.mediaId&&offer.mediaId!==frozen.offers.offers.find(old=>old.id===offer.id)?.mediaId&&!frozen.mediaIds.includes(offer.mediaId)))throw new CategoryContractError('Choose only product photos actually shared with this submitted candidate. Ask the owner to attach any other file.',403);
  if(row.activeProposalId&&input.replaceProposalId!==row.activeProposalId)throw new CategoryContractError('Compare and explicitly supersede the current proposal before proposing a replacement.');
- const proposalId=crypto.randomUUID(),eventId=crypto.randomUUID(),result={caseId:row.id,proposalId,revision:row.revision+1};
- const statements=[...authority.statements,...guards,...(patch.mediaIds?await mediaGuard(db,row.draftId,row.ownerId,patch.mediaIds):[]),
-  db.prepare("UPDATE product_intake_proposals SET state='superseded' WHERE case_id=? AND state='pending'").bind(row.id),
-  db.prepare("INSERT INTO product_intake_proposals(id,case_id,base_version_id,patch_json,source_note,actor_id,created_at,state) VALUES(?,?,?,?,?,?,?,'pending')").bind(proposalId,row.id,row.versionId,JSON.stringify(patch),sourceNote,ctx.actorId,ctx.now),
+ const proposalId=crypto.randomUUID(),eventId=crypto.randomUUID(),caseId=closed?crypto.randomUUID():row.id;
+ const result:Result={caseId:row.id,...(closed?{correctionCaseId:caseId}:{}),proposalId,revision:closed?1:row.revision+1};
+ const statements=[...authority.statements,...guards,...(patch.mediaIds?await mediaGuard(db,row.draftId,row.ownerId,patch.mediaIds):[])];
+ const taskId=closed?crypto.randomUUID():null;
+ if(taskId){
+  const due=calculateServiceDueAt({startedAt:ctx.now,amount:1,unit:'service_day',calendarVersion:CONTINUOUS_CALENDAR_VERSION});
+  statements.push(...offerGuard(db,'EXISTS('+currentListing+')',listingValues(row)),
+   db.prepare(`INSERT INTO product_intake_cases(id,draft_id,cycle_number,version_id,revision,state,first_requested_at,triage_due_at,last_event_id)
+    SELECT ?,draft_id,cycle_number+1,version_id,0,'details_needed',?,?,? FROM product_intake_cases WHERE id=? AND revision=? AND state='resolved'`)
+    .bind(caseId,ctx.now,due,eventId,row.id,row.revision),
+   db.prepare("INSERT INTO review_tasks(id,source_type,source_id,source_revision,started_at,due_at,calendar_version,has_deadline,updated_at) VALUES(?,'product_intake_help',?,?,?,?,?,1,?)")
+    .bind(taskId,caseId,caseId,ctx.now,due,CONTINUOUS_CALENDAR_VERSION,ctx.now));
+ }
+ statements.push(
+  db.prepare("UPDATE product_intake_proposals SET state='superseded' WHERE case_id=? AND state='pending'").bind(caseId),
+  db.prepare("INSERT INTO product_intake_proposals(id,case_id,base_version_id,patch_json,source_note,actor_id,created_at,state) VALUES(?,?,?,?,?,?,?,'pending')").bind(proposalId,caseId,row.versionId,JSON.stringify(patch),sourceNote,ctx.actorId,ctx.now),
   db.prepare("UPDATE product_intake_cases SET revision=?,state='waiting_seller',active_proposal_id=?,triaged_at=COALESCE(triaged_at,?),first_reviewed_at=COALESCE(first_reviewed_at,?),last_event_id=? WHERE id=?")
-   .bind(result.revision,proposalId,ctx.now,authority.productReview&&row.firstCompleteAt!==null?ctx.now:null,eventId,row.id),
-  ...await eventStatements(db,ctx,row,eventId,'changes_proposed',{proposalId,sourceNote}),receipt.insert(result)];
- return commit(db,ctx,action,row.id,input,statements,result);
+   .bind(result.revision,proposalId,ctx.now,!closed&&authority.productReview&&row.firstCompleteAt!==null?ctx.now:null,eventId,caseId),
+  ...await eventStatements(db,ctx,{...row,id:caseId},eventId,'changes_proposed',{proposalId,sourceNote,...(correction?{sellerRequested:true,sourceCaseId:row.id}:{})}),receipt.insert(result));
+ const saved=await commit(db,ctx,action,row.id,input,statements,result);
+ if(taskId)await routeNewReviewTask(db,{taskId},ctx.now);
+ return saved;
 }
 export async function confirmProductIntakeProposal(db:D1Database,ctx:CommandContext,input:{caseId:string;proposalId:string;expectedDraftRevision:string;decision:'accept'|'decline'}){
  const row=await source(db,input.caseId),workspace=await getProductWorkspace(db,ctx.actorId,row.draftId),authority=await pricingSubjectAuthority(db,ctx.actorId,{kind:'intake',id:row.draftId,offerId:'base'});
@@ -156,8 +235,14 @@ export async function confirmProductIntakeProposal(db:D1Database,ctx:CommandCont
  if(receipt.replayed)return receipt.result as Result;
  const guards=currentCase(db,row,ctx,row.versionId),proposal=await db.prepare(`SELECT ${proposalColumns} FROM product_intake_proposals WHERE id=? AND case_id=?`).bind(input.proposalId,row.id).first<ProposalRow>();
  if(!proposal||proposal.state!=='pending'||proposal.baseVersionId!==row.versionId||row.activeProposalId!==proposal.id||input.expectedDraftRevision!==String(workspace.revision))throw new CategoryContractError('Compare this proposal with the current draft and submitted candidate before choosing.');
- const patch=patchInput(JSON.parse(proposal.patch)),prepared=input.decision==='accept'?await prepareProductWorkspace(db,{...ctx,requestId:await digestFormRequest(['intake-proposal-accept',ctx.requestId]),expectedRevision:input.expectedDraftRevision},{draftId:row.draftId,sellerId:row.sellerId,
-  categoryId:'categoryId' in patch?patch.categoryId!:workspace.categoryId,answers:{...workspace.answers,...patch.answers},offers:patch.offers??workspace.offers,mediaIds:patch.mediaIds??workspace.mediaIds,privateReview:workspace.privateReview,formContext:intakeFormContextInput(workspace.formContext)}):null;
+ const raw=JSON.parse(proposal.patch);
+ const patch=patchInput(raw,'offerEdits' in raw||'coverId' in raw);
+ if(input.decision==='accept'&&(patch.coverId||patch.offerEdits)){
+  const issue=correctionIssue(workspace,patch);
+  if(issue)throw new CategoryContractError(issue,409);
+ }
+ const prepared=input.decision==='accept'?await prepareProductWorkspace(db,{...ctx,requestId:await digestFormRequest(['intake-proposal-accept',ctx.requestId]),expectedRevision:input.expectedDraftRevision},{draftId:row.draftId,sellerId:row.sellerId,
+  categoryId:'categoryId' in patch?patch.categoryId!:workspace.categoryId,answers:{...workspace.answers,...patch.answers},offers:patch.offers??correctedOffers(workspace.offers,patch.offerEdits),mediaIds:patch.mediaIds??withCover(workspace.mediaIds,patch.coverId),privateReview:workspace.privateReview,formContext:intakeFormContextInput(workspace.formContext)}):null;
  if(prepared?.replayed)throw new CategoryContractError('The paired confirmation needs reconciliation. Retain and retry the original request.',503);
  const eventId=crypto.randomUUID(),result:Result={caseId:row.id,revision:row.revision+1,workspace:prepared?.result??null};
  const statements=[...authority.statements,...guards,...offerGuard(db,"EXISTS(SELECT 1 FROM product_intake_proposals WHERE id=? AND state='pending' AND base_version_id=?)",[proposal.id,row.versionId]),

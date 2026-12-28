@@ -19,3 +19,35 @@ void test('staff HTTP enforces current independent authority, masks private revi
   globalThis.intakeAdminSupportOnly=false;globalThis.intakeAdminHttpActor='reviewer';const triaged=await route.POST(post({action:'triage',caseId:sent.caseId,versionId:sent.versionId,expectedRevision:String(proposed.revision),requestId:'http-sa-response',outcome:'needs_information',sellerMessage:'Please confirm the proposed wording using the same saved product reference.'}));assert.equal(triaged.status,200);assert.equal((await listNotifications(f.db,'reviewer',100,'staff')).filter(notice=>notice.relatedId===sent.caseId).length,1,'The Super Admin retains oversight of their own action.');
  }finally{f.dispose();}
 });
+
+void test('the admin endpoint checks who confirmed a seller request and accepts only specific changes',async()=>{
+ const f=await completeVersionFixture();
+ globalThis.intakeAdminHttpDb=f.db;
+ globalThis.intakeAdminSupportOnly=false;
+ try{
+  const route=await import('../app/api/admin/product-intakes/route');
+  const ctx={actorId:'registered-owner',requestId:'admin-http-draft',expectedRevision:null,now:f.now};
+  const draft=await saveProductWorkspace(f.db,ctx,{draftId:null,sellerId:'registered',categoryId:null,
+   answers:{nameEn:'Flower key ring'},offers:{axes:[],offers:[]},mediaIds:[],privateReview:{}});
+  const sent=await submitProductIntake(f.db,{...ctx,expectedRevision:String(draft.revision),requestId:'admin-http-help'},
+   {draftId:draft.id,versionId:draft.versionId,intent:'help',note:''});
+  const origin='http://localhost:3018';
+  const input={action:'propose',caseId:sent.caseId,versionId:sent.versionId,expectedRevision:String(sent.revision),
+   requestId:'admin-http-requested',sourceNote:'The seller confirmed Nepal by phone.',sellerRequested:true,patch:{answers:{countryOfOrigin:'Nepal'}}};
+  const send=(extra:Record<string,unknown>={})=>route.POST(new Request(origin+'/api/admin/product-intakes',{
+   method:'POST',headers:{origin,'Content-Type':'application/json','X-Hastabazaar-Actor':globalThis.intakeAdminHttpActor!},
+   body:JSON.stringify({...input,...extra})}));
+  globalThis.intakeAdminHttpActor='delegate';
+  assert.equal((await send()).status,403);
+  globalThis.intakeAdminHttpActor='reviewer';
+  assert.equal((await send({sellerRequested:false})).status,400);
+  assert.equal((await send({patch:{answers:{inventoryQuantity:'12'}}})).status,400);
+  assert.equal((await send({patch:{answers:{nameEn:''}}})).status,400);
+  const response=await send();
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),await (await send()).json());
+  const after=await getProductWorkspace(f.db,ctx.actorId,draft.id);
+  assert.deepEqual(after.proposal?.patch,input.patch);
+  assert.deepEqual(after.answers,{nameEn:'Flower key ring'});
+ }finally{f.dispose();}
+});
