@@ -1,3 +1,4 @@
+import { olderDraftSql } from './draft-visibility';
 import type {CommandContext} from '../workflows/contracts';
 import {digestFormRequest} from '../forms/submission';
 import {offerGuard} from './offer-support';
@@ -11,7 +12,7 @@ export function pricingSubject(raw:unknown):PricingSubject{
 export async function pricingSubjectAuthority(db:D1Database,actorId:string,raw:unknown,authSubject?:string){
  const subject=pricingSubject(raw),bound=authSubject!==undefined,maria=(db as D1Database&{dialect?:string}).dialect==='mariadb',exact=(left:string,right:string)=>maria?`BINARY ${left}=BINARY ${right}`:`${left} COLLATE BINARY=${right}`;
  if(bound&&(typeof authSubject!=='string'||!authSubject))throw new PrivatePricingError('Current owner identity is required.',403);
- const predicate=`EXISTS(SELECT 1 FROM seller_profiles s JOIN users u ON u.id=s.user_id ${bound?'AND '+exact('u.id','s.user_id'):''} WHERE u.id=? ${bound?'AND '+exact('u.id','?')+' AND '+exact('u.auth_subject','?'):''} AND ${bound?exact('u.status',"'active'"):"u.status='active'"} AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND ${bound?'('+exact('r.role',"'customer'")+' OR '+exact('r.role',"'seller'")+')':"r.role IN ('customer','seller')"}) AND ((?='product' AND EXISTS(SELECT 1 FROM products p WHERE p.id=? AND p.seller_id=s.id)) OR (?='intake' AND EXISTS(SELECT 1 FROM product_intake_drafts d WHERE d.id=? AND d.seller_id=s.id AND d.owner_id=u.id ${bound?'AND '+exact('d.owner_id','u.id'):''}))))`,values=[actorId,...(bound?[actorId,authSubject]:[]),subject.kind,subject.id,subject.kind,subject.id];
+ const predicate=`EXISTS(SELECT 1 FROM seller_profiles s JOIN users u ON u.id=s.user_id ${bound?'AND '+exact('u.id','s.user_id'):''} WHERE u.id=? ${bound?'AND '+exact('u.id','?')+' AND '+exact('u.auth_subject','?'):''} AND ${bound?exact('u.status',"'active'"):"u.status='active'"} AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=u.id AND ${bound?'('+exact('r.role',"'customer'")+' OR '+exact('r.role',"'seller'")+')':"r.role IN ('customer','seller')"}) AND ((?='product' AND EXISTS(SELECT 1 FROM products p WHERE p.id=? AND p.seller_id=s.id)) OR (?='intake' AND EXISTS(SELECT 1 FROM product_intake_drafts d WHERE d.id=? AND d.seller_id=s.id AND d.owner_id=u.id AND NOT ${olderDraftSql()} ${bound?'AND '+exact('d.owner_id','u.id'):''}))))`,values=[actorId,...(bound?[actorId,authSubject]:[]),subject.kind,subject.id,subject.kind,subject.id];
  if(!await db.prepare(`SELECT 1 WHERE ${predicate}`).bind(...values).first())throw new PrivatePricingError('Only the current owner may open this private pricing helper.',403);
  return {subject,predicate,values,statements:offerGuard(db,predicate,values)};
 }

@@ -1,3 +1,4 @@
+import { olderDraftSql, restoreDraftMessage } from './draft-visibility';
 import {removedTaxonomySql} from '../catalog/taxonomy';
 import {giftOccasionIssue,productGiftOccasionIds} from './gift-occasion-policy';
 import {staffMutationGuard} from '../db/repositories/staff-mutation-guard';
@@ -151,7 +152,8 @@ export async function prepareProductIntakeDraft(db:D1Database,context:CommandCon
  if(!await db.prepare(`SELECT 1 WHERE ${ownerSql}`).bind(input.sellerId,context.actorId).first())throw new CategoryAuthorityError('This private product draft requires its current owner account.');
  const answers=parseAnswers(input.answers),payload={...input,answers},source={action:'product.intake.saved',subjectType:'product_intake',subjectId:input.draftId??'new'},receipt=await commandReceipt(db,context,source,payload);
  if(receipt.replayed)return {replayed:true,result:receipt.result as {id:string;revision:number},statements:[] as D1PreparedStatement[],source,payload};
- const old=input.draftId?await db.prepare('SELECT revision,category_id AS categoryId,category_change_json AS categoryChange,answers_json AS answersJson FROM product_intake_drafts WHERE id=? AND owner_id=? AND seller_id=?').bind(input.draftId,context.actorId,input.sellerId).first<{revision:number;categoryId:string|null;categoryChange:string|null;answersJson:string}>():null;
+ const old=input.draftId?await db.prepare(`SELECT revision,category_id AS categoryId,category_change_json AS categoryChange,answers_json AS answersJson,CASE WHEN ${olderDraftSql()} THEN 1 ELSE 0 END AS putAside FROM product_intake_drafts d WHERE id=? AND owner_id=? AND seller_id=?`).bind(input.draftId,context.actorId,input.sellerId).first<{revision:number;categoryId:string|null;categoryChange:string|null;answersJson:string;putAside:number}>():null;
+ if(old?.putAside)throw new CategoryContractError(restoreDraftMessage);
  if(input.draftId&&!old||context.expectedRevision!==(old?String(old.revision):null))throw new CategoryContractError('This product draft changed. Keep your entries and compare its saved revision.');
  const occasionIssue=giftOccasionIssue(answers.occasionIds);
  if(occasionIssue){

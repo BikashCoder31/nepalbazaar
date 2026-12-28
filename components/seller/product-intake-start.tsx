@@ -7,6 +7,7 @@ import { useRef, useState } from 'react';
 import { clearSessionAttempt, getOrCreateSessionAttempt, sessionAttemptKey } from '@/lib/forms/client-attempt';
 import { ACTOR_INTENT_HEADER } from '@/lib/http/actor-intent';
 import { sellerMoney } from '@/lib/seller/presentation';
+import { sellerTaskTimestamp } from '@/lib/seller/task-presentation';
 
 type RecentProduct = {
   id: string;
@@ -101,13 +102,20 @@ export function ProductIntakeStart({ actorId, recentProducts, unfinishedDrafts }
         </ul> : <p className="text-sm text-[#46536F]">Products you can copy appear here.</p>}
       </section>
       <section aria-labelledby="unfinished-drafts" className={startCard}>
-        <h2 id="unfinished-drafts" className="font-bold">Unfinished drafts</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="unfinished-drafts" className="font-bold">Unfinished drafts</h2>
+          <Link className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/seller/products/intakes?view=drafts">Manage drafts</Link>
+        </div>
         {unfinishedDrafts.length ? <ul className="divide-y divide-[#EEE5D5] border-t border-[#EEE5D5]">
           {unfinishedDrafts.map(draft => <li key={draft.id} className="flex items-center justify-between gap-3 py-2">
-            <span className="min-w-0 wrap-anywhere text-sm font-semibold">{draft.title}</span>
+            <div className="min-w-0 wrap-anywhere text-sm">
+              <p className="font-semibold">{draft.title}</p>
+              <p className="text-xs text-[#46536F]">{sellerTaskTimestamp(draft.updatedAt)} · {draft.id.slice(-8)}</p>
+            </div>
             <Link href={draftHref(draft.id)} className={simpleAction} aria-label={`Continue: ${draft.title}`}>Continue</Link>
           </li>)}
-        </ul> : <p className="text-sm text-[#46536F]">You have no unfinished drafts.</p>}
+        </ul> : <p className="text-sm text-[#46536F]">You have no active unfinished drafts.</p>}
+        <Link className="inline-flex min-h-11 items-center text-sm font-semibold underline" href="/seller/products/intakes?view=older">Older drafts</Link>
       </section>
     </div>
   </div>;

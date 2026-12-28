@@ -1,3 +1,4 @@
+import { olderDraftSql } from '@/lib/products/draft-visibility';
 import { withAdminReturnTo } from '@/lib/admin/return-context';
 import { publicProductEligibility, publicProductVisibility } from '@/lib/products/eligibility';
 import { publicCatalogueInventory } from '@/lib/products/public-catalogue-query';
@@ -61,7 +62,7 @@ async function readProductMilestone(db: D1Database, {sellerId, ownerId, viewer}:
       LEFT JOIN product_publication_links l ON l.draft_id=d.id
       LEFT JOIN product_publication_heads h ON h.product_id=l.product_id
       LEFT JOIN product_availability_states a ON a.product_id=l.product_id
-      WHERE d.seller_id=? AND d.owner_id=? ${owner ? '' : 'AND (c.id IS NOT NULL OR h.current_version_id IS NOT NULL)'}
+      WHERE d.seller_id=? AND d.owner_id=? AND NOT ${olderDraftSql()} ${owner ? '' : 'AND (c.id IS NOT NULL OR h.current_version_id IS NOT NULL)'}
         AND NOT EXISTS(SELECT 1 FROM product_deletions WHERE product_id=l.product_id)
       UNION ALL
       SELECT CASE p.status WHEN 'published' THEN 'published' WHEN 'approved' THEN 'approved'

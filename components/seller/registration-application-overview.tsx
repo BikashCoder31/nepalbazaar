@@ -1,3 +1,4 @@
+import { olderDraftSql } from '@/lib/products/draft-visibility';
 import {getManagedMakerApplicationTerms} from '@/lib/db/repositories/managed-maker-details';
 import {MANAGED_SUPPLIER_AGREEMENT_VERSION,managedMakerAgreementTerms,managedSellingTermsHref} from '@/lib/sellers/managed-identity';
 import {acceptedRegistrationTerms, showRegistrationConsent} from '@/lib/sellers/registration-consent';
@@ -41,7 +42,7 @@ async function readDrafts(db: D1Database, owner: string, sellerId: string) {
     FROM product_intake_drafts d
     LEFT JOIN product_intake_cases c ON c.id=(SELECT recent.id FROM product_intake_cases recent
       WHERE recent.draft_id=d.id ORDER BY recent.cycle_number DESC LIMIT 1)
-    WHERE d.owner_id=? AND d.seller_id=? AND (c.id IS NULL OR c.first_complete_at IS NULL OR c.state='waiting_seller')
+    WHERE d.owner_id=? AND d.seller_id=? AND NOT ${olderDraftSql()} AND (c.id IS NULL OR c.first_complete_at IS NULL OR c.state='waiting_seller')
       AND NOT EXISTS(SELECT 1 FROM product_publication_links l WHERE l.draft_id=d.id)
     UNION ALL
     SELECT p.id, NULL, p.name_en, p.updated_at, 1

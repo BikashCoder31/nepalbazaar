@@ -1,3 +1,4 @@
+import { olderDraftSql } from './draft-visibility';
 import { digestFormRequest } from '../forms/submission';
 import { isPackedWeightGrams } from '../shipping/packed-weight';
 import { packedWeightSchemaAvailable } from '../shipping/packed-weight-storage';
@@ -61,6 +62,7 @@ export async function listSellerIntakeStarter(db: D1Database, actorId: string, s
       JOIN users u ON u.id=d.owner_id WHERE ${activeOwner}
         AND NOT EXISTS(SELECT 1 FROM product_publication_links l WHERE l.draft_id=d.id)
         AND NOT EXISTS(SELECT 1 FROM product_intake_cases c WHERE c.draft_id=d.id)
+        AND NOT ${olderDraftSql()}
       ORDER BY d.updated_at DESC,d.id DESC LIMIT 20`)
       .bind(sellerId, actorId).all<Omit<UnfinishedIntakeDraft, 'title'> & { answers: string }>(),
   ]);

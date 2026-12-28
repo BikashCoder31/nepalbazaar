@@ -1,3 +1,4 @@
+import { olderDraftSql } from '@/lib/products/draft-visibility';
 import { env } from 'cloudflare:workers';
 import Link from 'next/link';
 import { Eye, PackagePlus, Search } from 'lucide-react';
@@ -69,7 +70,7 @@ export default async function SellerProductsPage({
       LEFT JOIN product_intake_cases c ON c.draft_id=d.id
         AND c.cycle_number=(SELECT MAX(latest.cycle_number) FROM product_intake_cases latest WHERE latest.draft_id=d.id)
       LEFT JOIN product_intake_events e ON e.id=c.last_event_id
-      WHERE d.owner_id=? AND d.seller_id=?`)
+      WHERE d.owner_id=? AND d.seller_id=? AND NOT ${olderDraftSql()}`)
       .bind(seller.userId, sellerId).all<{ id: string; answers: string; updatedAt: number; productId: string | null; state: string | null; detail: string | null }>(),
     database.prepare(`SELECT products.id, (${stock()}) AS quantity, (${pendingCounts()}) AS pendingCounts,
       (SELECT CASE WHEN a.staff_withdrawn=1 THEN 'staff' WHEN a.owner_withdrawn=1 THEN 'seller' END
@@ -159,6 +160,7 @@ export default async function SellerProductsPage({
           <span className="text-sm text-[#46536F]">{products.length} {products.length === 1 ? 'product' : 'products'}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link href="/seller/products/intakes?view=drafts" className="section-link inline-flex min-h-11 items-center">Manage drafts</Link>
           <Link href="/seller/analytics" className="section-link">Sales &amp; inventory</Link>
           {publicShop ? <Link className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-semibold hover:bg-[#EBE2D0]" href={`/makers/${publicShop.id}`}><Eye className="size-4" /> View shop</Link> : null}
           <Button nativeButton={false} className="hidden min-h-11 bg-[#A8232E] text-white hover:bg-[#8D1D27] md:inline-flex" render={<Link href="/seller/products/new" />}><PackagePlus /> Add product</Button>

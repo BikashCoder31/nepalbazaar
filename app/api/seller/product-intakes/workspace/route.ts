@@ -1,3 +1,5 @@
+import { olderDraftSql, restoreDraftMessage } from '@/lib/products/draft-visibility';
+import { movePrivateDraft } from '@/lib/products/draft-shelf';
 import {env} from 'cloudflare:workers';
 import { ncmRateCheckout } from '@/lib/delivery/ncm-checkout';
 import { ncmWeightTariff } from '@/lib/delivery/ncm-weight-price';
@@ -32,14 +34,19 @@ export async function GET(request:Request){try{
  if(query.size>1)throw new CategoryContractError('Choose one saved draft or assistance reference.',400);
  let id=query.get('draftId');const caseId=query.get('caseId');
  if(caseId){if(!intakeId(caseId))throw new CategoryContractError('Invalid assistance reference.',400);const work=await db.prepare('SELECT c.draft_id AS draftId FROM product_intake_cases c JOIN product_intake_drafts d ON d.id=c.draft_id WHERE c.id=? AND d.owner_id=?').bind(caseId,owner.userId).first<{draftId:string}>();if(!work)throw new CategoryContractError('This assistance case is unavailable to this account.',403);id=work.draftId;}
- if(id){if(!intakeId(id))throw new CategoryContractError('Invalid draft reference.',400);const workspace=await getProductWorkspace(db,owner.userId,id);if(caseId&&workspace.case?.caseId!==caseId)return intakeReply({error:'This earlier case is read-only. Open its review history or the current product workspace.',historyHref:'/seller/products/intakes/'+encodeURIComponent(caseId),workspaceHref:'/seller/products/new?draftId='+encodeURIComponent(id)},409);return intakeReply(workspace);}
- const drafts=(await db.prepare('SELECT d.id,d.revision,d.updated_at AS updatedAt,d.answers_json AS answers FROM product_intake_drafts d JOIN seller_profiles s ON s.id=d.seller_id AND s.user_id=d.owner_id WHERE d.owner_id=? AND d.seller_id=? ORDER BY d.updated_at DESC,d.id DESC LIMIT 100').bind(owner.userId,owner.sellerId??'').all<{id:string;revision:number;updatedAt:number;answers:string}>()).results;
+ if(id){if(!intakeId(id))throw new CategoryContractError('Invalid draft reference.',400);const workspace=await getProductWorkspace(db,owner.userId,id);if(workspace.putAside)return intakeReply({error:restoreDraftMessage},409);if(caseId&&workspace.case?.caseId!==caseId)return intakeReply({error:'This earlier case is read-only. Open its review history or the current product workspace.',historyHref:'/seller/products/intakes/'+encodeURIComponent(caseId),workspaceHref:'/seller/products/new?draftId='+encodeURIComponent(id)},409);return intakeReply(workspace);}
+ const drafts=(await db.prepare(`SELECT d.id,d.revision,d.updated_at AS updatedAt,d.answers_json AS answers FROM product_intake_drafts d JOIN seller_profiles s ON s.id=d.seller_id AND s.user_id=d.owner_id WHERE d.owner_id=? AND d.seller_id=? AND NOT ${olderDraftSql()} ORDER BY d.updated_at DESC,d.id DESC LIMIT 100`).bind(owner.userId,owner.sellerId??'').all<{id:string;revision:number;updatedAt:number;answers:string}>()).results;
  return intakeReply({drafts:drafts.map(draft=>({...draft,answers:undefined,title:(JSON.parse(draft.answers) as {nameEn?:string}).nameEn||'Product details not yet entered'}))});
  }catch(error){return failure(error);}}
 export async function POST(request:Request){
  if(!isTrustedMutationRequest(request))return intakeReply({error:'Cross-site requests are not allowed.'},403);
  try{const owner=await requireSellerCenterApi();if(!owner.sellerId)throw new CategoryContractError('Save the registration information you have first so this private draft has its owner reference.');
  const body=await readBoundedJsonObject(request),ctx=intakeCommand(body,owner.userId,request),db=requireDatabase(env as unknown as {DB?:D1Database});
+ if(body.action==='put_aside'||body.action==='restore'){
+  closedIntakeFields(body,['action','requestId','expectedRevision','draftId']);
+  if(!intakeId(body.draftId))throw new CategoryContractError('Choose a saved draft.',400);
+  return intakeReply(await movePrivateDraft(db,ctx,owner.sellerId,body.draftId,body.action));
+ }
  if(body.action==='add_gift_occasion'){
   closedIntakeFields(body,['action','requestId','expectedRevision','name']);
   return intakeReply(await addSellerGiftOccasion(db,ctx,owner.sellerId,body.name),201);

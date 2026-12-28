@@ -84,6 +84,11 @@ export default async function NewProductPage({ searchParams }: {
     getEffectiveBusinessSetting(database, 'product_profit_helper_enabled', new Date().getTime()),
     getEffectiveBusinessSetting(database, 'seller_listing_ai_enabled', new Date().getTime()).catch(() => null),
   ]);
+  if (initial?.putAside) return <section className="space-y-3">
+    <h1 className="font-heading text-2xl">This draft was put aside</h1>
+    <p>Its photos and details are saved. Restore it before making changes.</p>
+    <Link className="section-link inline-flex min-h-11 items-center" href="/seller/products/intakes?view=older">Open older drafts</Link>
+  </section>;
   const initialCategoryModel = initial?.category ?? await getCategoryDetailGroups(database, null);
   const guided = usesGuidedProductEditor(initial);
   const deliveryRates = guided ? await getDeliveryRates(database).catch(error => {
