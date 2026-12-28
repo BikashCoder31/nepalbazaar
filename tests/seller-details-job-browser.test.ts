@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { build } from 'esbuild';
 import postcss from 'postcss';
 import tailwind from '@tailwindcss/postcss';
@@ -26,10 +27,11 @@ registerHooks({resolve(specifier,context,next) {
   return stubs[specifier] ? {url:'data:text/javascript,'+encodeURIComponent(stubs[specifier]),shortCircuit:true} : next(specifier,context);
 }});
 
-void test('Seller details alone can edit seven lines and review public changes on all five screens',{timeout:150000},async()=>{
+void test('Seller details alone can correct several details together, edit seven lines and review public changes on all five screens',{timeout:150000},async()=>{
   const {readyMaker}=await import('./helpers/company-store-lifecycle-fixture');
   const {activateManagedMakerForSimulation}=await import('../lib/managed-commerce/activation');
   const {readSellerRequestedChanges}=await import('../lib/admin/seller-requested-changes');
+  const {SellerDetails}=await import('../app/admin/sellers/seller-details');
   const {getPublicProfileWorkspace}=await import('../lib/sellers/public-profile');
   const {POST}=await import('../app/api/admin/sellers/[id]/public-profile/route');
   const css=(await postcss([tailwind()]).process((await readFile('app/globals.css','utf8'))
@@ -44,8 +46,9 @@ void test('Seller details alone can edit seven lines and review public changes o
     const props={actorId:'reviewer',sellerId:'maker'};
     window.mount=({details,workspace})=>root.render(workspace
       ?<PublicProfileReview {...props} workspace={workspace} canReview/>
-      :<section className="divide-y rounded-2xl border bg-card">{Object.keys(details.values).map(field=>
-        <SellerRequestedChanges key={details.revision+field} {...props} details={details} field={field}/>)}</section>);
+      :<><SellerRequestedChanges key={details.revision} {...props} details={details}/>
+        <section className="divide-y rounded-2xl border bg-card">{Object.keys(details.values).map(field=>
+        <SellerRequestedChanges key={details.revision+field} {...props} details={details} field={field}/>)}</section></>);
   `,loader:'tsx',resolveDir:process.cwd()},write:false,bundle:true,platform:'browser',
     define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'navigation',setup(builder){
       builder.onResolve({filter:/^next\/navigation$/},()=>({path:'router',namespace:'test'}));
@@ -87,6 +90,51 @@ void test('Seller details alone can edit seven lines and review public changes o
           const [response]=await Promise.all([page.waitForResponse(origin+api),page.getByRole('button',{name:label,exact:true}).click()]);
           assert.equal(response.status(),200,await response.text());
         };
+        const html=renderToStaticMarkup(await SellerDetails({db:f.db,actorId:'reviewer',query:{seller:'maker'}}));
+        assert.ok(html.indexOf('id="seller-corrections"')>=0&&html.indexOf('id="seller-corrections"')<html.indexOf('id="edit-publicName"'));
+        assert.match(html,/href="\/admin\/sellers\/maker#seller-account"/);
+        const original=await read();
+        await page.goto(origin+'/admin/sellers?workspace=details&seller=maker#seller-corrections');
+        await page.addScriptTag({content:script.outputFiles[0].text});
+        await page.evaluate(v=>(window as unknown as {mount:(v:unknown)=>void}).mount(v),{details:original});
+        const editor=page.locator('#seller-corrections');
+        await editor.locator('details[open]').waitFor();
+        assert.match(await editor.locator('summary').first().innerText(),/Missing · Pickup address, Return address/);
+        const protectedLinks=await editor.getByRole('navigation',{name:'Separate seller checks'}).getByRole('link').evaluateAll(links=>links.map(a=>a.getAttribute('href')));
+        assert.deepEqual(protectedLinks,['bank','evidence','registration','account'].map(key=>'/admin/sellers/maker#seller-'+key));
+        const choose=(name:string)=>editor.getByRole('checkbox',{name:'Edit '+name,exact:true});
+        const confirm=editor.getByRole('checkbox',{name:/The seller asked for these/});
+        const change=async(name:string,value:string)=>{
+          await choose(name).check();
+          await editor.getByLabel(name,{exact:true}).fill(value);
+        };
+        await change('Pickup address','56 New Street, Lalitpur');
+        await change('Shop phone','+9779800000048');
+        await change('Town','Pokhara');
+        await change('Shop email','not-requested@local.hastabazaar.test');
+        await choose('Shop email').uncheck();
+        await choose('Shop email').check();
+        assert.equal(await editor.getByLabel('Shop email',{exact:true}).inputValue(),original.values.email);
+        await choose('Shop email').uncheck();
+        const summary=editor.getByRole('region',{name:'Check before saving'});
+        await editor.getByLabel('Why did the seller ask').fill('The seller asked us to add the pickup address and fix the phone number.');
+        await confirm.check();
+        await summary.getByRole('button',{name:'Undo Town'}).click();
+        assert.equal(await confirm.isChecked(),false);
+        assert.equal(await choose('Town').isChecked(),false);
+        assert.equal(await summary.getByRole('button').count(),2);
+        const summaryText=await summary.innerText();
+        assert.match(summaryText,/Not added yet/);
+        assert.ok(summaryText.includes(original.values.phone)&&summaryText.includes('+9779800000048'));
+        assert.doesNotMatch(summaryText,/Pokhara|not-requested/);
+        await confirm.check();
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'combined '+width);
+        if(process.env.HB_SELLER_REVIEW_SCREENSHOTS) await editor.screenshot({path:resolve(process.env.HB_SELLER_REVIEW_SCREENSHOTS,'shop-corrections-'+width+'.png')});
+        await save('Save seller changes');
+        const after=await read();
+        assert.equal(after.history.length,++count);
+        assert.deepEqual(after.history[0].changes.map(c=>c.field).sort(),['phone','pickupAddress']);
+        assert.deepEqual(after.values,{...original.values,phone:'+9779800000048',pickupAddress:'56 New Street, Lalitpur'});
         for(const [key,value] of Object.entries(fields)){
           const field=key as keyof typeof fields;
           const details=await read();

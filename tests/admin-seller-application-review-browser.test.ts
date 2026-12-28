@@ -37,8 +37,9 @@ registerHooks({resolve(specifier,context,next) {
 
 function componentProps(node: ReactNode, name: string): Record<string, unknown> | undefined {
   for (const child of React.Children.toArray(node)) {
-    if (!React.isValidElement<{children?: ReactNode}>(child)) continue;
+    if (!React.isValidElement<{children?: ReactNode;id?:string}>(child)) continue;
     if (typeof child.type === 'function' && child.type.name === name) return child.props;
+    if (child.type==='details' && child.props.id===name) return child.props;
     const nested = componentProps(child.props.children,name);
     if (nested) return nested;
   }
@@ -196,7 +197,11 @@ void test('seller review opens with the submitted evidence and saves decisions f
           const pageTree=await record({params:Promise.resolve({id})});
           const review=componentProps(pageTree,'SellerRecord')?.applicationReview as ReactNode;
           assert.ok(review);
-          const html=renderToStaticMarkup(review);
+          const account=componentProps(pageTree,'seller-account');
+          assert.ok(account);
+          // Only the real panel and its summary are needed here. Never render recovery data in the fixture.
+          const header=React.Children.toArray(account.children as ReactNode)[0];
+          const html=renderToStaticMarkup(review)+renderToStaticMarkup(React.createElement('details',account,header));
           assert.ok(html.indexOf('Applicant and shop') < html.indexOf('id="seller-evidence"'));
           assert.ok(html.indexOf('id="seller-evidence"') < html.indexOf('id="seller-decision"'));
           assert.doesNotMatch(html,/private\/seller-documents|managedAgreementContext/);
@@ -276,10 +281,19 @@ void test('seller review opens with the submitted evidence and saves decisions f
         await page.getByLabel('Review note',{exact:true}).fill(note);
         const editor=page.locator('#seller-corrections');
         await editor.locator('summary').first().click();
+        await editor.getByRole('link',{name:'Sign-in and account history'}).click();
+        await page.waitForFunction(()=>{
+          const panel=document.querySelector('#seller-account[open]');
+          return panel&&panel.getBoundingClientRect().top>=0&&panel.getBoundingClientRect().top<innerHeight;
+        });
+        assert.equal(new URL(page.url()).hash,'#seller-account');
+        assert.equal(await page.evaluate(()=>document.activeElement?.closest('details')?.id),'seller-account');
+        await editor.getByRole('checkbox',{name:'Edit Pickup address'}).check();
+        await editor.getByRole('checkbox',{name:'Edit Shop email'}).check();
         await editor.getByLabel('Pickup address',{exact:true}).fill('31 New Loom Lane');
         await editor.getByLabel('Shop email',{exact:true}).fill('support@local.hastabazaar.test');
         await editor.getByLabel(/Why did the seller/).fill('Seller asked us to change the pickup door and email.');
-        await editor.getByRole('checkbox').check();
+        await editor.getByRole('checkbox',{name:/The seller asked for these/}).check();
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
         if(process.env.HB_SELLER_REVIEW_SCREENSHOTS) await editor.screenshot({path:resolve(process.env.HB_SELLER_REVIEW_SCREENSHOTS,'edit-'+width+'.png')});
         globalThis.sellerReviewRecipients=[];

@@ -69,7 +69,7 @@ export async function SellerDetails({db, actorId, allowOwnShop, canClose, query}
   const name=application?.publicName || application?.tradingName || application?.legalName;
   const phone=application?.supportPhone.replace(/[ ()-]/g,'');
   const edit=(field:keyof NonNullable<typeof details>['values'])=>id && details &&
-    <SellerRequestedChanges key={id+field} sellerId={id} actorId={actorId} details={details} field={field}/>;
+    <SellerRequestedChanges key={id+field} sellerId={id} actorId={actorId} details={{...details,history:[]}} field={field}/>;
   // Only load the staff review when requested. No account numbers enter the page props.
   const reviewing=application && query.bank==='review';
   const registered=reviewing && application.participationRoute!=='managed_maker';
@@ -125,6 +125,7 @@ export async function SellerDetails({db, actorId, allowOwnShop, canClose, query}
             {phone && /^\+?\d{7,16}$/.test(phone) && <a className={button} href={'tel:'+phone}><Phone size={18}/>Call</a>}
             {/^[^\s?@]+@[^\s?@]+$/.test(application.supportEmail) && <a className={button} href={'mailto:'+application.supportEmail}><Mail size={18}/>Message</a>}
           </div>
+          <SellerRequestedChanges key={id} sellerId={id} actorId={actorId} details={details}/>
           <section className={panel}><h2 className={title}>Shop page</h2>
             {edit('publicName')}
             {edit('description')}
@@ -132,7 +133,7 @@ export async function SellerDetails({db, actorId, allowOwnShop, canClose, query}
           </section>
           <section className={panel}><h2 className={title}>Owner</h2>
             <Line label="Full name" value={application.representativeName} href={path+'#seller-registration'}/>
-            {selected && <Line label="Sign-in email" value={selected.ownerEmail} href={path} action="Account"/>}
+            {selected && <Line label="Sign-in email" value={selected.ownerEmail} href={path+'#seller-account'} action="Account"/>}
             {edit('phone')}{edit('email')}
           </section>
           <section id="seller-bank" className={panel+" scroll-mt-28"}><h2 className={title}>Money</h2>

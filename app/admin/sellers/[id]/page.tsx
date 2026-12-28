@@ -555,7 +555,7 @@ export default async function SellerApplicationPage({
               Review the full application and make a decision
             </Link> : decision)}
       </details>
-      <details className="min-w-0 space-y-4 rounded-xl border bg-card px-4 pb-3"><summary className="min-h-12 cursor-pointer py-3 text-base font-semibold">Account and history</summary>
+      <details id="seller-account" className="min-w-0 scroll-mt-28 space-y-4 rounded-xl border bg-card px-4 pb-3"><summary className="min-h-12 cursor-pointer py-3 text-base font-semibold">Account and history</summary>
       {recoveryTarget ? <AccountRecoveryAssistance actorId={staff.id} targetId={recoveryTarget.id} displayName={recoveryTarget.displayName} email={recoveryTarget.email} targetRole={recoveryTarget.role} /> : null}
       <RecordHistory db={database} staff={staff} type="seller" id={id}/>
       <StaffFormHistoryLinks returnTo={withAdminReturnTo('/admin/sellers/'+encodeURIComponent(id),backHref)} entries={[{kind:'seller-review-action',subjectId:id,label:'Seller review answers'},
