@@ -194,7 +194,13 @@ void test('public seller landing shows published terms while private form and ag
     const readsAfterPublicLanding=f.database.rateReads;
     await assert.rejects(render(apply),/REDIRECT:\/login/);await assert.rejects(render(agreement),/REDIRECT:\/login/);assert.equal(f.database.rateReads,readsAfterPublicLanding);
     state.identity={userId:'customer-subject',email:'customer@example.test',displayName:'Fictional Customer',fullName:null};state.customer={userId:'customer',email:'customer@example.test'};
-    const buyer=await render(landing);assert.match(buyer,/<button[^>]*>Start your application<\/button>/);assert.doesNotMatch(buyer,/9%|[a-z]AgreementContext/i);
+    const buyer=await render(landing);
+    const starts=[...buyer.matchAll(/<button\b([^>]*)>Start your application<\/button>/g)];
+    assert.ok(starts.length>0);
+    for (const [,attributes] of starts) {
+      assert.match(attributes,/\sdisabled(?:=""|\s|$)/,'Every start button must wait for its click handler');
+    }
+    assert.doesNotMatch(buyer,/9%|[a-z]AgreementContext/i);
     const readsAfterBuyerLanding=f.database.rateReads;
     await assert.rejects(render(apply),/REDIRECT:\/sell/);await assert.rejects(render(agreement),/REDIRECT:\/sell/);assert.equal(f.database.rateReads,readsAfterBuyerLanding);
     const access=await import('../lib/db/repositories/seller-commercial-access');

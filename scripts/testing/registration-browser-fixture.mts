@@ -274,7 +274,11 @@ export async function signInPackagedBrowser(page: Page, origin: string, account:
 export async function openPackagedRegistration(page: Page, origin: string, account: { email: string; password: string }) {
   await signInPackagedBrowser(page, origin, account, '/sell');
   await page.waitForURL(origin + '/sell');
-  await page.getByRole('button', { name: 'Start your application', exact: true }).first().click();
+  const [started] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === 'POST' && response.url() === origin + '/api/seller-applications/start'),
+    page.getByRole('button', { name: 'Start your application', exact: true }).first().click(),
+  ]);
+  assert.equal(started.status(), 200, 'The seller application must start before the wizard opens');
   await page.waitForURL(origin + '/sell/apply');
   await page.getByRole('button', { name: 'Save progress', exact: true }).waitFor();
 }
