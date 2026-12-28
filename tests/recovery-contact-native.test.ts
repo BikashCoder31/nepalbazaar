@@ -51,7 +51,9 @@ void test('a native seller response racing fresh approval belongs to its actual 
 void test('native contact races after corrected approval create one new cycle and retain the earlier deadline',async()=>{
  const f=await approvedSellerRecoveryFixture();let target:Awaited<ReturnType<typeof nativeFinanceClone>>|undefined;try{
  assert.ok(f.sqlite.prepare('PRAGMA database_list').all().every(row=>row.file===''));
- await recordRecoveryContact(f.db,f.ctx('native-cycle-original-contact','1'),{caseId:f.recoveryId,actualAt:Date.now(),evidenceReference:'FICTIONAL-NATIVE-ORIGINAL-CONTACT',reason:'Retain the actual first contact before the corrected responsibility and new approval.'});
+ // A second clock read can put the fictional contact after its own recording time.
+ const originalContact=f.ctx('native-cycle-original-contact','1');
+ await recordRecoveryContact(f.db,originalContact,{caseId:f.recoveryId,actualAt:originalContact.now,evidenceReference:'FICTIONAL-NATIVE-ORIGINAL-CONTACT',reason:'Retain the actual first contact before the corrected responsibility and new approval.'});
  const old=f.sqlite.prepare('SELECT * FROM seller_recovery_response_windows WHERE case_id=?').get(f.recoveryId)!;
  const original=await getSellerRecoveryReview(f.db,'reviewer',f.recoveryId);
  await correctSellerRecoveryLiability(f.db,f.ctx('native-cycle-correction','1'),{caseId:f.recoveryId,newConfirmedPaisa:50000,resolveDisputedPaisa:0,reviewDigest:original.reviewDigest,evidenceReference:'FICTIONAL-NATIVE-CYCLE-RESPONSIBILITY',reason:'Independently reduce the original responsibility and require fresh reviewed terms.',publicMessage:'Your confirmed responsibility is reduced. A fresh reviewed notice will explain the remaining amount.'});
