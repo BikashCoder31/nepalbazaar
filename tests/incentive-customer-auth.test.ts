@@ -25,6 +25,7 @@ const publicRouteDependencies: Record<string, string> = {
   '@/lib/db/repositories/products': `
     export const getPublishedProductBySlug = async () => ({
       id: 'cup', slug: 'cup', nameEn: 'Fictional cup', media: [],
+      pricePaisa: 25000, compareAtPricePaisa: null, inventoryQuantity: 1, purchasable: true,
     });
     export const getUnavailablePublishedProductBySlug = async () => null;
     export const listPublishedProducts = async () => [];
@@ -72,8 +73,7 @@ const publicRouteDependencies: Record<string, string> = {
 };
 const publicWidgets = `
   const unusedWidget = () => null;
-  export const ProductOfferProvider = ({ children }) => children;
-  export const OfferAddToCart = unusedWidget, ProductOfferPrice = unusedWidget, PhoneProductSummary = unusedWidget, ProductCard = unusedWidget,
+  export const OfferAddToCart = unusedWidget, ProductCard = unusedWidget,
     ProductDelivery = unusedWidget, ProductGallery = unusedWidget, SiteFooter = unusedWidget,
     SiteHeader = unusedWidget, ReviewForm = unusedWidget, ReviewPhotos = unusedWidget,
     PublicSellerReply = unusedWidget;
@@ -107,7 +107,7 @@ const compiled = build({
           contents: publicRouteDependencies[path],
         }));
         bundle.onResolve({ filter: /^@\/components\// }, ({ path }) =>
-          ['@/components/account/wishlist-button', '@/components/ui/button'].includes(path)
+          ['@/components/account/wishlist-button', '@/components/ui/button', '@/components/catalog/product-offer-selection'].includes(path)
             ? undefined
             : { path, namespace: 'public-widget' },
         );
