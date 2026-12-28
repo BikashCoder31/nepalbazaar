@@ -184,6 +184,7 @@ void test('public product dates display the Nepal calendar day on a UTC host', a
     sellerId: 'seller',
     tradingName: 'Cup maker',
     categoryName: 'Cups',
+    originDisclosure: 'Nepal (seller declared)',
     purchasable: false,
   };
   const stubs: Record<string, string> = {
@@ -227,15 +228,15 @@ void test('public product dates display the Nepal calendar day on a UTC host', a
             { filter: /.*/, namespace: 'product-date-fixture' },
             ({ path }) => ({ contents: stubs[path], loader: 'js' }),
           );
-          builder.onResolve({ filter: /^@\/components\// }, ({ path }) => ({
-            path,
-            namespace: 'product-date-components',
-          }));
+          builder.onResolve({ filter: /^@\/components\// }, ({ path }) => {
+            if (path === '@/components/catalog/product-offer-selection') return;
+            return { path, namespace: 'product-date-components' };
+          });
           builder.onLoad(
             { filter: /.*/, namespace: 'product-date-components' },
             () => ({
               contents:
-                'exports.ProductOfferProvider=({children})=>children;exports.PhoneProductSummary=exports.ProductOfferPrice=exports.OfferAddToCart=exports.ProductDelivery=exports.ProductGallery=exports.SiteFooter=exports.SiteHeader=exports.WishlistButton=exports.ReviewForm=exports.ReviewPhotos=exports.PublicSellerReply=exports.RecentlyViewed=()=>null;',
+                'exports.OfferAddToCart=exports.ProductDelivery=exports.ProductGallery=exports.SiteFooter=exports.SiteHeader=exports.WishlistButton=exports.ReviewForm=exports.ReviewPhotos=exports.PublicSellerReply=exports.RecentlyViewed=()=>null;',
               loader: 'js',
             }),
           );
@@ -270,6 +271,9 @@ void test('public product dates display the Nepal calendar day on a UTC host', a
   const waitingHtml = renderToStaticMarkup(await renderedModule.exports.default({ params: Promise.resolve({ slug: product.slug }) }));
   assert.match(waitingHtml, /Ordering is not available yet\./);
   assert.doesNotMatch(waitingHtml, /Ready to dispatch|Delivery estimate/);
+  const description = waitingHtml.match(/aria-label="Product description"[^>]*>([\s\S]*?)<\/section>/)?.[1];
+  assert.match(description ?? '', /Country of origin<\/strong> · Nepal/);
+  assert.doesNotMatch(waitingHtml, /seller declared/);
   for (const [manufacturedAt, expiresAt, manufactureDay, expiryDay] of [
     [1792347300000, 1792433700000, '10/19/2026', '10/20/2026'],
     [473364900000, 473451300000, '1/1/1985', '1/2/1985'],
